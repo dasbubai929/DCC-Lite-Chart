@@ -124,7 +124,7 @@ class OandaClient {
                 } else {
                     val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
                     val mainDef = async { fetchOandaArray(token, host, instrument, granularity, 1500) }
-                    val h1Def = async { fetchOandaArray(token, host, instrument, "H1",s300) }
+                    val h1Def = async { fetchOandaArray(token, host, instrument, "H1", 300) }
                     val d1Def = async { fetchOandaArray(token, host, instrument, "D", 10) }
                     val payload = JSONObject().apply k
                         put("main", mainDef.await())
