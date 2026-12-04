@@ -6,8 +6,10 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.*
@@ -34,9 +36,35 @@ class MainActivity : AppCompatActivity() {
         "EUR_USD", "GBP_USD", "USD_JPY", "AUD_USD", "USD_CAD", "GBP_JPY",
         "NAS100_USD", "US30_USD", "SPX500_USD",
         "BTC_USD", "ETH_USD",
-        "+ Custom Symbol..."
+        "+ Custom..."
     )
     private val timeframes = listOf("M1", "M5", "M15", "M30", "H1", "H4", "D")
+
+    private fun dp(v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
+    ).toInt()
+
+    private fun compactAdapter(items: List<String>): ArrayAdapter<String> {
+        return object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val tv = super.getView(position, convertView, parent) as TextView
+                tv.setTextColor(Color.parseColor("#F3F4F6"))
+                tv.textSize = 12f
+                tv.setPadding(dp(4), dp(4), dp(4), dp(4))
+                tv.maxLines = 1
+                return tv
+            }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val tv = super.getDropDownView(position, convertView, parent) as TextView
+                tv.setTextColor(Color.parseColor("#F3F4F6"))
+                tv.setBackgroundColor(Color.parseColor("#1E222B"))
+                tv.textSize = 13f
+                tv.setPadding(dp(14), dp(10), dp(14), dp(10))
+                return tv
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,39 +73,44 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#121417"))
+            fitsSystemWindows = true
         }
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(20, 12, 20, 12)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.parseColor("#181B20"))
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(22, 22).apply { rightMargin = 16 }
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { rightMargin = dp(6) }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#EF5350"))
+                setColor(Color.parseColor("#A35C62"))
             }
         }
 
-        symbolAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, instruments)
+        symbolAdapter = compactAdapter(instruments)
         symbolSpinner = Spinner(this).apply {
             adapter = symbolAdapter
         }
 
         tfSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, timeframes)
-            setSelection(1)
+            adapter = compactAdapter(timeframes)
+            setSelection(1) // M5
         }
 
         val dccBtn = Button(this).apply {
             text = "DCC"
-            textSize = 12f
+            textSize = 11f
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
             setTextColor(Color.parseColor("#2F3D46"))
             setBackgroundColor(Color.parseColor("#E0D2B8"))
-            setPadding(22, 4, 22, 4)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             setOnClickListener {
                 webView.evaluateJavascript("window.toggleSettingsPanel();", null)
             }
@@ -85,19 +118,23 @@ class MainActivity : AppCompatActivity() {
 
         val apiBtn = Button(this).apply {
             text = "API"
-            textSize = 12f
+            textSize = 11f
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#2A2E39"))
-            setPadding(20, 4, 20, 4)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = 12 }
+            ).apply { leftMargin = dp(6) }
             setOnClickListener { showApiDialog() }
         }
 
         topBar.addView(statusDot)
-        topBar.addView(symbolSpinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f))
+        topBar.addView(symbolSpinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
         topBar.addView(tfSpinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.85f))
         topBar.addView(dccBtn)
         topBar.addView(apiBtn)
@@ -143,10 +180,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCustomSymbolDialog() {
         val input = EditText(this).apply {
-            hint = "OANDA Instrument (e.g. NZD_USD, UK100_GBP)"
+            hint = "OANDA or Crypto (e.g. NZD_USD, SOLUSDT)"
         }
         AlertDialog.Builder(this)
-            .setTitle("Add OANDA Market")
+            .setTitle("Add Market")
             .setView(input)
             .setPositiveButton("Load") { _, _ ->
                 val sym = input.text.toString().trim().uppercase()
@@ -166,24 +203,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun reloadFeed() {
-        val token = getToken()
-        val accountId = getAccountId()
-        if (token.isBlank() || accountId.isBlank()) return
-
         val instrument = symbolSpinner.selectedItem.toString()
         if (instrument.startsWith("+ Custom")) return
 
+        val token = getToken()
+        val accountId = getAccountId()
+        // Crypto works immediately via Binance without OANDA keys; Forex/Indices need OANDA keys
+        if (!oanda.isCryptoSymbol(instrument) && (token.isBlank() || accountId.isBlank())) return
+
         val tf = tfSpinner.selectedItem.toString()
         val isLive = isLiveAccount()
+        val sourceTag = if (oanda.isCryptoSymbol(instrument)) "BINANCE" else "OANDA"
 
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
             delay(250)
             val res = oanda.fetchBundle(token, isLive, instrument, tf)
             res.onSuccess { json ->
-                webView.evaluateJavascript("window.loadDccBundle($json, '$instrument', '$tf');", null)
+                webView.evaluateJavascript("window.loadDccBundle($json, '$instrument', '$tf', '$sourceTag');", null)
             }.onFailure { err ->
-                Toast.makeText(this@MainActivity, "OANDA Error: ${err.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "Feed Error: ${err.message}", Toast.LENGTH_LONG).show()
             }
 
             while (isActive) {
@@ -214,10 +253,10 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 16)
+            setPadding(dp(20), dp(16), dp(20), dp(8))
         }
         val tokenInput = EditText(this).apply {
-            hint = "OANDA API Token"
+            hint = "OANDA API Token (Forex/Metals/Indices)"
             setText(prefs.getString("token", ""))
         }
         val accountInput = EditText(this).apply {
