@@ -52,9 +52,6 @@ class MainActivity : AppCompatActivity() {
     private var tkLo = 0.0
     private var tkHas = false
 
-    // HARDCODED DEFAULT TOKEN
-    private val defaultToken = "1514dc4e747c0eeaad7db3796370712e-daaf0f62d7e4583b4a5cab1e1acff1b1"
-
     private fun dp(v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
     ).toInt()
@@ -425,6 +422,11 @@ class MainActivity : AppCompatActivity() {
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
+
+        if (getToken().isBlank() && !prefs().getBoolean("api_asked", false)) {
+            prefs().edit().putBoolean("api_asked", true).apply()
+            showApiDialog()
+        }
     }
 
     // ---------------- data feed ----------------
@@ -440,7 +442,13 @@ class MainActivity : AppCompatActivity() {
         val tf = tfSpinner.selectedItem.toString()
         val isLive = isLiveAccount()
         val isCrypto = oanda.isCryptoSymbol(instrument)
-        
+
+        if (!isCrypto && token.isBlank()) {
+            js("window.endLoading();")
+            Toast.makeText(this, "Add your OANDA token with the API button", Toast.LENGTH_LONG).show()
+            return
+        }
+
         val key = "$instrument|$tf|$isLive|$token"
         if (!force && key == loadedKey) return
         loadedKey = key
@@ -478,10 +486,8 @@ class MainActivity : AppCompatActivity() {
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
             while (isActive) {
-                // Pass an empty accountId to OandaClient since we bypass it
                 oanda.streamPrices(
                     token = token,
-                    accountId = "",
                     isLive = isLive,
                     instrument = instrument,
                     onStatus = { connected ->
@@ -534,7 +540,7 @@ class MainActivity : AppCompatActivity() {
         layout.setPadding(dp(20), dp(16), dp(20), dp(8))
 
         val tokenInput = EditText(this)
-        tokenInput.hint = "OANDA API Token (Optional)"
+        tokenInput.hint = "OANDA API Token (needed for forex, metals, indices)"
         tokenInput.setText(p.getString("token", ""))
 
         val liveCheck = CheckBox(this)
@@ -546,7 +552,7 @@ class MainActivity : AppCompatActivity() {
 
         AlertDialog.Builder(this)
             .setTitle("API Credentials")
-            .setMessage("Account ID is bypassed automatically.")
+            .setMessage("Your account is detected automatically. Crypto (Binance) markets need no token.")
             .setView(layout)
             .setPositiveButton("Save & Connect") { _, _ ->
                 p.edit()
@@ -559,31 +565,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun getToken(): String {
-        val saved = prefs().getString("token", "") ?: ""
-        return if (saved.isBlank()) defaultToken else saved
-    }
-
-    private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
-
-    override fun onDestroy() {
-        streamJob?.cancel()
-        dataJob?.cancel()
-        super.onDestroy()
-    }
-}text.toString().trim())
-                    .putString("account_id", accountInput.text.toString().trim())
-                    .putBoolean("is_live", liveCheck.isChecked)
-                    .apply()
-                reloadFeed(true)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     private fun getToken(): String = prefs().getString("token", "") ?: ""
-
-    private fun getAccountId(): String = prefs().getString("account_id", "") ?: ""
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
 
