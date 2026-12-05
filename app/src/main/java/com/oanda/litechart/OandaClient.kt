@@ -28,9 +28,12 @@ class OandaClient {
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
+    // Short-lived cache so switching timeframes does not re-download H1 / D1 every time
+    private val cache = HashMap<String, Pair<Long, JSONArray>>()
+
     fun isCryptoSymbol(instrument: String): Boolean {
         val up = instrument.uppercase()
-        return up == "BTC_USD" || up == "ETH_USD" || up.endsWith("USDT")
+        return up == "BTC_USD" || up == "ETH_USD" || up.endsWith("USDT") || up.endsWith("USDC")
     }
 
     private fun toBinanceSymbol(instrument: String): String {
@@ -103,6 +106,41 @@ class OandaClient {
         }
     }
 
+    // idx 0 = chart timeframe, 1 = H1, 2 = D1
+    private fun loadSeries(
+        idx: Int,
+        crypto: Boolean,
+        token: String,
+        host: String,
+        instrument: String,
+        granularity: String
+    ): JSONArray {
+        val gran = if (idx == 0) granularity else if (idx == 1) "H1" else "D"
+        val count = if (idx == 0) 1000 else if (idx == 1) 300 else 10
+        val ttl = if (idx == 0) 20000L else if (idx == 1) 120000L else 300000L
+        val prefix = if (crypto) "B:" else "O:" + host + ":"
+        val key = prefix + instrument + ":" + gran + ":" + count
+        val now = System.currentTimeMillis()
+
+        synchronized(cache) {
+            val hit = cache[key]
+            if (hit != null && now - hit.first < ttl) return hit.second
+        }
+
+        val fresh: JSONArray
+        if (crypto) {
+            fresh = fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
+        } else {
+            fresh = fetchOandaArray(token, host, instrument, gran, count)
+        }
+
+        synchronized(cache) {
+            if (cache.size > 40) cache.clear()
+            cache[key] = Pair(now, fresh)
+        }
+        return fresh
+    }
+
     suspend fun fetchBundle(
         token: String,
         isLive: Boolean,
@@ -110,19 +148,32 @@ class OandaClient {
         granularity: String
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val payload = JSONObject()
-            if (isCryptoSymbol(instrument)) {
-                val bSym = toBinanceSymbol(instrument)
-                val bInt = toBinanceInterval(granularity)
-                payload.put("main", fetchBinanceArray(bSym, bInt, 1000))
-                payload.put("h1", fetchBinanceArray(bSym, "1h", 300))
-                payload.put("d1", fetchBinanceArray(bSym, "1d", 10))
-            } else {
-                val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-                payload.put("main", fetchOandaArray(token, host, instrument, granularity, 1500))
-                payload.put("h1", fetchOandaArray(token, host, instrument, "H1", 300))
-                payload.put("d1", fetchOandaArray(token, host, instrument, "D", 10))
+            val crypto = isCryptoSymbol(instrument)
+            val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+            val results = arrayOfNulls<JSONArray>(3)
+            val errors = arrayOfNulls<Exception>(3)
+            val workers = ArrayList<Thread>()
+            for (idx in 0..2) {
+                val worker = Thread {
+                    try {
+                        results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity)
+                    } catch (e: Exception) {
+                        errors[idx] = e
+                    }
+                }
+                workers.add(worker)
+                worker.start()
             }
+            for (worker in workers) {
+                worker.join()
+            }
+            for (err in errors) {
+                if (err != null) throw err
+            }
+            val payload = JSONObject()
+            payload.put("main", results[0])
+            payload.put("h1", results[1])
+            payload.put("d1", results[2])
             Result.success(payload.toString())
         } catch (e: Exception) {
             Result.failure(e)
