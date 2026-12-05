@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html>
 <head>
@@ -21,7 +20,7 @@
       border: 1px solid #2A2E39; pointer-events: none;
     }
 
-    /* Mobile-Responsive DCC Table (Never overflows screen edges) */
+    /* Mobile-Responsive DCC Table */
     #dcc-table {
       position: absolute; z-index: 5; border-collapse: collapse; font-size: 9px;
       max-width: calc(100% - 72px);
@@ -178,10 +177,10 @@
 
 <script>
 const DEFAULT_CFG = {
-  ma1: { en: true, tf: '',   typ: 'EMA', len: 9,  src: 'close', dsp: 'Actual HTF MA', col: '#B37D13', wid: 1, bias: true },
-  ma2: { en: true, tf: '',   typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', col: '#1E4D6B', wid: 1, bias: true },
-  ma3: { en: true, tf: '60', typ: 'EMA', len: 9,  src: 'close', dsp: 'Actual HTF MA', col: '#B37D13', wid: 2, bias: true },
-  ma4: { en: true, tf: '60', typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', col: '#1E4D6B', wid: 2, bias: true },
+  ma1: { en: true, tf: '',   typ: 'EMA', len: 9,  src: 'close', dsp: 'Actual HTF MA', sty: 'Solid', col: '#B37D13', wid: 1, bias: true },
+  ma2: { en: true, tf: '',   typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', sty: 'Solid', col: '#1E4D6B', wid: 1, bias: true },
+  ma3: { en: true, tf: '60', typ: 'EMA', len: 9,  src: 'close', dsp: 'Actual HTF MA', sty: 'Solid', col: '#B37D13', wid: 1, bias: true },
+  ma4: { en: true, tf: '60', typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', sty: 'Solid', col: '#1E4D6B', wid: 1, bias: true },
   almaOffset: 0.85,
   almaSigma: 6.0,
 
@@ -223,7 +222,7 @@ const DEFAULT_CFG = {
   enableNY: true,     nyName: 'New York',    nyTime: '0800-1700', cuNY: '#B37D13',
   enableSydney: true, sydneyName: 'Sydney',  sydneyTime: '0800-1700', cuSydney: '#4B524A',
   enableRangeBoxes: true,
-  rangeTransparency: 90,
+  rangeTransparency: 95,
   showRangeLabel: true,
   enableLevels: true,
   showDailyOpen: true, cuDaily: '#707A7B',
@@ -235,9 +234,11 @@ const DEFAULT_CFG = {
   cuTblVal:   '#6D7A80',
   cSwH: '#A35C62', cSwL: '#4F7965',
   cHH:  '#9A6A4F', cLL:  '#4F8A9A',
-  cDyO: '#707A7B', cDyH: '#802C44', cDyL: '#2E9E6B',
-  cWkO: '#A18DB0', cWkH: '#7B4F8A', cWkL: '#4F6FA3',
-  cMoO: '#7E6A8A', cMoH: '#5B3A6B', cMoL: '#3A5A8A',
+  
+  // Exact Pine Script Colors
+  cDyO: '#87999A', cDyH: '#58777A', cDyL: '#B5C3C1',
+  cWkO: '#9B8CB5', cWkH: '#6E5A8F', cWkL: '#C0B5D0',
+  cMoO: '#668BA6', cMoH: '#3F6684', cMoL: '#9BB8CC',
 };
 
 let cfg = loadSavedConfig();
@@ -270,23 +271,33 @@ window.resetDccConfig = function() {
   recalcAllDCC();
 };
 
-let istTickFmt, istDateFmt, istCrosshairFmt, istFullFmt, fmtTokyo, fmtLondon, fmtNY, fmtSydney;
+function formatIst(epochSec, type) {
+  const d = new Date((epochSec + 19800) * 1000);
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const mon = months[d.getUTCMonth()];
+  const h = String(d.getUTCHours()).padStart(2, '0');
+  const m = String(d.getUTCMinutes()).padStart(2, '0');
+  
+  if (type === 'crosshair') return `${day} ${mon}, ${h}:${m} IST`;
+  if (type === 'date') return `${day} ${mon}`;
+  if (type === 'full') {
+    const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    const wd = days[d.getUTCDay()];
+    return `${wd}, ${day} ${mon} ${d.getUTCFullYear()} ${h}:${m}`;
+  }
+  return `${h}:${m}`;
+}
+
+let fmtTokyo, fmtLondon, fmtNY, fmtSydney;
 try {
-  istTickFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
-  istDateFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
-  istCrosshairFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-  istFullFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   fmtTokyo  = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hour12: false });
   fmtLondon = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false });
   fmtNY     = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
   fmtSydney = new Intl.DateTimeFormat('en-GB', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hour12: false });
 } catch (e) {
-  console.warn("Intl timezone error, falling back to local device time:", e);
-  istTickFmt = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-  istDateFmt = new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short' });
-  istCrosshairFmt = new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-  istFullFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-  fmtTokyo = fmtLondon = fmtNY = fmtSydney = istTickFmt;
+  const fallback = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+  fmtTokyo = fmtLondon = fmtNY = fmtSydney = fallback;
 }
 
 const chartEl = document.getElementById('chart');
@@ -298,14 +309,14 @@ const chart = LightweightCharts.createChart(chartEl, {
   grid: { vertLines: { color: '#1A1E26' }, horzLines: { color: '#1A1E26' } },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { color: '#8C7F6A', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#3A3F4B' },
-    horzLine: { color: '#8C7F6A', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#3A3F4B' },
+    vertLine: { color: '#8C7F6A', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#E0D2B8' },
+    horzLine: { color: '#8C7F6A', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#E0D2B8' },
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
   rightPriceScale: { borderColor: '#2A2E39', scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: {
-    timeFormatter: (epochSec) => istCrosshairFmt.format(new Date(epochSec * 1000)) + ' IST',
+    timeFormatter: (epochSec) => formatIst(epochSec, 'crosshair'),
   },
   timeScale: {
     borderColor: '#2A2E39',
@@ -313,9 +324,8 @@ const chart = LightweightCharts.createChart(chartEl, {
     secondsVisible: false,
     rightOffset: 24,
     tickMarkFormatter: (epochSec, tickMarkType) => {
-      const d = new Date(epochSec * 1000);
-      if (tickMarkType <= 2) return istDateFmt.format(d);
-      return istTickFmt.format(d);
+      if (tickMarkType <= 2) return formatIst(epochSec, 'date');
+      return formatIst(epochSec, 'time');
     }
   },
 });
@@ -335,11 +345,7 @@ const maSeriesList = [
 
 const vwapSeriesMap = {};
 function getVwapSeries(kind, color) {
-  const styleEnum = cfg.vwStyle === 'Solid'
-    ? LightweightCharts.LineStyle.Solid
-    : cfg.vwStyle === 'Dashed'
-      ? LightweightCharts.LineStyle.Dashed
-      : LightweightCharts.LineStyle.Dotted;
+  const styleEnum = cfg.vwStyle === 'Solid' ? 0 : cfg.vwStyle === 'Dashed' ? 2 : 1;
 
   if (!vwapSeriesMap[kind]) {
     vwapSeriesMap[kind] = chart.addSeries(LightweightCharts.LineSeries, {
@@ -387,9 +393,7 @@ function getMinutesInZone(fmt, epochSec) {
       const h = parseInt(parts.find(p => p.type === 'hour').value, 10) % 24;
       const m = parseInt(parts.find(p => p.type === 'minute').value, 10);
       v = h * 60 + m;
-    } catch(e) {
-      v = 0;
-    }
+    } catch(e) { v = 0; }
     if (cache.size > 30000) cache.clear();
     cache.set(epochSec, v);
   }
@@ -637,10 +641,14 @@ function recalcAllDCC() {
   const maVals = [null, null, null, null];
   maConfigs.forEach((mc, idx) => {
     const pts = buildMtfMaSeries(mc);
+    
+    // Convert text style setting to Lightweight Charts Enum
+    const lineStyleEnum = mc.sty === 'Solid' ? 0 : mc.sty === 'Dashed' ? 2 : 1;
+
     maSeriesList[idx].applyOptions({
       color: mc.col,
       lineWidth: mc.wid,
-      lineStyle: (pineTfSec[mc.tf] || 0) > tfSeconds ? 2 : 0
+      lineStyle: lineStyleEnum
     });
     maSeriesList[idx].setData(pts);
     if (pts.length) maVals[idx] = pts[pts.length - 1].value;
@@ -916,7 +924,7 @@ function renderOverlayFrame() {
     }
 
     const lastBarX = ts.timeToCoordinate(candles[candles.length - 1].time);
-    const anchorX = lastBarX != null ? Math.min(lastBarX + 4, paneW - 28) : (paneW - 28);
+    const anchorX = lastBarX != null ? Math.min(lastBarX + 24, paneW - 28) : (paneW - 28);
 
     const sortedVw = [...activeVwapEndpoints]
       .map(v => ({ ...v, y: candleSeries.priceToCoordinate(v.price) }))
@@ -926,13 +934,26 @@ function renderOverlayFrame() {
     ctx.font = '700 8.5px sans-serif';
     ctx.textAlign = 'left';
     let prevY = -999, slotX = 0, prevW = 0;
-    const stepX = cfg.lblNameStyle === 'Full' ? 62 : 24;
+    
+    // Draw VWAP Labels + Pointer Lines
     for (const v of sortedVw) {
-      if (Math.abs(v.y - prevY) < 11) slotX += prevW + 3; else slotX = 0;
+      if (Math.abs(v.y - prevY) < 11) slotX += prevW + 8; else slotX = 0;
       prevY = v.y;
       const boxW = Math.ceil(ctx.measureText(v.label).width) + 5;
       prevW = boxW;
       const lx = Math.min(anchorX + slotX, paneW - boxW - 2);
+
+      if (lx > anchorX) {
+        ctx.save();
+        ctx.strokeStyle = v.col;
+        ctx.setLineDash([1, 2]);
+        ctx.beginPath();
+        ctx.moveTo(anchorX, v.y);
+        ctx.lineTo(lx, v.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.fillStyle = 'rgba(18,20,23,0.88)';
       ctx.fillRect(lx - 2, v.y - 6, boxW, 11);
       ctx.fillStyle = v.col;
@@ -945,6 +966,7 @@ function renderOverlayFrame() {
       .filter(k => k.y != null && k.y >= 6 && k.y <= paneH - 6)
       .sort((a, b) => a.y - b.y);
 
+    // Draw Key Level Labels + Pointer Lines
     for (const k of sortedKl) {
       const sx = ts.timeToCoordinate(k.startT) ?? 0;
       const ex = lastBarX != null ? lastBarX : paneW;
@@ -958,11 +980,25 @@ function renderOverlayFrame() {
       ctx.stroke();
       ctx.restore();
 
-      if (Math.abs(k.y - prevKlY) < 12) klSlotX += klPrevW + 4; else klSlotX = 0;
+      if (Math.abs(k.y - prevKlY) < 12) klSlotX += klPrevW + 8; else klSlotX = 0;
       prevKlY = k.y;
       const kw = Math.ceil(ctx.measureText(k.name).width) + 6;
       klPrevW = kw;
-      const lx = Math.min(anchorX + 28 + klSlotX, paneW - kw - 2);
+      
+      const klAnchorX = anchorX + 28;
+      const lx = Math.min(klAnchorX + klSlotX, paneW - kw - 2);
+
+      if (lx > klAnchorX) {
+        ctx.save();
+        ctx.strokeStyle = k.col;
+        ctx.setLineDash([1, 2]);
+        ctx.beginPath();
+        ctx.moveTo(klAnchorX, k.y);
+        ctx.lineTo(lx, k.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.fillStyle = 'rgba(18,20,23,0.9)';
       ctx.fillRect(lx - 2, k.y - 6, kw, 11);
       ctx.fillStyle = k.col;
@@ -1028,11 +1064,20 @@ function buildSettingsUI() {
           </select>
         </div>
       </div>
-      <div class="row"><span>HTF Mode / Color / Width</span>
+      <div class="row"><span>HTF Mode</span>
         <div class="controls">
           <select onchange="updMa('${key}','dsp',this.value)">
             <option value="Actual HTF MA" ${m.dsp === 'Actual HTF MA' ? 'selected' : ''}>Actual HTF</option>
             <option value="Smoothed Approximation" ${m.dsp === 'Smoothed Approximation' ? 'selected' : ''}>Smoothed</option>
+          </select>
+        </div>
+      </div>
+      <div class="row"><span>Style / Color / Width</span>
+        <div class="controls">
+          <select onchange="updMa('${key}','sty',this.value)">
+            <option value="Solid" ${m.sty === 'Solid' ? 'selected' : ''}>Solid</option>
+            <option value="Dotted" ${m.sty === 'Dotted' ? 'selected' : ''}>Dotted</option>
+            <option value="Dashed" ${m.sty === 'Dashed' ? 'selected' : ''}>Dashed</option>
           </select>
           <input type="color" value="${m.col}" onchange="updMa('${key}','col',this.value)">
           <input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',parseInt(this.value)||1)">
@@ -1385,7 +1430,7 @@ function updateLegend(bar, showTime) {
   let timeStr = '';
   if (showTime) {
       try {
-          timeStr = `<span class="tm">${istFullFmt.format(new Date(b.time * 1000))} IST</span>`;
+          timeStr = `<span class="tm">${formatIst(b.time, 'full')}</span>`;
       } catch(e) {
           timeStr = '';
       }
@@ -1479,4 +1524,3 @@ new ResizeObserver(() => {
 </script>
 </body>
 </html>
-```
