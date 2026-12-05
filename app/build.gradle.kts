@@ -1,52 +1,55 @@
 plugins {
-id("com.android.application")
-id("org.jetbrains.kotlin.android")
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
 }
-​android {
-namespace = "com.oanda.litechart"
-compileSdk = 34
-​defaultConfig {
-applicationId = "com.oanda.litechart"
-minSdk = 26
-targetSdk = 34
-// Automatically increments the version code on every build using the Unix timestamp
-versionCode = (System.currentTimeMillis() / 1000).toInt()
-versionName = "1.0"
+
+android {
+    namespace = "com.oanda.litechart"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.oanda.litechart"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = (System.currentTimeMillis() / 1000).toInt()
+        versionName = "1.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("release")
+        }
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+    
+    kotlinOptions {
+        jvmTarget = "1.8"
+    }
 }
-​signingConfigs {
-create("release") {
-storeFile = file("debug.keystore")
-storePassword = "android"
-keyAlias = "androiddebugkey"
-keyPassword = "android"
-}
-}
-​buildTypes {
-debug {
-signingConfig = signingConfigs.getByName("release")
-}
-release {
-isMinifyEnabled = false
-proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-// Forces GitHub Actions to use the exact same signature every time
-signingConfig = signingConfigs.getByName("release")
-}
-}
-​compileOptions {
-sourceCompatibility = JavaVersion.VERSION_1_8
-targetCompatibility = JavaVersion.VERSION_1_8
-}
-​kotlinOptions {
-jvmTarget = "1.8"
-}
-}
-​dependencies {
-implementation("androidx.core:core-ktx:1.12.0")
-implementation("androidx.appcompat:appcompat:1.6.1")
-implementation("com.google.android.material:material:1.11.0")
-​// Coroutines & Lifecycle for the background loops
-implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-​// OkHttp for WebSockets and REST API
-implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.12.0")
+    implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation("com.google.android.material:material:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

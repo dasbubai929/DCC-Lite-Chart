@@ -28,8 +28,8 @@ class OandaClient {
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
-    // Short-lived cache so switching timeframes does not re-download H1 / D1 every time
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
+    private var cachedAccountId: String? = null
 
     fun isCryptoSymbol(instrument: String): Boolean {
         val up = instrument.uppercase()
@@ -106,7 +106,6 @@ class OandaClient {
         }
     }
 
-    // idx 0 = chart timeframe, 1 = H1, 2 = D1
     private fun loadSeries(
         idx: Int,
         crypto: Boolean,
@@ -180,9 +179,29 @@ class OandaClient {
         }
     }
 
+    private fun resolveAccountId(token: String, isLive: Boolean): String {
+        cachedAccountId?.let { return it }
+        val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+        val req = Request.Builder()
+            .url("https://$host/v3/accounts")
+            .header("Authorization", "Bearer $token")
+            .build()
+        restClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string() ?: throw Exception("Empty accounts response")
+            if (!resp.isSuccessful) throw Exception("Accounts HTTP " + resp.code + ":" + body)
+            val root = JSONObject(body)
+            val accounts = root.getJSONArray("accounts")
+            if (accounts.length() > 0) {
+                val id = accounts.getJSONObject(0).getString("id")
+                cachedAccountId = id
+                return id
+            }
+            throw Exception("No accounts found for this token")
+        }
+    }
+
     suspend fun streamPrices(
         token: String,
-        accountId: String,
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
@@ -191,7 +210,7 @@ class OandaClient {
         if (isCryptoSymbol(instrument)) {
             streamBinanceWs(toBinanceSymbol(instrument), onStatus, onTick)
         } else {
-            streamOandaHttp(token, accountId, isLive, instrument, onStatus, onTick)
+            streamOandaHttp(token, isLive, instrument, onStatus, onTick)
         }
     }
 
@@ -235,12 +254,18 @@ class OandaClient {
 
     private suspend fun streamOandaHttp(
         token: String,
-        accountId: String,
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
         onTick: (price: Double, epochSec: Long) -> Unit
     ) {
+        val accountId = try {
+            resolveAccountId(token, isLive)
+        } catch (e: Exception) {
+            onStatus(false)
+            return
+        }
+
         val host = if (isLive) "stream-fxtrade.oanda.com" else "stream-fxpractice.oanda.com"
         val url = "https://$host/v3/accounts/$accountId/pricing/stream?instruments=$instrument"
         val req = Request.Builder()

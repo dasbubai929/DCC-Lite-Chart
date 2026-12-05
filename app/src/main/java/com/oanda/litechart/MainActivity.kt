@@ -46,11 +46,14 @@ class MainActivity : AppCompatActivity() {
     private val markets = mutableListOf<Market>()
     private val timeframes = listOf("M1", "M5", "M15", "M30", "H1", "H4", "D")
 
-    // tick batching (keeps the WebView smooth)
+    // tick batching
     private var lastFlush = 0L
     private var tkHi = 0.0
     private var tkLo = 0.0
     private var tkHas = false
+
+    // HARDCODED DEFAULT TOKEN
+    private val defaultToken = "1514dc4e747c0eeaad7db3796370712e-daaf0f62d7e4583b4a5cab1e1acff1b1"
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
@@ -223,8 +226,7 @@ class MainActivity : AppCompatActivity() {
         box.setPadding(dp(20), dp(12), dp(20), dp(4))
 
         val info = TextView(this)
-        info.text = "OANDA: BASE_QUOTE, e.g. EUR_USD, XAU_USD, NAS100_USD, US30_USD, DE30_EUR, UK100_GBP, WTICO_USD\n" +
-            "Binance: coin + USDT, e.g. SOLUSDT, BNBUSDT, XRPUSDT"
+        info.text = "OANDA: BASE_QUOTE, e.g. EUR_USD, XAU_USD\nBinance: coin + USDT, e.g. SOLUSDT"
         info.textSize = 12f
 
         val symInput = EditText(this)
@@ -340,7 +342,6 @@ class MainActivity : AppCompatActivity() {
         tfSpinner.adapter = compactAdapter(ArrayList<String>(timeframes), true)
         tfSpinner.background = pill("#222730", 9, "#2D3340")
 
-        // restore last used market / timeframe
         val lastSym = prefs().getString("last_symbol", "") ?: ""
         val lastTf = prefs().getString("last_tf", "M5") ?: "M5"
         var symPos = 0
@@ -424,12 +425,6 @@ class MainActivity : AppCompatActivity() {
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-
-        val asked = prefs().getBoolean("api_asked", false)
-        if (!asked && (getToken().isBlank() || getAccountId().isBlank())) {
-            prefs().edit().putBoolean("api_asked", true).apply()
-            showApiDialog()
-        }
     }
 
     // ---------------- data feed ----------------
@@ -442,16 +437,11 @@ class MainActivity : AppCompatActivity() {
         val instrument = market.symbol
 
         val token = getToken()
-        val accountId = getAccountId()
-        val isCrypto = oanda.isCryptoSymbol(instrument)
-        if (!isCrypto && (token.isBlank() || accountId.isBlank())) {
-            js("window.endLoading();")
-            return
-        }
-
         val tf = tfSpinner.selectedItem.toString()
         val isLive = isLiveAccount()
-        val key = instrument + "|" + tf + "|" + isLive + "|" + token + "|" + accountId
+        val isCrypto = oanda.isCryptoSymbol(instrument)
+        
+        val key = "$instrument|$tf|$isLive|$token"
         if (!force && key == loadedKey) return
         loadedKey = key
 
@@ -474,11 +464,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        ensureStream(instrument, accountId, token, isLive)
+        ensureStream(instrument, token, isLive)
     }
 
-    private fun ensureStream(instrument: String, accountId: String, token: String, isLive: Boolean) {
-        val key = instrument + "|" + isLive + "|" + token + "|" + accountId
+    private fun ensureStream(instrument: String, token: String, isLive: Boolean) {
+        val key = "$instrument|$isLive|$token"
         val running = streamJob?.isActive == true
         if (running && key == streamKey) return
         streamKey = key
@@ -488,9 +478,10 @@ class MainActivity : AppCompatActivity() {
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
             while (isActive) {
+                // Pass an empty accountId to OandaClient since we bypass it
                 oanda.streamPrices(
                     token = token,
-                    accountId = accountId,
+                    accountId = "",
                     isLive = isLive,
                     instrument = instrument,
                     onStatus = { connected ->
@@ -543,27 +534,44 @@ class MainActivity : AppCompatActivity() {
         layout.setPadding(dp(20), dp(16), dp(20), dp(8))
 
         val tokenInput = EditText(this)
-        tokenInput.hint = "OANDA API Token (optional for Crypto)"
+        tokenInput.hint = "OANDA API Token (Optional)"
         tokenInput.setText(p.getString("token", ""))
-
-        val accountInput = EditText(this)
-        accountInput.hint = "OANDA Account ID"
-        accountInput.setText(p.getString("account_id", ""))
 
         val liveCheck = CheckBox(this)
         liveCheck.text = "Live Account (unchecked = Practice)"
         liveCheck.isChecked = p.getBoolean("is_live", false)
 
         layout.addView(tokenInput)
-        layout.addView(accountInput)
         layout.addView(liveCheck)
 
         AlertDialog.Builder(this)
             .setTitle("API Credentials")
+            .setMessage("Account ID is bypassed automatically.")
             .setView(layout)
             .setPositiveButton("Save & Connect") { _, _ ->
                 p.edit()
                     .putString("token", tokenInput.text.toString().trim())
+                    .putBoolean("is_live", liveCheck.isChecked)
+                    .apply()
+                reloadFeed(true)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun getToken(): String {
+        val saved = prefs().getString("token", "") ?: ""
+        return if (saved.isBlank()) defaultToken else saved
+    }
+
+    private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
+
+    override fun onDestroy() {
+        streamJob?.cancel()
+        dataJob?.cancel()
+        super.onDestroy()
+    }
+}text.toString().trim())
                     .putString("account_id", accountInput.text.toString().trim())
                     .putBoolean("is_live", liveCheck.isChecked)
                     .apply()
