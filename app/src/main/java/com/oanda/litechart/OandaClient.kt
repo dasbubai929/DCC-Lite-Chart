@@ -1,301 +1,309 @@
 package com.oanda.litechart
 
-import android.annotation.SuppressLint
-import android.widget.LinearLayout
-import android.app.AlertDialog
-import android.content.Context
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.os.Bundle
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.widget.*
-import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
-class MainActivity : AppCompatActivity() {
+class OandaClient {
+    private val restClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
 
-    private lateinit var webView: WebView
-    private lateinit var statusDot: View
-    private lateinit var symbolSpinner: Spinner
-    private lateinit var tfSpinner: Spinner
-    private lateinit var symbolAdapter: ArrayAdapter<String>
-    private val oanda = OandaClient()
-    private var streamJob: Job? = null
-    private var lastSelectedPos = 0
+    private val streamClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
 
-    private val instruments = mutableListOf(
-        "XAU_USD", "XAG_USD",
-        "EUR_USD", "GBP_USD", "USD_JPY", "AUD_USD", "USD_CAD", "GBP_JPY",
-        "NAS100_USD", "US30_USD", "SPX500_USD",
-        "BTC_USD", "ETH_USD",
-        "+ Custom..."
-    )
-    private val timeframes = listOf("M1", "M5", "M15", "M30", "H1", "H4", "D")
+    private val cache = HashMap<String, Pair<Long, JSONArray>>()
+    private var cachedAccountId: String? = null
+    private var cachedAccountKey: String = ""
 
-    private fun dp(v: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
-    ).toInt()
+    fun isCryptoSymbol(instrument: String): Boolean {
+        val up = instrument.uppercase()
+        return up == "BTC_USD" || up == "ETH_USD" || up.endsWith("USDT") || up.endsWith("USDC")
+    }
 
-    private fun compactAdapter(items: List<String>): ArrayAdapter<String> {
-        return object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = super.getView(position, convertView, parent) as TextView
-                tv.setTextColor(Color.parseColor("#F3F4F7"))
-                tv.textSize = 12f
-                tv.setPadding(dp(4), dp(4), dp(4), dp(4))
-                tv.maxLines = 1
-                return tv
+    private fun toBinanceSymbol(instrument: String): String {
+        val up = instrument.uppercase()
+        if (up == "BTC_USD") return "BTCUSDT"
+        if (up == "ETH_USD") return "ETHUSDT"
+        return up.replace("_", "")
+    }
+
+    private fun toBinanceInterval(granularity: String): String {
+        if (granularity == "M1") return "1m"
+        if (granularity == "M5") return "5m"
+        if (granularity == "M15") return "15m"
+        if (granularity == "M30") return "30m"
+        if (granularity == "H1") return "1h"
+        if (granularity == "H4") return "4h"
+        if (granularity == "D") return "1d"
+        return "5m"
+    }
+
+    private fun fetchBinanceArray(symbol: String, interval: String, limit: Int): JSONArray {
+        val url = "https://api.binance.com/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
+        val req = Request.Builder().url(url).build()
+        restClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string() ?: throw Exception("Empty Binance response")
+            if (!resp.isSuccessful) throw Exception("Binance HTTP " + resp.code + ":" + body)
+            val raw = JSONArray(body)
+            val out = JSONArray()
+            for (i in 0 until raw.length()) {
+                val k = raw.getJSONArray(i)
+                val item = JSONObject()
+                item.put("time", k.getLong(0) / 1000L)
+                item.put("open", k.getString(1).toDouble())
+                item.put("high", k.getString(2).toDouble())
+                item.put("low", k.getString(3).toDouble())
+                item.put("close", k.getString(4).toDouble())
+                item.put("volume", k.getString(5).toDouble())
+                out.put(item)
             }
-            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = super.getDropDownView(position, convertView, parent) as TextView
-                tv.setTextColor(Color.parseColor("#F3F4F6"))
-                tv.setBackgroundColor(Color.parseColor("#1E222B"))
-                tv.textSize = 13f
-                tv.setPadding(dp(14), dp(10), dp(14), dp(10))
-                return tv
-            }
+            return out
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#121417"))
-            fitsSystemWindows = true
-        }
-
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            setBackgroundColor(Color.parseColor("#181B20"))
-        }
-
-        statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { rightMargin = dp(6) }
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#A35C62"))
+    private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int): JSONArray {
+        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M"
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .build()
+        restClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string() ?: throw Exception("Empty OANDA response")
+            if (!resp.isSuccessful) throw Exception("OANDA HTTP " + resp.code + ":" + body)
+            val root = JSONObject(body)
+            val candles = root.getJSONArray("candles")
+            val out = JSONArray()
+            for (i in 0 until candles.length()) {
+                val c = candles.getJSONObject(i)
+                val mid = c.getJSONObject("mid")
+                val epochSec = Instant.parse(c.getString("time")).epochSecond
+                val item = JSONObject()
+                item.put("time", epochSec)
+                item.put("open", mid.getString("o").toDouble())
+                item.put("high", mid.getString("h").toDouble())
+                item.put("low", mid.getString("l").toDouble())
+                item.put("close", mid.getString("c").toDouble())
+                item.put("volume", c.optLong("volume", 1L))
+                out.put(item)
             }
+            return out
+        }
+    }
+
+    private fun loadSeries(
+        idx: Int,
+        crypto: Boolean,
+        token: String,
+        host: String,
+        instrument: String,
+        granularity: String
+    ): JSONArray {
+        val gran = if (idx == 0) granularity else if (idx == 1) "H1" else "D"
+        val count = if (idx == 0) 1000 else if (idx == 1) 300 else 10
+        val ttl = if (idx == 0) 20000L else if (idx == 1) 120000L else 300000L
+        val prefix = if (crypto) "B:" else "O:" + host + ":"
+        val key = prefix + instrument + ":" + gran + ":" + count
+        val now = System.currentTimeMillis()
+
+        synchronized(cache) {
+            val hit = cache[key]
+            if (hit != null && now - hit.first < ttl) return hit.second
         }
 
-        symbolAdapter = compactAdapter(instruments)
-        symbolSpinner = Spinner(this).apply {
-            adapter = symbolAdapter
+        val fresh: JSONArray
+        if (crypto) {
+            fresh = fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
+        } else {
+            fresh = fetchOandaArray(token, host, instrument, gran, count)
         }
 
-        tfSpinner = Spinner(this).apply {
-            adapter = compactAdapter(timeframes)
-            setSelection(1)
+        synchronized(cache) {
+            if (cache.size > 40) cache.clear()
+            cache[key] = Pair(now, fresh)
         }
+        return fresh
+    }
 
-        val dccBtn = Button(this).apply {
-            text = "DCC"
-            textSize = 11f
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            setTextColor(Color.parseColor("#2F3D46"))
-            setBackgroundColor(Color.parseColor("#E0D2B8"))
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            setOnClickListener {
-                webView.evaluateJavascript("window.toggleSettingsPanel();", null)
-            }
-        }
-
-        val apiBtn = Button(this).apply {
-            text = "API"
-            textSize = 11f
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#2A2E39"))
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            layoutParams = LinearLayout.LayoutParams(€LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(6) }
-            setOnClickListener { showApiDialog() }
-        }
-
-        topBar.addView(statusDot)
-        topBar.addView(symbolSpinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
-        topBar.addView(tfSpinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.85f))
-        topBar.addView(dccBtn)
-        topBar.addView(apiBtn)
-
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#121417"))
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = true
-            webChromeClient = WebChromeClient()
-        }
-
-        root.addView(topBar)
-        root.addView(webView, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        setContentView(root)
-
-        webView.loadUrl("file:///android_asset/chart.html")
-
-        symbolSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                val chosen = instruments[pos]
-                if (chosen.startsWith("+ Custom")) {
-                    showCustomSymbolDialog()
-                } else {
-                    lastSelectedPos = pos
-                    reloadFeed()
+    suspend fun fetchBundle(
+        token: String,
+        isLive: Boolean,
+        instrument: String,
+        granularity: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val crypto = isCryptoSymbol(instrument)
+            val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+            val results = arrayOfNulls<JSONArray>(3)
+            val errors = arrayOfNulls<Exception>(3)
+            val workers = ArrayList<Thread>()
+            for (idx in 0..2) {
+                val worker = Thread {
+                    try {
+                        results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity)
+                    } catch (e: Exception) {
+                        errors[idx] = e
+                    }
                 }
+                workers.add(worker)
+                worker.start()
             }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-
-        tfSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) reloadFeed()
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-
-        if (getToken().isBlank() || getAccountId().isBlank()) {
-            showApiDialog()
+            for (worker in workers) {
+                worker.join()
+            }
+            for (err in errors) {
+                if (err != null) throw err
+            }
+            val payload = JSONObject()
+            payload.put("main", results[0])
+            payload.put("h1", results[1])
+            payload.put("d1", results[2])
+            Result.success(payload.toString())
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
-    private fun showCustomSymbolDialog() {
-        val input = EditText(this).apply {
-            hint = "OANDA or Crypto (e.g. NZD_USD, SOLUSDT)"
+    private fun resolveAccountId(token: String, isLive: Boolean): String {
+        val acctKey = token + "|" + isLive
+        val known = cachedAccountId
+        if (known != null && cachedAccountKey == acctKey) return known
+        val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+        val req = Request.Builder()
+            .url("https://$host/v3/accounts")
+            .header("Authorization", "Bearer $token")
+            .build()
+        restClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string() ?: throw Exception("Empty accounts response")
+            if (!resp.isSuccessful) throw Exception("Accounts HTTP " + resp.code + ":" + body)
+            val root = JSONObject(body)
+            val accounts = root.getJSONArray("accounts")
+            if (accounts.length() > 0) {
+                val id = accounts.getJSONObject(0).getString("id")
+                cachedAccountId = id
+                cachedAccountKey = acctKey
+                return id
+            }
+            throw Exception("No accounts found for this token")
         }
-        AlertDialog.Builder(this)
-            .setTitle("Add Market")
-            .setView(input)
-            .setPositiveButton("Load") { _, _ ->
-                val sym = input.text.toString().trim().uppercase()
-                if (sym.isNotBlank()) {
-                    val insertIdx = instruments.size - 1
-                    instruments.add(insertIdx, sym)
-                    symbolAdapter.notifyDataSetChanged()
-                    symbolSpinner.setSelection(insertIdx)
-                } else {
-                    symbolSpinner.setSelection(lastSelectedPos)
+    }
+
+    suspend fun streamPrices(
+        token: String,
+        isLive: Boolean,
+        instrument: String,
+        onStatus: (Boolean) -> Unit,
+        onTick: (price: Double, epochSec: Long) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        if (isCryptoSymbol(instrument)) {
+            streamBinanceWs(toBinanceSymbol(instrument), onStatus, onTick)
+        } else {
+            streamOandaHttp(token, isLive, instrument, onStatus, onTick)
+        }
+    }
+
+    private suspend fun streamBinanceWs(
+        symbol: String,
+        onStatus: (Boolean) -> Unit,
+        onTick: (price: Double, epochSec: Long) -> Unit
+    ) {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val lower = symbol.lowercase()
+            val req = Request.Builder()
+                .url("wss://stream.binance.com:9443/ws/$lower@aggTrade")
+                .build()
+            val ws = streamClient.newWebSocket(req, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    onStatus(true)
                 }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    try {
+                        val json = JSONObject(text)
+                        val price = json.getString("p").toDouble()
+                        val epochSec = json.getLong("T") / 1000L
+                        onTick(price, epochSec)
+                    } catch (e: Exception) {}
+                }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    onStatus(false)
+                    if (cont.isActive) cont.resume(Unit)
+                }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    onStatus(false)
+                    if (cont.isActive) cont.resume(Unit)
+                }
+            })
+            cont.invokeOnCancellation {
+                ws.cancel()
+                onStatus(false)
             }
-            .setNegativeButton("Cancel") { _, _ ->
-                symbolSpinner.setSelection(lastSelectedPos)
-            }
-            .show()
+        }
     }
 
-    private fun reloadFeed() {
-        val instrument = symbolSpinner.selectedItem.toString()
-        if (instrument.startsWith("+ Custom")) return
+    private suspend fun streamOandaHttp(
+        token: String,
+        isLive: Boolean,
+        instrument: String,
+        onStatus: (Boolean) -> Unit,
+        onTick: (price: Double, epochSec: Long) -> Unit
+    ) {
+        val accountId = try {
+            resolveAccountId(token, isLive)
+        } catch (e: Exception) {
+            onStatus(false)
+            return
+        }
 
-        val token = getToken()
-        val accountId = getAccountId()
-        if (!oanda.isCryptoSymbol(instrument) && (token.isBlank() || accountId.isBlank())) return
-
-        val tf = tfSpinner.selectedItem.toString()
-        val isLive = isLiveAccount()
-        val sourceTag = if (oanda.isCryptoSymbol(instrument)) "INANCE" else "OANDA"
-
-        streamJob?.cancel()
-        streamJob = lifecycleScope.launch {
-            delay(250)
-            val res = oanda.fetchBundle(token, isLive, instrument, tf)
-            res.onSuccess { json ->
-                webView.evaluateJavascript("window.loadDccBundle($json, '$instrument', '$tf', '$sourceTag');", null)
-            }.onFailure { err ->
-                Toast.makeText(this@MainActivity, "Feed Error: ${err.message}", Toast.LENGTH_LONG).show()
-            }
-
-            while (isActive) {
-                oanda.streamPrices(
-                    token = token,
-                    accountId = accountId,
-                    isLive = isLive,
-                    instrument = instrument,
-                    onStatus = { connected ->
-                        runOnUiThread {
-                            (statusDot.background as GradientDrawable).setColor(
-                                Color.parseColor(if (connected) "#4F7965" else "#A35C62")
-                            )
-                        }
-                    },
-                    onTick = { price, epochSec ->
-                        runOnUiThread {
-                            webView.evaluateJavascript("window.onLiveTick($price, $epochSec);", null)
+        val host = if (isLive) "stream-fxtrade.oanda.com" else "stream-fxpractice.oanda.com"
+        val url = "https://$host/v3/accounts/$accountId/pricing/stream?instruments=$instrument"
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .build()
+        try {
+            streamClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    onStatus(false)
+                    return
+                }
+                onStatus(true)
+                val source = resp.body?.source() ?: return
+                while (currentCoroutineContext().isActive && !source.exhausted()) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isBlank()) continue
+                    val json = JSONObject(line)
+                    if (json.optString("type") == "PRICE") {
+                        val bids = json.getJSONArray("bids")
+                        val asks = json.getJSONArray("asks")
+                        if (bids.length() > 0 && asks.length() > 0) {
+                            val bid = bids.getJSONObject(0).getString("price").toDouble()
+                            val ask = asks.getJSONObject(0).getString("price").toDouble()
+                            val mid = (bid + ask) / 2.0
+                            val epochSec = Instant.parse(json.getString("time")).epochSecond
+                            onTick(mid, epochSec)
                         }
                     }
-                )
-                delay(3000)
+                }
             }
+        } catch (e: Exception) {
+        } finally {
+            onStatus(false)
         }
-    }
-
-    private fun showApiDialog() {
-        val prefs = getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(8))
-        }
-        val tokenInput = EditText(this).apply {
-            hint = "OANDA API Token (optional for Crypto)"
-            setText(prefs.getString("token", ""))
-        }
-        val accountInput = EditText(this).apply {
-            hint = "OANDA Account ID"
-            setText(prefs.getString("account_id", ""))
-        }
-        val liveCheck = CheckBox(this).apply {
-            text = "Live Account (unchecked = Practice)"
-            isChecked = prefs.getBooleam("is_live", false)
-        }
-        layout.addView(tokenInput)
-        layout.addView(accountInput)
-        layout.addView(liveCheck)
-
-        AlertDialog.Builder(this)
-            .setTitle("API Credentials")
-            .setView(layout)
-            .setPositiveButton("Save & Connect") { _, _ ->
-                prefs.edit()
-                    .putString("token", tokenInput.text.toString().trim())
-                    .putString("account_id", accountInput.text.toString().trim())
-                    .putBoolean("is_live", liveCheck.isChecked)
-                    .apply()
-                reloadFeed()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun getToken(): String =
-        getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE).getString("token", "") ?: ""
-
-    private fun getAccountId(): String =
-        getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE).getString("account_id", "") ?: ""
-
-    private fun isLiveAccount(): Boolean =
-        getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE).getBoolean("is_live", false)
-
-    override fun onDestroy() {
-        streamJob?.cancel()
-        super.onDestroy()
     }
 }
