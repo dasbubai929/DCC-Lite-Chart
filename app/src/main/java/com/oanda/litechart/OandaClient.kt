@@ -1,6 +1,7 @@
 package com.oanda.litechart
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -203,7 +204,7 @@ class OandaClient {
                 }
                 onStatus(true)
                 val source = resp.body?.source() ?: return
-                while (isActive && !source.exhausted()) {
+                while (currentCoroutineContext().isActive && !source.exhausted()) {
                     val line = source.readUtf8Line() ?: break
                     if (line.isBlank()) continue
                     val json = JSONObject(line)

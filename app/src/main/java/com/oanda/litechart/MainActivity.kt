@@ -1,7 +1,6 @@
 package com.oanda.litechart
 
 import android.annotation.SuppressLint
-import android.widget.LinearLayout
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
@@ -126,7 +125,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#2A2E39"))
             setPadding(dp(10), dp(5), dp(10), dp(5))
-            layoutParams = LinearLayout.LayoutParams(€LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { leftMargin = dp(6) }
@@ -169,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         tfSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) reloadFeed()
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { reloadFeed() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
@@ -212,7 +211,7 @@ class MainActivity : AppCompatActivity() {
 
         val tf = tfSpinner.selectedItem.toString()
         val isLive = isLiveAccount()
-        val sourceTag = if (oanda.isCryptoSymbol(instrument)) "INANCE" else "OANDA"
+        val sourceTag = if (oanda.isCryptoSymbol(instrument)) "BINANCE" else "OANDA"
 
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
@@ -264,7 +263,7 @@ class MainActivity : AppCompatActivity() {
         }
         val liveCheck = CheckBox(this).apply {
             text = "Live Account (unchecked = Practice)"
-            isChecked = prefs.getBooleam("is_live", false)
+            isChecked = prefs.getBoolean("is_live", false)
         }
         layout.addView(tokenInput)
         layout.addView(accountInput)
