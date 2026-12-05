@@ -882,9 +882,13 @@ function renderOverlayFrame() {
   const dpr = window.devicePixelRatio || 1;
   const w = chartEl.clientWidth;
   const h = chartEl.clientHeight;
-  if (overlay.width !== w * dpr || overlay.height !== h * dpr) {
-    overlay.width = w * dpr;
-    overlay.height = h * dpr;
+  // whole-pixel canvas size: a fractional size is truncated by the browser, which made this check
+  // fail every frame and wipe the canvas (labels vanished unless the chart was moving)
+  const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
+  if (overlay.width !== pxW || overlay.height !== pxH) {
+    overlay.width = pxW;
+    overlay.height = pxH;
+    lastSig = '';
   }
 
   {
