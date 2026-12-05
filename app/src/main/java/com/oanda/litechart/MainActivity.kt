@@ -1,6 +1,7 @@
 package com.oanda.litechart
 
-import android.annotation.SetJavaScriptEnabled
+import android.annotation.SuppressLint
+import android.widget.LinearLayout
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
@@ -111,7 +112,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#E0D2B8"))
             setPadding(dp(10), dp(5), dp(10), dp(5))
             setOnClickListener {
-                webView.evaluateJavaScript("window.toggleSettingsPanel();", null)
+                webView.evaluateJavascript("window.toggleSettingsPanel();", null)
             }
         }
 
@@ -125,7 +126,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#2A2E39"))
             setPadding(dp(10), dp(5), dp(10), dp(5))
-            layoutParams <€LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(€LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { leftMargin = dp(6) }
@@ -218,7 +219,7 @@ class MainActivity : AppCompatActivity() {
             delay(250)
             val res = oanda.fetchBundle(token, isLive, instrument, tf)
             res.onSuccess { json ->
-                webView.evaluateJavaScript("window.loadDccBundle($json, '$instrument', '$tf', '$sourceTag');", null)
+                webView.evaluateJavascript("window.loadDccBundle($json, '$instrument', '$tf', '$sourceTag');", null)
             }.onFailure { err ->
                 Toast.makeText(this@MainActivity, "Feed Error: ${err.message}", Toast.LENGTH_LONG).show()
             }
@@ -238,7 +239,7 @@ class MainActivity : AppCompatActivity() {
                     },
                     onTick = { price, epochSec ->
                         runOnUiThread {
-                            webView.evaluateJavaScript("window.onLiveTick($price, $epochSec);", null)
+                            webView.evaluateJavascript("window.onLiveTick($price, $epochSec);", null)
                         }
                     }
                 )
