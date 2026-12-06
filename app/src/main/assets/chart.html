@@ -789,124 +789,137 @@ function renderOverlayFrame() {
   const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
   if (overlay.width !== pxW || overlay.height !== pxH) { overlay.width = pxW; overlay.height = pxH; lastSig = ''; }
 
-  {
-    const lr = chart.timeScale().getVisibleLogicalRange();
-    const ref = candles.length ? candles[candles.length - 1].close : 0;
-    const sig = [w, h, dpr, feedReady, chart.priceScale('right').width(), lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref ? candleSeries.priceToCoordinate(ref) : '', dataVer, Math.floor(Date.now() / 1000)].join('|');
-    if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
-    lastSig = sig;
-  }
+  try {
+      const lr = chart.timeScale().getVisibleLogicalRange();
+      const ref = candles.length ? candles[candles.length - 1].close : 0;
+      const priceAxisW = chart.priceScale('right').width() || 54;
+      const sig = [w, h, dpr, feedReady, priceAxisW, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref ? candleSeries.priceToCoordinate(ref) : '', dataVer, Math.floor(Date.now() / 1000)].join('|');
+      if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
+      lastSig = sig;
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
 
-  if (candles.length && feedReady) {
-    const ts = chart.timeScale(), priceAxisW = chart.priceScale('right').width() || 54, timeAxisH = ts.height() || 24;
-    const paneW = Math.max(0, w - priceAxisW), paneH = Math.max(0, h - timeAxisH);
+      if (candles.length && feedReady) {
+        const ts = chart.timeScale(), timeAxisH = ts.height() || 24;
+        const paneW = Math.max(0, w - priceAxisW), paneH = Math.max(0, h - timeAxisH);
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, paneW, paneH);
-    ctx.clip();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, paneW, paneH); // clip drawing to main chart area
+        ctx.clip();
 
-    const alphaHex = Math.round(((100 - cfg.rangeTransparency) / 100) * 255).toString(16).padStart(2, '0');
-    ctx.font = '600 9px sans-serif'; ctx.textAlign = 'center';
-    
-    for (const b of sessionBoxes) {
-      const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
-      const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
-      if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
-      const left = Math.min(x1, x2), width = Math.max(Math.abs(x2 - x1), 2), top = Math.min(y1, y2), height = Math.max(Math.abs(y2 - y1), 2);
-      
-      ctx.fillStyle = b.col + alphaHex;
-      ctx.fillRect(left, top, width, height);
-      if (cfg.showRangeOutline) {
-          ctx.strokeStyle = b.col + Math.round(((100 - cfg.outlineTransp) / 100) * 255).toString(16).padStart(2, '0');
-          ctx.lineWidth = 1; ctx.strokeRect(left, top, width, height);
-      }
-      if (cfg.showRangeLabel && top > 12) { ctx.fillStyle = b.col; ctx.fillText(b.name, left + width / 2, top - 3); }
-    }
+        const alphaHex = Math.round(((100 - (cfg.rangeTransparency || 95)) / 100) * 255).toString(16).padStart(2, '0');
+        ctx.font = '600 9px sans-serif'; ctx.textAlign = 'center';
+        
+        for (const b of sessionBoxes) {
+          const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
+          const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
+          if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
+          const left = Math.min(x1, x2), width = Math.max(Math.abs(x2 - x1), 2), top = Math.min(y1, y2), height = Math.max(Math.abs(y2 - y1), 2);
+          
+          ctx.fillStyle = (b.col || '#ffffff') + alphaHex;
+          ctx.fillRect(left, top, width, height);
+          if (cfg.showRangeOutline) {
+              ctx.strokeStyle = (b.col || '#ffffff') + Math.round(((100 - (cfg.outlineTransp || 75)) / 100) * 255).toString(16).padStart(2, '0');
+              ctx.lineWidth = 1; ctx.strokeRect(left, top, width, height);
+          }
+          if (cfg.showRangeLabel && top > 12) { ctx.fillStyle = b.col; ctx.fillText(b.name, left + width / 2, top - 3); }
+        }
 
-    const nLast = candles.length - 1;
-    const lastBarTime = candles[nLast].time;
-    const rawX = ts.logicalToCoordinate(nLast);
+        const nLast = candles.length - 1;
+        const lastBarTime = candles[nLast].time;
+        let rawX = ts.timeToCoordinate(lastBarTime);
+        if (rawX == null) rawX = paneW; // Safe fallback
 
-    const tick = Math.pow(10, -priceDec);
-    const atr = atr14Val > 0 ? atr14Val : tick * 10;
-    const lblSize = cfg.lblSizeTxt === 'Small' ? '8.5px' : '7.5px';
-    ctx.font = `700 ${lblSize} sans-serif`; ctx.textAlign = 'left';
+        const xl1 = nLast > 0 ? ts.timeToCoordinate(candles[nLast - 1].time) : rawX - 7;
+        const barPx = (xl1 != null && rawX - xl1 > 0.5) ? (rawX - xl1) : 7;
 
-    // Key Levels lines
-    for (const k of keyLevels) {
-      const y = candleSeries.priceToCoordinate(k.price);
-      if (y == null || y < 6 || y > paneH - 6) continue;
-      const sx = ts.timeToCoordinate(k.startT) ?? 0;
-      const ex = rawX != null ? rawX : paneW;
-      ctx.save(); ctx.strokeStyle = k.col; ctx.lineWidth = k.wid;
-      ctx.setLineDash(k.sty === 'Solid' ? [] : k.sty === 'Dashed' ? [4, 4] : [2, 3]);
-      ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(ex, y); ctx.stroke(); ctx.restore();
-    }
+        const tick = Math.pow(10, -priceDec);
+        const atr = atr14Val > 0 ? atr14Val : tick * 10;
+        const lblSize = cfg.lblSizeTxt === 'Small' ? '8.5px' : '7.5px';
+        ctx.font = `700 ${lblSize} sans-serif`; ctx.textAlign = 'left';
 
-    const groups = [];
-    for (const v of activeVwapEndpoints) {
-      let g = null;
-      for (const q of groups) { if (Math.abs(q.price - v.price) <= tick) { g = q; break; } }
-      if (g) g.text += '+' + v.label; else groups.push({ text: v.label, price: v.price, col: v.col });
-    }
-    groups.sort((a, b) => a.price - b.price);
+        // Key Levels lines
+        for (const k of keyLevels) {
+          const y = candleSeries.priceToCoordinate(k.price);
+          if (y == null || y < 6 || y > paneH - 6) continue;
+          const sx = ts.timeToCoordinate(k.startT) ?? 0;
+          ctx.save(); ctx.strokeStyle = k.col; ctx.lineWidth = k.wid;
+          ctx.setLineDash(k.sty === 'Solid' ? [] : k.sty === 'Dashed' ? [4, 4] : [2, 3]);
+          ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(rawX, y); ctx.stroke(); ctx.restore();
+        }
 
-    const items = [];
-    let prevP = null, run = 0;
-    const tolVw = Math.max(atr * cfg.avLblTolAtr, tick);
-    for (const g of groups) {
-      const w = Math.ceil(ctx.measureText(g.text).width) + 5;
-      if (prevP !== null && Math.abs(g.price - prevP) <= tolVw) run++; else run = 0;
-      const logicalIdx = nLast + cfg.avLabelOffset + (run * cfg.avLblGap);
-      const x = ts.logicalToCoordinate(logicalIdx);
-      prevP = g.price;
-      items.push({ text: g.text, y: candleSeries.priceToCoordinate(g.price), x: x, w, col: g.col, bg: cfg.lblBgOn ? 0.88 : 0 });
-    }
+        const groups = [];
+        for (const v of activeVwapEndpoints) {
+          let g = null;
+          for (const q of groups) { if (Math.abs(q.price - v.price) <= tick) { g = q; break; } }
+          if (g) g.text += '+' + v.label; else groups.push({ text: v.label, price: v.price, col: v.col });
+        }
+        groups.sort((a, b) => a.price - b.price);
 
-    const kls = [...keyLevels].sort((a, b) => a.price - b.price);
-    const tolKl = Math.max(atr * cfg.labTolATR, tick);
-    prevP = null; run = 0;
-    for (const k of kls) {
-      const w = Math.ceil(ctx.measureText(k.name).width) + 6;
-      if (prevP !== null && Math.abs(k.price - prevP) <= tolKl) run++; else run = 0;
-      const logicalIdx = nLast + cfg.labOffset + (run * cfg.labSpacing);
-      const x = ts.logicalToCoordinate(logicalIdx);
-      prevP = k.price;
-      items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), x: x, w, col: k.col, bg: cfg.lblBgOn ? 0.9 : 0 });
-    }
+        const items = [];
+        let prevP = null, run = 0;
+        const tolVw = Math.max(atr * (cfg.avLblTolAtr || 0.35), tick);
+        const vwLane = Math.max((cfg.avLabelOffset || 3) * barPx, 8);
+        const vwGap = (cfg.avLblGap || 4) * barPx;
 
-    for (const it of items) {
-      if (it.y == null || it.x == null || it.y < 6 || it.y > paneH - 6) continue;
-      if (it.x + it.w < 0 || it.x > paneW + it.w + 50) continue;
-      
-      if (rawX != null && it.x > rawX) {
+        for (const g of groups) {
+          const w = Math.ceil(ctx.measureText(g.text).width) + 5;
+          if (prevP !== null && Math.abs(g.price - prevP) <= tolVw) run++; else run = 0;
+          const rel = vwLane + (run * vwGap);
+          prevP = g.price;
+          items.push({ text: g.text, y: candleSeries.priceToCoordinate(g.price), rel: rel, w, col: g.col, bg: cfg.lblBgOn ? 0.88 : 0 });
+        }
+
+        const kls = [...keyLevels].sort((a, b) => a.price - b.price);
+        const tolKl = Math.max(atr * (cfg.labTolATR || 0.5), tick);
+        const klLane = Math.max((cfg.labOffset || 9) * barPx, vwLane + 30);
+        const klGap = (cfg.labSpacing || 10) * barPx;
+        prevP = null; run = 0;
+
+        for (const k of kls) {
+          const w = Math.ceil(ctx.measureText(k.name).width) + 6;
+          if (prevP !== null && Math.abs(k.price - prevP) <= tolKl) run++; else run = 0;
+          const rel = klLane + (run * klGap);
+          prevP = k.price;
+          items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col, bg: cfg.lblBgOn ? 0.9 : 0 });
+        }
+
+        for (const it of items) {
+          if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
+          const x = rawX + it.rel;
+          
+          // Smooth panning: naturally disappear if moved fully off screen
+          if (x + it.w < 0 || x > paneW) continue;
+          
+          // Draw dotted connector
           ctx.save(); ctx.strokeStyle = it.col; ctx.setLineDash([1, 2]);
-          ctx.beginPath(); ctx.moveTo(rawX, it.y); ctx.lineTo(it.x, it.y); ctx.stroke(); ctx.restore();
-      }
-      if (cfg.lblBgOn) { ctx.fillStyle = 'rgba(18,20,23,' + it.bg + ')'; ctx.fillRect(it.x - 2, it.y - 6, it.w, 11); }
-      ctx.fillStyle = it.col; ctx.fillText(it.text, it.x, it.y + 3);
-    }
+          ctx.beginPath(); ctx.moveTo(rawX + (barPx/2), it.y); ctx.lineTo(x, it.y); ctx.stroke(); ctx.restore();
+          
+          if (cfg.lblBgOn) { ctx.fillStyle = 'rgba(18,20,23,' + it.bg + ')'; ctx.fillRect(x - 2, it.y - 6, it.w, 11); }
+          ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
+        }
 
-    ctx.restore();
+        ctx.restore(); // Undo the clip() to draw the countdown timer safely in the right margin
 
-    if (cfg.showCountdown !== false) {
-      const lastBar = candles[candles.length - 1];
-      const yL = candleSeries.priceToCoordinate(lastBar.close);
-      if (yL != null && yL > 10 && yL < paneH - 24) {
-        const remain = Math.max(0, lastBar.time + tfSeconds - Math.floor(Date.now() / 1000));
-        const bw = Math.max(priceAxisW - 2, 44);
-        ctx.fillStyle = lastBar.close >= lastBar.open ? '#4F7965' : '#A35C62';
-        ctx.fillRect(paneW + 1, yL + 9, bw, 14);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '600 10px -apple-system, Roboto, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(fmtCountdown(remain), paneW + 1 + bw / 2, yL + 19.5);
+        if (cfg.showCountdown !== false) {
+          const lastBar = candles[nLast];
+          const yL = candleSeries.priceToCoordinate(lastBar.close);
+          if (yL != null && yL > 10 && yL < paneH - 24) {
+            const remain = Math.max(0, lastBar.time + tfSeconds - Math.floor(Date.now() / 1000));
+            const bw = Math.max(priceAxisW - 2, 44);
+            ctx.fillStyle = lastBar.close >= lastBar.open ? '#4F7965' : '#A35C62';
+            ctx.fillRect(paneW + 1, yL + 9, bw, 14);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '600 10px -apple-system, Roboto, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(fmtCountdown(remain), paneW + 1 + bw / 2, yL + 19.5);
+          }
+        }
       }
-    }
+  } catch(e) {
+      console.error("Overlay Render Error", e);
   }
   requestAnimationFrame(renderOverlayFrame);
 }
