@@ -369,6 +369,18 @@ let currentSymbol = '';
 let currentTf = 'M5';
 let tfSeconds = 300;
 let activeVwapEndpoints = [];
+let atr14Val = 0;
+function calcATR14() {
+  const n = candles.length;
+  if (n < 2) return 0;
+  let atr = 0;
+  for (let i = 1; i < n; i++) {
+    const c = candles[i], pc = candles[i - 1].close;
+    const tr = Math.max(c.high - c.low, Math.abs(c.high - pc), Math.abs(c.low - pc));
+    atr = i <= 14 ? atr + tr / 14 : (atr * 13 + tr) / 14;
+  }
+  return atr;
+}
 let sessionBoxes = [];
 let keyLevels = [];
 let lastSessKey = '';
@@ -774,6 +786,7 @@ function recalcAllDCC() {
     if (!activeKinds.has(k)) vwapSeriesMap[k].setData([]);
   }
 
+  atr14Val = calcATR14();
   const liveVwapVal = {};
   activeVwapEndpoints = [];
   for (const v of vwapDefs) {
@@ -943,50 +956,20 @@ function renderOverlayFrame() {
     }
 
     const lastBarX = ts.timeToCoordinate(candles[candles.length - 1].time);
-    const anchorX = lastBarX != null ? Math.min(lastBarX + 24, paneW - 28) : (paneW - 28);
-
-    const sortedVw = [...activeVwapEndpoints]
-      .map(v => ({ ...v, y: candleSeries.priceToCoordinate(v.price) }))
-      .filter(v => v.y != null && v.y >= 6 && v.y <= paneH - 6)
-      .sort((a, b) => a.y - b.y);
+    const nLast = candles.length - 1;
+    const xl0 = ts.logicalToCoordinate(nLast), xl1 = ts.logicalToCoordinate(nLast - 1);
+    const barPx = (xl0 != null && xl1 != null && xl0 - xl1 > 0.5) ? (xl0 - xl1) : 7;
+    let baseX = (xl0 != null && xl0 >= 0 && xl0 <= paneW) ? xl0 : paneW;
+    const tick = Math.pow(10, -priceDec);
+    const atr = atr14Val > 0 ? atr14Val : tick * 10;
 
     ctx.font = '700 8.5px sans-serif';
     ctx.textAlign = 'left';
-    let prevY = -999, slotX = 0, prevW = 0;
-    
-    // Draw VWAP Labels + Pointer Lines
-    for (const v of sortedVw) {
-      if (Math.abs(v.y - prevY) < 11) slotX += prevW + 8; else slotX = 0;
-      prevY = v.y;
-      const boxW = Math.ceil(ctx.measureText(v.label).width) + 5;
-      prevW = boxW;
-      const lx = Math.min(anchorX + slotX, paneW - boxW - 2);
 
-      if (lx > anchorX) {
-        ctx.save();
-        ctx.strokeStyle = v.col;
-        ctx.setLineDash([1, 2]);
-        ctx.beginPath();
-        ctx.moveTo(anchorX, v.y);
-        ctx.lineTo(lx, v.y);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      ctx.fillStyle = 'rgba(18,20,23,0.88)';
-      ctx.fillRect(lx - 2, v.y - 6, boxW, 11);
-      ctx.fillStyle = v.col;
-      ctx.fillText(v.label, lx, v.y + 3);
-    }
-
-    let klSlotX = 0, klPrevW = 0, prevKlY = -999;
-    const sortedKl = [...keyLevels]
-      .map(k => ({ ...k, y: candleSeries.priceToCoordinate(k.price) }))
-      .filter(k => k.y != null && k.y >= 6 && k.y <= paneH - 6)
-      .sort((a, b) => a.y - b.y);
-
-    // Draw Key Level Labels + Pointer Lines
-    for (const k of sortedKl) {
+    // Key-level lines (the levels themselves)
+    for (const k of keyLevels) {
+      const y = candleSeries.priceToCoordinate(k.price);
+      if (y == null || y < 6 || y > paneH - 6) continue;
       const sx = ts.timeToCoordinate(k.startT) ?? 0;
       const ex = lastBarX != null ? lastBarX : paneW;
       ctx.save();
@@ -994,34 +977,61 @@ function renderOverlayFrame() {
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 3]);
       ctx.beginPath();
-      ctx.moveTo(sx, k.y);
-      ctx.lineTo(ex, k.y);
+      ctx.moveTo(sx, y);
+      ctx.lineTo(ex, y);
       ctx.stroke();
       ctx.restore();
+    }
 
-      if (Math.abs(k.y - prevKlY) < 12) klSlotX += klPrevW + 8; else klSlotX = 0;
-      prevKlY = k.y;
-      const kw = Math.ceil(ctx.measureText(k.name).width) + 6;
-      klPrevW = kw;
-      
-      const klAnchorX = anchorX + 28;
-      const lx = Math.min(klAnchorX + klSlotX, paneW - kw - 2);
+    // AVWAP labels: same price -> merged (NYH+LNH); near-equal price -> staggered to the right (as in the Pine script)
+    const groups = [];
+    for (const v of activeVwapEndpoints) {
+      let g = null;
+      for (const q of groups) { if (Math.abs(q.price - v.price) <= tick) { g = q; break; } }
+      if (g) g.text += '+' + v.label; else groups.push({ text: v.label, price: v.price, col: v.col });
+    }
+    groups.sort((a, b) => a.price - b.price);
 
-      if (lx > klAnchorX) {
-        ctx.save();
-        ctx.strokeStyle = k.col;
-        ctx.setLineDash([1, 2]);
-        ctx.beginPath();
-        ctx.moveTo(klAnchorX, k.y);
-        ctx.lineTo(lx, k.y);
-        ctx.stroke();
-        ctx.restore();
-      }
+    const items = [];
+    const vwLane = Math.max(3 * barPx, 8);
+    const tolVw = Math.max(atr * 0.35, tick);
+    let prevP = null, run = 0, prevRel = 0, prevW = 0;
+    for (const g of groups) {
+      const w = Math.ceil(ctx.measureText(g.text).width) + 5;
+      if (prevP !== null && Math.abs(g.price - prevP) <= tolVw) run++; else run = 0;
+      let rel = vwLane + run * 4 * barPx;
+      if (run > 0) rel = Math.max(rel, prevRel + prevW + 3);
+      prevP = g.price; prevRel = rel; prevW = w;
+      items.push({ text: g.text, y: candleSeries.priceToCoordinate(g.price), rel, w, col: g.col, bg: 0.88 });
+    }
 
-      ctx.fillStyle = 'rgba(18,20,23,0.9)';
-      ctx.fillRect(lx - 2, k.y - 6, kw, 11);
-      ctx.fillStyle = k.col;
-      ctx.fillText(k.name, lx, k.y + 3);
+    // Key-level labels: own lane further right, staggered by ATR tolerance
+    const kls = [...keyLevels].sort((a, b) => a.price - b.price);
+    const klLane = Math.max(9 * barPx, vwLane + 30);
+    const tolKl = Math.max(atr * 0.5, tick);
+    prevP = null; run = 0; prevRel = 0; prevW = 0;
+    for (const k of kls) {
+      const w = Math.ceil(ctx.measureText(k.name).width) + 6;
+      if (prevP !== null && Math.abs(k.price - prevP) <= tolKl) run++; else run = 0;
+      let rel = klLane + run * 10 * barPx;
+      if (run > 0) rel = Math.max(rel, prevRel + prevW + 4);
+      prevP = k.price; prevRel = rel; prevW = w;
+      items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel, w, col: k.col, bg: 0.9 });
+    }
+
+    // keep the whole label block inside the pane, preserving the relative layout
+    let maxRight = 0;
+    for (const it of items) maxRight = Math.max(maxRight, it.rel + it.w);
+    const overshoot = baseX + maxRight - (paneW - 2);
+    if (overshoot > 0) baseX -= overshoot;
+
+    for (const it of items) {
+      if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
+      const x = baseX + it.rel;
+      ctx.fillStyle = 'rgba(18,20,23,' + it.bg + ')';
+      ctx.fillRect(x - 2, it.y - 6, it.w, 11);
+      ctx.fillStyle = it.col;
+      ctx.fillText(it.text, x, it.y + 3);
     }
 
     ctx.restore();
