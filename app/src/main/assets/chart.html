@@ -994,7 +994,7 @@ function buildSettingsUI() {
   const srcOpts = ['close', 'open', 'high', 'low', 'hlc3', 'hl2', 'ohlc4'];
   const srcAv = ['OPEN', 'HIGH', 'LOW', 'CLOSE', 'HL2', 'HLC3', 'OHLC4', 'HLCC4'];
   const avOpts = (cur) => srcAv.map(s => `<option ${String(cur).toUpperCase() === s ? 'selected' : ''}>${s}</option>`).join('');
-  const tzOpts = tzList.map(tz => `<option value="${tz}" ${cfg.timezone === tz ? 'selected' : ''}>${tz.split('/')[1].replace('_',' ')}</option>`).join('');
+  const tzOpts = tzList.map(tz => `<option value="${tz}" ${cfg.timezone === tz ? 'selected' : ''}>${tz.split('/').pop().replace('_',' ')}</option>`).join('');
 
   function renderMaBlock(num, key) {
     const m = cfg[key];
@@ -1130,7 +1130,11 @@ window.toggleSettingsPanel = function() {
   const show = () => { m.style.display = 'flex'; m.classList.remove('show'); void m.offsetWidth; m.classList.add('show'); };
   if (settingsBuilt) { show(); return; }
   showLoader('Opening settings...');
-  requestAnimationFrame(() => setTimeout(() => { buildSettingsUI(); settingsBuilt = true; hideLoader(); show(); }, 0));
+  requestAnimationFrame(() => setTimeout(() => {
+    try { buildSettingsUI(); settingsBuilt = true; show(); }
+    catch (e) { console.error('Settings build failed', e); }
+    finally { hideLoader(); }
+  }, 0));
 };
 window.closeSettingsModal = function() { document.getElementById('settings-modal').style.display = 'none'; };
 
@@ -1182,8 +1186,9 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag) {
 window.onLiveTick = function(price, epochSec, hi, lo) {
   if (!feedReady || !candles.length) return;
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
+  let isNewBar = false;
   if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
-  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); isNewBar = true; }
   else return;
 
   currentLivePrice = price;
@@ -1194,12 +1199,12 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
     else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
   }
   if (!crosshairActive) updateLegend(null, false);
-  dataVer++; scheduleRecalc(1000);
+  dataVer++;
+  /* Heavy full recalc (MAs + ~20 VWAP series) only on a new bar, otherwise at most every 5s */
+  scheduleRecalc(isNewBar ? 50 : 5000);
 };
 
 new ResizeObserver(() => chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight })).observe(chartEl);
 </script>
 </body>
-</html>
->
 </html>
