@@ -5,7 +5,7 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: #121417; overflow: hidden;
+      position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: #ece1cd; overflow: hidden;
       overscroll-behavior: none; -webkit-text-size-adjust: 100%;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -15,16 +15,16 @@
 
     #tz-badge {
       position: absolute; top: 6px; left: 8px; z-index: 4;
-      background: rgba(24, 27, 32, 0.85); color: #9CA3AF;
+      background: rgba(236, 225, 205, 0.85); color: #2f3e46;
       font-size: 9px; padding: 2px 6px; border-radius: 4px;
-      border: 1px solid #2A2E39; pointer-events: none;
+      border: 1px solid #e6e1d5; pointer-events: none;
     }
 
     /* Mobile-Responsive DCC Table */
     #dcc-table {
       position: absolute; z-index: 5; border-collapse: collapse; font-size: 9px;
       max-width: calc(100% - 72px);
-      box-shadow: 0 2px 10px rgba(0,0,0,0.45); pointer-events: none;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1); pointer-events: none;
       border: 1px solid #8C7F6A;
     }
     #dcc-table td {
@@ -100,29 +100,29 @@
     body { user-select: none; -webkit-user-select: none; }
     #legend {
       position: absolute; top: 24px; left: 8px; z-index: 4; pointer-events: none;
-      font-size: 10.5px; line-height: 1.5; color: #B8BEC9; max-width: calc(100% - 76px);
-      font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000;
+      font-size: 10.5px; line-height: 1.5; color: #2f3e46; max-width: calc(100% - 76px);
+      font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(255,255,255,0.5);
     }
-    #legend .sym { color: #F3F4F6; font-weight: 700; font-size: 12px; }
-    #legend .lab { color: #7C8493; margin: 0 2px 0 6px; }
+    #legend .sym { color: #2f3e46; font-weight: 700; font-size: 12px; }
+    #legend .lab { color: #6d7a80; margin: 0 2px 0 6px; }
     #legend .lab:first-child { margin-left: 0; }
     #legend .up { color: #62A383; font-weight: 600; }
     #legend .dn { color: #CC727A; font-weight: 600; }
-    #legend .tm { display: block; color: #9AA1AF; font-size: 10px; }
+    #legend .tm { display: block; color: #6d7a80; font-size: 10px; }
     #loader {
       position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
       flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-      background: rgba(18,20,23,0.5);
+      background: rgba(236,225,205,0.8);
     }
     #loader.on { display: flex; animation: fadeIn .14s ease-out; }
     #loader .spin {
       width: 30px; height: 30px; border-radius: 50%;
-      border: 3px solid rgba(224,210,184,0.18); border-top-color: #E0D2B8;
+      border: 3px solid rgba(47,62,70,0.18); border-top-color: #2f3e46;
       animation: spin .75s linear infinite;
     }
     #loader .txt {
-      font-size: 11px; color: #D5DAE3; background: rgba(26,29,36,0.92);
-      padding: 5px 12px; border-radius: 14px; border: 1px solid #2E3440;
+      font-size: 11px; color: #2f3e46; background: rgba(236,225,205,0.92);
+      padding: 5px 12px; border-radius: 14px; border: 1px solid #e6e1d5;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -177,7 +177,6 @@
 
 <script>
 const DEFAULT_CFG = {
-  // 01 MAs (4x9 = 36 settings)
   ma1: { en: true, tf: '', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#B37D13', wid: 1, bias: true },
   ma2: { en: true, tf: '', typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#1E4D6B', wid: 1, bias: true },
   ma3: { en: true, tf: '60', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#B37D13', wid: 1, bias: true },
@@ -187,66 +186,52 @@ const DEFAULT_CFG = {
   almaOffset: 0.85,
   almaSigma: 6.0,
 
-  // General VWAP
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4',
   vwStyleIn: 'Dotted', vwWidth: 1,
 
-  // VWAP Sessions
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true,
   sessKeep: 1, sessLowFade: 35,
 
-  // VWAP Swings
   showSwH: true, showSwL: true, swingLeft: 12, swingRight: 12,
   swingKeep: 1, swingExtend: false,
 
-  // VWAP Lookback
   showHH: false, showLL: false, lookbackLen: 50,
 
-  // VWAP D, W, M
   showDyO: true, showDyH: true, showDyL: true, dailyKeep: 1, dailyExtend: false,
   showWkO: true, showWkH: true, showWkL: true, weeklyKeep: 1, weeklyExtend: false,
   showMoO: true, showMoH: true, showMoL: true, monthlyKeep: 1, monthlyExtend: false,
 
-  // Labels
   showVwapLabels: true, lblNameStyle: 'Code',
   lblSessOn: true, lblSwingOn: true, lblLookbackOn: true,
   lblDailyOn: true, lblWeeklyOn: true, lblMonthlyOn: true,
   lblSizeTxt: 'Tiny', lblBgOn: true,
   avLabelOffset: 3, avLblGap: 4, avLblTolAtr: 0.35,
 
-  // ADX
   enableADX: true, adxTF: '60', adxLen: 14, adxSmooth: 14, adxTrendThresh: 25.0,
 
-  // Table Layout
   showTable: true, tablePosInput: 'Bottom Center', tblTextInput: 'Tiny',
 
-  // MA Bias
   showTblMaBias: true, maBiasMode: 'Majority',
   biasUseMA1: true, biasUseMA2: true, biasUseMA3: true, biasUseMA4: true,
 
-  // VWAP Bias
   showTblVwBias: true, vwBiasMode: 'Majority',
   biasUseVwSes: true, biasUseVwSwg: true, biasUseVwLb: true,
   biasUseVwDay: true, biasUseVwWk: true, biasUseVwMo: true,
 
-  // Sessions
   enableSessions: true,
   enableTokyo: true, tokyoName: 'Tokyo', tokyoTime: '0900-1800',
   enableLondon: true, londonName: 'London', londonTime: '0800-1700', londonAutoDST: true,
   enableNY: true, nyName: 'New York', nyTime: '0800-1700', nyAutoDST: true,
   enableSydney: true, sydneyName: 'Sydney', sydneyTime: '0800-1700', sydneyAutoDST: true,
 
-  // Range Boxes
   enableRangeBoxes: true, rangeTransparency: 95, showRangeLabel: true,
   showRangeOutline: true, outlineTransp: 75, sessHistLimit: 4,
 
-  // Key Levels
   enableLevels: true, showDailyOpen: true, styDO: 'Dotted', widDO: 1,
   showPDLvl: true, styPDLvl: 'Dotted', widPDLvl: 1,
   labOffset: 9, labSpacing: 10, labTolATR: 0.5,
 
-  // Colors
   cuDaily: '#707A7B', cuPD: '#802C44',
   cuTokyo: '#C15912', cuLondon: '#1E4D6B', cuNY: '#B37D13', cuSydney: '#4B524A',
   cSwH: '#A35C62', cSwL: '#4F7965', cHH: '#9A6A4F', cLL: '#4F8A9A',
@@ -321,19 +306,19 @@ const overlay = document.getElementById('overlay');
 const ctx = overlay.getContext('2d');
 
 const chart = LightweightCharts.createChart(chartEl, {
-  layout: { background: { color: '#121417' }, textColor: '#9CA3AF', fontSize: 10, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
-  grid: { vertLines: { color: '#1A1E26' }, horzLines: { color: '#1A1E26' } },
+  layout: { background: { color: '#ece1cd' }, textColor: '#2f3e46', fontSize: 12, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
+  grid: { vertLines: { color: '#e6e1d5' }, horzLines: { color: '#e6e1d5' } },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { color: '#8C7F6A', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#E0D2B8' },
-    horzLine: { color: '#8C7F6A', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#E0D2B8' },
+    vertLine: { color: '#6d7a80', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#2f3e46' },
+    horzLine: { color: '#6d7a80', width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: '#2f3e46' },
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
-  rightPriceScale: { borderColor: '#2A2E39', scaleMargins: { top: 0.08, bottom: 0.18 } },
+  rightPriceScale: { borderColor: '#e6e1d5', scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatIst(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: '#2A2E39', timeVisible: true, secondsVisible: false, rightOffset: 24,
+    borderColor: '#e6e1d5', timeVisible: true, secondsVisible: false, rightOffset: 24,
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatIst(epochSec, 'date') : formatIst(epochSec, 'time')
   },
 });
@@ -365,6 +350,8 @@ function getVwapSeries(kind, color) {
 let candles = [], h1Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300;
 let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
+// Add this to store the latest live price
+let currentLivePrice = null;
 
 const tfMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D: 86400 };
 const pineTfSec = { '': 0, '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600, '240': 14400, 'D': 86400 };
@@ -793,7 +780,13 @@ function renderOverlayFrame() {
       const lr = chart.timeScale().getVisibleLogicalRange();
       const ref = candles.length ? candles[candles.length - 1].close : 0;
       const priceAxisW = chart.priceScale('right').width() || 54;
-      const sig = [w, h, dpr, feedReady, priceAxisW, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref ? candleSeries.priceToCoordinate(ref) : '', dataVer, Math.floor(Date.now() / 1000)].join('|');
+      
+      // Update signature logic to correctly track price changes from WebSocket (currentLivePrice)
+      // This forces the countdown timer to repaint properly even when panning isn't happening
+      const currentPriceToRender = currentLivePrice != null ? currentLivePrice : ref;
+      
+      const sig = [w, h, dpr, feedReady, priceAxisW, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref ? candleSeries.priceToCoordinate(ref) : '', dataVer, Math.floor(Date.now() / 1000), currentPriceToRender].join('|');
+      
       if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
       lastSig = sig;
 
@@ -806,7 +799,7 @@ function renderOverlayFrame() {
 
         ctx.save();
         ctx.beginPath();
-        ctx.rect(0, 0, paneW, paneH); // clip drawing to main chart area
+        ctx.rect(0, 0, paneW, paneH); 
         ctx.clip();
 
         const alphaHex = Math.round(((100 - (cfg.rangeTransparency || 95)) / 100) * 255).toString(16).padStart(2, '0');
@@ -830,7 +823,7 @@ function renderOverlayFrame() {
         const nLast = candles.length - 1;
         const lastBarTime = candles[nLast].time;
         let rawX = ts.timeToCoordinate(lastBarTime);
-        if (rawX == null) rawX = paneW; // Safe fallback
+        if (rawX == null) rawX = paneW; 
 
         const xl1 = nLast > 0 ? ts.timeToCoordinate(candles[nLast - 1].time) : rawX - 7;
         const barPx = (xl1 != null && rawX - xl1 > 0.5) ? (rawX - xl1) : 7;
@@ -890,26 +883,23 @@ function renderOverlayFrame() {
           if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
           const x = rawX + it.rel;
           
-          // Smooth panning: naturally disappear if moved fully off screen
           if (x + it.w < 0 || x > paneW) continue;
           
-          // Draw dotted connector
-          ctx.save(); ctx.strokeStyle = it.col; ctx.setLineDash([1, 2]);
-          ctx.beginPath(); ctx.moveTo(rawX + (barPx/2), it.y); ctx.lineTo(x, it.y); ctx.stroke(); ctx.restore();
+          // Dotted connector lines removed based on user request.
           
-          if (cfg.lblBgOn) { ctx.fillStyle = 'rgba(18,20,23,' + it.bg + ')'; ctx.fillRect(x - 2, it.y - 6, it.w, 11); }
+          if (cfg.lblBgOn) { ctx.fillStyle = 'rgba(236,225,205,' + it.bg + ')'; ctx.fillRect(x - 2, it.y - 6, it.w, 11); }
           ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
         }
 
-        ctx.restore(); // Undo the clip() to draw the countdown timer safely in the right margin
+        ctx.restore(); 
 
         if (cfg.showCountdown !== false) {
-          const lastBar = candles[nLast];
-          const yL = candleSeries.priceToCoordinate(lastBar.close);
+          // Use currentLivePrice to draw the countdown timer tag on the Y-axis correctly
+          const yL = candleSeries.priceToCoordinate(currentPriceToRender);
           if (yL != null && yL > 10 && yL < paneH - 24) {
-            const remain = Math.max(0, lastBar.time + tfSeconds - Math.floor(Date.now() / 1000));
+            const remain = Math.max(0, lastBarTime + tfSeconds - Math.floor(Date.now() / 1000));
             const bw = Math.max(priceAxisW - 2, 44);
-            ctx.fillStyle = lastBar.close >= lastBar.open ? '#4F7965' : '#A35C62';
+            ctx.fillStyle = currentPriceToRender >= candles[nLast].open ? '#4F7965' : '#A35C62';
             ctx.fillRect(paneW + 1, yL + 9, bw, 14);
             ctx.fillStyle = '#FFFFFF';
             ctx.font = '600 10px -apple-system, Roboto, sans-serif';
@@ -1107,6 +1097,10 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
   if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
   else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); }
   else return;
+  
+  // Track the most recent streaming price to paint the countdown timer dynamically
+  currentLivePrice = price;
+
   if (h1Candles.length) {
     const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
     if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
