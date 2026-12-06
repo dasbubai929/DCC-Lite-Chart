@@ -3,9 +3,15 @@
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <style>
+    :root {
+      --bg-color: #ece1cd;
+      --text-color: #2f3e46;
+      --line-color: #e6e1d5;
+      --ch-color: #6d7a80;
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; overflow: hidden;
+      position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: var(--bg-color); overflow: hidden;
       overscroll-behavior: none; -webkit-text-size-adjust: 100%;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -15,7 +21,9 @@
 
     #tz-badge {
       position: absolute; top: 6px; left: 8px; z-index: 4;
-      font-size: 9px; padding: 2px 6px; border-radius: 4px; pointer-events: none;
+      background: color-mix(in srgb, var(--bg-color) 85%, transparent); color: var(--text-color);
+      font-size: 9px; padding: 2px 6px; border-radius: 4px;
+      border: 1px solid var(--line-color); pointer-events: none;
     }
 
     /* Mobile-Responsive DCC Table */
@@ -40,6 +48,7 @@
       background: #1A1D24; border: 1px solid #363C47; border-radius: 8px;
       flex-direction: column; color: #E5E7EB;
       box-shadow: 0 12px 35px rgba(0,0,0,0.85);
+      pointer-events: auto;
     }
     .modal-header {
       display: flex; justify-content: space-between; align-items: center;
@@ -98,28 +107,29 @@
     body { user-select: none; -webkit-user-select: none; }
     #legend {
       position: absolute; top: 24px; left: 8px; z-index: 4; pointer-events: none;
-      font-size: 10.5px; line-height: 1.5; max-width: calc(100% - 76px);
+      font-size: 10.5px; line-height: 1.5; color: var(--text-color); max-width: calc(100% - 76px);
       font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(255,255,255,0.5);
     }
     #legend .sym { font-weight: 700; font-size: 12px; }
-    #legend .lab { margin: 0 2px 0 6px; }
+    #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; }
     #legend .lab:first-child { margin-left: 0; }
     #legend .up { color: #62A383; font-weight: 600; }
     #legend .dn { color: #CC727A; font-weight: 600; }
-    #legend .tm { display: block; font-size: 10px; }
+    #legend .tm { display: block; color: var(--ch-color); font-size: 10px; }
     #loader {
       position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
       flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      background: color-mix(in srgb, var(--bg-color) 80%, transparent);
     }
     #loader.on { display: flex; animation: fadeIn .14s ease-out; }
     #loader .spin {
       width: 30px; height: 30px; border-radius: 50%;
-      border: 3px solid rgba(47,62,70,0.18);
+      border: 3px solid color-mix(in srgb, var(--text-color) 18%, transparent); border-top-color: var(--text-color);
       animation: spin .75s linear infinite;
     }
     #loader .txt {
-      font-size: 11px;
-      padding: 5px 12px; border-radius: 14px; border: 1px solid #e6e1d5;
+      font-size: 11px; color: var(--text-color); background: color-mix(in srgb, var(--bg-color) 92%, transparent);
+      padding: 5px 12px; border-radius: 14px; border: 1px solid var(--line-color);
     }
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -174,6 +184,13 @@
 </div>
 
 <script>
+const tzList = [
+    'Asia/Tehran', 'Asia/Dubai', 'Asia/Muscat', 'Asia/Kabul', 'Asia/Ashgabat',
+    'Asia/Almaty', 'Asia/Karachi', 'Asia/Colombo', 'Asia/Kolkata', 'Asia/Kathmandu',
+    'Asia/Dhaka', 'Asia/Yangon', 'Asia/Bangkok', 'Asia/Ho_Chi_Minh', 'Asia/Jakarta',
+    'Asia/Shanghai', 'Asia/Hong_Kong', 'UTC', 'Europe/London', 'America/New_York', 'Australia/Sydney'
+];
+
 const DEFAULT_CFG = {
   ma1: { en: true, tf: '', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#B37D13', wid: 1, bias: true },
   ma2: { en: true, tf: '', typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#1E4D6B', wid: 1, bias: true },
@@ -241,7 +258,6 @@ const DEFAULT_CFG = {
   
   showCountdown: true,
   
-  /* Canvas & Candle Customization */
   cBg: '#ece1cd', cLines: '#e6e1d5', cText: '#2f3e46', cTxtSize: 12,
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#6d7a80',
   cUpBody: '#4F7965', cDnBody: '#A35C62', cUpBord: '#4F7965', cDnBord: '#A35C62', cUpWick: '#4F7965', cDnWick: '#A35C62',
@@ -252,7 +268,7 @@ let cfg = loadSavedConfig();
 
 function loadSavedConfig() {
   try {
-    const raw = localStorage.getItem('dcc_ma_vwap_cfg_v5');
+    const raw = localStorage.getItem('dcc_ma_vwap_cfg_v7');
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -268,7 +284,7 @@ function loadSavedConfig() {
 }
 
 function saveConfig() {
-  try { localStorage.setItem('dcc_ma_vwap_cfg_v5', JSON.stringify(cfg)); } catch (e) {}
+  try { localStorage.setItem('dcc_ma_vwap_cfg_v7', JSON.stringify(cfg)); } catch (e) {}
 }
 
 window.resetDccConfig = function() {
@@ -280,14 +296,17 @@ window.resetDccConfig = function() {
 };
 
 function formatTz(epochSec, type) {
-  const d = new Date((epochSec + 19800) * 1000); // We will update this offset logic, but defaulting to IST
-  
-  // A better approach using the requested timezone config:
+  if (!epochSec || isNaN(epochSec)) return '';
+  const d = new Date(epochSec * 1000); 
   let parts;
   try {
-      parts = new Intl.DateTimeFormat('en-GB', { timeZone: cfg.timezone, year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date(epochSec * 1000));
+      parts = new Intl.DateTimeFormat('en-GB', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(d);
   } catch(e) {
-      parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date(epochSec * 1000));
+      try {
+          parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(d);
+      } catch(e2) {
+          return '';
+      }
   }
   
   const getP = (t) => { const p = parts.find(x => x.type === t); return p ? p.value : ''; };
@@ -299,35 +318,24 @@ function formatTz(epochSec, type) {
   return `${h}:${m}`;
 }
 
-let fmtTokyo, fmtLondon, fmtNY, fmtSydney;
-try {
-  fmtTokyo  = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hour12: false });
-  fmtLondon = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false });
-  fmtNY     = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
-  fmtSydney = new Intl.DateTimeFormat('en-GB', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hour12: false });
-} catch (e) {
-  const fallback = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-  fmtTokyo = fmtLondon = fmtNY = fmtSydney = fallback;
-}
-
 const chartEl = document.getElementById('chart');
 const overlay = document.getElementById('overlay');
 const ctx = overlay.getContext('2d');
 
 const chart = LightweightCharts.createChart(chartEl, {
-  layout: { background: { color: cfg.cBg }, textColor: cfg.cText, fontSize: cfg.cTxtSize, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
-  grid: { vertLines: { color: cfg.cLines }, horzLines: { color: cfg.cLines } },
+  layout: { background: { type: 'solid', color: cfg.cBg || '#ece1cd' }, textColor: cfg.cText || '#2f3e46', fontSize: Number(cfg.cTxtSize) || 12, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
+  grid: { vertLines: { color: cfg.cLines || '#e6e1d5' }, horzLines: { color: cfg.cLines || '#e6e1d5' } },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { color: cfg.cChCol, width: cfg.cChWid, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText },
-    horzLine: { color: cfg.cChCol, width: cfg.cChWid, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText },
+    vertLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
+    horzLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
-  rightPriceScale: { borderColor: cfg.cLines, scaleMargins: { top: 0.08, bottom: 0.18 } },
+  rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: cfg.cLines, timeVisible: true, secondsVisible: false, rightOffset: 24,
+    borderColor: cfg.cLines || '#e6e1d5', timeVisible: true, secondsVisible: false, rightOffset: 24,
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -348,26 +356,29 @@ function getVwapSeries(kind, color) {
   const styleEnum = cfg.vwStyleIn === 'Solid' ? 0 : cfg.vwStyleIn === 'Dashed' ? 2 : 1;
   if (!vwapSeriesMap[kind]) {
     vwapSeriesMap[kind] = chart.addSeries(LightweightCharts.LineSeries, {
-      color, lineWidth: cfg.vwWidth, lineStyle: styleEnum, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+      color, lineWidth: Number(cfg.vwWidth) || 1, lineStyle: styleEnum, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
     });
   } else {
-    vwapSeriesMap[kind].applyOptions({ color, lineWidth: cfg.vwWidth, lineStyle: styleEnum });
+    vwapSeriesMap[kind].applyOptions({ color, lineWidth: Number(cfg.vwWidth) || 1, lineStyle: styleEnum });
   }
   return vwapSeriesMap[kind];
 }
 
 function applyCanvasSettings() {
-    document.body.style.background = cfg.cBg;
+    document.documentElement.style.setProperty('--bg-color', cfg.cBg || '#ece1cd');
+    document.documentElement.style.setProperty('--text-color', cfg.cText || '#2f3e46');
+    document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
+    document.documentElement.style.setProperty('--ch-color', cfg.cChCol || '#6d7a80');
     
     chart.applyOptions({
-        layout: { background: { color: cfg.cBg }, textColor: cfg.cText, fontSize: cfg.cTxtSize },
-        grid: { vertLines: { color: cfg.cLines }, horzLines: { color: cfg.cLines } },
+        layout: { background: { type: 'solid', color: cfg.cBg || '#ece1cd' }, textColor: cfg.cText || '#2f3e46', fontSize: Number(cfg.cTxtSize) || 12 },
+        grid: { vertLines: { color: cfg.cLines || '#e6e1d5' }, horzLines: { color: cfg.cLines || '#e6e1d5' } },
         crosshair: {
-            vertLine: { color: cfg.cChCol, width: cfg.cChWid, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText },
-            horzLine: { color: cfg.cChCol, width: cfg.cChWid, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText }
+            vertLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
+            horzLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
         },
-        rightPriceScale: { borderColor: cfg.cLines },
-        timeScale: { borderColor: cfg.cLines }
+        rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5' },
+        timeScale: { borderColor: cfg.cLines || '#e6e1d5' }
     });
 
     candleSeries.applyOptions({
@@ -376,29 +387,18 @@ function applyCanvasSettings() {
         wickUpColor: cfg.cUpWick, wickDownColor: cfg.cDnWick
     });
 
+    const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
+    const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
     const badge = document.getElementById('tz-badge');
-    badge.style.background = \`rgba(\${hexToRgb(cfg.cBg)}, 0.85)\`;
-    badge.style.color = cfg.cText;
-    badge.style.borderColor = cfg.cLines;
-    
-    const loader = document.getElementById('loader');
-    loader.style.background = \`rgba(\${hexToRgb(cfg.cBg)}, 0.8)\`;
-    document.getElementById('spin').style.borderTopColor = cfg.cText;
-    document.getElementById('loader-txt').style.color = cfg.cText;
-    document.getElementById('loader-txt').style.background = \`rgba(\${hexToRgb(cfg.cBg)}, 0.92)\`;
-    document.getElementById('loader-txt').style.borderColor = cfg.cLines;
-    
-    document.getElementById('legend').style.color = cfg.cText;
-    const lSym = document.querySelector('#legend .sym');
-    if (lSym) lSym.style.color = cfg.cText;
-    const lTm = document.querySelector('#legend .tm');
-    if (lTm) lTm.style.color = cfg.cChCol;
-    document.querySelectorAll('#legend .lab').forEach(el => el.style.color = cfg.cChCol);
+    if (badge) badge.textContent = `${currentSource || 'LIVE'} · ${tzName}`;
 }
 
+applyCanvasSettings();
+
 function hexToRgb(hex) {
+    if (!hex) return "236, 225, 205";
     var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result ? \`\${parseInt(result[1], 16)}, \${parseInt(result[2], 16)}, \${parseInt(result[3], 16)}\` : "236, 225, 205";
+    return result ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}` : "236, 225, 205";
 }
 
 let candles = [], h1Candles = [], d1Candles = [];
@@ -615,31 +615,28 @@ function recalcAllDCC() {
   const lastC = candles[candles.length - 1], close = lastC.close;
 
   const tbl = document.getElementById('dcc-table');
-  tbl.style.display = cfg.showTable ? 'table' : 'none';
-  tbl.style.top = ''; tbl.style.bottom = ''; tbl.style.left = ''; tbl.style.right = ''; tbl.style.transform = '';
-  if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = '28px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
-  else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = '28px'; tbl.style.left = '8px'; }
-  else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = '28px'; tbl.style.right = '62px'; }
-  else if (cfg.tablePosInput === 'Top Left')     { tbl.style.top = '74px'; tbl.style.left = '8px'; }
-  else if (cfg.tablePosInput === 'Top Right')    { tbl.style.top = '74px'; tbl.style.right = '62px'; }
-  else if (cfg.tablePosInput === 'Middle Left')  { tbl.style.top = '50%'; tbl.style.left = '8px'; tbl.style.transform = 'translateY(-50%)'; }
-  else if (cfg.tablePosInput === 'Middle Right') { tbl.style.top = '50%'; tbl.style.right = '62px'; tbl.style.transform = 'translateY(-50%)'; }
-  else if (cfg.tablePosInput === 'Top Center')   { tbl.style.top = '74px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
+  if (tbl) {
+      tbl.style.display = cfg.showTable ? 'table' : 'none';
+      tbl.style.top = ''; tbl.style.bottom = ''; tbl.style.left = ''; tbl.style.right = ''; tbl.style.transform = '';
+      if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = '28px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
+      else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = '28px'; tbl.style.left = '8px'; }
+      else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = '28px'; tbl.style.right = '62px'; }
+      else if (cfg.tablePosInput === 'Top Left')     { tbl.style.top = '74px'; tbl.style.left = '8px'; }
+      else if (cfg.tablePosInput === 'Top Right')    { tbl.style.top = '74px'; tbl.style.right = '62px'; }
+      else if (cfg.tablePosInput === 'Middle Left')  { tbl.style.top = '50%'; tbl.style.left = '8px'; tbl.style.transform = 'translateY(-50%)'; }
+      else if (cfg.tablePosInput === 'Middle Right') { tbl.style.top = '50%'; tbl.style.right = '62px'; tbl.style.transform = 'translateY(-50%)'; }
+      else if (cfg.tablePosInput === 'Top Center')   { tbl.style.top = '74px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
 
-  const txtSize = cfg.tblTextInput === 'Tiny' ? '9px' : cfg.tblTextInput === 'Small' ? '10px' : '11px';
-  document.querySelectorAll('#dcc-table td').forEach(td => td.style.fontSize = txtSize);
-  
-  // Reapply timezone formatting to the badge
-  const tzParts = cfg.timezone.split('/');
-  const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
-  document.getElementById('tz-badge').textContent = \`\${currentSource} · \${tzName}\`;
+      const txtSize = cfg.tblTextInput === 'Tiny' ? '9px' : cfg.tblTextInput === 'Small' ? '10px' : '11px';
+      document.querySelectorAll('#dcc-table td').forEach(td => td.style.fontSize = txtSize);
+  }
 
   const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
   const maVals = [null, null, null, null];
   maConfigs.forEach((mc, idx) => {
     const pts = buildMtfMaSeries(mc);
     const lineStyleEnum = mc.sty === 'Solid' ? 0 : mc.sty === 'Dashed' ? 2 : 1;
-    maSeriesList[idx].applyOptions({ color: mc.col, lineWidth: mc.wid, lineStyle: lineStyleEnum });
+    maSeriesList[idx].applyOptions({ color: mc.col, lineWidth: Number(mc.wid) || 1, lineStyle: lineStyleEnum });
     maSeriesList[idx].setData(pts);
     if (pts.length) maVals[idx] = pts[pts.length - 1].value;
   });
@@ -669,12 +666,12 @@ function recalcAllDCC() {
       }
     }
     if (active && stIdx >= 0) boxes.push({ name: s.name, col: s.col, t1: candles[stIdx].time, t2: lastC.time, hi, lo });
-    if (cfg.enableSessions && cfg.enableRangeBoxes) sessionBoxes.push(...boxes.slice(-cfg.sessHistLimit));
+    if (cfg.enableSessions && cfg.enableRangeBoxes) sessionBoxes.push(...boxes.slice(-(Number(cfg.sessHistLimit) || 4)));
     if (hiIdx >= 0 && s.enAv) s.hiIdx = hiIdx, s.loIdx = loIdx;
   });
 
   let swHIdx = -1, swLIdx = -1;
-  const L = Math.max(1, cfg.swingLeft), R = Math.max(1, cfg.swingRight);
+  const L = Math.max(1, Number(cfg.swingLeft) || 12), R = Math.max(1, Number(cfg.swingRight) || 12);
   if (cfg.enableAV && (cfg.showSwH || cfg.showSwL)) for (let i = L; i < candles.length - R; i++) {
     let isH = true, isL = true;
     for (let j = i - L; j <= i + R; j++) {
@@ -687,7 +684,7 @@ function recalcAllDCC() {
   }
 
   let hhIdx = -1, llIdx = -1;
-  const lb = Math.max(2, cfg.lookbackLen);
+  const lb = Math.max(2, Number(cfg.lookbackLen) || 50);
   if (cfg.enableAV && (cfg.showHH || cfg.showLL)) for (let i = lb; i < candles.length; i++) {
     let prevH = -Infinity, prevL = Infinity;
     for (let j = i - lb; j < i; j++) {
@@ -743,9 +740,10 @@ function recalcAllDCC() {
   atr14Val = calcATR14();
   const liveVwapVal = {};
   activeVwapEndpoints = [];
+  const maxP = Number(cfg.maxPts) || 5000;
   for (const v of vwapDefs) {
     const pts = buildAnchoredVWAP(v.idx, v.isH, v.isL);
-    if (pts.length > cfg.maxPts) pts.splice(0, pts.length - cfg.maxPts);
+    if (pts.length > maxP) pts.splice(0, pts.length - maxP);
     const s = getVwapSeries(v.kind, v.col);
     s.setData(pts);
     if (pts.length) {
@@ -768,63 +766,65 @@ function recalcAllDCC() {
     }
   }
 
-  document.getElementById('row-adx').style.display = cfg.enableADX ? '' : 'none';
-  document.getElementById('row-ma').style.display  = cfg.showTblMaBias ? '' : 'none';
-  document.getElementById('row-vw').style.display  = cfg.showTblVwBias ? '' : 'none';
-
-  document.querySelectorAll('#dcc-table td.lbl').forEach(el => { el.style.background = cfg.cuTblLabel; el.style.color = cfg.cuTblText; });
-  document.querySelectorAll('#dcc-table td.val').forEach(el => { el.style.background = cfg.cuTblValue; el.style.color = cfg.cuTblVal; });
-
-  const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
-  const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
-  document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
-
-  const dmi = computeDMI(adxBars, cfg.adxLen, cfg.adxSmooth);
   const adxCell = document.getElementById('t-adx-val');
-  if (dmi) {
-    const isTrend = dmi.adx >= cfg.adxTrendThresh;
-    adxCell.textContent = `${dmi.adx.toFixed(1)} · +DI ${dmi.pDI.toFixed(1)} / -DI ${dmi.mDI.toFixed(1)} · ${isTrend ? 'TREND' : 'RANGE'}`;
-    adxCell.className = !isTrend ? 'val' : (dmi.pDI > dmi.mDI ? 'val bull' : 'val bear');
+  if (adxCell) {
+      document.getElementById('row-adx').style.display = cfg.enableADX ? '' : 'none';
+      document.getElementById('row-ma').style.display  = cfg.showTblMaBias ? '' : 'none';
+      document.getElementById('row-vw').style.display  = cfg.showTblVwBias ? '' : 'none';
+
+      document.querySelectorAll('#dcc-table td.lbl').forEach(el => { el.style.background = cfg.cuTblLabel; el.style.color = cfg.cuTblText; });
+      document.querySelectorAll('#dcc-table td.val').forEach(el => { el.style.background = cfg.cuTblValue; el.style.color = cfg.cuTblVal; });
+
+      const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
+      const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
+      document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
+
+      const dmi = computeDMI(adxBars, Number(cfg.adxLen)||14, Number(cfg.adxSmooth)||14);
+      if (dmi) {
+        const isTrend = dmi.adx >= (Number(cfg.adxTrendThresh) || 25.0);
+        adxCell.textContent = `${dmi.adx.toFixed(1)} · +DI ${dmi.pDI.toFixed(1)} / -DI ${dmi.mDI.toFixed(1)} · ${isTrend ? 'TREND' : 'RANGE'}`;
+        adxCell.className = !isTrend ? 'val' : (dmi.pDI > dmi.mDI ? 'val bull' : 'val bear');
+      }
+
+      const maStates = maVals.map((v, i) => {
+        if (v == null || !cfg[`ma${i+1}`].bias || !cfg[`biasUseMA${i+1}`]) return null;
+        const s = close > v ? 1 : close < v ? -1 : 0;
+        return { tag: `MA${i + 1}${s === 1 ? '▲' : s === -1 ? '▼' : '•'}`, s };
+      }).filter(Boolean);
+
+      const maBull = maStates.filter(x => x.s === 1).length, maBear = maStates.filter(x => x.s === -1).length, maTot = maStates.length;
+      const maLong = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBull === maTot : maBull > maBear);
+      const maShort = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBear === maTot : maBear > maBull);
+      const maVerdict = maTot === 0 ? 'N/A' : maLong ? `LONG ${maBull}/${maTot}` : maShort ? `SHORT ${maBear}/${maTot}` : 'NEUT';
+      const maCell = document.getElementById('t-ma-val');
+      maCell.textContent = maTot === 0 ? 'N/A' : `${maStates.map(x => x.tag).join(' ')} · ${maVerdict}`;
+      maCell.className = maLong ? 'val bull' : maShort ? 'val bear' : 'val';
+
+      function grpState(h, l, o) {
+        if (h != null && l != null) return close > Math.max(h, l) ? 1 : close < Math.min(h, l) ? -1 : 0;
+        if (h != null) return close > h ? 1 : close < h ? -1 : 0;
+        if (l != null) return close > l ? 1 : close < l ? -1 : 0;
+        if (o != null) return close > o ? 1 : close < o ? -1 : 0;
+        return null;
+      }
+
+      const vwGroups = [
+        cfg.biasUseVwSes && lastSessKey ? { name: 'SES', s: grpState(liveVwapVal[`${lastSessKey}H`], liveVwapVal[`${lastSessKey}L`]) } : null,
+        cfg.biasUseVwSwg ? { name: 'SWG', s: grpState(liveVwapVal['SWH'], liveVwapVal['SWL']) } : null,
+        cfg.biasUseVwLb  ? { name: 'LB',  s: grpState(liveVwapVal['HH'],  liveVwapVal['LL']) } : null,
+        cfg.biasUseVwDay ? { name: 'DY',  s: grpState(liveVwapVal['DYH'], liveVwapVal['DYL'], liveVwapVal['DYO']) } : null,
+        cfg.biasUseVwWk  ? { name: 'WK',  s: grpState(liveVwapVal['WKH'], liveVwapVal['WKL'], liveVwapVal['WKO']) } : null,
+        cfg.biasUseVwMo  ? { name: 'MO',  s: grpState(liveVwapVal['MOH'], liveVwapVal['MOL'], liveVwapVal['MOO']) } : null,
+      ].filter(g => g && g.s !== null);
+
+      const vwBull = vwGroups.filter(x => x.s === 1).length, vwBear = vwGroups.filter(x => x.s === -1).length, vwTot = vwGroups.length;
+      const vwLong = vwTot > 0 && (cfg.vwBiasMode === 'All agree' ? vwBull === vwTot : vwBull > vwBear);
+      const vwShort = vwTot > 0 && (cfg.vwBiasMode === 'All agree' ? vwBear === vwTot : vwBear > vwBull);
+      const vwVerdict = vwTot === 0 ? 'N/A' : vwLong ? `LONG ${vwBull}/${vwTot}` : vwShort ? `SHORT ${vwBear}/${vwTot}` : 'NEUT';
+      const vwCell = document.getElementById('t-vw-val');
+      vwCell.textContent = vwTot ? `${vwGroups.map(x => x.name + (x.s === 1 ? '▲' : x.s === -1 ? '▼' : '•')).join(' ')} · ${vwVerdict}` : 'N/A';
+      vwCell.className = vwLong ? 'val bull' : vwShort ? 'val bear' : 'val';
   }
-
-  const maStates = maVals.map((v, i) => {
-    if (v == null || !cfg[`ma${i+1}`].bias || !cfg[`biasUseMA${i+1}`]) return null;
-    const s = close > v ? 1 : close < v ? -1 : 0;
-    return { tag: `MA${i + 1}${s === 1 ? '▲' : s === -1 ? '▼' : '•'}`, s };
-  }).filter(Boolean);
-
-  const maBull = maStates.filter(x => x.s === 1).length, maBear = maStates.filter(x => x.s === -1).length, maTot = maStates.length;
-  const maLong = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBull === maTot : maBull > maBear);
-  const maShort = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBear === maTot : maBear > maBull);
-  const maVerdict = maTot === 0 ? 'N/A' : maLong ? `LONG ${maBull}/${maTot}` : maShort ? `SHORT ${maBear}/${maTot}` : 'NEUT';
-  const maCell = document.getElementById('t-ma-val');
-  maCell.textContent = maTot === 0 ? 'N/A' : `${maStates.map(x => x.tag).join(' ')} · ${maVerdict}`;
-  maCell.className = maLong ? 'val bull' : maShort ? 'val bear' : 'val';
-
-  function grpState(h, l, o) {
-    if (h != null && l != null) return close > Math.max(h, l) ? 1 : close < Math.min(h, l) ? -1 : 0;
-    if (h != null) return close > h ? 1 : close < h ? -1 : 0;
-    if (l != null) return close > l ? 1 : close < l ? -1 : 0;
-    if (o != null) return close > o ? 1 : close < o ? -1 : 0;
-    return null;
-  }
-
-  const vwGroups = [
-    cfg.biasUseVwSes && lastSessKey ? { name: 'SES', s: grpState(liveVwapVal[`${lastSessKey}H`], liveVwapVal[`${lastSessKey}L`]) } : null,
-    cfg.biasUseVwSwg ? { name: 'SWG', s: grpState(liveVwapVal['SWH'], liveVwapVal['SWL']) } : null,
-    cfg.biasUseVwLb  ? { name: 'LB',  s: grpState(liveVwapVal['HH'],  liveVwapVal['LL']) } : null,
-    cfg.biasUseVwDay ? { name: 'DY',  s: grpState(liveVwapVal['DYH'], liveVwapVal['DYL'], liveVwapVal['DYO']) } : null,
-    cfg.biasUseVwWk  ? { name: 'WK',  s: grpState(liveVwapVal['WKH'], liveVwapVal['WKL'], liveVwapVal['WKO']) } : null,
-    cfg.biasUseVwMo  ? { name: 'MO',  s: grpState(liveVwapVal['MOH'], liveVwapVal['MOL'], liveVwapVal['MOO']) } : null,
-  ].filter(g => g && g.s !== null);
-
-  const vwBull = vwGroups.filter(x => x.s === 1).length, vwBear = vwGroups.filter(x => x.s === -1).length, vwTot = vwGroups.length;
-  const vwLong = vwTot > 0 && (cfg.vwBiasMode === 'All agree' ? vwBull === vwTot : vwBull > vwBear);
-  const vwShort = vwTot > 0 && (cfg.vwBiasMode === 'All agree' ? vwBear === vwTot : vwBear > vwBull);
-  const vwVerdict = vwTot === 0 ? 'N/A' : vwLong ? `LONG ${vwBull}/${vwTot}` : vwShort ? `SHORT ${vwBear}/${vwTot}` : 'NEUT';
-  const vwCell = document.getElementById('t-vw-val');
-  vwCell.textContent = vwTot ? `${vwGroups.map(x => x.name + (x.s === 1 ? '▲' : x.s === -1 ? '▼' : '•')).join(' ')} · ${vwVerdict}` : 'N/A';
-  vwCell.className = vwLong ? 'val bull' : vwShort ? 'val bear' : 'val';
 }
 
 let lastSig = '';
@@ -859,7 +859,7 @@ function renderOverlayFrame() {
         ctx.rect(0, 0, paneW, paneH); 
         ctx.clip();
 
-        const alphaHex = Math.round(((100 - (cfg.rangeTransparency || 95)) / 100) * 255).toString(16).padStart(2, '0');
+        const alphaHex = Math.round(((100 - (Number(cfg.rangeTransparency) || 95)) / 100) * 255).toString(16).padStart(2, '0');
         ctx.font = '600 9px sans-serif'; ctx.textAlign = 'center';
         
         for (const b of sessionBoxes) {
@@ -871,7 +871,7 @@ function renderOverlayFrame() {
           ctx.fillStyle = (b.col || '#ffffff') + alphaHex;
           ctx.fillRect(left, top, width, height);
           if (cfg.showRangeOutline) {
-              ctx.strokeStyle = (b.col || '#ffffff') + Math.round(((100 - (cfg.outlineTransp || 75)) / 100) * 255).toString(16).padStart(2, '0');
+              ctx.strokeStyle = (b.col || '#ffffff') + Math.round(((100 - (Number(cfg.outlineTransp) || 75)) / 100) * 255).toString(16).padStart(2, '0');
               ctx.lineWidth = 1; ctx.strokeRect(left, top, width, height);
           }
           if (cfg.showRangeLabel && top > 12) { ctx.fillStyle = b.col; ctx.fillText(b.name, left + width / 2, top - 3); }
@@ -893,7 +893,7 @@ function renderOverlayFrame() {
           const y = candleSeries.priceToCoordinate(k.price);
           if (y == null || y < 6 || y > paneH - 6) continue;
           const sx = ts.timeToCoordinate(k.startT) ?? 0;
-          ctx.save(); ctx.strokeStyle = k.col; ctx.lineWidth = k.wid;
+          ctx.save(); ctx.strokeStyle = k.col; ctx.lineWidth = Number(k.wid) || 1;
           ctx.setLineDash(k.sty === 'Solid' ? [] : k.sty === 'Dashed' ? [4, 4] : [2, 3]);
           ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(rawX, y); ctx.stroke(); ctx.restore();
         }
@@ -908,9 +908,9 @@ function renderOverlayFrame() {
 
         const items = [];
         let prevP = null, run = 0;
-        const tolVw = Math.max(atr * (cfg.avLblTolAtr || 0.35), tick);
-        const vwLane = Math.max((cfg.avLabelOffset || 3) * barPx, 8);
-        const vwGap = (cfg.avLblGap || 4) * barPx;
+        const tolVw = Math.max(atr * (Number(cfg.avLblTolAtr) || 0.35), tick);
+        const vwLane = Math.max((Number(cfg.avLabelOffset) || 3) * barPx, 8);
+        const vwGap = (Number(cfg.avLblGap) || 4) * barPx;
 
         for (const g of groups) {
           const w = Math.ceil(ctx.measureText(g.text).width) + 5;
@@ -921,9 +921,9 @@ function renderOverlayFrame() {
         }
 
         const kls = [...keyLevels].sort((a, b) => a.price - b.price);
-        const tolKl = Math.max(atr * (cfg.labTolATR || 0.5), tick);
-        const klLane = Math.max((cfg.labOffset || 9) * barPx, vwLane + 30);
-        const klGap = (cfg.labSpacing || 10) * barPx;
+        const tolKl = Math.max(atr * (Number(cfg.labTolATR) || 0.5), tick);
+        const klLane = Math.max((Number(cfg.labOffset) || 9) * barPx, vwLane + 30);
+        const klGap = (Number(cfg.labSpacing) || 10) * barPx;
         prevP = null; run = 0;
 
         for (const k of kls) {
@@ -940,8 +940,6 @@ function renderOverlayFrame() {
           
           if (x + it.w < 0 || x > paneW) continue;
           
-          // Dotted connector lines removed.
-          
           if (cfg.lblBgOn) { 
               const bgRgb = hexToRgb(cfg.cBg);
               ctx.fillStyle = `rgba(${bgRgb}, ${it.bg})`; 
@@ -952,7 +950,7 @@ function renderOverlayFrame() {
 
         ctx.restore(); 
 
-        if (cfg.showCountdown !== false) {
+        if (cfg.showCountdown !== false && currentPriceToRender > 0) {
           const yL = candleSeries.priceToCoordinate(currentPriceToRender);
           if (yL != null && yL > 10 && yL < paneH - 20) {
             const remain = Math.max(0, lastBarTime + tfSeconds - Math.floor(Date.now() / 1000));
@@ -974,125 +972,127 @@ function renderOverlayFrame() {
 }
 requestAnimationFrame(renderOverlayFrame);
 
-const tzList = [
-    'Asia/Tehran', 'Asia/Dubai', 'Asia/Muscat', 'Asia/Kabul', 'Asia/Ashgabat',
-    'Asia/Almaty', 'Asia/Karachi', 'Asia/Colombo', 'Asia/Kolkata', 'Asia/Kathmandu',
-    'Asia/Dhaka', 'Asia/Yangon', 'Asia/Bangkok', 'Asia/Ho_Chi_Minh', 'Asia/Jakarta',
-    'Asia/Shanghai', 'Asia/Hong_Kong', 'UTC', 'Europe/London', 'America/New_York', 'Australia/Sydney'
-];
-
 function buildSettingsUI() {
   const body = document.getElementById('settings-body');
   const maTypes = ['EMA', 'SMA', 'WMA', 'VWMA', 'HMA', 'RMA', 'DEMA', 'TEMA', 'ALMA', 'LSMA'];
   const tfOpts = [['', 'Chart'], ['5', '5m'], ['15', '15m'], ['30', '30m'], ['60', '1H'], ['240', '4H'], ['D', '1D']];
   const srcOpts = ['close', 'open', 'high', 'low', 'hlc3', 'hl2', 'ohlc4'];
   const srcAv = ['OPEN', 'HIGH', 'LOW', 'CLOSE', 'HL2', 'HLC3', 'OHLC4', 'HLCC4'];
-  const avOpts = (cur) => srcAv.map(s => \`<option \${String(cur).toUpperCase() === s ? 'selected' : ''}>\${s}</option>\`).join('');
-  const tzOpts = tzList.map(tz => \`<option value="\${tz}" \${cfg.timezone === tz ? 'selected' : ''}>\${tz.split('/')[1].replace('_',' ')}</option>\`).join('');
+  
+  const tzOpts = tzList.map(tz => {
+      const sel = cfg.timezone === tz ? 'selected' : '';
+      return `<option value="${tz}" ${sel}>${tz.split('/')[1].replace('_',' ')}</option>`;
+  }).join('');
 
   function renderMaBlock(num, key) {
     const m = cfg[key];
-    return \`
-      <div class="grp-title">01\${String.fromCharCode(96 + num)} • MA \${num}</div>
-      <div class="row"><span>Enable & Include in Bias</span><div class="controls"><label><input type="checkbox" \${m.en ? 'checked' : ''} onchange="updMa('\${key}','en',this.checked)"> On</label><label><input type="checkbox" \${m.bias ? 'checked' : ''} onchange="updMa('\${key}','bias',this.checked)"> Bias</label></div></div>
-      <div class="row"><span>Timeframe & Type</span><div class="controls"><select onchange="updMa('\${key}','tf',this.value)">\${tfOpts.map(([v, l]) => \`<option value="\${v}" \${m.tf === v ? 'selected' : ''}>\${l}</option>\`).join('')}</select><select onchange="updMa('\${key}','typ',this.value)">\${maTypes.map(t => \`<option value="\${t}" \${m.typ === t ? 'selected' : ''}>\${t}</option>\`).join('')}</select></div></div>
-      <div class="row"><span>Length & Source</span><div class="controls"><input type="number" min="1" max="500" value="\${m.len}" onchange="updMa('\${key}','len',parseInt(this.value)||9)"><select onchange="updMa('\${key}','src',this.value)">\${srcOpts.map(s => \`<option value="\${s}" \${m.src === s ? 'selected' : ''}>\${s.toUpperCase()}</option>\`).join('')}</select></div></div>
-      <div class="row"><span>HTF Mode</span><div class="controls"><select onchange="updMa('\${key}','dsp',this.value)"><option value="Actual HTF MA" \${m.dsp === 'Actual HTF MA' ? 'selected' : ''}>Actual HTF</option><option value="Smoothed Approximation" \${m.dsp === 'Smoothed Approximation' ? 'selected' : ''}>Smoothed</option></select></div></div>
-      <div class="row"><span>Style / Color / Width</span><div class="controls"><select onchange="updMa('\${key}','sty',this.value)"><option value="Solid" \${m.sty === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" \${m.sty === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" \${m.sty === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="\${m.col}" onchange="updMa('\${key}','col',this.value)"><input type="number" min="1" max="4" value="\${m.wid}" onchange="updMa('\${key}','wid',parseInt(this.value)||1)"></div></div>\`;
+    
+    const tfHtml = tfOpts.map(([v, l]) => `<option value="${v}" ${m.tf === v ? 'selected' : ''}>${l}</option>`).join('');
+    const typHtml = maTypes.map(t => `<option value="${t}" ${m.typ === t ? 'selected' : ''}>${t}</option>`).join('');
+    const srcHtml = srcOpts.map(s => `<option value="${s}" ${m.src === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('');
+    
+    const stySolid = m.sty === 'Solid' ? 'selected' : '';
+    const styDotted = m.sty === 'Dotted' ? 'selected' : '';
+    const styDashed = m.sty === 'Dashed' ? 'selected' : '';
+
+    const dspAct = m.dsp === 'Actual HTF MA' ? 'selected' : '';
+    const dspSm = m.dsp === 'Smoothed Approximation' ? 'selected' : '';
+
+    return `
+      <div class="grp-title">01${String.fromCharCode(96 + num)} • MA ${num}</div>
+      <div class="row"><span>Enable & Include in Bias</span><div class="controls"><label><input type="checkbox" ${m.en ? 'checked' : ''} onchange="updMa('${key}','en',this.checked)"> On</label><label><input type="checkbox" ${m.bias ? 'checked' : ''} onchange="updMa('${key}','bias',this.checked)"> Bias</label></div></div>
+      <div class="row"><span>Timeframe & Type</span><div class="controls"><select onchange="updMa('${key}','tf',this.value)">${tfHtml}</select><select onchange="updMa('${key}','typ',this.value)">${typHtml}</select></div></div>
+      <div class="row"><span>Length & Source</span><div class="controls"><input type="number" min="1" max="500" value="${m.len}" onchange="updMa('${key}','len',parseInt(this.value)||9)"><select onchange="updMa('${key}','src',this.value)">${srcHtml}</select></div></div>
+      <div class="row"><span>HTF Mode</span><div class="controls"><select onchange="updMa('${key}','dsp',this.value)"><option value="Actual HTF MA" ${dspAct}>Actual HTF</option><option value="Smoothed Approximation" ${dspSm}>Smoothed</option></select></div></div>
+      <div class="row"><span>Style / Color / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="color" value="${m.col}" onchange="updMa('${key}','col',this.value)"><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',parseInt(this.value)||1)"></div></div>`;
   }
 
-  body.innerHTML = \`
+  body.innerHTML = `
     <div class="tab-pane active" id="pane-0">
-      \${renderMaBlock(1, 'ma1')}\${renderMaBlock(2, 'ma2')}\${renderMaBlock(3, 'ma3')}\${renderMaBlock(4, 'ma4')}
+      ${renderMaBlock(1, 'ma1')}${renderMaBlock(2, 'ma2')}${renderMaBlock(3, 'ma3')}${renderMaBlock(4, 'ma4')}
       <div class="grp-title">01e • MA Options (shared)</div>
-      <div class="row"><span>MA on Lower Timeframe</span><select onchange="upd('lowTfMode',this.value)"><option \${cfg.lowTfMode === 'Fallback to chart TF' ? 'selected' : ''}>Fallback to chart TF</option><option \${cfg.lowTfMode === 'Disable MA' ? 'selected' : ''}>Disable MA</option></select></div>
-      <div class="row"><span>ALMA Offset / Sigma</span><div class="controls"><input type="number" step="0.01" value="\${cfg.almaOffset}" onchange="upd('almaOffset',parseFloat(this.value)||0.85)"><input type="number" step="0.1" value="\${cfg.almaSigma}" onchange="upd('almaSigma',parseFloat(this.value)||6.0)"></div></div>
+      <div class="row"><span>MA on Lower Timeframe</span><select onchange="upd('lowTfMode',this.value)"><option ${cfg.lowTfMode === 'Fallback to chart TF' ? 'selected' : ''}>Fallback to chart TF</option><option ${cfg.lowTfMode === 'Disable MA' ? 'selected' : ''}>Disable MA</option></select></div>
+      <div class="row"><span>ALMA Offset / Sigma</span><div class="controls"><input type="number" step="0.01" value="${cfg.almaOffset}" onchange="upd('almaOffset',parseFloat(this.value)||0.85)"><input type="number" step="0.1" value="${cfg.almaSigma}" onchange="upd('almaSigma',parseFloat(this.value)||6.0)"></div></div>
     </div>
     <div class="tab-pane" id="pane-1">
       <div class="grp-title">02a • Anchored VWAP General</div>
-      <div class="row"><span>Enable Anchored VWAPs</span><input type="checkbox" \${cfg.enableAV ? 'checked' : ''} onchange="upd('enableAV',this.checked)"></div>
-      <div class="row"><span>Smoothing Method & Period</span><div class="controls"><select onchange="upd('smMethod',this.value)"><option \${cfg.smMethod === 'Standard' ? 'selected' : ''}>Standard</option><option \${cfg.smMethod === 'EMA' ? 'selected' : ''}>EMA</option><option \${cfg.smMethod === 'RMA' ? 'selected' : ''}>RMA</option></select><input type="number" value="\${cfg.smPeriod}" onchange="upd('smPeriod',parseInt(this.value)||20)"></div></div>
-      <div class="row"><span>Max Length / Style / Width</span><div class="controls"><input type="number" style="width:58px" value="\${cfg.maxPts}" onchange="upd('maxPts',parseInt(this.value)||5000)"><select onchange="upd('vwStyleIn',this.value)"><option \${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option \${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option \${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="\${cfg.vwWidth}" onchange="upd('vwWidth',parseInt(this.value)||1)"></div></div>
-      <div class="row"><span>AVWAP Price Source (set all)</span><select onchange="setAllSrc(this.value)"><option value="">Choose...</option>\${srcAv.map(s => \`<option>\${s}</option>\`).join('')}</select></div>
-      <div class="row"><span>Source: High / Low / Open VWAPs</span><div class="controls"><select class="av-src" onchange="upd('srcHiIn',this.value)">\${avOpts(cfg.srcHiIn)}</select><select class="av-src" onchange="upd('srcLoIn',this.value)">\${avOpts(cfg.srcLoIn)}</select><select class="av-src" onchange="upd('srcOpIn',this.value)">\${avOpts(cfg.srcOpIn)}</select></div></div>
+      <div class="row"><span>Enable Anchored VWAPs</span><input type="checkbox" ${cfg.enableAV ? 'checked' : ''} onchange="upd('enableAV',this.checked)"></div>
+      <div class="row"><span>Smoothing Method & Period</span><div class="controls"><select onchange="upd('smMethod',this.value)"><option ${cfg.smMethod === 'Standard' ? 'selected' : ''}>Standard</option><option ${cfg.smMethod === 'EMA' ? 'selected' : ''}>EMA</option><option ${cfg.smMethod === 'RMA' ? 'selected' : ''}>RMA</option></select><input type="number" value="${cfg.smPeriod}" onchange="upd('smPeriod',parseInt(this.value)||20)"></div></div>
+      <div class="row"><span>Max Length / Style / Width</span><div class="controls"><input type="number" style="width:58px" value="${cfg.maxPts}" onchange="upd('maxPts',parseInt(this.value)||5000)"><select onchange="upd('vwStyleIn',this.value)"><option ${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option ${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="${cfg.vwWidth}" onchange="upd('vwWidth',parseInt(this.value)||1)"></div></div>
+      <div class="row"><span>AVWAP Price Source (set all)</span><select onchange="setAllSrc(this.value)"><option value="">Choose...</option>${srcAv.map(s => `<option>${s}</option>`).join('')}</select></div>
+      <div class="row"><span>Source: High / Low / Open VWAPs</span><div class="controls"><select class="av-src" onchange="upd('srcHiIn',this.value)">${avOpts(cfg.srcHiIn)}</select><select class="av-src" onchange="upd('srcLoIn',this.value)">${avOpts(cfg.srcLoIn)}</select><select class="av-src" onchange="upd('srcOpIn',this.value)">${avOpts(cfg.srcOpIn)}</select></div></div>
       <div class="grp-title">02b • Session VWAPs</div>
-      <div class="row"><span>Sy / Tk / Ln / NY</span><div class="controls"><label><input type="checkbox" \${cfg.showAvSy ? 'checked' : ''} onchange="upd('showAvSy',this.checked)"> Sy</label><label><input type="checkbox" \${cfg.showAvTk ? 'checked' : ''} onchange="upd('showAvTk',this.checked)"> Tk</label><label><input type="checkbox" \${cfg.showAvLn ? 'checked' : ''} onchange="upd('showAvLn',this.checked)"> Ln</label><label><input type="checkbox" \${cfg.showAvNy ? 'checked' : ''} onchange="upd('showAvNy',this.checked)"> NY</label></div></div>
-      <div class="row"><span>Keep count / Low Fade %</span><div class="controls"><input type="number" value="\${cfg.sessKeep}" onchange="upd('sessKeep',parseInt(this.value)||1)"><input type="number" value="\${cfg.sessLowFade}" onchange="upd('sessLowFade',parseInt(this.value)||35)"></div></div>
+      <div class="row"><span>Sy / Tk / Ln / NY</span><div class="controls"><label><input type="checkbox" ${cfg.showAvSy ? 'checked' : ''} onchange="upd('showAvSy',this.checked)"> Sy</label><label><input type="checkbox" ${cfg.showAvTk ? 'checked' : ''} onchange="upd('showAvTk',this.checked)"> Tk</label><label><input type="checkbox" ${cfg.showAvLn ? 'checked' : ''} onchange="upd('showAvLn',this.checked)"> Ln</label><label><input type="checkbox" ${cfg.showAvNy ? 'checked' : ''} onchange="upd('showAvNy',this.checked)"> NY</label></div></div>
+      <div class="row"><span>Keep count / Low Fade %</span><div class="controls"><input type="number" value="${cfg.sessKeep}" onchange="upd('sessKeep',parseInt(this.value)||1)"><input type="number" value="${cfg.sessLowFade}" onchange="upd('sessLowFade',parseInt(this.value)||35)"></div></div>
       <div class="grp-title">02c • Swing Anchors</div>
-      <div class="row"><span>Swing High / Low</span><div class="controls"><label><input type="checkbox" \${cfg.showSwH ? 'checked' : ''} onchange="upd('showSwH',this.checked)"> High</label><label><input type="checkbox" \${cfg.showSwL ? 'checked' : ''} onchange="upd('showSwL',this.checked)"> Low</label></div></div>
-      <div class="row"><span>Bars Left / Right</span><div class="controls"><input type="number" value="\${cfg.swingLeft}" onchange="upd('swingLeft',parseInt(this.value)||12)"><input type="number" value="\${cfg.swingRight}" onchange="upd('swingRight',parseInt(this.value)||12)"></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="\${cfg.swingKeep}" onchange="upd('swingKeep',parseInt(this.value)||1)"><label><input type="checkbox" \${cfg.swingExtend ? 'checked' : ''} onchange="upd('swingExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>Swing High / Low</span><div class="controls"><label><input type="checkbox" ${cfg.showSwH ? 'checked' : ''} onchange="upd('showSwH',this.checked)"> High</label><label><input type="checkbox" ${cfg.showSwL ? 'checked' : ''} onchange="upd('showSwL',this.checked)"> Low</label></div></div>
+      <div class="row"><span>Bars Left / Right</span><div class="controls"><input type="number" value="${cfg.swingLeft}" onchange="upd('swingLeft',parseInt(this.value)||12)"><input type="number" value="${cfg.swingRight}" onchange="upd('swingRight',parseInt(this.value)||12)"></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.swingKeep}" onchange="upd('swingKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.swingExtend ? 'checked' : ''} onchange="upd('swingExtend',this.checked)"> Ext</label></div></div>
       <div class="grp-title">02d • Lookback Anchors</div>
-      <div class="row"><span>HH / LL & Lookback Len</span><div class="controls"><input type="checkbox" \${cfg.showHH ? 'checked' : ''} onchange="upd('showHH',this.checked);upd('showLL',this.checked)"><input type="number" value="\${cfg.lookbackLen}" onchange="upd('lookbackLen',parseInt(this.value)||50)"></div></div>
+      <div class="row"><span>HH / LL & Lookback Len</span><div class="controls"><input type="checkbox" ${cfg.showHH ? 'checked' : ''} onchange="upd('showHH',this.checked);upd('showLL',this.checked)"><input type="number" value="${cfg.lookbackLen}" onchange="upd('lookbackLen',parseInt(this.value)||50)"></div></div>
       <div class="grp-title">02e • Daily Anchors</div>
-      <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" \${cfg.showDyO ? 'checked' : ''} onchange="upd('showDyO',this.checked)"> O</label><label><input type="checkbox" \${cfg.showDyH ? 'checked' : ''} onchange="upd('showDyH',this.checked)"> H</label><label><input type="checkbox" \${cfg.showDyL ? 'checked' : ''} onchange="upd('showDyL',this.checked)"> L</label></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="\${cfg.dailyKeep}" onchange="upd('dailyKeep',parseInt(this.value)||1)"><label><input type="checkbox" \${cfg.dailyExtend ? 'checked' : ''} onchange="upd('dailyExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" ${cfg.showDyO ? 'checked' : ''} onchange="upd('showDyO',this.checked)"> O</label><label><input type="checkbox" ${cfg.showDyH ? 'checked' : ''} onchange="upd('showDyH',this.checked)"> H</label><label><input type="checkbox" ${cfg.showDyL ? 'checked' : ''} onchange="upd('showDyL',this.checked)"> L</label></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.dailyKeep}" onchange="upd('dailyKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.dailyExtend ? 'checked' : ''} onchange="upd('dailyExtend',this.checked)"> Ext</label></div></div>
       <div class="grp-title">02f • Weekly Anchors</div>
-      <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" \${cfg.showWkO ? 'checked' : ''} onchange="upd('showWkO',this.checked)"> O</label><label><input type="checkbox" \${cfg.showWkH ? 'checked' : ''} onchange="upd('showWkH',this.checked)"> H</label><label><input type="checkbox" \${cfg.showWkL ? 'checked' : ''} onchange="upd('showWkL',this.checked)"> L</label></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="\${cfg.weeklyKeep}" onchange="upd('weeklyKeep',parseInt(this.value)||1)"><label><input type="checkbox" \${cfg.weeklyExtend ? 'checked' : ''} onchange="upd('weeklyExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" ${cfg.showWkO ? 'checked' : ''} onchange="upd('showWkO',this.checked)"> O</label><label><input type="checkbox" ${cfg.showWkH ? 'checked' : ''} onchange="upd('showWkH',this.checked)"> H</label><label><input type="checkbox" ${cfg.showWkL ? 'checked' : ''} onchange="upd('showWkL',this.checked)"> L</label></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.weeklyKeep}" onchange="upd('weeklyKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.weeklyExtend ? 'checked' : ''} onchange="upd('weeklyExtend',this.checked)"> Ext</label></div></div>
       <div class="grp-title">02g • Monthly Anchors</div>
-      <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" \${cfg.showMoO ? 'checked' : ''} onchange="upd('showMoO',this.checked)"> O</label><label><input type="checkbox" \${cfg.showMoH ? 'checked' : ''} onchange="upd('showMoH',this.checked)"> H</label><label><input type="checkbox" \${cfg.showMoL ? 'checked' : ''} onchange="upd('showMoL',this.checked)"> L</label></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="\${cfg.monthlyKeep}" onchange="upd('monthlyKeep',parseInt(this.value)||1)"><label><input type="checkbox" \${cfg.monthlyExtend ? 'checked' : ''} onchange="upd('monthlyExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" ${cfg.showMoO ? 'checked' : ''} onchange="upd('showMoO',this.checked)"> O</label><label><input type="checkbox" ${cfg.showMoH ? 'checked' : ''} onchange="upd('showMoH',this.checked)"> H</label><label><input type="checkbox" ${cfg.showMoL ? 'checked' : ''} onchange="upd('showMoL',this.checked)"> L</label></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.monthlyKeep}" onchange="upd('monthlyKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.monthlyExtend ? 'checked' : ''} onchange="upd('monthlyExtend',this.checked)"> Ext</label></div></div>
       <div class="grp-title">02h • Labels (VWAPs)</div>
-      <div class="row"><span>VWAP Labels / Name Style</span><div class="controls"><input type="checkbox" \${cfg.showVwapLabels ? 'checked' : ''} onchange="upd('showVwapLabels',this.checked)"><select onchange="upd('lblNameStyle',this.value)"><option \${cfg.lblNameStyle === 'Code' ? 'selected' : ''}>Code</option><option \${cfg.lblNameStyle === 'Full' ? 'selected' : ''}>Full</option></select></div></div>
-      <div class="row"><span>Ses / Swg / Lb Lbls</span><div class="controls"><label><input type="checkbox" \${cfg.lblSessOn ? 'checked' : ''} onchange="upd('lblSessOn',this.checked)"> Ses</label><label><input type="checkbox" \${cfg.lblSwingOn ? 'checked' : ''} onchange="upd('lblSwingOn',this.checked)"> Swg</label><label><input type="checkbox" \${cfg.lblLookbackOn ? 'checked' : ''} onchange="upd('lblLookbackOn',this.checked)"> Lb</label></div></div>
-      <div class="row"><span>Dy / Wk / Mo Lbls</span><div class="controls"><label><input type="checkbox" \${cfg.lblDailyOn ? 'checked' : ''} onchange="upd('lblDailyOn',this.checked)"> Dy</label><label><input type="checkbox" \${cfg.lblWeeklyOn ? 'checked' : ''} onchange="upd('lblWeeklyOn',this.checked)"> Wk</label><label><input type="checkbox" \${cfg.lblMonthlyOn ? 'checked' : ''} onchange="upd('lblMonthlyOn',this.checked)"> Mo</label></div></div>
-      <div class="row"><span>Label Size / Background</span><div class="controls"><select onchange="upd('lblSizeTxt',this.value)"><option \${cfg.lblSizeTxt === 'Tiny' ? 'selected' : ''}>Tiny</option><option \${cfg.lblSizeTxt === 'Small' ? 'selected' : ''}>Small</option></select><input type="checkbox" \${cfg.lblBgOn ? 'checked' : ''} onchange="upd('lblBgOn',this.checked)"></div></div>
-      <div class="row"><span>VWAP Lane Offset / Gap</span><div class="controls"><input type="number" value="\${cfg.avLabelOffset}" onchange="upd('avLabelOffset',parseInt(this.value)||3)"><input type="number" value="\${cfg.avLblGap}" onchange="upd('avLblGap',parseInt(this.value)||4)"></div></div>
-      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="\${cfg.avLblTolAtr}" onchange="upd('labTolATR',parseFloat(this.value)||0.35)"></div>
+      <div class="row"><span>VWAP Labels / Name Style</span><div class="controls"><input type="checkbox" ${cfg.showVwapLabels ? 'checked' : ''} onchange="upd('showVwapLabels',this.checked)"><select onchange="upd('lblNameStyle',this.value)"><option ${cfg.lblNameStyle === 'Code' ? 'selected' : ''}>Code</option><option ${cfg.lblNameStyle === 'Full' ? 'selected' : ''}>Full</option></select></div></div>
+      <div class="row"><span>Ses / Swg / Lb Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblSessOn ? 'checked' : ''} onchange="upd('lblSessOn',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.lblSwingOn ? 'checked' : ''} onchange="upd('lblSwingOn',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.lblLookbackOn ? 'checked' : ''} onchange="upd('lblLookbackOn',this.checked)"> Lb</label></div></div>
+      <div class="row"><span>Dy / Wk / Mo Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblDailyOn ? 'checked' : ''} onchange="upd('lblDailyOn',this.checked)"> Dy</label><label><input type="checkbox" ${cfg.lblWeeklyOn ? 'checked' : ''} onchange="upd('lblWeeklyOn',this.checked)"> Wk</label><label><input type="checkbox" ${cfg.lblMonthlyOn ? 'checked' : ''} onchange="upd('lblMonthlyOn',this.checked)"> Mo</label></div></div>
+      <div class="row"><span>Label Size / Background</span><div class="controls"><select onchange="upd('lblSizeTxt',this.value)"><option ${cfg.lblSizeTxt === 'Tiny' ? 'selected' : ''}>Tiny</option><option ${cfg.lblSizeTxt === 'Small' ? 'selected' : ''}>Small</option></select><input type="checkbox" ${cfg.lblBgOn ? 'checked' : ''} onchange="upd('lblBgOn',this.checked)"></div></div>
+      <div class="row"><span>VWAP Lane Offset / Gap</span><div class="controls"><input type="number" value="${cfg.avLabelOffset}" onchange="upd('avLabelOffset',parseInt(this.value)||3)"><input type="number" value="${cfg.avLblGap}" onchange="upd('avLblGap',parseInt(this.value)||4)"></div></div>
+      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('labTolATR',parseFloat(this.value)||0.35)"></div>
     </div>
     <div class="tab-pane" id="pane-2">
       <div class="grp-title">03 • ADX</div>
-      <div class="row"><span>Enable ADX Row</span><input type="checkbox" \${cfg.enableADX ? 'checked' : ''} onchange="upd('enableADX',this.checked)"></div>
-      <div class="row"><span>ADX Timeframe</span><select onchange="upd('adxTF',this.value)">\${tfOpts.map(([v, l]) => \`<option value="\${v}" \${cfg.adxTF === v ? 'selected' : ''}>\${l}</option>\`).join('')}</select></div>
-      <div class="row"><span>Length / Smooth / Thresh</span><div class="controls"><input type="number" value="\${cfg.adxLen}" onchange="upd('adxLen',parseInt(this.value)||14)"><input type="number" value="\${cfg.adxSmooth}" onchange="upd('adxSmooth',parseInt(this.value)||14)"><input type="number" value="\${cfg.adxTrendThresh}" onchange="upd('adxTrendThresh',parseFloat(this.value)||25)"></div></div>
+      <div class="row"><span>Enable ADX Row</span><input type="checkbox" ${cfg.enableADX ? 'checked' : ''} onchange="upd('enableADX',this.checked)"></div>
+      <div class="row"><span>ADX Timeframe</span><select onchange="upd('adxTF',this.value)">${tfOpts.map(([v, l]) => `<option value="${v}" ${cfg.adxTF === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="row"><span>Length / Smooth / Thresh</span><div class="controls"><input type="number" value="${cfg.adxLen}" onchange="upd('adxLen',parseInt(this.value)||14)"><input type="number" value="${cfg.adxSmooth}" onchange="upd('adxSmooth',parseInt(this.value)||14)"><input type="number" value="${cfg.adxTrendThresh}" onchange="upd('adxTrendThresh',parseFloat(this.value)||25)"></div></div>
       <div class="grp-title">04a • DCC Table Layout</div>
-      <div class="row"><span>Show Table / Position</span><div class="controls"><input type="checkbox" \${cfg.showTable ? 'checked' : ''} onchange="upd('showTable',this.checked)"><select onchange="upd('tablePosInput',this.value)">\${['Bottom Left', 'Bottom Right', 'Top Left', 'Top Right', 'Bottom Center', 'Middle Left', 'Middle Right', 'Top Center'].map(p => \`<option \${cfg.tablePosInput === p ? 'selected' : ''}>\${p}</option>\`).join('')}</select></div></div>
-      <div class="row"><span>Text Size</span><select onchange="upd('tblTextInput',this.value)"><option \${cfg.tblTextInput === 'Tiny' ? 'selected' : ''}>Tiny</option><option \${cfg.tblTextInput === 'Small' ? 'selected' : ''}>Small</option><option \${cfg.tblTextInput === 'Normal' ? 'selected' : ''}>Normal</option></select></div>
+      <div class="row"><span>Show Table / Position</span><div class="controls"><input type="checkbox" ${cfg.showTable ? 'checked' : ''} onchange="upd('showTable',this.checked)"><select onchange="upd('tablePosInput',this.value)">${['Bottom Left', 'Bottom Right', 'Top Left', 'Top Right', 'Bottom Center', 'Middle Left', 'Middle Right', 'Top Center'].map(p => `<option ${cfg.tablePosInput === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div></div>
+      <div class="row"><span>Text Size</span><select onchange="upd('tblTextInput',this.value)"><option ${cfg.tblTextInput === 'Tiny' ? 'selected' : ''}>Tiny</option><option ${cfg.tblTextInput === 'Small' ? 'selected' : ''}>Small</option><option ${cfg.tblTextInput === 'Normal' ? 'selected' : ''}>Normal</option></select></div>
       <div class="grp-title">04b • MA Bias Row</div>
-      <div class="row"><span>Show MA Bias / Verdict Mode</span><div class="controls"><input type="checkbox" \${cfg.showTblMaBias ? 'checked' : ''} onchange="upd('showTblMaBias',this.checked)"><select onchange="upd('maBiasMode',this.value)"><option \${cfg.maBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option \${cfg.maBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
-      <div class="row"><span>Include MA 1 / 2 / 3 / 4</span><div class="controls"><label><input type="checkbox" \${cfg.biasUseMA1 ? 'checked' : ''} onchange="upd('biasUseMA1',this.checked)"> M1</label><label><input type="checkbox" \${cfg.biasUseMA2 ? 'checked' : ''} onchange="upd('biasUseMA2',this.checked)"> M2</label><label><input type="checkbox" \${cfg.biasUseMA3 ? 'checked' : ''} onchange="upd('biasUseMA3',this.checked)"> M3</label><label><input type="checkbox" \${cfg.biasUseMA4 ? 'checked' : ''} onchange="upd('biasUseMA4',this.checked)"> M4</label></div></div>
+      <div class="row"><span>Show MA Bias / Verdict Mode</span><div class="controls"><input type="checkbox" ${cfg.showTblMaBias ? 'checked' : ''} onchange="upd('showTblMaBias',this.checked)"><select onchange="upd('maBiasMode',this.value)"><option ${cfg.maBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option ${cfg.maBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
+      <div class="row"><span>Include MA 1 / 2 / 3 / 4</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseMA1 ? 'checked' : ''} onchange="upd('biasUseMA1',this.checked)"> M1</label><label><input type="checkbox" ${cfg.biasUseMA2 ? 'checked' : ''} onchange="upd('biasUseMA2',this.checked)"> M2</label><label><input type="checkbox" ${cfg.biasUseMA3 ? 'checked' : ''} onchange="upd('biasUseMA3',this.checked)"> M3</label><label><input type="checkbox" ${cfg.biasUseMA4 ? 'checked' : ''} onchange="upd('biasUseMA4',this.checked)"> M4</label></div></div>
       <div class="grp-title">04c • VWAP Bias Row</div>
-      <div class="row"><span>Show VWAP Bias / Verdict Mode</span><div class="controls"><input type="checkbox" \${cfg.showTblVwBias ? 'checked' : ''} onchange="upd('showTblVwBias',this.checked)"><select onchange="upd('vwBiasMode',this.value)"><option \${cfg.vwBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option \${cfg.vwBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
-      <div class="row"><span>Include Ses / Swg / Lb</span><div class="controls"><label><input type="checkbox" \${cfg.biasUseVwSes ? 'checked' : ''} onchange="upd('biasUseVwSes',this.checked)"> Ses</label><label><input type="checkbox" \${cfg.biasUseVwSwg ? 'checked' : ''} onchange="upd('biasUseVwSwg',this.checked)"> Swg</label><label><input type="checkbox" \${cfg.biasUseVwLb ? 'checked' : ''} onchange="upd('biasUseVwLb',this.checked)"> Lb</label></div></div>
-      <div class="row"><span>Include Dy / Wk / Mo</span><div class="controls"><label><input type="checkbox" \${cfg.biasUseVwDay ? 'checked' : ''} onchange="upd('biasUseVwDay',this.checked)"> Dy</label><label><input type="checkbox" \${cfg.biasUseVwWk ? 'checked' : ''} onchange="upd('biasUseVwWk',this.checked)"> Wk</label><label><input type="checkbox" \${cfg.biasUseVwMo ? 'checked' : ''} onchange="upd('biasUseVwMo',this.checked)"> Mo</label></div></div>
-      <div class="grp-title">14 • Colors</div>
-      <div class="row"><span>SWG / HHLL / DY VWAPs</span><div class="controls"><input type="color" value="\${cfg.cSwH}" onchange="upd('cSwH',this.value)"><input type="color" value="\${cfg.cSwL}" onchange="upd('cSwL',this.value)"><input type="color" value="\${cfg.cHH}" onchange="upd('cHH',this.value)"><input type="color" value="\${cfg.cLL}" onchange="upd('cLL',this.value)"><input type="color" value="\${cfg.cDyO}" onchange="upd('cDyO',this.value)"><input type="color" value="\${cfg.cDyH}" onchange="upd('cDyH',this.value)"><input type="color" value="\${cfg.cDyL}" onchange="upd('cDyL',this.value)"></div></div>
-      <div class="row"><span>WK / MO VWAPs</span><div class="controls"><input type="color" value="\${cfg.cWkO}" onchange="upd('cWkO',this.value)"><input type="color" value="\${cfg.cWkH}" onchange="upd('cWkH',this.value)"><input type="color" value="\${cfg.cWkL}" onchange="upd('cWkL',this.value)"><input type="color" value="\${cfg.cMoO}" onchange="upd('cMoO',this.value)"><input type="color" value="\${cfg.cMoH}" onchange="upd('cMoH',this.value)"><input type="color" value="\${cfg.cMoL}" onchange="upd('cMoL',this.value)"></div></div>
-      <div class="row"><span>Table Lbl Bg / Val Bg</span><div class="controls"><input type="color" value="\${cfg.cuTblLabel}" onchange="upd('cuTblLabel',this.value)"><input type="color" value="\${cfg.cuTblValue}" onchange="upd('cuTblValue',this.value)"></div></div>
-      <div class="row"><span>Table Txt / Val (Neut)</span><div class="controls"><input type="color" value="\${cfg.cuTblText}" onchange="upd('cuTblText',this.value)"><input type="color" value="\${cfg.cuTblVal}" onchange="upd('cuTblVal',this.value)"></div></div>
-      <div class="row"><span>Bull / Bear</span><div class="controls"><input type="color" value="\${cfg.cuBull}" onchange="upd('cuBull',this.value)"><input type="color" value="\${cfg.cuBear}" onchange="upd('cuBear',this.value)"></div></div>
+      <div class="row"><span>Show VWAP Bias / Verdict Mode</span><div class="controls"><input type="checkbox" ${cfg.showTblVwBias ? 'checked' : ''} onchange="upd('showTblVwBias',this.checked)"><select onchange="upd('vwBiasMode',this.value)"><option ${cfg.vwBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option ${cfg.vwBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
+      <div class="row"><span>Include Ses / Swg / Lb</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseVwSes ? 'checked' : ''} onchange="upd('biasUseVwSes',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.biasUseVwSwg ? 'checked' : ''} onchange="upd('biasUseVwSwg',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.biasUseVwLb ? 'checked' : ''} onchange="upd('biasUseVwLb',this.checked)"> Lb</label></div></div>
+      <div class="row"><span>Include Dy / Wk / Mo</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseVwDay ? 'checked' : ''} onchange="upd('biasUseVwDay',this.checked)"> Dy</label><label><input type="checkbox" ${cfg.biasUseVwWk ? 'checked' : ''} onchange="upd('biasUseVwWk',this.checked)"> Wk</label><label><input type="checkbox" ${cfg.biasUseVwMo ? 'checked' : ''} onchange="upd('biasUseVwMo',this.checked)"> Mo</label></div></div>
     </div>
     <div class="tab-pane" id="pane-3">
       <div class="grp-title">05/06 • Trading Sessions & Boxes</div>
-      <div class="row"><span>Enable Sessions / Range Boxes</span><div class="controls"><label><input type="checkbox" \${cfg.enableSessions ? 'checked' : ''} onchange="upd('enableSessions',this.checked)"> Sess</label><label><input type="checkbox" \${cfg.enableRangeBoxes ? 'checked' : ''} onchange="upd('enableRangeBoxes',this.checked)"> Boxes</label></div></div>
-      <div class="row"><span>Tokyo (Hours / Col / DST)</span><div class="controls"><input type="checkbox" \${cfg.enableTokyo ? 'checked' : ''} onchange="upd('enableTokyo',this.checked)"><input type="text" value="\${cfg.tokyoTime}" onchange="upd('tokyoTime',this.value)"><input type="color" value="\${cfg.cuTokyo}" onchange="upd('cuTokyo',this.value)"></div></div>
-      <div class="row"><span>London (Hours / Col / DST)</span><div class="controls"><input type="checkbox" \${cfg.enableLondon ? 'checked' : ''} onchange="upd('enableLondon',this.checked)"><input type="text" value="\${cfg.londonTime}" onchange="upd('londonTime',this.value)"><input type="color" value="\${cfg.cuLondon}" onchange="upd('cuLondon',this.value)"><input type="checkbox" \${cfg.londonAutoDST ? 'checked' : ''} onchange="upd('londonAutoDST',this.checked)"></div></div>
-      <div class="row"><span>New York (Hours / Col / DST)</span><div class="controls"><input type="checkbox" \${cfg.enableNY ? 'checked' : ''} onchange="upd('enableNY',this.checked)"><input type="text" value="\${cfg.nyTime}" onchange="upd('nyTime',this.value)"><input type="color" value="\${cfg.cuNY}" onchange="upd('cuNY',this.value)"><input type="checkbox" \${cfg.nyAutoDST ? 'checked' : ''} onchange="upd('nyAutoDST',this.checked)"></div></div>
-      <div class="row"><span>Sydney (Hours / Col / DST)</span><div class="controls"><input type="checkbox" \${cfg.enableSydney ? 'checked' : ''} onchange="upd('enableSydney',this.checked)"><input type="text" value="\${cfg.sydneyTime}" onchange="upd('sydneyTime',this.value)"><input type="color" value="\${cfg.cuSydney}" onchange="upd('cuSydney',this.value)"><input type="checkbox" \${cfg.sydneyAutoDST ? 'checked' : ''} onchange="upd('sydneyAutoDST',this.checked)"></div></div>
-      <div class="row"><span>Box Label / Outline / Transp</span><div class="controls"><input type="checkbox" \${cfg.showRangeLabel ? 'checked' : ''} onchange="upd('showRangeLabel',this.checked)"><input type="checkbox" \${cfg.showRangeOutline ? 'checked' : ''} onchange="upd('showRangeOutline',this.checked)"><input type="number" value="\${cfg.outlineTransp}" onchange="upd('outlineTransp',parseInt(this.value)||75)"></div></div>
-      <div class="row"><span>Box Fill Transp / Hist Limit</span><div class="controls"><input type="number" value="\${cfg.rangeTransparency}" onchange="upd('rangeTransparency',parseInt(this.value)||95)"><input type="number" value="\${cfg.sessHistLimit}" onchange="upd('sessHistLimit',parseInt(this.value)||4)"></div></div>
+      <div class="row"><span>Enable Sessions / Range Boxes</span><div class="controls"><label><input type="checkbox" ${cfg.enableSessions ? 'checked' : ''} onchange="upd('enableSessions',this.checked)"> Sess</label><label><input type="checkbox" ${cfg.enableRangeBoxes ? 'checked' : ''} onchange="upd('enableRangeBoxes',this.checked)"> Boxes</label></div></div>
+      <div class="row"><span>Tokyo (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableTokyo ? 'checked' : ''} onchange="upd('enableTokyo',this.checked)"><input type="text" value="${cfg.tokyoTime}" onchange="upd('tokyoTime',this.value)"><input type="color" value="${cfg.cuTokyo}" onchange="upd('cuTokyo',this.value)"></div></div>
+      <div class="row"><span>London (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableLondon ? 'checked' : ''} onchange="upd('enableLondon',this.checked)"><input type="text" value="${cfg.londonTime}" onchange="upd('londonTime',this.value)"><input type="color" value="${cfg.cuLondon}" onchange="upd('cuLondon',this.value)"><input type="checkbox" ${cfg.londonAutoDST ? 'checked' : ''} onchange="upd('londonAutoDST',this.checked)"></div></div>
+      <div class="row"><span>New York (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableNY ? 'checked' : ''} onchange="upd('enableNY',this.checked)"><input type="text" value="${cfg.nyTime}" onchange="upd('nyTime',this.value)"><input type="color" value="${cfg.cuNY}" onchange="upd('cuNY',this.value)"><input type="checkbox" ${cfg.nyAutoDST ? 'checked' : ''} onchange="upd('nyAutoDST',this.checked)"></div></div>
+      <div class="row"><span>Sydney (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableSydney ? 'checked' : ''} onchange="upd('enableSydney',this.checked)"><input type="text" value="${cfg.sydneyTime}" onchange="upd('sydneyTime',this.value)"><input type="color" value="${cfg.cuSydney}" onchange="upd('cuSydney',this.value)"><input type="checkbox" ${cfg.sydneyAutoDST ? 'checked' : ''} onchange="upd('sydneyAutoDST',this.checked)"></div></div>
+      <div class="row"><span>Box Label / Outline / Transp</span><div class="controls"><input type="checkbox" ${cfg.showRangeLabel ? 'checked' : ''} onchange="upd('showRangeLabel',this.checked)"><input type="checkbox" ${cfg.showRangeOutline ? 'checked' : ''} onchange="upd('showRangeOutline',this.checked)"><input type="number" value="${cfg.outlineTransp}" onchange="upd('outlineTransp',parseInt(this.value)||75)"></div></div>
+      <div class="row"><span>Box Fill Transp / Hist Limit</span><div class="controls"><input type="number" value="${cfg.rangeTransparency}" onchange="upd('rangeTransparency',parseInt(this.value)||95)"><input type="number" value="${cfg.sessHistLimit}" onchange="upd('sessHistLimit',parseInt(this.value)||4)"></div></div>
       <div class="grp-title">07 • Key Levels (DO / PDH / PDL)</div>
-      <div class="row"><span>Enable Key Levels</span><input type="checkbox" \${cfg.enableLevels ? 'checked' : ''} onchange="upd('enableLevels',this.checked)"></div>
-      <div class="row"><span>DO (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" \${cfg.showDailyOpen ? 'checked' : ''} onchange="upd('showDailyOpen',this.checked)"><select onchange="upd('styDO',this.value)"><option \${cfg.styDO === 'Solid' ? 'selected' : ''}>Solid</option><option \${cfg.styDO === 'Dotted' ? 'selected' : ''}>Dotted</option><option \${cfg.styDO === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="\${cfg.cuDaily}" onchange="upd('cuDaily',this.value)"><input type="number" min="1" max="4" value="\${cfg.widDO}" onchange="upd('widDO',parseInt(this.value)||1)"></div></div>
-      <div class="row"><span>PDH/PDL (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" \${cfg.showPDLvl ? 'checked' : ''} onchange="upd('showPDLvl',this.checked)"><select onchange="upd('styPDLvl',this.value)"><option \${cfg.styPDLvl === 'Solid' ? 'selected' : ''}>Solid</option><option \${cfg.styPDLvl === 'Dotted' ? 'selected' : ''}>Dotted</option><option \${cfg.styPDLvl === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="\${cfg.cuPD}" onchange="upd('cuPD',this.value)"><input type="number" min="1" max="4" value="\${cfg.widPDLvl}" onchange="upd('widPDLvl',parseInt(this.value)||1)"></div></div>
-      <div class="row"><span>KL Lane Offset / Gap</span><div class="controls"><input type="number" value="\${cfg.labOffset}" onchange="upd('labOffset',parseInt(this.value)||9)"><input type="number" value="\${cfg.labSpacing}" onchange="upd('labSpacing',parseInt(this.value)||10)"></div></div>
-      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="\${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
+      <div class="row"><span>Enable Key Levels</span><input type="checkbox" ${cfg.enableLevels ? 'checked' : ''} onchange="upd('enableLevels',this.checked)"></div>
+      <div class="row"><span>DO (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showDailyOpen ? 'checked' : ''} onchange="upd('showDailyOpen',this.checked)"><select onchange="upd('styDO',this.value)"><option ${cfg.styDO === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styDO === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styDO === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuDaily}" onchange="upd('cuDaily',this.value)"><input type="number" min="1" max="4" value="${cfg.widDO}" onchange="upd('widDO',parseInt(this.value)||1)"></div></div>
+      <div class="row"><span>PDH/PDL (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showPDLvl ? 'checked' : ''} onchange="upd('showPDLvl',this.checked)"><select onchange="upd('styPDLvl',this.value)"><option ${cfg.styPDLvl === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styPDLvl === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styPDLvl === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuPD}" onchange="upd('cuPD',this.value)"><input type="number" min="1" max="4" value="${cfg.widPDLvl}" onchange="upd('widPDLvl',parseInt(this.value)||1)"></div></div>
+      <div class="row"><span>KL Lane Offset / Gap</span><div class="controls"><input type="number" value="${cfg.labOffset}" onchange="upd('labOffset',parseInt(this.value)||9)"><input type="number" value="${cfg.labSpacing}" onchange="upd('labSpacing',parseInt(this.value)||10)"></div></div>
+      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
     </div>
     <div class="tab-pane" id="pane-4">
       <div class="grp-title">CANDLES</div>
-      <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="\${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="\${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
-      <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="\${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="\${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
-      <div class="row"><span>Wick (Up/Dn)</span><div class="controls"><input type="color" value="\${cfg.cUpWick}" onchange="updCan('cUpWick',this.value)"><input type="color" value="\${cfg.cDnWick}" onchange="updCan('cDnWick',this.value)"></div></div>
-      <div class="row"><span>Candle Countdown Timer</span><input type="checkbox" \${cfg.showCountdown !== false ? 'checked' : ''} onchange="upd('showCountdown',this.checked)"></div>
+      <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
+      <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
+      <div class="row"><span>Wick (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpWick}" onchange="updCan('cUpWick',this.value)"><input type="color" value="${cfg.cDnWick}" onchange="updCan('cDnWick',this.value)"></div></div>
+      <div class="row"><span>Candle Countdown Timer</span><input type="checkbox" ${cfg.showCountdown !== false ? 'checked' : ''} onchange="upd('showCountdown',this.checked)"></div>
       <div class="grp-title">CANVAS & DATA</div>
-      <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">\${tzOpts}</select></div>
-      <div class="row"><span>Background</span><div class="controls"><input type="color" value="\${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
-      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="\${cfg.cLines}" onchange="updCan('cLines',this.value)"></div></div>
-      <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="\${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="\${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
-      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" \${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" \${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" \${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="\${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="\${cfg.cChCol}" onchange="updCan('cChCol',this.value)"></div></div>
+      <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
+      <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
+      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"></div></div>
+      <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
+      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"></div></div>
     </div>
-  \`;
+  `;
   enhanceColorInputs(body);
 }
 
@@ -1145,8 +1145,8 @@ function updateLegend(bar, showTime) {
   if (!b) { legendEl.innerHTML = ''; return; }
   const f = v => Number(v).toFixed(priceDec), cls = b.close >= b.open ? 'up' : 'dn', chg = b.close - b.open, pct = b.open ? (chg / b.open) * 100 : 0;
   let timeStr = '';
-  if (showTime) { try { timeStr = \`<span class="tm">\${formatTz(b.time, 'full')}</span>\`; } catch(e) {} }
-  legendEl.innerHTML = \`<div><span class="sym">\${escHtml(currentSymbol)}</span><span class="lab">\${escHtml(currentTf)}</span></div><div class="\${cls}"><span class="lab">O</span>\${f(b.open)}<span class="lab">H</span>\${f(b.high)}<span class="lab">L</span>\${f(b.low)}<span class="lab">C</span>\${f(b.close)}</div><div class="\${cls}">\${chg >= 0 ? '+' : ''}\${f(chg)} (\${pct >= 0 ? '+' : ''}\${pct.toFixed(2)}%)</div>\` + timeStr;
+  if (showTime) { try { timeStr = `<span class="tm">${formatTz(b.time, 'full')}</span>`; } catch(e) {} }
+  legendEl.innerHTML = `<div><span class="sym">${escHtml(currentSymbol)}</span><span class="lab">${escHtml(currentTf)}</span></div><div class="${cls}"><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div><div class="${cls}">${chg >= 0 ? '+' : ''}${f(chg)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)</div>` + timeStr;
 }
 
 chart.subscribeCrosshairMove(param => {
@@ -1162,9 +1162,41 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag) {
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
   maSeriesList.forEach(s => s.setData([])); Object.keys(vwapSeriesMap).forEach(k => vwapSeriesMap[k].setData([]));
   
-  const tzParts = cfg.timezone.split('/');
+  const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
   const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
-  document.getElementById('tz-badge').textContent = \`\${sourceTag || 'LIVE'} · \${tzName}\`;
+  document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} · ${tzName}`;
+  
+  const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
+  candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
+  candleSeries.setData(candles);
+  chart.priceScale('right').applyOptions({ autoScale: true });
+  const n = candles.length; if (n) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 18 });
+  crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
+  setTimeout(() => { runRecalc(); hideLoader(); }, 16);
+};
+
+window.onLiveTick = function(price, epochSec, hi, lo) {
+  if (!feedReady || !candles.length) return;
+  const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
+  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); }
+  else return;
+  
+  currentLivePrice = price;
+
+  if (h1Candles.length) {
+    const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
+    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
+    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
+  }
+  if (!crosshairActive) updateLegend(null, false);
+  dataVer++; scheduleRecalc(1000);
+};
+
+new ResizeObserver(() => chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight })).observe(chartEl);
+</script>
+</body>
+</html> · \${tzName}\`;
   
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
   candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
