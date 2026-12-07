@@ -3,6 +3,7 @@ package com.oanda.litechart
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -273,6 +274,47 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                row.setOnLongClickListener {
+                    val dragData = ClipData.newPlainText("market-index", idx.toString())
+                    row.startDragAndDrop(dragData, View.DragShadowBuilder(row), row, 0)
+                    true
+                }
+                row.setOnDragListener { view, event ->
+                    when (event.action) {
+                        android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                        android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                            view.background = pill("#343B4A", 9, "#E0D2B8")
+                            true
+                        }
+                        android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                            true
+                        }
+                        android.view.DragEvent.ACTION_DROP -> {
+                            val from = event.clipData.getItemAt(0).text.toString().toIntOrNull()
+                            val to = idx
+                            if (from != null && from in markets.indices && to in markets.indices && from != to) {
+                                val moved = markets.removeAt(from)
+                                markets.add(to, moved)
+                                currentMarketIdx = when {
+                                    currentMarketIdx == from -> to
+                                    from < currentMarketIdx && to >= currentMarketIdx -> currentMarketIdx - 1
+                                    from > currentMarketIdx && to <= currentMarketIdx -> currentMarketIdx + 1
+                                    else -> currentMarketIdx
+                                }
+                                saveMarkets()
+                                symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                populateList(q)
+                            }
+                            true
+                        }
+                        android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                            true
+                        }
+                        else -> true
+                    }
+                }
                 row.addView(col)
                 row.addView(moreBtn)
                 listContainer.addView(row)
@@ -704,8 +746,10 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { js("window.toggleSettingsPanel();") }
         }
 
-        val apiBtn = styledPillButton("API", "#2A2E39", "#FFFFFF").apply {
-            setOnClickListener { showApiDialog() }
+        val apiBtn = styledPillButton("\\u270E", "#2A2E39", "#E0D2B8").apply {
+            textSize = 19f
+            contentDescription = "Drawing tools"
+            setOnClickListener { js("window.openDrawingPopup();") }
         }
 
         topBar.addView(statusDot)
@@ -762,6 +806,11 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun onChartPriceUpdate(price: Double) {
                     latestKnownPrice = price
+                }
+
+                @JavascriptInterface
+                fun showApiSettings() {
+                    runOnUiThread { showApiDialog() }
                 }
             }, "AndroidBridge")
             webViewClient = object : WebViewClient() {

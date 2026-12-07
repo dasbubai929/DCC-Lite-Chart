@@ -42,23 +42,37 @@
     }
     #snap-live-btn:active { transform: scale(0.92); }
 
-    /* Collapsible Drawing Toolbar (Left Edge) */
-    #draw-dock {
-      position: absolute; top: 96px; left: 8px; z-index: 26;
-      display: flex; flex-direction: column; gap: 5px;
-      background: rgba(23, 26, 32, 0.92); border: 1px solid #323846;
-      border-radius: 10px; padding: 5px; box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    /* Minimal centered drawing-tool popup */
+    #draw-popup-overlay {
+      display: none; position: absolute; inset: 0; z-index: 100;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.58); padding: 16px;
+    }
+    #draw-popup-overlay.open { display: flex; }
+    #draw-popup {
+      display: flex; flex-direction: row; align-items: center; justify-content: center;
+      gap: 10px; padding: 12px; border-radius: 14px;
+      background: #1A1D24; border: 1px solid #3B4252;
+      box-shadow: 0 12px 36px rgba(0,0,0,0.55);
     }
     .d-btn {
-      width: 32px; height: 32px; border-radius: 7px; border: none;
-      background: transparent; color: #D1D5DB; font-size: 14px; font-weight: 600;
-      display: flex; align-items: center; justify-content: center;
+      width: 58px; height: 54px; flex: 0 0 auto; border-radius: 10px;
+      border: 1px solid #414958; background: #252A34; color: #E0D2B8;
+      font-size: 23px; font-weight: 600; display: flex;
+      align-items: center; justify-content: center;
     }
-    .d-btn.active { background: #E0D2B8; color: #171A20; }
+    .d-btn.active { background: #E0D2B8; color: #171A20; border-color: #E0D2B8; }
     .d-btn.danger { color: #F87171; }
-    .d-btn:active { transform: scale(0.92); }
-    #draw-tools-list { display: none; flex-direction: column; gap: 4px; border-top: 1px solid #2D323E; padding-top: 4px; }
-    #draw-dock.open #draw-tools-list { display: flex; }
+    .d-btn:active { transform: scale(0.94); }
+    #draw-manage {
+      display: none; position: absolute; top: 96px; left: 8px; z-index: 26;
+      flex-direction: column; gap: 5px; padding: 5px;
+      background: rgba(23,26,32,0.92); border: 1px solid #323846;
+      border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    }
+    #draw-manage.visible { display: flex; }
+    #draw-manage .d-btn { width: 34px; height: 34px; font-size: 15px; background: transparent; border: 0; }
+    #draw-tools-list { display: flex; flex-direction: row; gap: 10px; }
 
     #draw-hint {
       display: none; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28;
@@ -190,17 +204,18 @@
   <!-- Snap-to-live arrow button -->
   <div id="snap-live-btn" title="Jump to current candle">&#xBB;</div>
 
-  <!-- Collapsible Drawing Toolbar -->
-  <div id="draw-dock">
-    <button class="d-btn" id="btn-draw-toggle" title="Drawing Tools">&#x270E;</button>
-    <div id="draw-tools-list">
-      <button class="d-btn" data-tool="trend" title="Trendline">&#x2571;</button>
-      <button class="d-btn" data-tool="hline" title="Horizontal Line">&#x2500;</button>
-      <button class="d-btn" data-tool="rect" title="Rectangle">&#x25AD;</button>
-      <button class="d-btn" id="btn-draw-undo" title="Undo Last">&#x21A9;</button>
-      <button class="d-btn danger" id="btn-draw-del" style="display:none;" title="Delete Selected">&#x1F5D1;</button>
-      <button class="d-btn danger" id="btn-draw-clear" title="Clear All Drawings">&#x2715;</button>
+  <!-- Clean drawing tool popup: icon-only tool boxes -->
+  <div id="draw-popup-overlay">
+    <div id="draw-popup">
+      <button class="d-btn" data-tool="trend" title="Trendline" aria-label="Trendline">&#x2571;</button>
+      <button class="d-btn" data-tool="hline" title="Horizontal Line" aria-label="Horizontal Line">&#x2500;</button>
+      <button class="d-btn" data-tool="rect" title="Rectangle" aria-label="Rectangle">&#x25AD;</button>
     </div>
+  </div>
+  <div id="draw-manage">
+    <button class="d-btn" id="btn-draw-undo" title="Undo Last">&#x21A9;</button>
+    <button class="d-btn danger" id="btn-draw-del" style="display:none;" title="Delete Selected">&#x1F5D1;</button>
+    <button class="d-btn danger" id="btn-draw-clear" title="Clear All Drawings">&#x2715;</button>
   </div>
 
   <table id="dcc-table">
@@ -495,9 +510,21 @@ let drawings = [];
 let draftDrawing = null;
 let selectedDrawIdx = -1;
 
-const drawDock = document.getElementById('draw-dock');
+const drawPopupOverlay = document.getElementById('draw-popup-overlay');
+const drawManage = document.getElementById('draw-manage');
 const drawHint = document.getElementById('draw-hint');
 const btnDelSelected = document.getElementById('btn-draw-del');
+
+window.openDrawingPopup = function() {
+  drawPopupOverlay.classList.add('open');
+};
+window.closeDrawingPopup = function() {
+  drawPopupOverlay.classList.remove('open');
+};
+drawPopupOverlay.addEventListener('click', (e) => {
+  if (e.target === drawPopupOverlay) window.closeDrawingPopup();
+});
+document.getElementById('draw-popup').addEventListener('click', (e) => e.stopPropagation());
 
 function loadDrawingsForSymbol(sym) {
   try {
@@ -520,12 +547,13 @@ function saveDrawingsForSymbol() {
 
 function updateSelectedUI() {
   btnDelSelected.style.display = selectedDrawIdx >= 0 ? 'flex' : 'none';
+  drawManage.classList.toggle('visible', drawings.length > 0);
 }
 
 function setActiveTool(tool) {
   activeDrawTool = tool;
   draftDrawing = null;
-  document.querySelectorAll('#draw-tools-list .d-btn[data-tool]').forEach(btn => {
+  document.querySelectorAll('#draw-popup .d-btn[data-tool]').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-tool') === tool);
   });
   drawCanvas.classList.remove('editing-active');
@@ -543,48 +571,11 @@ function setActiveTool(tool) {
   renderDrawings();
 }
 
-let dockDrag = null, suppressDockClick = false;
-const dockToggle = document.getElementById('btn-draw-toggle');
-dockToggle.addEventListener('pointerdown', (e) => {
-  if (e.button !== undefined && e.button !== 0) return;
-  const r = drawDock.getBoundingClientRect();
-  dockDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, left: r.left, top: r.top, moved: false };
-  dockToggle.setPointerCapture(e.pointerId);
-});
-dockToggle.addEventListener('pointermove', (e) => {
-  if (!dockDrag || dockDrag.id !== e.pointerId) return;
-  const dx = e.clientX - dockDrag.startX, dy = e.clientY - dockDrag.startY;
-  if (!dockDrag.moved && Math.hypot(dx, dy) < 6) return;
-  dockDrag.moved = true;
-  suppressDockClick = true;
-  const maxLeft = Math.max(0, window.innerWidth - drawDock.offsetWidth);
-  const maxTop = Math.max(0, window.innerHeight - drawDock.offsetHeight);
-  drawDock.style.left = Math.max(0, Math.min(maxLeft, dockDrag.left + dx)) + 'px';
-  drawDock.style.top = Math.max(0, Math.min(maxTop, dockDrag.top + dy)) + 'px';
-  drawDock.style.right = 'auto';
-  drawDock.style.bottom = 'auto';
-});
-function finishDockDrag(e) {
-  if (!dockDrag || dockDrag.id !== e.pointerId) return;
-  if (dockDrag.moved) {
-    try { dockToggle.releasePointerCapture(e.pointerId); } catch (_) {}
-    setTimeout(() => { suppressDockClick = false; }, 80);
-  }
-  dockDrag = null;
-}
-dockToggle.addEventListener('pointerup', finishDockDrag);
-dockToggle.addEventListener('pointercancel', finishDockDrag);
-dockToggle.addEventListener('click', () => {
-  if (suppressDockClick) return;
-  const opening = !drawDock.classList.contains('open');
-  drawDock.classList.toggle('open', opening);
-  if (!opening) setActiveTool(null);
-});
-
-document.querySelectorAll('#draw-tools-list .d-btn[data-tool]').forEach(btn => {
+document.querySelectorAll('#draw-popup .d-btn[data-tool]').forEach(btn => {
   btn.addEventListener('click', () => {
     const t = btn.getAttribute('data-tool');
     setActiveTool(activeDrawTool === t ? null : t);
+    window.closeDrawingPopup();
   });
 });
 
@@ -684,6 +675,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     drawCanvas.setPointerCapture(e.pointerId);
     if (activeDrawTool === 'hline') {
       drawings.push({ type: 'hline', p1: anchor, color: '#2962FF' });
+      updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
@@ -745,6 +737,7 @@ function finishDrawingPointer(e) {
   if (st.mode === 'create-first' || st.mode === 'create-second') {
     if (st.mode === 'create-second' || st.moved) {
       if (draftDrawing) drawings.push(draftDrawing);
+      updateSelectedUI();
       draftDrawing = null;
       saveDrawingsForSymbol();
       setActiveTool(null);
@@ -785,7 +778,7 @@ chart.subscribeClick(param => {
   selectedDrawIdx = found;
   updateSelectedUI();
   drawCanvas.classList.toggle('editing-active', found >= 0 && !activeDrawTool);
-  if (found >= 0) drawDock.classList.add('open');
+  drawManage.classList.toggle('visible', found >= 0);
   renderDrawings();
 });
 
@@ -1585,6 +1578,8 @@ function buildSettingsUI() {
   body.innerHTML = `
     <div class="tab-pane active" id="pane-0">
       ${renderMaBlock(1, 'ma1')}${renderMaBlock(2, 'ma2')}${renderMaBlock(3, 'ma3')}${renderMaBlock(4, 'ma4')}
+      <div class="grp-title">API Connection</div>
+      <div class="row"><span>OANDA account and API token</span><button type="button" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">API Settings</button></div>
       <div class="grp-title">01e • MA Options (shared)</div>
       <div class="row"><span>MA on Lower Timeframe</span><select onchange="upd('lowTfMode',this.value)"><option ${cfg.lowTfMode === 'Fallback to chart TF' ? 'selected' : ''}>Fallback to chart TF</option><option ${cfg.lowTfMode === 'Disable MA' ? 'selected' : ''}>Disable MA</option></select></div>
       <div class="row"><span>ALMA Offset / Sigma</span><div class="controls"><input type="number" step="0.01" value="${cfg.almaOffset}" onchange="upd('almaOffset',parseFloat(this.value)||0.85)"><input type="number" step="0.1" value="${cfg.almaSigma}" onchange="upd('almaSigma',parseFloat(this.value)||6.0)"></div></div>
