@@ -746,7 +746,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { js("window.toggleSettingsPanel();") }
         }
 
-        val apiBtn = styledPillButton("\\u270E", "#2A2E39", "#E0D2B8").apply {
+        val apiBtn = styledPillButton("✎", "#2A2E39", "#E0D2B8").apply {
             textSize = 19f
             contentDescription = "Drawing tools"
             setOnClickListener { js("window.openDrawingPopup();") }
@@ -811,6 +811,22 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun showApiSettings() {
                     runOnUiThread { showApiDialog() }
+                }
+
+                @JavascriptInterface
+                fun pasteApiKey() {
+                    runOnUiThread {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val pasted = if (clipboard.hasPrimaryClip() && clipboard.primaryClip!!.itemCount > 0) {
+                            clipboard.primaryClip!!.getItemAt(0).coerceToText(this@MainActivity).toString().trim()
+                        } else ""
+                        if (pasted.isBlank()) {
+                            Toast.makeText(this@MainActivity, "No API key found in clipboard", Toast.LENGTH_SHORT).show()
+                            showApiDialog()
+                        } else {
+                            showApiDialog(pasted)
+                        }
+                    }
                 }
             }, "AndroidBridge")
             webViewClient = object : WebViewClient() {
@@ -942,7 +958,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- API Dialog ----------------
 
-    private fun showApiDialog() {
+    private fun showApiDialog(prefillToken: String? = null) {
         val p = prefs()
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -950,7 +966,7 @@ class MainActivity : AppCompatActivity() {
         }
         val tokenInput = EditText(this).apply {
             hint = "OANDA API Token (optional for Crypto)"
-            setText(getToken())
+            setText(prefillToken ?: getToken())
         }
         val liveCheck = CheckBox(this).apply {
             text = "Live Account (unchecked = Practice)"
@@ -959,8 +975,8 @@ class MainActivity : AppCompatActivity() {
         layout.addView(tokenInput)
         layout.addView(liveCheck)
 
-        AlertDialog.Builder(this)
-            .setTitle("API Credentials")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Oanda Account and API Key")
             .setView(layout)
             .setPositiveButton("Save & Connect") { _, _ ->
                 p.edit()
@@ -970,7 +986,16 @@ class MainActivity : AppCompatActivity() {
                 reloadFeed(true)
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .setNeutralButton("Copy Key", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("OANDA API Key", getToken()))
+                Toast.makeText(this, "API key copied", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.show()
     }
 
     private fun getToken(): String {
