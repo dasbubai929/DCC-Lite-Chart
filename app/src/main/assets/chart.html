@@ -863,6 +863,11 @@ function applyCanvasSettings() {
   if (badge) badge.textContent = `${currentSource || 'LIVE'} · ${tzName}`;
 }
 
+let candles = [], h1Candles = [], d1Candles = [];
+let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
+let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
+let currentLivePrice = null;
+
 applyCanvasSettings();
 
 function hexToRgb(hex) {
@@ -870,11 +875,6 @@ function hexToRgb(hex) {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
   return result ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}` : "236, 225, 205";
 }
-
-let candles = [], h1Candles = [], d1Candles = [];
-let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
-let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
-let currentLivePrice = null;
 
 const tfMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D: 86400 };
 const pineTfSec = { '': 0, '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600, '240': 14400, 'D': 86400 };
