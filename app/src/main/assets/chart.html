@@ -675,6 +675,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     drawCanvas.setPointerCapture(e.pointerId);
     if (activeDrawTool === 'hline') {
       drawings.push({ type: 'hline', p1: anchor, color: '#2962FF' });
+      updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
@@ -736,6 +737,7 @@ function finishDrawingPointer(e) {
   if (st.mode === 'create-first' || st.mode === 'create-second') {
     if (st.mode === 'create-second' || st.moved) {
       if (draftDrawing) drawings.push(draftDrawing);
+      updateSelectedUI();
       draftDrawing = null;
       saveDrawingsForSymbol();
       setActiveTool(null);
