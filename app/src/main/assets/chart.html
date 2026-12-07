@@ -146,6 +146,9 @@
       gap: 6px; min-height: 36px;
     }
     .row span { color: #D1D5DB; font-size: 11px; }
+    .api-setting-row { min-height: 48px; }
+    .api-setting-link { cursor: pointer; flex: 1; padding: 8px 0; }
+    .api-icon-btn { width: 38px; height: 34px; border-radius: 7px; border: 1px solid #434C5E; background: #2E3440; color: #E0D2B8; font-size: 19px; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
     select, input[type="number"], input[type="text"] {
       background: #252A34; color: #F3F4F6; border: 1px solid #3B4252;
@@ -226,18 +229,19 @@
 
   <div id="settings-modal">
     <div class="modal-header">
-      <h3>DCC MA+VWAP Settings</h3>
+      <h3>DCC Settings</h3>
       <div class="modal-actions">
         <button onclick="resetDccConfig()">Reset</button>
         <button class="primary" onclick="closeSettingsModal()">Done</button>
       </div>
     </div>
     <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab(0)">01 MAs</button>
-      <button class="tab-btn" onclick="switchTab(1)">02 VWAPs</button>
+      <button class="tab-btn active" onclick="switchTab(0)">MAs</button>
+      <button class="tab-btn" onclick="switchTab(1)">VWAPs</button>
       <button class="tab-btn" onclick="switchTab(2)">Table</button>
       <button class="tab-btn" onclick="switchTab(3)">Sessions</button>
       <button class="tab-btn" onclick="switchTab(4)">Canvas</button>
+      <button class="tab-btn" onclick="switchTab(5)">API</button>
     </div>
     <div class="tab-body" id="settings-body"></div>
   </div>
@@ -1578,8 +1582,6 @@ function buildSettingsUI() {
   body.innerHTML = `
     <div class="tab-pane active" id="pane-0">
       ${renderMaBlock(1, 'ma1')}${renderMaBlock(2, 'ma2')}${renderMaBlock(3, 'ma3')}${renderMaBlock(4, 'ma4')}
-      <div class="grp-title">API Connection</div>
-      <div class="row"><span>OANDA account and API token</span><button type="button" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">API Settings</button></div>
       <div class="grp-title">01e • MA Options (shared)</div>
       <div class="row"><span>MA on Lower Timeframe</span><select onchange="upd('lowTfMode',this.value)"><option ${cfg.lowTfMode === 'Fallback to chart TF' ? 'selected' : ''}>Fallback to chart TF</option><option ${cfg.lowTfMode === 'Disable MA' ? 'selected' : ''}>Disable MA</option></select></div>
       <div class="row"><span>ALMA Offset / Sigma</span><div class="controls"><input type="number" step="0.01" value="${cfg.almaOffset}" onchange="upd('almaOffset',parseFloat(this.value)||0.85)"><input type="number" step="0.1" value="${cfg.almaSigma}" onchange="upd('almaSigma',parseFloat(this.value)||6.0)"></div></div>
@@ -1667,6 +1669,10 @@ function buildSettingsUI() {
       <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"></div></div>
       <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
       <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"></div></div>
+    </div>
+    <div class="tab-pane" id="pane-5">
+      <div class="grp-title">API SETTINGS</div>
+      <div class="row api-setting-row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">Oanda Account and API Key</span><button class="api-icon-btn" type="button" aria-label="Paste API key" title="Paste API key" onclick="if(window.AndroidBridge && AndroidBridge.pasteApiKey) AndroidBridge.pasteApiKey()">&#x2398;</button></div>
     </div>
   `;
   enhanceColorInputs(body);
