@@ -547,7 +547,7 @@ function saveDrawingsForSymbol() {
 
 function updateSelectedUI() {
   btnDelSelected.style.display = selectedDrawIdx >= 0 ? 'flex' : 'none';
-  drawManage.classList.toggle('visible', selectedDrawIdx >= 0);
+  drawManage.classList.toggle('visible', drawings.length > 0);
 }
 
 function setActiveTool(tool) {
