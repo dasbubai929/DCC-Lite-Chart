@@ -16,10 +16,11 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -161,7 +162,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(10), dp(16), dp(16))
         }
 
-        // Drag handle
         val handle = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -170,7 +170,6 @@ class MainActivity : AppCompatActivity() {
             background = pill("#3B4252", 2)
         }
 
-        // Header + Add button
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -198,7 +197,6 @@ class MainActivity : AppCompatActivity() {
         header.addView(title)
         header.addView(addBtn)
 
-        // Search box
         val searchInput = EditText(this).apply {
             hint = "Search symbol (e.g. XAU, BTC, EUR)..."
             setHintTextColor(Color.parseColor("#6B7280"))
@@ -637,7 +635,6 @@ class MainActivity : AppCompatActivity() {
             fitsSystemWindows = true
         }
 
-        // Top Navigation Bar (TradingView Mobile Style)
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -653,7 +650,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Symbol Selector Pill
         symbolBtn = TextView(this).apply {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
@@ -664,7 +660,6 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showSymbolBottomSheet() }
         }
 
-        // Horizontal Scrollable Timeframe Bar
         val tfScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -693,7 +688,6 @@ class MainActivity : AppCompatActivity() {
         }
         tfScroll.addView(tfRow)
 
-        // Alert Bell Button
         alertBtn = styledPillButton("\uD83D\uDD14", "#222730", "#D1D5DB").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -702,7 +696,6 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showAlertDialog() }
         }
 
-        // DCC Settings Button
         val dccBtn = styledPillButton("DCC", "#E0D2B8", "#2F3D46").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -711,7 +704,6 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { js("window.toggleSettingsPanel();") }
         }
 
-        // API Credentials Button
         val apiBtn = styledPillButton("API", "#2A2E39", "#FFFFFF").apply {
             setOnClickListener { showApiDialog() }
         }
@@ -723,7 +715,6 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(dccBtn)
         topBar.addView(apiBtn)
 
-        // Restore last symbol & timeframe
         val intentSym = intent?.getStringExtra("open_symbol")
         val lastSym = intentSym ?: (prefs().getString("last_symbol", "") ?: "")
         val lastTf = prefs().getString("last_tf", "M5") ?: "M5"
@@ -741,6 +732,8 @@ class MainActivity : AppCompatActivity() {
         }
         updateAlertBadge()
 
+        WebView.setWebContentsDebuggingEnabled(true)
+
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#121417"))
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -752,7 +745,19 @@ class MainActivity : AppCompatActivity() {
             settings.allowFileAccess = true
             settings.setSupportZoom(false)
             settings.builtInZoomControls = false
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                    Log.e("LiteChartJS", "${msg.message()} -- Line ${msg.lineNumber()}")
+                    if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "JS Err L${msg.lineNumber()}: ${msg.message()}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return true
+                }
+            }
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun onChartPriceUpdate(price: Double) {
