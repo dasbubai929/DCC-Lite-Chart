@@ -358,8 +358,7 @@ const chart = LightweightCharts.createChart(chartEl, {
     background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
     textColor: cfg.cText || '#2f3e46',
     fontSize: Number(cfg.cTxtSize) || 12,
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    attributionLogo: false
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
   },
   grid: { vertLines: { color: cfg.cLines || '#e6e1d5' }, horzLines: { color: cfg.cLines || '#e6e1d5' } },
   crosshair: {
@@ -605,18 +604,13 @@ function anchorToScreen(pt) {
   const y = candleSeries.priceToCoordinate(pt.price);
   if (y == null) return null;
   let x = ts.timeToCoordinate(pt.time);
+  const nLast = candles.length - 1;
+  const xLast = ts.timeToCoordinate(candles[nLast].time);
+  const xPrev = nLast > 0 ? ts.timeToCoordinate(candles[nLast - 1].time) : (xLast != null ? xLast - 7 : null);
+  const barPx = (xLast != null && xPrev != null && xLast - xPrev > 0.5) ? (xLast - xPrev) : 7;
   if (x == null) {
-    // Estimate if anchored beyond right edge
-    const nLast = candles.length - 1;
-    const xLast = ts.timeToCoordinate(candles[nLast].time);
-    const xPrev = nLast > 0 ? ts.timeToCoordinate(candles[nLast - 1].time) : (xLast != null ? xLast - 7 : null);
-    const barPx = (xLast != null && xPrev != null && xLast - xPrev > 0.5) ? (xLast - xPrev) : 7;
     if (xLast != null) x = xLast + (pt.offsetBars || 0) * barPx;
   } else if (pt.offsetBars) {
-    const nLast = candles.length - 1;
-    const xLast = ts.timeToCoordinate(candles[nLast].time);
-    const xPrev = nLast > 0 ? ts.timeToCoordinate(candles[nLast - 1].time) : (xLast != null ? xLast - 7 : null);
-    const barPx = (xLast != null && xPrev != null && xLast - xPrev > 0.5) ? (xLast - xPrev) : 7;
     x += pt.offsetBars * barPx;
   }
   return x != null ? { x, y } : null;
@@ -664,7 +658,6 @@ drawCanvas.addEventListener('touchmove', (e) => {
   }
 }, { passive: false });
 
-// Tap-to-select existing drawing when not actively drawing
 chart.subscribeClick(param => {
   if (activeDrawTool || !param || !param.point || !drawings.length) return;
   const { x, y } = param.point;
@@ -800,7 +793,6 @@ function renderDrawings() {
         dctx.fillStyle = lv.c;
         dctx.fillText(`${lv.r} (${p.toFixed(priceDec)})`, left + 3, y - 2);
       });
-      // Diagonal guide
       dctx.strokeStyle = '#787B86';
       dctx.setLineDash([3, 3]);
       dctx.beginPath();
@@ -814,8 +806,7 @@ function renderDrawings() {
       const dy = s2.y - s1.y;
       const scale = dx !== 0 ? (paneW - s1.x) / dx : 1;
       const mult = scale > 0 ? Math.max(1, scale) : 1;
-      dctx.font = '600 8.5px sans-serif';
-      ratios.forEach((r, ri) => {
+      ratios.forEach(r => {
         const endX = s1.x + dx * mult;
         const endY = s1.y + (dy * r) * mult;
         dctx.strokeStyle = r === 1 ? '#E91E63' : '#2962FF';
@@ -849,8 +840,7 @@ function applyCanvasSettings() {
     layout: {
       background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
       textColor: cfg.cText || '#2f3e46',
-      fontSize: Number(cfg.cTxtSize) || 12,
-      attributionLogo: false
+      fontSize: Number(cfg.cTxtSize) || 12
     },
     grid: { vertLines: { color: cfg.cLines || '#e6e1d5' }, horzLines: { color: cfg.cLines || '#e6e1d5' } },
     crosshair: {
@@ -1682,6 +1672,21 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
 
   if (h1Candles.length) {
     const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
+    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
+    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
+  }
+  if (!crosshairActive) updateLegend(null, false);
+  dataVer++; scheduleRecalc(1000);
+};
+
+new ResizeObserver(() => {
+  chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+  renderDrawings();
+}).observe(chartEl);
+</script>
+</body>
+</html>
+[h1Candles.length - 1];
     if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
     else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
   }
