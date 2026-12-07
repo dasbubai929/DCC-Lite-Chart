@@ -863,6 +863,11 @@ function applyCanvasSettings() {
   if (badge) badge.textContent = `${currentSource || 'LIVE'} · ${tzName}`;
 }
 
+let candles = [], h1Candles = [], d1Candles = [];
+let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
+let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
+let currentLivePrice = null;
+
 applyCanvasSettings();
 
 function hexToRgb(hex) {
@@ -870,11 +875,6 @@ function hexToRgb(hex) {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
   return result ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}` : "236, 225, 205";
 }
-
-let candles = [], h1Candles = [], d1Candles = [];
-let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
-let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
-let currentLivePrice = null;
 
 const tfMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D: 86400 };
 const pineTfSec = { '': 0, '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600, '240': 14400, 'D': 86400 };
@@ -1672,21 +1672,6 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
 
   if (h1Candles.length) {
     const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
-    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
-    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
-  }
-  if (!crosshairActive) updateLegend(null, false);
-  dataVer++; scheduleRecalc(1000);
-};
-
-new ResizeObserver(() => {
-  chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-  renderDrawings();
-}).observe(chartEl);
-</script>
-</body>
-</html>
-[h1Candles.length - 1];
     if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
     else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
   }
