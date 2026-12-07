@@ -303,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                                     else -> currentMarketIdx
                                 }
                                 saveMarkets()
-                                symbolBtn.text = "${markets[currentMarketIdx].name} \\u25BE"
+                                symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
                                 populateList(q)
                             }
                             true
