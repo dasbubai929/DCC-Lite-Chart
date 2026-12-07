@@ -19,7 +19,7 @@
     #chart { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; }
     #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 10; pointer-events: none; }
     #draw-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 12; pointer-events: none; }
-    #draw-canvas.drawing-active { pointer-events: auto; touch-action: none; }
+    #draw-canvas.drawing-active, #draw-canvas.editing-active { pointer-events: auto; touch-action: none; }
 
     /* Hide TradingView attribution logo completely */
     a#tv-attr-logo, a[href*="tradingview"] { display: none !important; opacity: 0 !important; pointer-events: none !important; }
@@ -196,8 +196,6 @@
     <div id="draw-tools-list">
       <button class="d-btn" data-tool="trend" title="Trendline">&#x2571;</button>
       <button class="d-btn" data-tool="hline" title="Horizontal Line">&#x2500;</button>
-      <button class="d-btn" data-tool="fib" title="Fibonacci Retracement">&#x2261;</button>
-      <button class="d-btn" data-tool="gann" title="Gann Fan">&#x2442;</button>
       <button class="d-btn" data-tool="rect" title="Rectangle">&#x25AD;</button>
       <button class="d-btn" id="btn-draw-undo" title="Undo Last">&#x21A9;</button>
       <button class="d-btn danger" id="btn-draw-del" style="display:none;" title="Delete Selected">&#x1F5D1;</button>
@@ -530,6 +528,7 @@ function setActiveTool(tool) {
   document.querySelectorAll('#draw-tools-list .d-btn[data-tool]').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-tool') === tool);
   });
+  drawCanvas.classList.remove('editing-active');
   if (tool) {
     drawCanvas.classList.add('drawing-active');
     drawHint.style.display = 'block';
@@ -538,12 +537,45 @@ function setActiveTool(tool) {
       : `Tap start point, then end point for ${tool.toUpperCase()}`;
   } else {
     drawCanvas.classList.remove('drawing-active');
+    drawCanvas.classList.toggle('editing-active', selectedDrawIdx >= 0);
     drawHint.style.display = 'none';
   }
   renderDrawings();
 }
 
-document.getElementById('btn-draw-toggle').addEventListener('click', () => {
+let dockDrag = null, suppressDockClick = false;
+const dockToggle = document.getElementById('btn-draw-toggle');
+dockToggle.addEventListener('pointerdown', (e) => {
+  if (e.button !== undefined && e.button !== 0) return;
+  const r = drawDock.getBoundingClientRect();
+  dockDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, left: r.left, top: r.top, moved: false };
+  dockToggle.setPointerCapture(e.pointerId);
+});
+dockToggle.addEventListener('pointermove', (e) => {
+  if (!dockDrag || dockDrag.id !== e.pointerId) return;
+  const dx = e.clientX - dockDrag.startX, dy = e.clientY - dockDrag.startY;
+  if (!dockDrag.moved && Math.hypot(dx, dy) < 6) return;
+  dockDrag.moved = true;
+  suppressDockClick = true;
+  const maxLeft = Math.max(0, window.innerWidth - drawDock.offsetWidth);
+  const maxTop = Math.max(0, window.innerHeight - drawDock.offsetHeight);
+  drawDock.style.left = Math.max(0, Math.min(maxLeft, dockDrag.left + dx)) + 'px';
+  drawDock.style.top = Math.max(0, Math.min(maxTop, dockDrag.top + dy)) + 'px';
+  drawDock.style.right = 'auto';
+  drawDock.style.bottom = 'auto';
+});
+function finishDockDrag(e) {
+  if (!dockDrag || dockDrag.id !== e.pointerId) return;
+  if (dockDrag.moved) {
+    try { dockToggle.releasePointerCapture(e.pointerId); } catch (_) {}
+    setTimeout(() => { suppressDockClick = false; }, 80);
+  }
+  dockDrag = null;
+}
+dockToggle.addEventListener('pointerup', finishDockDrag);
+dockToggle.addEventListener('pointercancel', finishDockDrag);
+dockToggle.addEventListener('click', () => {
+  if (suppressDockClick) return;
   const opening = !drawDock.classList.contains('open');
   drawDock.classList.toggle('open', opening);
   if (!opening) setActiveTool(null);
@@ -560,6 +592,7 @@ document.getElementById('btn-draw-undo').addEventListener('click', () => {
   if (drawings.length > 0) {
     drawings.pop();
     selectedDrawIdx = -1;
+    drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     saveDrawingsForSymbol();
     renderDrawings();
@@ -570,6 +603,7 @@ btnDelSelected.addEventListener('click', () => {
   if (selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length) {
     drawings.splice(selectedDrawIdx, 1);
     selectedDrawIdx = -1;
+    drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     saveDrawingsForSymbol();
     renderDrawings();
@@ -580,6 +614,7 @@ document.getElementById('btn-draw-clear').addEventListener('click', () => {
   drawings = [];
   draftDrawing = null;
   selectedDrawIdx = -1;
+  drawCanvas.classList.remove('editing-active');
   updateSelectedUI();
   saveDrawingsForSymbol();
   renderDrawings();
@@ -616,48 +651,114 @@ function anchorToScreen(pt) {
   return x != null ? { x, y } : null;
 }
 
-drawCanvas.addEventListener('touchstart', (e) => {
-  if (!activeDrawTool || e.touches.length !== 1) return;
-  e.preventDefault();
-  const rect = drawCanvas.getBoundingClientRect();
-  const x = e.touches[0].clientX - rect.left;
-  const y = e.touches[0].clientY - rect.top;
-  const anchor = screenToAnchor(x, y);
-  if (!anchor) return;
-
-  if (activeDrawTool === 'hline') {
-    drawings.push({ type: 'hline', p1: anchor, color: '#2962FF' });
-    saveDrawingsForSymbol();
-    setActiveTool(null);
+let drawPointerState = null;
+function getCanvasPoint(e) {
+  const r = drawCanvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function pointHitsDrawing(d, x, y) {
+  const a = anchorToScreen(d.p1);
+  if (!a) return false;
+  if (d.type === 'hline') return Math.abs(y - a.y) <= 14;
+  const b = anchorToScreen(d.p2);
+  if (!b) return false;
+  if (d.type === 'rect') {
+    return x >= Math.min(a.x,b.x)-8 && x <= Math.max(a.x,b.x)+8 &&
+           y >= Math.min(a.y,b.y)-8 && y <= Math.max(a.y,b.y)+8;
+  }
+  return pointToSegDist(x,y,a.x,a.y,b.x,b.y) <= 16;
+}
+function shiftAnchor(anchor, bars, priceDelta) {
+  const idx = candles.findIndex(c => c.time === anchor.time);
+  const base = idx >= 0 ? idx : candles.length - 1;
+  const next = Math.max(0, Math.min(candles.length - 1, base + bars));
+  return { ...anchor, time: candles[next].time, offsetBars: (anchor.offsetBars || 0), price: anchor.price + priceDelta };
+}
+drawCanvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== undefined && e.button !== 0) return;
+  const {x,y} = getCanvasPoint(e);
+  if (activeDrawTool) {
+    e.preventDefault();
+    const anchor = screenToAnchor(x,y);
+    if (!anchor) return;
+    drawCanvas.setPointerCapture(e.pointerId);
+    if (activeDrawTool === 'hline') {
+      drawings.push({ type: 'hline', p1: anchor, color: '#2962FF' });
+      saveDrawingsForSymbol(); setActiveTool(null); return;
+    }
+    if (!draftDrawing) {
+      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: '#2962FF' };
+      drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
+      drawHint.textContent = 'Drag to draw, or tap a second point';
+      renderDrawings();
+    } else {
+      draftDrawing.p2 = anchor;
+      drawPointerState = { mode: 'create-second', id:e.pointerId };
+      renderDrawings();
+    }
     return;
   }
-
-  if (!draftDrawing) {
-    draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: '#2962FF' };
-    drawHint.textContent = 'Drag or tap second point to finish';
-    renderDrawings();
-  } else {
-    draftDrawing.p2 = anchor;
-    drawings.push(draftDrawing);
-    draftDrawing = null;
-    saveDrawingsForSymbol();
-    setActiveTool(null);
+  if (selectedDrawIdx < 0 || selectedDrawIdx >= drawings.length) return;
+  const d = drawings[selectedDrawIdx], a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
+  if (!a) return;
+  let mode = null;
+  if (d.type === 'hline') {
+    if (Math.abs(y-a.y) <= 18) mode = 'move-p1';
+  } else if (b) {
+    if (Math.hypot(x-a.x,y-a.y) <= 18) mode = 'move-p1';
+    else if (Math.hypot(x-b.x,y-b.y) <= 18) mode = 'move-p2';
+    else if (pointHitsDrawing(d,x,y)) mode = 'move-shape';
   }
-}, { passive: false });
-
-drawCanvas.addEventListener('touchmove', (e) => {
-  if (!draftDrawing || e.touches.length !== 1) return;
+  if (!mode) return;
   e.preventDefault();
-  const rect = drawCanvas.getBoundingClientRect();
-  const x = e.touches[0].clientX - rect.left;
-  const y = e.touches[0].clientY - rect.top;
-  const anchor = screenToAnchor(x, y);
-  if (anchor) {
-    draftDrawing.p2 = anchor;
+  drawCanvas.setPointerCapture(e.pointerId);
+  const anchor = screenToAnchor(x,y);
+  drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null };
+});
+drawCanvas.addEventListener('pointermove', (e) => {
+  if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
+  const {x,y} = getCanvasPoint(e), a = screenToAnchor(x,y);
+  if (!a) return;
+  const st = drawPointerState;
+  if (st.mode === 'create-first' || st.mode === 'create-second') {
+    if (Math.hypot(x-st.startX,y-st.startY) > 3) st.moved = true;
+    if (draftDrawing) draftDrawing.p2 = a;
+    renderDrawings(); return;
+  }
+  const d = drawings[selectedDrawIdx];
+  if (!d) return;
+  if (st.mode === 'move-p1') d.p1 = a;
+  else if (st.mode === 'move-p2') d.p2 = a;
+  else if (st.mode === 'move-shape') {
+    const startLogical = chart.timeScale().coordinateToLogical(st.startX);
+    const nowLogical = chart.timeScale().coordinateToLogical(x);
+    const bars = startLogical == null || nowLogical == null ? 0 : Math.round(nowLogical-startLogical);
+    const priceDelta = a.price - st.startAnchor.price;
+    d.p1 = shiftAnchor(st.original1,bars,priceDelta);
+    if (st.original2) d.p2 = shiftAnchor(st.original2,bars,priceDelta);
+  }
+  renderDrawings();
+});
+function finishDrawingPointer(e) {
+  if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
+  const st = drawPointerState;
+  if (st.mode === 'create-first' || st.mode === 'create-second') {
+    if (st.mode === 'create-second' || st.moved) {
+      if (draftDrawing) drawings.push(draftDrawing);
+      draftDrawing = null;
+      saveDrawingsForSymbol();
+      setActiveTool(null);
+    } else if (draftDrawing) {
+      drawHint.textContent = 'Tap or drag the second point';
+    }
+  } else {
+    saveDrawingsForSymbol();
     renderDrawings();
   }
-}, { passive: false });
-
+  drawPointerState = null;
+}
+drawCanvas.addEventListener('pointerup', finishDrawingPointer);
+drawCanvas.addEventListener('pointercancel', finishDrawingPointer);
 chart.subscribeClick(param => {
   if (activeDrawTool || !param || !param.point || !drawings.length) return;
   const { x, y } = param.point;
@@ -683,6 +784,7 @@ chart.subscribeClick(param => {
   }
   selectedDrawIdx = found;
   updateSelectedUI();
+  drawCanvas.classList.toggle('editing-active', found >= 0 && !activeDrawTool);
   if (found >= 0) drawDock.classList.add('open');
   renderDrawings();
 });
@@ -1456,7 +1558,8 @@ function buildSettingsUI() {
 
   const tzOpts = tzList.map(tz => {
     const sel = cfg.timezone === tz ? 'selected' : '';
-    return `<option value="${tz}" ${sel}>${tz.split('/')[1].replace('_', ' ')}</option>`;
+    const tzLabel = (tz.split('/').pop() || tz).replace(/_/g, ' ');
+    return `<option value="${tz}" ${sel}>${tzLabel}</option>`;
   }).join('');
 
   function renderMaBlock(num, key) {
