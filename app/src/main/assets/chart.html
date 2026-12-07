@@ -1686,18 +1686,3 @@ new ResizeObserver(() => {
 </script>
 </body>
 </html>
-[h1Candles.length - 1];
-    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
-    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
-  }
-  if (!crosshairActive) updateLegend(null, false);
-  dataVer++; scheduleRecalc(1000);
-};
-
-new ResizeObserver(() => {
-  chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-  renderDrawings();
-}).observe(chartEl);
-</script>
-</body>
-</html>
