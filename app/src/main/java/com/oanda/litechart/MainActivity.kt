@@ -738,15 +738,17 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showAlertDialog() }
         }
 
-        val dccBtn = styledPillButton("DCC", "#E6D4AC", "#E6D4AC").apply {
+        val dccBtn = styledPillButton("⚙️", "#263244", "#43536A").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { rightMargin = dp(5) }
+            textSize = 19f
+            contentDescription = "DCC Settings"
             setOnClickListener { js("window.toggleSettingsPanel();") }
         }
 
-        val apiBtn = styledPillButton("✎", "#263244", "#43536A").apply {
+        val apiBtn = styledPillButton("✏️", "#263244", "#43536A").apply {
             textSize = 19f
             contentDescription = "Drawing tools"
             setOnClickListener { js("window.openDrawingPopup();") }
