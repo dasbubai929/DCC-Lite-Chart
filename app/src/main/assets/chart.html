@@ -1626,9 +1626,10 @@ function renderOverlayFrame() {
             // and extend it only to the latest visible candle, not across history.
             const todayStart=d1Candles.length?d1Candles[d1Candles.length-1].time:candles[candles.length-1].time;
             const sx=ts.timeToCoordinate(todayStart);
-            if(sx!=null){
+            const latestX=ts.timeToCoordinate(candles[candles.length-1].time);
+            if(sx!=null&&latestX!=null){
               ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
-              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
+              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(latestX,py);ctx.stroke();ctx.restore();
             }
             ctx.fillStyle=cfg.cuFast;ctx.textAlign='left';ctx.fillText('POC',profileStart+maxW+4,py-2);ctx.textAlign='center';
           }
