@@ -1471,6 +1471,7 @@ function fmtCountdown(sec) {
 }
 
 let lastSig = '';
+let lastPriceScaleKey = '';
 function renderOverlayFrame() {
   const dpr = window.devicePixelRatio || 1;
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -1484,7 +1485,19 @@ function renderOverlayFrame() {
     const priceAxisW = chart.priceScale('right').width() || 54;
     const currentPriceToRender = currentLivePrice != null ? currentLivePrice : ref;
 
-    const sig = [w, h, dpr, feedReady, priceAxisW, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length].join('|');
+    // Lightweight Charts does not emit a dependable public event for every
+    // finger-move while the user drags the price scale. Probe two fixed prices
+    // every animation frame so vertical scale changes are detected immediately.
+    const scaleProbe = ref > 0 ? ref * 1.01 : ref + 1;
+    const yRef = ref > 0 ? candleSeries.priceToCoordinate(ref) : null;
+    const yProbe = ref > 0 ? candleSeries.priceToCoordinate(scaleProbe) : null;
+    const scaleKey = [yRef, yProbe].map(v => Number.isFinite(v) ? v.toFixed(2) : 'na').join(':');
+    if (scaleKey !== lastPriceScaleKey) {
+      lastPriceScaleKey = scaleKey;
+      renderDrawings();
+    }
+
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
