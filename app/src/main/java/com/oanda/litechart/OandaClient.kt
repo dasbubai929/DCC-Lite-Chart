@@ -140,9 +140,9 @@ class OandaClient {
         instrument: String,
         granularity: String
     ): JSONArray {
-        val gran = if (idx == 0) granularity else if (idx == 1) "H1" else "D"
-        val count = if (idx == 0) 1000 else if (idx == 1) 300 else 10
-        val ttl = if (idx == 0) 20000L else if (idx == 1) 120000L else 300000L
+        val gran = when (idx) { 0 -> granularity; 1 -> "H1"; 2 -> "H4"; else -> "D" }
+        val count = if (idx == 0) 1000 else 300
+        val ttl = if (idx == 0) 20000L else 300000L
         val prefix = if (crypto) "B:" else "O:" + host + ":"
         val key = prefix + instrument + ":" + gran + ":" + count
         val now = System.currentTimeMillis()
@@ -175,10 +175,10 @@ class OandaClient {
         try {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-            val results = arrayOfNulls<JSONArray>(3)
+            val results = arrayOfNulls<JSONArray>(4)
             val errors = arrayOfNulls<Exception>(3)
             val workers = ArrayList<Thread>()
-            for (idx in 0..2) {
+            for (idx in 0..3) {
                 val worker = Thread {
                     try {
                         results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity)
@@ -198,7 +198,8 @@ class OandaClient {
             val payload = JSONObject()
             payload.put("main", results[0])
             payload.put("h1", results[1])
-            payload.put("d1", results[2])
+            payload.put("h4", results[2])
+            payload.put("d1", results[3])
             Result.success(payload.toString())
         } catch (e: Exception) {
             Result.failure(e)
