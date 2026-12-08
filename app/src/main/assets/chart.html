@@ -1495,8 +1495,8 @@ function recalcAllDCC() {
 
     const tsmRow=document.getElementById('row-tsm'),sqzRow=document.getElementById('row-sqz');
     tsmRow.style.display=cfg.enableTSM?'':'none';sqzRow.style.display=cfg.enableSqz?'':'none';
-    if(tsmResult){const p=tsmResult.score*100,dirs=tsmResult.frames.map(x=>x.composite>.2?'▲':x.composite<-.2?'▼':'•');const cell=document.getElementById('t-tsm-val');const tfLabel=tf=>({'CHART':'Chart','5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','1D':'1D'}[String(tf)]||String(tf));cell.textContent=`${tfLabel(cfg.tsmTf1)} ${dirs[0]} · ${tfLabel(cfg.tsmTf2)} ${dirs[1]} · ${tfLabel(cfg.tsmTf3)} ${dirs[2]} · ${p.toFixed(0)}%${Math.abs(p)>=cfg.tsmMinStrength?' ★':''}`;cell.className='val '+(p>20?'bull':p< -20?'bear':'');}else document.getElementById('t-tsm-val').textContent='Warming up';
-    if(sqzResult){const state=sqzResult.psi>=cfg.sqzThreshold?'COMP':sqzResult.psi<50?'REL':'IDLE',cell=document.getElementById('t-sqz-val');cell.textContent=sqzResult.psi.toFixed(1)+' · '+state;cell.className='val';cell.style.color=state==='COMP'?cfg.cuSqzComp:state==='REL'?cfg.cuSqzRel:cfg.cuTblVal;}
+    if(tsmResult){const p=tsmResult.score*100,dirs=tsmResult.frames.map(x=>x.composite>.2?'▲':x.composite<-.2?'▼':'•');const cell=document.getElementById('t-tsm-val');const tfLabel=tf=>({'CHART':'Chart','5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','1D':'1D'}[String(tf)]||String(tf));cell.textContent=`${tfLabel(cfg.tsmTf1)} ${dirs[0]}   ${tfLabel(cfg.tsmTf2)} ${dirs[1]}   ${tfLabel(cfg.tsmTf3)} ${dirs[2]}   ${p.toFixed(0)}%${Math.abs(p)>=cfg.tsmMinStrength?' ★':''}`;cell.className='val '+(p>20?'bull':p< -20?'bear':'');}else document.getElementById('t-tsm-val').textContent='Warming up';
+    if(sqzResult){const state=sqzResult.psi>=cfg.sqzThreshold?'COMP':sqzResult.psi<50?'REL':'IDLE',cell=document.getElementById('t-sqz-val');cell.textContent=sqzResult.psi.toFixed(1)+'  '+state;cell.className='val';cell.style.color=state==='COMP'?cfg.cuSqzComp:state==='REL'?cfg.cuSqzRel:cfg.cuTblVal;}
     const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
     const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
     document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
@@ -1504,7 +1504,7 @@ function recalcAllDCC() {
     const dmi = computeDMI(adxBars, Number(cfg.adxLen)||14, Number(cfg.adxSmooth)||14);
     if (dmi) {
       const isTrend = dmi.adx >= (Number(cfg.adxTrendThresh) || 25.0);
-      adxCell.textContent = `${dmi.adx.toFixed(1)} · +DI ${dmi.pDI.toFixed(1)} / -DI ${dmi.mDI.toFixed(1)} · ${isTrend ? 'TREND' : 'RANGE'}`;
+      adxCell.textContent = `${dmi.adx.toFixed(1)}  +DI ${dmi.pDI.toFixed(1)} / -DI ${dmi.mDI.toFixed(1)}  ${isTrend ? 'TREND' : 'RANGE'}`;
       adxCell.className = !isTrend ? 'val' : (dmi.pDI > dmi.mDI ? 'val bull' : 'val bear');
     }
 
@@ -1519,7 +1519,7 @@ function recalcAllDCC() {
     const maShort = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBear === maTot : maBear > maBull);
     const maVerdict = maTot === 0 ? 'N/A' : maLong ? `LONG ${maBull}/${maTot}` : maShort ? `SHORT ${maBear}/${maTot}` : 'NEUT';
     const maCell = document.getElementById('t-ma-val');
-    maCell.textContent = maTot === 0 ? 'N/A' : `${maStates.map(x => x.tag).join(' ')} · ${maVerdict}`;
+    maCell.textContent = maTot === 0 ? 'N/A' : `${maStates.map(x => x.tag).join(' ')}   ${maVerdict}`;
     maCell.className = maLong ? 'val bull' : maShort ? 'val bear' : 'val';
 
     function grpState(h, l, o) {
@@ -1544,7 +1544,7 @@ function recalcAllDCC() {
     const vwShort = vwTot > 0 && (cfg.vwBiasMode === 'All agree' ? vwBear === vwTot : vwBear > vwBull);
     const vwVerdict = vwTot === 0 ? 'N/A' : vwLong ? `LONG ${vwBull}/${vwTot}` : vwShort ? `SHORT ${vwBear}/${vwTot}` : 'NEUT';
     const vwCell = document.getElementById('t-vw-val');
-    vwCell.textContent = vwTot ? `${vwGroups.map(x => x.name + (x.s === 1 ? '▲' : x.s === -1 ? '▼' : '•')).join(' ')} · ${vwVerdict}` : 'N/A';
+    vwCell.textContent = vwTot ? `${vwGroups.map(x => x.name + (x.s === 1 ? '▲' : x.s === -1 ? '▼' : '•')).join(' ')}   ${vwVerdict}` : 'N/A';
     vwCell.className = vwLong ? 'val bull' : vwShort ? 'val bear' : 'val';
   }
 }
