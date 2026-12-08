@@ -216,9 +216,9 @@
     </div>
   </div>
   <div id="draw-manage">
-    <button class="d-btn" id="btn-draw-undo" title="Undo Last">&#x21A9;</button>
-    <button class="d-btn danger" id="btn-draw-del" style="display:none;" title="Delete Selected">&#x1F5D1;</button>
-    <button class="d-btn danger" id="btn-draw-clear" title="Clear All Drawings">&#x2715;</button>
+    <button class="d-btn" id="btn-draw-undo" title="Undo Last" aria-label="Undo">&#x21A9;</button>
+    <button class="d-btn" id="btn-draw-redo" title="Redo Last" aria-label="Redo">&#x21AA;</button>
+    <button class="d-btn danger" id="btn-draw-del" title="Delete Selected" aria-label="Delete selected drawing">&#x1F5D1;</button>
   </div>
 
   <table id="dcc-table">
@@ -513,6 +513,31 @@ let activeDrawTool = null;
 let drawings = [];
 let draftDrawing = null;
 let selectedDrawIdx = -1;
+let drawingUndoStack = [];
+let drawingRedoStack = [];
+const DRAW_HISTORY_LIMIT = 100;
+
+function cloneDrawings() {
+  return JSON.parse(JSON.stringify(drawings));
+}
+function recordDrawingHistory() {
+  drawingUndoStack.push(cloneDrawings());
+  if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
+  drawingRedoStack = [];
+}
+function restoreDrawingSnapshot(snapshot) {
+  drawings = cloneDrawingsFrom(snapshot);
+  selectedDrawIdx = -1;
+  drawPointerState = null;
+  drawCanvas.classList.remove('editing-active');
+  updateSelectedUI();
+  saveDrawingsForSymbol();
+  renderDrawings();
+}
+function cloneDrawingsFrom(snapshot) {
+  return JSON.parse(JSON.stringify(snapshot));
+}
+
 
 const drawPopupOverlay = document.getElementById('draw-popup-overlay');
 const drawManage = document.getElementById('draw-manage');
@@ -538,6 +563,8 @@ function loadDrawingsForSymbol(sym) {
     drawings = [];
   }
   selectedDrawIdx = -1;
+  drawingUndoStack = [];
+  drawingRedoStack = [];
   updateSelectedUI();
   renderDrawings();
 }
@@ -550,8 +577,11 @@ function saveDrawingsForSymbol() {
 }
 
 function updateSelectedUI() {
-  btnDelSelected.style.display = selectedDrawIdx >= 0 ? 'flex' : 'none';
-  drawManage.classList.toggle('visible', drawings.length > 0);
+  drawManage.classList.toggle('visible', selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length);
+  document.getElementById('btn-draw-undo').disabled = drawingUndoStack.length === 0;
+  document.getElementById('btn-draw-redo').disabled = drawingRedoStack.length === 0;
+  document.getElementById('btn-draw-undo').style.opacity = drawingUndoStack.length ? '1' : '0.35';
+  document.getElementById('btn-draw-redo').style.opacity = drawingRedoStack.length ? '1' : '0.35';
 }
 
 function setActiveTool(tool) {
@@ -584,18 +614,21 @@ document.querySelectorAll('#draw-popup .d-btn[data-tool]').forEach(btn => {
 });
 
 document.getElementById('btn-draw-undo').addEventListener('click', () => {
-  if (drawings.length > 0) {
-    drawings.pop();
-    selectedDrawIdx = -1;
-    drawCanvas.classList.remove('editing-active');
-    updateSelectedUI();
-    saveDrawingsForSymbol();
-    renderDrawings();
-  }
+  if (!drawingUndoStack.length) return;
+  drawingRedoStack.push(cloneDrawings());
+  restoreDrawingSnapshot(drawingUndoStack.pop());
+  updateSelectedUI();
+});
+document.getElementById('btn-draw-redo').addEventListener('click', () => {
+  if (!drawingRedoStack.length) return;
+  drawingUndoStack.push(cloneDrawings());
+  restoreDrawingSnapshot(drawingRedoStack.pop());
+  updateSelectedUI();
 });
 
 btnDelSelected.addEventListener('click', () => {
   if (selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length) {
+    recordDrawingHistory();
     drawings.splice(selectedDrawIdx, 1);
     selectedDrawIdx = -1;
     drawCanvas.classList.remove('editing-active');
@@ -605,15 +638,7 @@ btnDelSelected.addEventListener('click', () => {
   }
 });
 
-document.getElementById('btn-draw-clear').addEventListener('click', () => {
-  drawings = [];
-  draftDrawing = null;
-  selectedDrawIdx = -1;
-  drawCanvas.classList.remove('editing-active');
-  updateSelectedUI();
-  saveDrawingsForSymbol();
-  renderDrawings();
-});
+
 
 function screenToAnchor(x, y) {
   const ts = chart.timeScale();
@@ -678,6 +703,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     if (!anchor) return;
     drawCanvas.setPointerCapture(e.pointerId);
     if (activeDrawTool === 'hline') {
+      recordDrawingHistory();
       drawings.push({ type: 'hline', p1: anchor, color: '#2962FF' });
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
@@ -694,9 +720,25 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     }
     return;
   }
-  if (selectedDrawIdx < 0 || selectedDrawIdx >= drawings.length) return;
-  const d = drawings[selectedDrawIdx], a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
-  if (!a) return;
+  // In edit mode, a tap outside any drawing deselects it and releases the canvas
+  // so the following gesture is handled normally by the chart.
+  let hitIndex = -1;
+  for (let i = drawings.length - 1; i >= 0; i--) {
+    if (pointHitsDrawing(drawings[i], x, y)) { hitIndex = i; break; }
+  }
+  if (hitIndex < 0) {
+    selectedDrawIdx = -1;
+    drawCanvas.classList.remove('editing-active');
+    updateSelectedUI();
+    renderDrawings();
+    return;
+  }
+  const selectionChanged = selectedDrawIdx !== hitIndex;
+  selectedDrawIdx = hitIndex;
+  const d = drawings[hitIndex], a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
+  updateSelectedUI();
+  drawCanvas.classList.add('editing-active');
+  if (!a) { renderDrawings(); return; }
   let mode = null;
   if (d.type === 'hline') {
     if (Math.abs(y-a.y) <= 18) mode = 'move-p1';
@@ -705,11 +747,13 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     else if (Math.hypot(x-b.x,y-b.y) <= 18) mode = 'move-p2';
     else if (pointHitsDrawing(d,x,y)) mode = 'move-shape';
   }
+  renderDrawings();
   if (!mode) return;
   e.preventDefault();
+  recordDrawingHistory();
   drawCanvas.setPointerCapture(e.pointerId);
   const anchor = screenToAnchor(x,y);
-  drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null };
+  drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null, selectionChanged };
 });
 drawCanvas.addEventListener('pointermove', (e) => {
   if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
@@ -740,7 +784,10 @@ function finishDrawingPointer(e) {
   const st = drawPointerState;
   if (st.mode === 'create-first' || st.mode === 'create-second') {
     if (st.mode === 'create-second' || st.moved) {
-      if (draftDrawing) drawings.push(draftDrawing);
+      if (draftDrawing) {
+        recordDrawingHistory();
+        drawings.push(draftDrawing);
+      }
       updateSelectedUI();
       draftDrawing = null;
       saveDrawingsForSymbol();
