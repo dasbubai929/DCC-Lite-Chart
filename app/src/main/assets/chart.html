@@ -1569,6 +1569,8 @@ function renderOverlayFrame() {
     const ref = nLast >= 0 ? candles[nLast].close : 0;
     const priceAxisW = chart.priceScale('right').width() || 54;
     const currentPriceToRender = currentLivePrice != null ? currentLivePrice : ref;
+    // Anchor the candle countdown to the latest loaded chart candle.
+    const lastBarTime = nLast >= 0 ? Number(candles[nLast].time) : Math.floor(Date.now() / 1000);
 
     // Lightweight Charts does not emit a dependable public event for every
     // finger-move while the user drags the price scale. Probe two fixed prices
