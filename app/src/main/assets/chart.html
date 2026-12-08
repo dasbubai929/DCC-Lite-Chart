@@ -705,6 +705,8 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     if (activeDrawTool === 'hline') {
       recordDrawingHistory();
       drawings.push({ type: 'hline', p1: anchor, color: '#2962FF' });
+      selectedDrawIdx = drawings.length - 1;
+      drawCanvas.classList.add('editing-active');
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
@@ -787,6 +789,7 @@ function finishDrawingPointer(e) {
       if (draftDrawing) {
         recordDrawingHistory();
         drawings.push(draftDrawing);
+        selectedDrawIdx = drawings.length - 1;
       }
       updateSelectedUI();
       draftDrawing = null;
