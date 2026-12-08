@@ -176,7 +176,7 @@ class OandaClient {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
             val results = arrayOfNulls<JSONArray>(4)
-            val errors = arrayOfNulls<Exception>(3)
+            val errors = arrayOfNulls<Exception>(4)
             val workers = ArrayList<Thread>()
             for (idx in 0..3) {
                 val worker = Thread {
