@@ -148,7 +148,7 @@ class MainActivity : AppCompatActivity() {
             val active = k == tf
             tv.setTextColor(Color.parseColor(if (active) "#171A20" else "#A6AEBC"))
             tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tv.background = if (active) pill("#E0D2B8", 7) else null
+            tv.background = if (active) pill("#E6D4AC", 8) else null
         }
         reloadFeed(false)
     }
@@ -681,7 +681,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            setBackgroundColor(Color.parseColor("#171A20"))
+            setBackgroundColor(Color.parseColor("#111722"))
         }
 
         statusDot = View(this).apply {
@@ -696,7 +696,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F3F4F7"))
-            background = pill("#222730", 8, "#2D3340")
+            background = pill("#202B3B", 10, "#344154")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             maxLines = 1
             setOnClickListener { showSymbolBottomSheet() }
@@ -730,7 +730,7 @@ class MainActivity : AppCompatActivity() {
         }
         tfScroll.addView(tfRow)
 
-        alertBtn = styledPillButton("\uD83D\uDD14", "#222730", "#D1D5DB").apply {
+        alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#344154").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -738,7 +738,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showAlertDialog() }
         }
 
-        val dccBtn = styledPillButton("DCC", "#E0D2B8", "#2F3D46").apply {
+        val dccBtn = styledPillButton("DCC", "#E6D4AC", "#E6D4AC").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -746,7 +746,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { js("window.toggleSettingsPanel();") }
         }
 
-        val apiBtn = styledPillButton("✎", "#2A2E39", "#E0D2B8").apply {
+        val apiBtn = styledPillButton("✎", "#263244", "#43536A").apply {
             textSize = 19f
             contentDescription = "Drawing tools"
             setOnClickListener { js("window.openDrawingPopup();") }
