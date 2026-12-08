@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -29,6 +30,30 @@ class OandaClient {
         .build()
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
+
+    // Retry transient gateway/server/network failures without asking the user to reconnect.
+    private fun executeWithRetry(request: Request): Response {
+        var lastError: IOException? = null
+        for (attempt in 0..3) {
+            try {
+                val response = restClient.newCall(request).execute()
+                val retryable = response.code == 429 || response.code == 500 ||
+                    response.code == 502 || response.code == 503 || response.code == 504
+                if (!retryable || attempt == 3) return response
+                response.close()
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt == 3) throw e
+            }
+            try {
+                Thread.sleep(600L * (1L shl attempt))
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Request retry interrupted", e)
+            }
+        }
+        throw lastError ?: IOException("Request failed after retries")
+    }
     private var cachedAccountId: String? = null
     private var cachedAccountKey: String = ""
 
@@ -58,7 +83,7 @@ class OandaClient {
     private fun fetchBinanceArray(symbol: String, interval: String, limit: Int): JSONArray {
         val url = "https://api.binance.com/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
         val req = Request.Builder().url(url).build()
-        restClient.newCall(req).execute().use { resp ->
+        executeWithRetry(req).use { resp ->
             val body = resp.body?.string() ?: throw Exception("Empty Binance response")
             if (!resp.isSuccessful) throw Exception("Binance HTTP " + resp.code + ":" + body)
             val raw = JSONArray(body)
@@ -84,7 +109,7 @@ class OandaClient {
             .url(url)
             .header("Authorization", "Bearer $token")
             .build()
-        restClient.newCall(req).execute().use { resp ->
+        executeWithRetry(req).use { resp ->
             val body = resp.body?.string() ?: throw Exception("Empty OANDA response")
             if (!resp.isSuccessful) throw Exception("OANDA HTTP " + resp.code + ":" + body)
             val root = JSONObject(body)
@@ -189,7 +214,7 @@ class OandaClient {
             .url("https://$host/v3/accounts")
             .header("Authorization", "Bearer $token")
             .build()
-        restClient.newCall(req).execute().use { resp ->
+        executeWithRetry(req).use { resp ->
             val body = resp.body?.string() ?: throw Exception("Empty accounts response")
             if (!resp.isSuccessful) throw Exception("Accounts HTTP " + resp.code + ":" + body)
             val root = JSONObject(body)
