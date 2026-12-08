@@ -234,6 +234,8 @@
     <tr id="row-adx"><td class="lbl" id="t-adx-lbl">ADX (1H)</td><td class="val" id="t-adx-val">Loading...</td></tr>
     <tr id="row-ma"><td class="lbl">MA BIAS</td><td class="val" id="t-ma-val">--</td></tr>
     <tr id="row-vw"><td class="lbl">VWAP BIAS</td><td class="val" id="t-vw-val">--</td></tr>
+    <tr id="row-tsm"><td class="lbl">TSM</td><td class="val" id="t-tsm-val">--</td></tr>
+    <tr id="row-sqz"><td class="lbl">SQZ</td><td class="val" id="t-sqz-val">--</td></tr>
   </table>
 
   <div id="settings-modal">
@@ -1039,6 +1041,7 @@ function applyCanvasSettings() {
 let candles = [], h1Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
 let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
+let vpsrProfile = null, vpsrLevels = [], tsmResult = null, sqzResult = null;
 let currentLivePrice = null;
 
 applyCanvasSettings();
@@ -1253,6 +1256,68 @@ function buildAnchoredVWAP(startIdx, isHigh, isLow) {
   return pts;
 }
 
+
+function calcRSI(bars,len){
+ if(bars.length<=len)return 50;let gain=0,loss=0;
+ for(let i=bars.length-len;i<bars.length;i++){const d=bars[i].close-bars[i-1].close;if(d>0)gain+=d;else loss-=d;}
+ const rs=(gain/len)/Math.max(loss/len,1e-12);return 100-100/(1+rs);
+}
+function calcEMAValues(values,len){const k=2/(len+1),out=[];let v=values[0]||0;for(let i=0;i<values.length;i++){v=i===0?values[i]:values[i]*k+v*(1-k);out.push(v);}return out;}
+function calcTSMFrame(bars){
+ if(!bars||bars.length<110)return null;const c=bars.map(b=>b.close),rsi=calcRSI(bars,cfg.tsmRsiLength);
+ const fast=calcEMAValues(c,cfg.tsmMacdFast),slow=calcEMAValues(c,cfg.tsmMacdSlow),macd=fast.map((v,i)=>v-slow[i]);
+ const tail=macd.slice(-100),mean=tail.reduce((a,b)=>a+b,0)/tail.length,sd=Math.sqrt(tail.reduce((a,b)=>a+(b-mean)**2,0)/tail.length)||1;
+ const macdScore=Math.max(-1,Math.min(1,macd[macd.length-1]/(sd*2)));
+ const dmi=computeDMI(bars,cfg.tsmAdxLength,cfg.tsmAdxLength);if(!dmi)return null;
+ const adxScore=Math.min(dmi.adx/50,1)*(dmi.pDI>dmi.mDI?1:-1);
+ const ma=c.slice(-cfg.tsmMaLength).reduce((a,b)=>a+b,0)/Math.min(c.length,cfg.tsmMaLength);
+ const maSign=c[c.length-1]>ma?1:-1,maScore=Math.max(-1,Math.min(1,maSign*Math.min(Math.abs(c[c.length-1]-ma)/ma*10,1)));
+ const rsiScore=(rsi-50)/50,composite=(rsiScore+macdScore+adxScore+maScore)/4;
+ return {rsi,adx:dmi.adx,rsiScore,macdScore,adxScore,maScore,composite};
+}
+function calcTSM(){
+ if(!cfg.enableTSM)return null;
+ const tfSec={'60':3600,'240':14400,'1D':86400,'1W':604800,'1M':2592000};
+ const src=[cfg.tsmTf1,cfg.tsmTf2,cfg.tsmTf3].map(tf=>calcTSMFrame(resampleBars(candles,tfSec[tf]||3600)));
+ if(src.some(x=>!x))return null;
+ const s=src.map(x=>x.composite),score=(s[0]*.25+s[1]*.20+s[2]*.15)/.60;
+ return {frames:src,score,allBull:s.every(x=>x>0),allBear:s.every(x=>x<0)};
+}
+function calcSQZ(){
+ if(!cfg.enableSqz||candles.length<cfg.sqzLen+2)return null;
+ let mx=0,mn=0,values=[];
+ for(const b of candles){const v=getPriceSrc(b,cfg.sqzSrc);mx=Math.max(v,mx-(mx-v)/cfg.sqzConv);mn=Math.min(v,mn+(v-mn)/cfg.sqzConv);values.push(Math.log(Math.max(mx-mn,1e-12)));}
+ const n=cfg.sqzLen,ys=values.slice(-n),xs=Array.from({length:n},(_,i)=>candles.length-n+i);
+ const ax=xs.reduce((a,b)=>a+b,0)/n,ay=ys.reduce((a,b)=>a+b,0)/n;
+ let cov=0,vx=0,vy=0;for(let i=0;i<n;i++){cov+=(xs[i]-ax)*(ys[i]-ay);vx+=(xs[i]-ax)**2;vy+=(ys[i]-ay)**2;}
+ const corr=vy>0&&vx>0?cov/Math.sqrt(vx*vy):0,psi=-50*corr+50;
+ return {psi,previous:values.length>n?psi:50};
+}
+function calcVPSR(){
+ if(!cfg.enableVP&&!cfg.enableSR){vpsrProfile=null;vpsrLevels=[];return;}
+ const bars=candles.slice(-Math.min(cfg.profLb,candles.length));if(!bars.length)return;
+ if(cfg.enableVP){
+  let lo=Math.min(...bars.map(b=>b.low)),hi=Math.max(...bars.map(b=>b.high)),span=Math.max(hi-lo,1e-10),step=span/cfg.profRows;
+  const total=Array(cfg.profRows).fill(0),buy=Array(cfg.profRows).fill(0);
+  for(const b of bars){const range=Math.max(b.high-b.low,1e-12),v=Math.max(b.volume||0,0),bf=Math.max(0,Math.min(1,(b.close-b.low)/range));
+   const r0=Math.max(0,Math.min(cfg.profRows-1,Math.floor((b.low-lo)/step))),r1=Math.max(0,Math.min(cfg.profRows-1,Math.floor((b.high-lo)/step)));
+   for(let j=r0;j<=r1;j++){const rl=lo+j*step,ov=Math.max(0,Math.min(b.high,rl+step)-Math.max(b.low,rl)),frac=ov/range;total[j]+=v*frac;buy[j]+=v*frac*bf;}
+  }
+  vpsrProfile={lo,step,total,buy,max:Math.max(...total),poc:total.indexOf(Math.max(...total))};
+ }else vpsrProfile=null;
+ if(cfg.enableSR){
+  const levels=[],len=cfg.swingLen,atr=computeATR(candles,14)||((hi-lo)/20),start=Math.max(len,candles.length-cfg.profLb);
+  for(let i=start;i<candles.length-len;i++){
+   const b=candles[i];let ph=true,pl=true;for(let j=i-len;j<=i+len;j++){if(j===i)continue;if(candles[j].high>=b.high)ph=false;if(candles[j].low<=b.low)pl=false;}
+   if(!ph&&!pl)continue;const raw=ph?b.high:b.low,rad=Math.max(atr*cfg.srchAtr,vpsrProfile?.step*2||0),prof=vpsrProfile;
+   let node=raw,best=-1; if(prof){for(let r=0;r<prof.total.length;r++){const p=prof.lo+(r+.5)*prof.step;if(Math.abs(p-raw)<=rad&&prof.total[r]>best){best=prof.total[r];node=p;}}}
+   const strength=prof&&prof.max>0?best/prof.max:0,evid=prof?Math.min(1,strength):.5,score=100*(.5*evid+.2*.25+.15*.5+.15*.5);
+   if(score>=cfg.scoreMin&&(!prof||strength>=cfg.nodeMin&&evid>=cfg.evidMin)){const price=raw+(node-raw)*cfg.pullMax*Math.min(1,evid/.65);levels.push({price,support:pl,score,time:b.time});}
+  }
+  vpsrLevels=levels.slice(-cfg.maxLvl);
+ }else vpsrLevels=[];
+}
+
 function recalcAllDCC() {
   if (!candles.length) return;
   const lastC = candles[candles.length - 1], close = lastC.close;
@@ -1274,6 +1339,7 @@ function recalcAllDCC() {
     document.querySelectorAll('#dcc-table td').forEach(td => td.style.fontSize = txtSize);
   }
 
+  tsmResult = calcTSM(); sqzResult = calcSQZ(); calcVPSR();
   const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
   const maVals = [null, null, null, null];
   maConfigs.forEach((mc, idx) => {
@@ -1418,6 +1484,10 @@ function recalcAllDCC() {
     document.querySelectorAll('#dcc-table td.lbl').forEach(el => { el.style.background = cfg.cuTblLabel; el.style.color = cfg.cuTblText; });
     document.querySelectorAll('#dcc-table td.val').forEach(el => { el.style.background = cfg.cuTblValue; el.style.color = cfg.cuTblVal; });
 
+    const tsmRow=document.getElementById('row-tsm'),sqzRow=document.getElementById('row-sqz');
+    tsmRow.style.display=cfg.enableTSM?'':'none';sqzRow.style.display=cfg.enableSqz?'':'none';
+    if(tsmResult){const p=tsmResult.score*100,dirs=tsmResult.frames.map(x=>x.composite>.2?'▲':x.composite<-.2?'▼':'•');const cell=document.getElementById('t-tsm-val');cell.textContent=`${cfg.tsmTf1} ${dirs[0]} · ${cfg.tsmTf2} ${dirs[1]} · ${cfg.tsmTf3} ${dirs[2]} · ${p.toFixed(0)}%${Math.abs(p)>=cfg.tsmMinStrength?' ★':''}`;cell.className='val '+(p>20?'bull':p< -20?'bear':'');}else document.getElementById('t-tsm-val').textContent='Warming up';
+    if(sqzResult){const state=sqzResult.psi>=cfg.sqzThreshold?'COMP':sqzResult.psi<50?'REL':'IDLE',cell=document.getElementById('t-sqz-val');cell.textContent=sqzResult.psi.toFixed(1)+' · '+state;cell.className='val';cell.style.color=state==='COMP'?cfg.cuSqzComp:state==='REL'?cfg.cuSqzRel:cfg.cuTblVal;}
     const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
     const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
     document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
@@ -1524,6 +1594,13 @@ function renderOverlayFrame() {
       const alphaHex = Math.round(((100 - (Number(cfg.rangeTransparency) || 95)) / 100) * 255).toString(16).padStart(2, '0');
       ctx.font = '600 9px sans-serif'; ctx.textAlign = 'center';
 
+      // Rolling Volume Profile and profile-guided S/R are calculated only when enabled.
+      if(vpsrProfile&&cfg.enableVP&&vpsrProfile.max>0){
+        const p=vpsrProfile,x0=paneW-Math.max(18,Number(cfg.profOff)||8),maxW=Math.max(15,Number(cfg.profW)||45);
+        for(let r=0;r<p.total.length;r++){const vol=p.total[r];if(vol<=0)continue;const yTop=candleSeries.priceToCoordinate(p.lo+(r+.92)*p.step),yBot=candleSeries.priceToCoordinate(p.lo+(r+.08)*p.step);if(yTop==null||yBot==null)continue;const width=Math.max(1,maxW*vol/p.max),buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));ctx.fillStyle=cfg.cuBull+'B8';ctx.fillRect(x0,y,buyW,height);ctx.fillStyle=cfg.cuBear+'B8';ctx.fillRect(x0+buyW,y,width-buyW,height);if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}}
+        if(cfg.showPoc){const py=candleSeries.priceToCoordinate(p.lo+(p.poc+.5)*p.step);if(py!=null){ctx.fillStyle=cfg.cuFast;ctx.fillText('POC',x0-4,py-2);}}
+      }
+      if(cfg.enableSR&&vpsrLevels.length){for(const lv of vpsrLevels){const y=candleSeries.priceToCoordinate(lv.price);if(y==null||y<0||y>paneH)continue;ctx.strokeStyle=(lv.support?cfg.cuBull:cfg.cuBear);ctx.lineWidth=Number(cfg.widSR)||1;ctx.setLineDash(cfg.srLvlStyle==='Dotted'?[2,3]:cfg.srLvlStyle==='Dashed'?[5,4]:[]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(paneW,y);ctx.stroke();ctx.setLineDash([]);if(cfg.showEdge){ctx.fillStyle=ctx.strokeStyle;ctx.fillText(String(Math.round(lv.score)),paneW-28,y-3);}}}
       for (const b of sessionBoxes) {
         const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
         const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
