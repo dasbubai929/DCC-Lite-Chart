@@ -1264,7 +1264,7 @@ function calcRSI(bars,len){
 }
 function calcEMAValues(values,len){const k=2/(len+1),out=[];let v=values[0]||0;for(let i=0;i<values.length;i++){v=i===0?values[i]:values[i]*k+v*(1-k);out.push(v);}return out;}
 function calcTSMFrame(bars){
- if(!bars||bars.length<110)return null;const c=bars.map(b=>b.close),rsi=calcRSI(bars,cfg.tsmRsiLength);
+ if(!bars||bars.length<Math.max(cfg.tsmMaLength+2,cfg.tsmAdxLength*2+2,cfg.tsmMacdSlow+cfg.tsmMacdSignal+2,cfg.tsmRsiLength+2))return null;const c=bars.map(b=>b.close),rsi=calcRSI(bars,cfg.tsmRsiLength);
  const fast=calcEMAValues(c,cfg.tsmMacdFast),slow=calcEMAValues(c,cfg.tsmMacdSlow),macd=fast.map((v,i)=>v-slow[i]);
  const tail=macd.slice(-100),mean=tail.reduce((a,b)=>a+b,0)/tail.length,sd=Math.sqrt(tail.reduce((a,b)=>a+(b-mean)**2,0)/tail.length)||1;
  const macdScore=Math.max(-1,Math.min(1,macd[macd.length-1]/(sd*2)));
@@ -1275,12 +1275,21 @@ function calcTSMFrame(bars){
  const rsiScore=(rsi-50)/50,composite=(rsiScore+macdScore+adxScore+maScore)/4;
  return {rsi,adx:dmi.adx,rsiScore,macdScore,adxScore,maScore,composite};
 }
+function tsmBarsForTf(tf){
+ if(tf==='CHART'||tf==='')return candles;
+ if(tf==='5')return candles;
+ if(tf==='15')return resampleBars(candles,900);
+ if(tf==='30')return resampleBars(candles,1800);
+ if(tf==='60')return h1Candles.length?h1Candles:resampleBars(candles,3600);
+ if(tf==='240')return h4Candles.length?h4Candles:resampleBars(candles,14400);
+ if(tf==='1D')return d1Candles.length?d1Candles:resampleBars(candles,86400);
+ return candles;
+}
 function calcTSM(){
  if(!cfg.enableTSM)return null;
- const tfSec={'60':3600,'240':14400,'1D':86400,'1W':604800,'1M':2592000};
- const src=[cfg.tsmTf1,cfg.tsmTf2,cfg.tsmTf3].map(tf=>calcTSMFrame(resampleBars(candles,tfSec[tf]||3600)));
+ const src=[cfg.tsmTf1,cfg.tsmTf2,cfg.tsmTf3].map(tf=>calcTSMFrame(tsmBarsForTf(tf)));
  if(src.some(x=>!x))return null;
- const s=src.map(x=>x.composite),score=(s[0]*.25+s[1]*.20+s[2]*.15)/.60;
+ const s=src.map(x=>x.composite),score=(s[0]+s[1]+s[2])/3;
  return {frames:src,score,allBull:s.every(x=>x>0),allBear:s.every(x=>x<0)};
 }
 function calcSQZ(){
@@ -1295,7 +1304,7 @@ function calcSQZ(){
 }
 function calcVPSR(){
  if(!cfg.enableVP&&!cfg.enableSR){vpsrProfile=null;vpsrLevels=[];return;}
- const bars=candles.slice(-Math.min(cfg.profLb,candles.length));if(!bars.length)return;
+ const vpSource=tsmBarsForTf(cfg.vpTf||'CHART');const bars=vpSource.slice(-Math.min(cfg.profLb,vpSource.length));if(!bars.length)return;
  if(cfg.enableVP){
   let lo=Math.min(...bars.map(b=>b.low)),hi=Math.max(...bars.map(b=>b.high)),span=Math.max(hi-lo,1e-10),step=span/cfg.profRows;
   const total=Array(cfg.profRows).fill(0),buy=Array(cfg.profRows).fill(0);
@@ -1306,7 +1315,7 @@ function calcVPSR(){
   vpsrProfile={lo,step,total,buy,max:Math.max(...total),poc:total.indexOf(Math.max(...total))};
  }else vpsrProfile=null;
  if(cfg.enableSR){
-  const levels=[],len=cfg.swingLen,atr=(()=>{let tr=0,n=0;for(let i=Math.max(1,candles.length-14);i<candles.length;i++){const b=candles[i],p=candles[i-1];tr+=Math.max(b.high-b.low,Math.abs(b.high-p.close),Math.abs(b.low-p.close));n++;}return n?tr/n:((hi-lo)/20);})(),start=Math.max(len,candles.length-cfg.profLb);
+  const levels=[],len=cfg.swingLen,atr=(()=>{let tr=0,n=0;for(let i=Math.max(1,vpSource.length-14);i<vpSource.length;i++){const b=vpSource[i],p=vpSource[i-1];tr+=Math.max(b.high-b.low,Math.abs(b.high-p.close),Math.abs(b.low-p.close));n++;}return n?tr/n:((hi-lo)/20);})(),start=Math.max(len,vpSource.length-cfg.profLb);
   for(let i=start;i<candles.length-len;i++){
    const b=candles[i];let ph=true,pl=true;for(let j=i-len;j<=i+len;j++){if(j===i)continue;if(candles[j].high>=b.high)ph=false;if(candles[j].low<=b.low)pl=false;}
    if(!ph&&!pl)continue;const raw=ph?b.high:b.low,rad=Math.max(atr*cfg.srchAtr,vpsrProfile?.step*2||0),prof=vpsrProfile;
