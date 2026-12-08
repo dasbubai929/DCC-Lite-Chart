@@ -313,7 +313,7 @@ const DEFAULT_CFG = {
   cuTblLabel: '#E0D2B8', cuTblValue: '#E0D2B8', cuTblText: '#2F3D46', cuTblVal: '#6D7A80',
   cuBull: '#4F7965', cuBear: '#A35C62',
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf1:'60',tsmTf2:'240',tsmTf3:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
-  enableVP:true,profLb:360,profRows:72,profW:45,profOff:8,showPoc:true,showLvlRows:true,enableSR:true,swingLen:4,srchAtr:.95,nodeMin:.12,evidMin:.30,pullMax:.70,scoreMin:40,maxLvl:10,mergeAtr:.25,breakAtr:.12,srLvlStyle:'Dashed',widSR:1,showRaw:false,showEdge:true,
+  enableVP:true,vpTf:'60',profLb:360,profRows:72,profW:45,profOff:8,showPoc:true,showLvlRows:true,enableSR:true,swingLen:4,srchAtr:.95,nodeMin:.12,evidMin:.30,pullMax:.70,scoreMin:40,maxLvl:10,mergeAtr:.25,breakAtr:.12,srLvlStyle:'Dashed',widSR:1,showRaw:false,showEdge:true,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true,
   cBg: '#ece1cd', cLines: '#e6e1d5', cText: '#2f3e46', cTxtSize: 12,
@@ -1038,7 +1038,7 @@ function applyCanvasSettings() {
   if (badge) badge.textContent = `${currentSource || 'LIVE'} · ${tzName}`;
 }
 
-let candles = [], h1Candles = [], d1Candles = [];
+let candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
 let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
 let vpsrProfile = null, vpsrLevels = [], tsmResult = null, sqzResult = null;
@@ -1597,15 +1597,15 @@ function renderOverlayFrame() {
       // Rolling Volume Profile and profile-guided S/R are calculated only when enabled.
       if(vpsrProfile&&cfg.enableVP&&vpsrProfile.max>0){
         const p=vpsrProfile,maxW=Math.max(15,Number(cfg.profW)||45);
-        // Keep the complete profile inside the plot area. The previous anchor
-        // placed the bars at the plot's right edge and extended them farther
-        // right, where the canvas clip hid the outer portion of every row.
-        const rightEdge=Math.max(0,paneW-Math.max(8,Number(cfg.profOff)||8));
+        // Anchor to the latest candle's time coordinate so the profile pans
+        // together with the chart instead of remaining fixed to the screen edge.
+        const profileAnchor=ts.timeToCoordinate(candles[candles.length-1].time);
+        const profileStart=(profileAnchor==null?paneW:profileAnchor)+Math.max(2,Number(cfg.profOff)||8);
         for(let r=0;r<p.total.length;r++){
           const vol=p.total[r];if(vol<=0)continue;
           const yTop=candleSeries.priceToCoordinate(p.lo+(r+.92)*p.step),yBot=candleSeries.priceToCoordinate(p.lo+(r+.08)*p.step);
           if(yTop==null||yBot==null)continue;
-          const width=Math.min(rightEdge,Math.max(1,maxW*vol/p.max)),x0=rightEdge-width,buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));
+          const width=Math.max(1,maxW*vol/p.max),x0=profileStart,buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));
           ctx.fillStyle=cfg.cuBull+'B8';ctx.fillRect(x0,y,buyW,height);
           ctx.fillStyle=cfg.cuBear+'B8';ctx.fillRect(x0+buyW,y,width-buyW,height);
           if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}
@@ -1621,7 +1621,7 @@ function renderOverlayFrame() {
               ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
               ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
             }
-            ctx.fillStyle=cfg.cuFast;ctx.textAlign='right';ctx.fillText('POC',rightEdge-maxW-4,py-2);ctx.textAlign='center';
+            ctx.fillStyle=cfg.cuFast;ctx.textAlign='left';ctx.fillText('POC',profileStart+maxW+4,py-2);ctx.textAlign='center';
           }
         }
       }
@@ -1929,7 +1929,7 @@ chart.subscribeCrosshairMove(param => {
 
 window.loadDccBundle = function(bundle, symbol, tf, sourceTag) {
   currentSource = sourceTag;
-  candles = bundle.main || []; h1Candles = bundle.h1 || []; d1Candles = bundle.d1 || [];
+  candles = bundle.main || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
   maSeriesList.forEach(s => s.setData([])); Object.keys(vwapSeriesMap).forEach(k => vwapSeriesMap[k].setData([]));
