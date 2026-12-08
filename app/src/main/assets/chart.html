@@ -1618,36 +1618,6 @@ function renderOverlayFrame() {
       const todayStartT = candles[todayStartIndex]?.time;
       const todayStartX = todayStartT == null ? null : ts.timeToCoordinate(todayStartT);
 
-      // Rolling Volume Profile and profile-guided S/R are calculated only when enabled.
-      if(vpsrProfile&&cfg.enableVP&&vpsrProfile.max>0){
-        const p=vpsrProfile,maxW=Math.max(15,Number(cfg.profW)||45);
-        // Anchor to the latest candle's time coordinate so the profile pans
-        // together with the chart instead of remaining fixed to the screen edge.
-        const profileAnchor=ts.timeToCoordinate(candles[candles.length-1].time);
-        const profileStart=(profileAnchor==null?paneW:profileAnchor)+Math.max(2,Number(cfg.profOff)||8);
-        for(let r=0;r<p.total.length;r++){
-          const vol=p.total[r];if(vol<=0)continue;
-          const yTop=candleSeries.priceToCoordinate(p.lo+(r+.92)*p.step),yBot=candleSeries.priceToCoordinate(p.lo+(r+.08)*p.step);
-          if(yTop==null||yBot==null)continue;
-          const width=Math.max(1,maxW*vol/p.max),x0=profileStart,buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));
-          ctx.fillStyle=cfg.cuBull+'B8';ctx.fillRect(x0,y,buyW,height);
-          ctx.fillStyle=cfg.cuBear+'B8';ctx.fillRect(x0+buyW,y,width-buyW,height);
-          if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}
-        }
-        if(cfg.showPoc){
-          const pocPrice=p.lo+(p.poc+.5)*p.step,py=candleSeries.priceToCoordinate(pocPrice);
-          if(py!=null){
-            // Use the same chart-candle day boundary as DO/PDH/PDL.
-            // D1 timestamps do not always map to an intraday chart coordinate.
-            const sx=todayStartX;
-            if(sx!=null&&rawX!=null){
-              ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
-              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
-            }
-            ctx.fillStyle=cfg.cuFast;ctx.textAlign='left';ctx.fillText('POC',profileStart+maxW+4,py-2);ctx.textAlign='center';
-          }
-        }
-      }
       if(cfg.enableSR&&vpsrLevels.length){
         const srStartX=todayStartX;
         if(srStartX!=null&&rawX!=null){
@@ -1741,6 +1711,43 @@ function renderOverlayFrame() {
         ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
       }
 
+      // Rolling Volume Profile and profile-guided S/R are calculated only when enabled.
+      if(vpsrProfile&&cfg.enableVP&&vpsrProfile.max>0){
+        const p=vpsrProfile,maxW=Math.max(15,Number(cfg.profW)||45);
+        // Anchor to the latest candle's time coordinate so the profile pans
+        // together with the chart instead of remaining fixed to the screen edge.
+        const profileAnchor=ts.timeToCoordinate(candles[candles.length-1].time);
+        // Reserve the complete visible VWAP/key-level label lane before placing
+        // the profile. The labels are painted first; the profile starts after them.
+        const labelsRight=items.reduce((right,it)=>{
+          if(it.y==null||it.y<6||it.y>paneH-6)return right;
+          const x=rawX+it.rel;
+          return (x+it.w>=0&&x<=paneW)?Math.max(right,x+it.w):right;
+        },profileAnchor==null?paneW:profileAnchor);
+        const profileStart=labelsRight+Math.max(6,Number(cfg.profOff)||8);
+        for(let r=0;r<p.total.length;r++){
+          const vol=p.total[r];if(vol<=0)continue;
+          const yTop=candleSeries.priceToCoordinate(p.lo+(r+.92)*p.step),yBot=candleSeries.priceToCoordinate(p.lo+(r+.08)*p.step);
+          if(yTop==null||yBot==null)continue;
+          const width=Math.max(1,maxW*vol/p.max),x0=profileStart,buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));
+          ctx.fillStyle=cfg.cuBull+'B8';ctx.fillRect(x0,y,buyW,height);
+          ctx.fillStyle=cfg.cuBear+'B8';ctx.fillRect(x0+buyW,y,width-buyW,height);
+          if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}
+        }
+        if(cfg.showPoc){
+          const pocPrice=p.lo+(p.poc+.5)*p.step,py=candleSeries.priceToCoordinate(pocPrice);
+          if(py!=null){
+            // Use the same chart-candle day boundary as DO/PDH/PDL.
+            // D1 timestamps do not always map to an intraday chart coordinate.
+            const sx=todayStartX;
+            if(sx!=null&&rawX!=null){
+              ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
+              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
+            }
+            ctx.fillStyle=cfg.cuFast;ctx.textAlign='left';ctx.fillText('POC',profileStart+maxW+4,py-2);ctx.textAlign='center';
+          }
+        }
+      }
       ctx.restore();
 
       if (cfg.showCountdown !== false && currentPriceToRender > 0) {
