@@ -1607,6 +1607,17 @@ function renderOverlayFrame() {
       let rawX = ts.timeToCoordinate(candles[nLast].time);
       if (rawX == null) rawX = paneW;
 
+      // Resolve the current day's first loaded chart candle in the same
+      // UTC+5:30 day convention used by the DO/PDH/PDL calculations.
+      const currentDayKey = Math.floor((candles[nLast].time + 19800) / 86400);
+      let todayStartIndex = nLast;
+      while (todayStartIndex > 0 &&
+             Math.floor((candles[todayStartIndex - 1].time + 19800) / 86400) === currentDayKey) {
+        todayStartIndex--;
+      }
+      const todayStartT = candles[todayStartIndex]?.time;
+      const todayStartX = todayStartT == null ? null : ts.timeToCoordinate(todayStartT);
+
       // Rolling Volume Profile and profile-guided S/R are calculated only when enabled.
       if(vpsrProfile&&cfg.enableVP&&vpsrProfile.max>0){
         const p=vpsrProfile,maxW=Math.max(15,Number(cfg.profW)||45);
@@ -1628,8 +1639,7 @@ function renderOverlayFrame() {
           if(py!=null){
             // Use the same chart-candle day boundary as DO/PDH/PDL.
             // D1 timestamps do not always map to an intraday chart coordinate.
-            const todayStartT=candles[dyO]?.time??candles[0]?.time;
-            const sx=todayStartT==null?null:ts.timeToCoordinate(todayStartT);
+            const sx=todayStartX;
             if(sx!=null&&rawX!=null){
               ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
               ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
@@ -1639,8 +1649,7 @@ function renderOverlayFrame() {
         }
       }
       if(cfg.enableSR&&vpsrLevels.length){
-        const todayStartT=candles[dyO]?.time??candles[0]?.time;
-        const srStartX=todayStartT==null?null:ts.timeToCoordinate(todayStartT);
+        const srStartX=todayStartX;
         if(srStartX!=null&&rawX!=null){
           for(const lv of vpsrLevels){
             const y=candleSeries.priceToCoordinate(lv.price);if(y==null||y<0||y>paneH)continue;
