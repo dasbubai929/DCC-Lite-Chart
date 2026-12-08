@@ -8,6 +8,12 @@
       --text-color: #2f3e46;
       --line-color: #e6e1d5;
       --ch-color: #6d7a80;
+      --ui-bg: #111722;
+      --ui-panel: #1A2230;
+      --ui-panel-2: #222D3D;
+      --ui-border: rgba(206, 184, 139, 0.20);
+      --ui-accent: #E6D4AC;
+      --ui-muted: #A5AFBE;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -16,9 +22,9 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     #wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
-    #chart { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; }
+    #chart { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; contain: layout paint; }
     #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 10; pointer-events: none; }
-    #draw-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 12; pointer-events: none; }
+    #draw-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 12; pointer-events: none; will-change: contents; }
     #draw-canvas.drawing-active, #draw-canvas.editing-active { pointer-events: auto; touch-action: none; }
 
     /* Hide TradingView attribution logo completely */
@@ -52,23 +58,24 @@
     #draw-popup {
       display: flex; flex-direction: row; align-items: center; justify-content: center;
       gap: 10px; padding: 12px; border-radius: 14px;
-      background: #1A1D24; border: 1px solid #3B4252;
-      box-shadow: 0 12px 36px rgba(0,0,0,0.55);
+      background: linear-gradient(155deg, #202A39 0%, #121925 100%); border: 1px solid var(--ui-border);
+      box-shadow: 0 16px 42px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.05);
     }
     .d-btn {
       width: 58px; height: 54px; flex: 0 0 auto; border-radius: 10px;
-      border: 1px solid #414958; background: #252A34; color: #E0D2B8;
+      border: 1px solid rgba(230,212,172,0.18); background: #263244; color: var(--ui-accent);
+      box-shadow: 0 2px 7px rgba(0,0,0,0.18); transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
       font-size: 23px; font-weight: 600; display: flex;
       align-items: center; justify-content: center;
     }
-    .d-btn.active { background: #E0D2B8; color: #171A20; border-color: #E0D2B8; }
+    .d-btn.active { background: var(--ui-accent); color: #171A20; border-color: var(--ui-accent); }
     .d-btn.danger { color: #F87171; }
     .d-btn:active { transform: scale(0.94); }
     #draw-manage {
       display: none; position: absolute; top: 96px; left: 8px; z-index: 26;
       flex-direction: column; gap: 5px; padding: 5px;
-      background: rgba(23,26,32,0.92); border: 1px solid #323846;
-      border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+      background: rgba(17,23,34,0.96); border: 1px solid var(--ui-border);
+      border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,0.34); backdrop-filter: blur(14px);
     }
     #draw-manage.visible { display: flex; }
     #draw-manage .d-btn { width: 34px; height: 34px; font-size: 15px; background: transparent; border: 0; }
@@ -99,35 +106,35 @@
     /* Mobile-Responsive DCC Settings Modal */
     #settings-modal {
       display: none; position: absolute; top: 6px; bottom: 6px; left: 6px; right: 6px; z-index: 200;
-      background: #1A1D24; border: 1px solid #363C47; border-radius: 12px;
+      background: linear-gradient(160deg, #1D2735 0%, #111722 100%); border: 1px solid var(--ui-border); border-radius: 16px;
       flex-direction: column; color: #E5E7EB;
       box-shadow: 0 12px 35px rgba(0,0,0,0.85);
       pointer-events: auto;
     }
     .modal-header {
       display: flex; justify-content: space-between; align-items: center;
-      padding: 10px 12px; background: #222630; border-bottom: 1px solid #323846;
+      padding: 12px 14px; background: rgba(255,255,255,0.035); border-bottom: 1px solid var(--ui-border);
       border-radius: 12px 12px 0 0; gap: 6px;
     }
-    .modal-header h3 { font-size: 12px; color: #E0D2B8; white-space: nowrap; }
+    .modal-header h3 { font-size: 13px; letter-spacing: .2px; color: var(--ui-accent); white-space: nowrap; }
     .modal-actions { display: flex; gap: 6px; }
     .modal-actions button {
-      background: #2E3440; color: #E5E7EB; border: 1px solid #434C5E;
+      background: #263244; color: #E5E7EB; border: 1px solid rgba(255,255,255,0.10);
       padding: 4px 8px; border-radius: 4px; font-size: 11px; min-height: 34px;
     }
     .modal-actions button.primary {
-      background: #E0D2B8; color: #2F3D46; font-weight: 700; border-color: #E0D2B8;
+      background: var(--ui-accent); color: #202A37; font-weight: 700; border-color: var(--ui-accent);
     }
     .tabs {
-      display: flex; background: #16191F; border-bottom: 1px solid #2D323E;
+      display: flex; background: rgba(7,12,20,0.48); border-bottom: 1px solid var(--ui-border);
       overflow-x: auto;
     }
     .tab-btn {
-      flex: 1; padding: 7px 4px; background: transparent; border: none;
-      color: #9CA3AF; font-size: 10.5px; font-weight: 600; white-space: nowrap;
+      flex: 1; padding: 9px 5px; background: transparent; border: none;
+      color: var(--ui-muted); font-size: 10.5px; font-weight: 600; white-space: nowrap; transition: color 120ms ease, background 120ms ease;
       border-bottom: 2px solid transparent; min-height: 34px;
     }
-    .tab-btn.active { color: #E0D2B8; border-bottom-color: #E0D2B8; background: #1E222B; }
+    .tab-btn.active { color: var(--ui-accent); border-bottom-color: var(--ui-accent); background: rgba(230,212,172,0.07); }
     .tab-body {
       flex: 1; overflow-y: auto; padding: 10px; font-size: 11.5px;
       -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
@@ -151,7 +158,7 @@
     .api-icon-btn { width: 38px; height: 34px; border-radius: 7px; border: 1px solid #434C5E; background: #2E3440; color: #E0D2B8; font-size: 19px; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
     select, input[type="number"], input[type="text"] {
-      background: #252A34; color: #F3F4F6; border: 1px solid #3B4252;
+      background: #202B3B; color: #F3F4F6; border: 1px solid rgba(255,255,255,0.12);
       border-radius: 6px; padding: 3px 5px; font-size: 11px; min-height: 30px;
     }
     input[type="number"] { width: 52px; }
@@ -162,6 +169,8 @@
     input[type="checkbox"] { width: 18px; height: 18px; accent-color: #E0D2B8; }
     input.hex { width: 74px; font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; }
 
+    button { cursor: pointer; }
+    button:disabled { opacity: .35; }
     * { -webkit-tap-highlight-color: transparent; }
     body { user-select: none; -webkit-user-select: none; }
     #legend {
@@ -853,8 +862,17 @@ function drawHandle(c, x, y) {
   c.stroke();
 }
 
+let drawingRenderRaf = 0;
 function renderDrawings() {
-  const dpr = window.devicePixelRatio || 1;
+  if (drawingRenderRaf) return;
+  drawingRenderRaf = requestAnimationFrame(() => {
+    drawingRenderRaf = 0;
+    renderDrawingsNow();
+  });
+}
+
+function renderDrawingsNow() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
   const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
   if (drawCanvas.width !== pxW || drawCanvas.height !== pxH) {
@@ -1470,7 +1488,7 @@ function renderOverlayFrame() {
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
-    renderDrawings();
+    // Drawing canvas is rendered independently on chart/drawing changes.
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -1833,10 +1851,21 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
   dataVer++; scheduleRecalc(1000);
 };
 
+// Redraw drawings only when their coordinate system changes, not on every
+// overlay animation frame. RAF coalescing prevents bursts during pinch/pan.
+const scheduleDrawingRender = () => renderDrawings();
+chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDrawingRender);
+try {
+  const priceScaleApi = candleSeries.priceScale();
+  if (priceScaleApi && priceScaleApi.subscribeVisiblePriceRangeChange) {
+    priceScaleApi.subscribeVisiblePriceRangeChange(scheduleDrawingRender);
+  }
+} catch (e) {}
 new ResizeObserver(() => {
   chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
   renderDrawings();
 }).observe(chartEl);
+window.addEventListener('orientationchange', () => setTimeout(renderDrawings, 80), { passive: true });
 </script>
 </body>
 </html>
