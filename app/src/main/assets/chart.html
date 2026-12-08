@@ -1596,9 +1596,24 @@ function renderOverlayFrame() {
 
       // Rolling Volume Profile and profile-guided S/R are calculated only when enabled.
       if(vpsrProfile&&cfg.enableVP&&vpsrProfile.max>0){
-        const p=vpsrProfile,x0=paneW-Math.max(18,Number(cfg.profOff)||8),maxW=Math.max(15,Number(cfg.profW)||45);
-        for(let r=0;r<p.total.length;r++){const vol=p.total[r];if(vol<=0)continue;const yTop=candleSeries.priceToCoordinate(p.lo+(r+.92)*p.step),yBot=candleSeries.priceToCoordinate(p.lo+(r+.08)*p.step);if(yTop==null||yBot==null)continue;const width=Math.max(1,maxW*vol/p.max),buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));ctx.fillStyle=cfg.cuBull+'B8';ctx.fillRect(x0,y,buyW,height);ctx.fillStyle=cfg.cuBear+'B8';ctx.fillRect(x0+buyW,y,width-buyW,height);if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}}
-        if(cfg.showPoc){const py=candleSeries.priceToCoordinate(p.lo+(p.poc+.5)*p.step);if(py!=null){ctx.fillStyle=cfg.cuFast;ctx.fillText('POC',x0-4,py-2);}}
+        const p=vpsrProfile,maxW=Math.max(15,Number(cfg.profW)||45);
+        // Keep the complete profile inside the plot area. The previous anchor
+        // placed the bars at the plot's right edge and extended them farther
+        // right, where the canvas clip hid the outer portion of every row.
+        const rightEdge=Math.max(0,paneW-Math.max(8,Number(cfg.profOff)||8));
+        for(let r=0;r<p.total.length;r++){
+          const vol=p.total[r];if(vol<=0)continue;
+          const yTop=candleSeries.priceToCoordinate(p.lo+(r+.92)*p.step),yBot=candleSeries.priceToCoordinate(p.lo+(r+.08)*p.step);
+          if(yTop==null||yBot==null)continue;
+          const width=Math.min(rightEdge,Math.max(1,maxW*vol/p.max)),x0=rightEdge-width,buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));
+          ctx.fillStyle=cfg.cuBull+'B8';ctx.fillRect(x0,y,buyW,height);
+          ctx.fillStyle=cfg.cuBear+'B8';ctx.fillRect(x0+buyW,y,width-buyW,height);
+          if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}
+        }
+        if(cfg.showPoc){
+          const py=candleSeries.priceToCoordinate(p.lo+(p.poc+.5)*p.step);
+          if(py!=null){ctx.fillStyle=cfg.cuFast;ctx.textAlign='right';ctx.fillText('POC',rightEdge-maxW-4,py-2);ctx.textAlign='center';}
+        }
       }
       if(cfg.enableSR&&vpsrLevels.length){for(const lv of vpsrLevels){const y=candleSeries.priceToCoordinate(lv.price);if(y==null||y<0||y>paneH)continue;ctx.strokeStyle=(lv.support?cfg.cuBull:cfg.cuBear);ctx.lineWidth=Number(cfg.widSR)||1;ctx.setLineDash(cfg.srLvlStyle==='Dotted'?[2,3]:cfg.srLvlStyle==='Dashed'?[5,4]:[]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(paneW,y);ctx.stroke();ctx.setLineDash([]);if(cfg.showEdge){ctx.fillStyle=ctx.strokeStyle;ctx.fillText(String(Math.round(lv.score)),paneW-28,y-3);}}}
       for (const b of sessionBoxes) {
