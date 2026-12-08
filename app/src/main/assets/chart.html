@@ -1626,20 +1626,32 @@ function renderOverlayFrame() {
         if(cfg.showPoc){
           const pocPrice=p.lo+(p.poc+.5)*p.step,py=candleSeries.priceToCoordinate(pocPrice);
           if(py!=null){
-            // Match DO/PDH/PDL: anchor the POC level at the current day's open
-            // and extend it only to the latest visible candle, not across history.
-            const todayStart=d1Candles.length?d1Candles[d1Candles.length-1].time:candles[candles.length-1].time;
-            const sx=ts.timeToCoordinate(todayStart);
-            const latestX=ts.timeToCoordinate(candles[candles.length-1].time);
-            if(sx!=null&&latestX!=null){
+            // Use the same chart-candle day boundary as DO/PDH/PDL.
+            // D1 timestamps do not always map to an intraday chart coordinate.
+            const todayStartT=candles[dyO]?.time??candles[0]?.time;
+            const sx=todayStartT==null?null:ts.timeToCoordinate(todayStartT);
+            if(sx!=null&&rawX!=null){
               ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
-              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(latestX,py);ctx.stroke();ctx.restore();
+              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
             }
             ctx.fillStyle=cfg.cuFast;ctx.textAlign='left';ctx.fillText('POC',profileStart+maxW+4,py-2);ctx.textAlign='center';
           }
         }
       }
-      if(cfg.enableSR&&vpsrLevels.length){for(const lv of vpsrLevels){const y=candleSeries.priceToCoordinate(lv.price);if(y==null||y<0||y>paneH)continue;ctx.strokeStyle=(lv.support?cfg.cuBull:cfg.cuBear);ctx.lineWidth=Number(cfg.widSR)||1;ctx.setLineDash(cfg.srLvlStyle==='Dotted'?[2,3]:cfg.srLvlStyle==='Dashed'?[5,4]:[]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(paneW,y);ctx.stroke();ctx.setLineDash([]);if(cfg.showEdge){ctx.fillStyle=ctx.strokeStyle;ctx.fillText(String(Math.round(lv.score)),paneW-28,y-3);}}}
+      if(cfg.enableSR&&vpsrLevels.length){
+        const todayStartT=candles[dyO]?.time??candles[0]?.time;
+        const srStartX=todayStartT==null?null:ts.timeToCoordinate(todayStartT);
+        if(srStartX!=null&&rawX!=null){
+          for(const lv of vpsrLevels){
+            const y=candleSeries.priceToCoordinate(lv.price);if(y==null||y<0||y>paneH)continue;
+            ctx.save();ctx.strokeStyle=(lv.support?cfg.cuBull:cfg.cuBear);ctx.lineWidth=Number(cfg.widSR)||1;
+            ctx.setLineDash(cfg.srLvlStyle==='Dotted'?[2,3]:cfg.srLvlStyle==='Dashed'?[5,4]:[]);
+            ctx.beginPath();ctx.moveTo(srStartX,y);ctx.lineTo(rawX,y);ctx.stroke();ctx.setLineDash([]);
+            if(cfg.showEdge){ctx.fillStyle=ctx.strokeStyle;ctx.fillText(String(Math.round(lv.score)),Math.max(srStartX,rawX-28),y-3);}
+            ctx.restore();
+          }
+        }
+      }
       for (const b of sessionBoxes) {
         const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
         const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
