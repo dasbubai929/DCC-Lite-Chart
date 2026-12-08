@@ -1611,8 +1611,18 @@ function renderOverlayFrame() {
           if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}
         }
         if(cfg.showPoc){
-          const py=candleSeries.priceToCoordinate(p.lo+(p.poc+.5)*p.step);
-          if(py!=null){ctx.fillStyle=cfg.cuFast;ctx.textAlign='right';ctx.fillText('POC',rightEdge-maxW-4,py-2);ctx.textAlign='center';}
+          const pocPrice=p.lo+(p.poc+.5)*p.step,py=candleSeries.priceToCoordinate(pocPrice);
+          if(py!=null){
+            // Match DO/PDH/PDL: anchor the POC level at the current day's open
+            // and extend it only to the latest visible candle, not across history.
+            const todayStart=d1Candles.length?d1Candles[d1Candles.length-1].time:candles[candles.length-1].time;
+            const sx=ts.timeToCoordinate(todayStart);
+            if(sx!=null){
+              ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
+              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
+            }
+            ctx.fillStyle=cfg.cuFast;ctx.textAlign='right';ctx.fillText('POC',rightEdge-maxW-4,py-2);ctx.textAlign='center';
+          }
         }
       }
       if(cfg.enableSR&&vpsrLevels.length){for(const lv of vpsrLevels){const y=candleSeries.priceToCoordinate(lv.price);if(y==null||y<0||y>paneH)continue;ctx.strokeStyle=(lv.support?cfg.cuBull:cfg.cuBear);ctx.lineWidth=Number(cfg.widSR)||1;ctx.setLineDash(cfg.srLvlStyle==='Dotted'?[2,3]:cfg.srLvlStyle==='Dashed'?[5,4]:[]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(paneW,y);ctx.stroke();ctx.setLineDash([]);if(cfg.showEdge){ctx.fillStyle=ctx.strokeStyle;ctx.fillText(String(Math.round(lv.score)),paneW-28,y-3);}}}
