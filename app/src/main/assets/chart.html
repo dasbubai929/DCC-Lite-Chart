@@ -443,7 +443,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
     vertLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
-    horzLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
+    horzLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelVisible: false, labelBackgroundColor: cfg.cText || '#2f3e46' },
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
@@ -563,6 +563,7 @@ chartEl.addEventListener('touchmove', (e) => {
 }, { passive: false });
 
 chartEl.addEventListener('touchend', () => {
+  setCrosshairPriceLabelVisible(false);
   clearTimeout(lpTimer);
   if (lpActive) {
     lpActive = false;
@@ -1110,12 +1111,13 @@ function syncDrawingPriceLines() {
     liveIds.add(index);
     let entry = drawingPriceLines.get(index);
     if (!entry) {
-      const opts = { price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false, zOrder:'top' };
+      const showMovingPrice = !!(drawPointerState && drawPointerState.mode === 'move-p1' && selectedDrawIdx === index);
+    const opts = { price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:showMovingPrice, title:'', lineVisible:false, zOrder:'top' };
       try { entry = candleSeries.createPriceLine(opts); drawingPriceLines.set(index, entry); } catch (e) { return; }
     } else {
       try { candleSeries.removePriceLine(entry); } catch (e) {}
       try {
-        entry = candleSeries.createPriceLine({ price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false, zOrder:'top' });
+        entry = candleSeries.createPriceLine({ price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:showMovingPrice, title:'', lineVisible:false, zOrder:'top' });
         drawingPriceLines.set(index, entry);
       } catch (e) {}
     }
@@ -2133,6 +2135,18 @@ function updateLegend(bar, showTime) {
   if (showTime) { try { timeStr = `<span class="tm">${formatTz(b.time, 'full')}</span>`; } catch(e) {} }
   legendEl.innerHTML = `<div><span class="sym">${escHtml(currentSymbol)}</span><span class="lab">${escHtml(currentTf)}</span></div><div><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div>` + dayLine + timeStr;
 }
+
+let crosshairPriceLabelActive = false;
+function setCrosshairPriceLabelVisible(visible) {
+  const next = !!visible;
+  if (next === crosshairPriceLabelActive) return;
+  crosshairPriceLabelActive = next;
+  chart.applyOptions({ crosshair: { horzLine: { labelVisible: next } } });
+}
+chartEl.addEventListener('pointermove', () => setCrosshairPriceLabelVisible(true), { passive: true });
+chartEl.addEventListener('pointerup', () => setCrosshairPriceLabelVisible(false), { passive: true });
+chartEl.addEventListener('pointercancel', () => setCrosshairPriceLabelVisible(false), { passive: true });
+chartEl.addEventListener('pointerleave', () => setCrosshairPriceLabelVisible(false), { passive: true });
 
 chart.subscribeCrosshairMove(param => {
   const bar = param && param.time && param.seriesData ? param.seriesData.get(candleSeries) : null;
