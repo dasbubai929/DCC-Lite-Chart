@@ -1101,43 +1101,41 @@ function renderDrawingsNow() {
   });
 
   dctx.restore();
-  syncDrawingPriceLines();
-}
 
-const drawingPriceLines = new Map();
-function syncDrawingPriceLines() {
-  if (!candleSeries || typeof candleSeries.createPriceLine !== 'function') return;
-  const liveIds = new Set();
-  drawings.forEach((d, index) => {
-    if (d.type !== 'hline') return;
-    liveIds.add(index);
-    const showMovingPrice = !!(drawPointerState && drawPointerState.mode === 'move-p1' && selectedDrawIdx === index);
-    const oldLine = drawingPriceLines.get(index);
-    if (oldLine) {
-      try { candleSeries.removePriceLine(oldLine); } catch (e) {}
-      drawingPriceLines.delete(index);
-    }
-    try {
-      const line = candleSeries.createPriceLine({
-        price: Number(d.p1.price),
-        color: d.color || '#2962FF',
-        lineWidth: 1,
-        lineStyle: 0,
-        axisLabelVisible: showMovingPrice,
-        title: '',
-        lineVisible: false,
-        zOrder: 'top'
-      });
-      drawingPriceLines.set(index, line);
-    } catch (e) {}
-  });
-  for (const [index, line] of drawingPriceLines.entries()) {
-    if (!liveIds.has(index)) {
-      try { candleSeries.removePriceLine(line); } catch (e) {}
-      drawingPriceLines.delete(index);
-    }
+  // Draw transient price tags in the price-scale lane, above the chart,
+  // countdown overlay, and native crosshair labels.
+  const activeHLine = drawPointerState && drawPointerState.mode === 'move-p1'
+    ? drawings[selectedDrawIdx] : null;
+  const showHLineTag = !!(activeHLine && activeHLine.type === 'hline');
+  const showCursorTag = crosshairPriceLabelActive && Number.isFinite(cursorPriceLabelY);
+  const tag = (price, y, color) => {
+    if (!Number.isFinite(price) || !Number.isFinite(y) || y < 0 || y > paneH) return;
+    const text = Number(price).toFixed(priceDec);
+    dctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const tagW = Math.min(Math.max(dctx.measureText(text).width + 12, 48), Math.max(48, priceAxisW - 2));
+    const tagH = 18;
+    const x = paneW + Math.max(0, (priceAxisW - tagW) / 2);
+    const top = Math.max(1, Math.min(paneH - tagH - 1, y - tagH / 2));
+    dctx.fillStyle = color || '#2962FF';
+    dctx.fillRect(x, top, tagW, tagH);
+    dctx.fillStyle = '#FFFFFF';
+    dctx.textAlign = 'center';
+    dctx.textBaseline = 'middle';
+    dctx.fillText(text, x + tagW / 2, top + tagH / 2, tagW - 6);
+    dctx.textBaseline = 'alphabetic';
+  };
+  if (showHLineTag) {
+    const hy = candleSeries.priceToCoordinate(Number(activeHLine.p1.price));
+    tag(Number(activeHLine.p1.price), hy, activeHLine.color || '#2962FF');
+  } else if (showCursorTag) {
+    const cursorPrice = candleSeries.coordinateToPrice(cursorPriceLabelY);
+    tag(Number(cursorPrice), cursorPriceLabelY, cfg.cText || '#2f3e46');
   }
 }
+
+// Drawing price tags are rendered directly on drawCanvas. Native price-line
+// labels are intentionally not used because the WebView axis can clip/cover them.
+function syncDrawingPriceLines() {}
 
 // ---------------- Canvas Theme & Engine ----------------
 
@@ -2146,21 +2144,30 @@ function updateLegend(bar, showTime) {
 }
 
 let crosshairPriceLabelActive = false;
+let cursorPriceLabelY = null;
 function setCrosshairPriceLabelVisible(visible) {
-  const next = !!visible;
-  if (next === crosshairPriceLabelActive) return;
-  crosshairPriceLabelActive = next;
-  chart.applyOptions({ crosshair: { horzLine: { labelVisible: next } } });
+  // Price labels are drawn on our topmost drawing canvas; do not rely on the
+  // Lightweight Charts axis label, which can be covered by the countdown.
+  crosshairPriceLabelActive = !!visible;
+  if (!visible) cursorPriceLabelY = null;
+  if (typeof renderDrawings === 'function') renderDrawings();
 }
-chartEl.addEventListener('pointermove', () => setCrosshairPriceLabelVisible(true), { passive: true });
 chartEl.addEventListener('pointerup', () => setCrosshairPriceLabelVisible(false), { passive: true });
 chartEl.addEventListener('pointercancel', () => setCrosshairPriceLabelVisible(false), { passive: true });
 chartEl.addEventListener('pointerleave', () => setCrosshairPriceLabelVisible(false), { passive: true });
 
 chart.subscribeCrosshairMove(param => {
+  const priceAxisW = chart.priceScale('right').width() || 54;
+  const paneW = Math.max(0, chartEl.clientWidth - priceAxisW);
+  const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
+  const point = param && param.point;
+  const hasPoint = !!(point && point.x >= 0 && point.x <= paneW && point.y >= 0 && point.y <= paneH);
+  crosshairPriceLabelActive = hasPoint;
+  cursorPriceLabelY = hasPoint ? point.y : null;
   const bar = param && param.time && param.seriesData ? param.seriesData.get(candleSeries) : null;
-  if (!bar) { crosshairActive = false; updateLegend(null, false); return; }
-  crosshairActive = true; updateLegend(bar, true);
+  if (!bar) { crosshairActive = false; updateLegend(null, false); }
+  else { crosshairActive = true; updateLegend(bar, true); }
+  renderDrawings();
 });
 
 window.loadDccBundle = function(bundle, symbol, tf, sourceTag) {
