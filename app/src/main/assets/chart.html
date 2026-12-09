@@ -457,6 +457,8 @@ const chart = LightweightCharts.createChart(chartEl, {
 
 const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
   upColor: cfg.cUpBody, downColor: cfg.cDnBody, borderVisible: true, borderColor: cfg.cUpBord, borderUpColor: cfg.cUpBord, borderDownColor: cfg.cDnBord, wickUpColor: cfg.cUpWick, wickDownColor: cfg.cDnWick,
+  // Use the shared canvas label system for consistent price-scale styling.
+  priceLineVisible: false, lastValueVisible: false
 });
 
 const maSeriesList = [
@@ -1102,34 +1104,49 @@ function renderDrawingsNow() {
 
   dctx.restore();
 
-  // Draw transient price tags in the price-scale lane, above the chart,
-  // countdown overlay, and native crosshair labels.
+  // All price-scale chips share one geometry and typography for a consistent UI.
+  const axisTagW = Math.max(42, priceAxisW - 2);
+  const axisTagH = 18;
+  const axisTagX = paneW + 1;
+  const drawAxisTag = (text, y, background, foreground) => {
+    if (!Number.isFinite(y) || y < 0 || y > paneH || !text) return;
+    const top = Math.max(1, Math.min(paneH - axisTagH - 1, y - axisTagH / 2));
+    dctx.fillStyle = background || '#263244';
+    dctx.fillRect(axisTagX, top, axisTagW, axisTagH);
+    dctx.fillStyle = foreground || '#FFFFFF';
+    dctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    dctx.textAlign = 'center';
+    dctx.textBaseline = 'middle';
+    dctx.fillText(String(text), axisTagX + axisTagW / 2, top + axisTagH / 2, axisTagW - 6);
+    dctx.textBaseline = 'alphabetic';
+  };
+
   const activeHLine = drawPointerState && drawPointerState.mode === 'move-p1'
     ? drawings[selectedDrawIdx] : null;
   const showHLineTag = !!(activeHLine && activeHLine.type === 'hline');
   const showCursorTag = crosshairPriceLabelActive && Number.isFinite(cursorPriceLabelY);
-  const tag = (price, y, color) => {
-    if (!Number.isFinite(price) || !Number.isFinite(y) || y < 0 || y > paneH) return;
-    const text = Number(price).toFixed(priceDec);
-    dctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    const tagW = Math.min(Math.max(dctx.measureText(text).width + 12, 48), Math.max(48, priceAxisW - 2));
-    const tagH = 18;
-    const x = paneW + Math.max(0, (priceAxisW - tagW) / 2);
-    const top = Math.max(1, Math.min(paneH - tagH - 1, y - tagH / 2));
-    dctx.fillStyle = color || '#2962FF';
-    dctx.fillRect(x, top, tagW, tagH);
-    dctx.fillStyle = '#FFFFFF';
-    dctx.textAlign = 'center';
-    dctx.textBaseline = 'middle';
-    dctx.fillText(text, x + tagW / 2, top + tagH / 2, tagW - 6);
-    dctx.textBaseline = 'alphabetic';
-  };
+  const livePrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0
+    ? currentLivePrice : (candles.length ? Number(candles[candles.length - 1].close) : NaN);
+  const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
+
+  // Transient labels replace the live-price chip so they never collide.
   if (showHLineTag) {
-    const hy = candleSeries.priceToCoordinate(Number(activeHLine.p1.price));
-    tag(Number(activeHLine.p1.price), hy, activeHLine.color || '#2962FF');
+    const linePrice = Number(activeHLine.p1.price);
+    drawAxisTag(linePrice.toFixed(priceDec), candleSeries.priceToCoordinate(linePrice), activeHLine.color || '#2962FF', '#FFFFFF');
   } else if (showCursorTag) {
     const cursorPrice = candleSeries.coordinateToPrice(cursorPriceLabelY);
-    tag(Number(cursorPrice), cursorPriceLabelY, cfg.cText || '#2f3e46');
+    if (Number.isFinite(cursorPrice)) drawAxisTag(cursorPrice.toFixed(priceDec), cursorPriceLabelY, cfg.cText || '#2f3e46', '#FFFFFF');
+  } else if (livePrice > 0) {
+    const liveBg = candles.length && livePrice >= Number(candles[candles.length - 1].open) ? cfg.cUpBody : cfg.cDnBody;
+    drawAxisTag(livePrice.toFixed(priceDec), liveY, liveBg, cfg.cBg || '#FFFFFF');
+  }
+
+  // Countdown uses the same chip size and is hidden during cursor/line dragging.
+  if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY)) {
+    const remain = Math.max(0, (candles.length ? Number(candles[candles.length - 1].time) : Math.floor(Date.now()/1000)) + tfSeconds - Math.floor(Date.now() / 1000));
+    const timerY = Math.max(axisTagH + 2, Math.min(paneH - axisTagH - 2, liveY + axisTagH + 2));
+    const timerBg = candles.length && livePrice >= Number(candles[candles.length - 1].open) ? cfg.cUpBody : cfg.cDnBody;
+    drawAxisTag(fmtCountdown(remain), timerY, timerBg, cfg.cBg || '#FFFFFF');
   }
 }
 
@@ -1794,7 +1811,8 @@ function renderOverlayFrame() {
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
-    // Drawing canvas is rendered independently on chart/drawing changes.
+    // Refresh shared price-scale chips when the live price or timer changes.
+    renderDrawings();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -1897,20 +1915,7 @@ function renderOverlayFrame() {
 
       ctx.restore();
 
-      if (cfg.showCountdown !== false && currentPriceToRender > 0 && !crosshairPriceLabelActive) {
-        const yL = candleSeries.priceToCoordinate(currentPriceToRender);
-        if (yL != null && yL > 10 && yL < paneH - 20) {
-          const remain = Math.max(0, lastBarTime + tfSeconds - Math.floor(Date.now() / 1000));
-          const bw = Math.max(priceAxisW - 2, 44);
-          const boxTop = Math.max(2, Math.min(paneH - 18, yL + 18));
-          ctx.fillStyle = currentPriceToRender >= candles[nLast].open ? cfg.cUpBody : cfg.cDnBody;
-          ctx.fillRect(paneW + 1, boxTop, bw, 16);
-          ctx.fillStyle = cfg.cBg;
-          ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(fmtCountdown(remain), paneW + 1 + bw / 2, boxTop + 12);
-        }
-      }
+      // Countdown is rendered with the shared price-scale chips on drawCanvas.
     }
   } catch(e) {
     console.error("Overlay Render Error", e);
