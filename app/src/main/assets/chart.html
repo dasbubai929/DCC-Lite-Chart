@@ -2093,7 +2093,7 @@ window.toggleSettingsPanel = function() {
       show();
     } catch (e) {
       console.error('Settings build failed:', e);
-      if (body) body.innerHTML = '<div class="grp-title">Settings could not load</div><div class="row"><span>' + String(e && e.message || e).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '</span></div><button type="button" onclick="window.toggleSettingsPanel()">Retry settings</button>';
+      if (body) body.innerHTML = '<div class="grp-title">Settings could not load</div><div class="row"><span>' + String(e && e.message || e).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '</span></div><button type="button" onclick="window.closeSettingsModal();setTimeout(window.toggleSettingsPanel,0)">Retry settings</button>';
       show();
     } finally { hideLoader(); }
   }, 0));
@@ -2167,9 +2167,8 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
   else return;
 
   currentLivePrice = price;
-  if (window.AndroidBridge && window.AndroidBridge.onChartPriceUpdate) {
-    window.AndroidBridge.onChartPriceUpdate(price);
-  }
+  // Kotlin already receives every stream tick directly; avoid a redundant
+  // synchronous JavaScript-to-Android bridge call on the chart thread.
 
   if (h1Candles.length) {
     const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
