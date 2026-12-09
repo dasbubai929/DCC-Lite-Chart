@@ -848,6 +848,7 @@ drawCanvas.addEventListener('pointermove', (e) => {
   }
   const d = drawings[selectedDrawIdx];
   if (!d) return;
+  if (Math.hypot(x-st.startX,y-st.startY) > 3) st.moved = true;
   if (st.mode === 'move-p1') d.p1 = a;
   else if (st.mode === 'move-p2') d.p2 = a;
   else if (st.mode === 'move-shape') {
@@ -879,8 +880,10 @@ function finishDrawingPointer(e) {
       drawHint.textContent = 'Tap or drag the second point';
     }
   } else {
-    const tap = !drawPointerState.moved && st.mode !== 'move-shape' && st.mode !== 'move-p1' && st.mode !== 'move-p2';
+    const tap = !st.moved;
     if (tap) {
+      const d = drawings[selectedDrawIdx];
+      if (d && st.original1) { d.p1 = { ...st.original1 }; if (st.original2) d.p2 = { ...st.original2 }; }
       const now = Date.now(), pt = getCanvasPoint(e);
       if (lastDrawingTap.index === selectedDrawIdx && now - lastDrawingTap.time < 380 && Math.hypot(pt.x-lastDrawingTap.x, pt.y-lastDrawingTap.y) < 24) {
         drawPointerState = null;
