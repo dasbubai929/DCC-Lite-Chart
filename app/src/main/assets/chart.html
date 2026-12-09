@@ -274,13 +274,12 @@
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab(0)">MAs</button>
       <button class="tab-btn" onclick="switchTab(1)">VWAPs</button>
-      <button class="tab-btn" onclick="switchTab(2)">VPSR</button>
-      <button class="tab-btn" onclick="switchTab(3)">TSM</button>
-      <button class="tab-btn" onclick="switchTab(4)">SQZ</button>
-      <button class="tab-btn" onclick="switchTab(5)">Table</button>
-      <button class="tab-btn" onclick="switchTab(6)">Sessions</button>
-      <button class="tab-btn" onclick="switchTab(7)">Canvas</button>
-      <button class="tab-btn" onclick="switchTab(8)">API</button>
+      <button class="tab-btn" onclick="switchTab(2)">TSM</button>
+      <button class="tab-btn" onclick="switchTab(2)">SQZ</button>
+      <button class="tab-btn" onclick="switchTab(2)">Table</button>
+      <button class="tab-btn" onclick="switchTab(2)">Sessions</button>
+      <button class="tab-btn" onclick="switchTab(2)">Canvas</button>
+      <button class="tab-btn" onclick="switchTab(2)">API</button>
     </div>
     <div class="tab-body" id="settings-body"></div>
   </div>
@@ -338,7 +337,6 @@ const DEFAULT_CFG = {
   cuTblLabel: '#E0D2B8', cuTblValue: '#E0D2B8', cuTblText: '#2F3D46', cuTblVal: '#6D7A80',
   cuBull: '#4F7965', cuBear: '#A35C62',
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf1:'60',tsmTf2:'240',tsmTf3:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
-  enableVP:true,vpTf:'60',profLb:360,profRows:72,profW:45,profOff:8,showPoc:true,showLvlRows:true,enableSR:true,swingLen:4,srchAtr:.95,nodeMin:.12,evidMin:.30,pullMax:.70,scoreMin:40,maxLvl:10,mergeAtr:.25,breakAtr:.12,srLvlStyle:'Dashed',widSR:1,showRaw:false,showEdge:true,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true,
   cBg: '#ece1cd', cLines: '#e6e1d5', cText: '#2f3e46', cTxtSize: 12,
@@ -1146,7 +1144,7 @@ function applyCanvasSettings() {
 let candles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
 let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
-let vpsrProfile = null, vpsrLevels = [], tsmResult = null, sqzResult = null;
+let tsmResult = null, sqzResult = null;
 let currentLivePrice = null;
 
 applyCanvasSettings();
@@ -1407,29 +1405,53 @@ function calcSQZ(){
  const corr=vy>0&&vx>0?cov/Math.sqrt(vx*vy):0,psi=-50*corr+50;
  return {psi,previous:values.length>n?psi:50};
 }
-function calcVPSR(){
- if(!cfg.enableVP&&!cfg.enableSR){vpsrProfile=null;vpsrLevels=[];return;}
- const vpSource=tsmBarsForTf(cfg.vpTf||'CHART');const bars=vpSource.slice(-Math.min(cfg.profLb,vpSource.length));if(!bars.length)return;
- if(cfg.enableVP){
-  let lo=Math.min(...bars.map(b=>b.low)),hi=Math.max(...bars.map(b=>b.high)),span=Math.max(hi-lo,1e-10),step=span/cfg.profRows;
-  const total=Array(cfg.profRows).fill(0),buy=Array(cfg.profRows).fill(0);
-  for(const b of bars){const range=Math.max(b.high-b.low,1e-12),v=Math.max(b.volume||0,0),bf=Math.max(0,Math.min(1,(b.close-b.low)/range));
-   const r0=Math.max(0,Math.min(cfg.profRows-1,Math.floor((b.low-lo)/step))),r1=Math.max(0,Math.min(cfg.profRows-1,Math.floor((b.high-lo)/step)));
-   for(let j=r0;j<=r1;j++){const rl=lo+j*step,ov=Math.max(0,Math.min(b.high,rl+step)-Math.max(b.low,rl)),frac=ov/range;total[j]+=v*frac;buy[j]+=v*frac*bf;}
+
+function marketDaySpec(symbol) {
+  const sym = String(symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (sym === 'BTCUSD' || sym === 'ETHUSD' || sym === 'BTCUSDT' || sym === 'ETHUSDT') return { zone: 'UTC', hour: 0 };
+  if (sym === 'US30' || sym === 'US100' || sym === 'US500' || sym === 'XAUUSD' || sym === 'USOIL') return { zone: 'America/New_York', hour: 18 };
+  return { zone: 'America/New_York', hour: 17 };
+}
+function zonedParts(epochSec, zone) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(epochSec * 1000));
+  const out = {}; for (const p of parts) if (p.type !== 'literal') out[p.type] = Number(p.value);
+  return out;
+}
+function localDateEpoch(y, m, d, hour, zone) {
+  const target = Date.UTC(y, m - 1, d, hour, 0, 0); let guess = target;
+  for (let i = 0; i < 4; i++) {
+    const p = zonedParts(Math.floor(guess / 1000), zone);
+    const shown = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    guess += target - shown;
   }
-  vpsrProfile={lo,step,total,buy,max:Math.max(...total),poc:total.indexOf(Math.max(...total))};
- }else vpsrProfile=null;
- if(cfg.enableSR){
-  const levels=[],len=cfg.swingLen,atr=(()=>{let tr=0,n=0;for(let i=Math.max(1,vpSource.length-14);i<vpSource.length;i++){const b=vpSource[i],p=vpSource[i-1];tr+=Math.max(b.high-b.low,Math.abs(b.high-p.close),Math.abs(b.low-p.close));n++;}return n?tr/n:((hi-lo)/20);})(),start=Math.max(len,vpSource.length-cfg.profLb);
-  for(let i=start;i<vpSource.length-len;i++){
-   const b=vpSource[i];let ph=true,pl=true;for(let j=i-len;j<=i+len;j++){if(j===i)continue;if(vpSource[j].high>=b.high)ph=false;if(vpSource[j].low<=b.low)pl=false;}
-   if(!ph&&!pl)continue;const raw=ph?b.high:b.low,rad=Math.max(atr*cfg.srchAtr,vpsrProfile?.step*2||0),prof=vpsrProfile;
-   let node=raw,best=-1; if(prof){for(let r=0;r<prof.total.length;r++){const p=prof.lo+(r+.5)*prof.step;if(Math.abs(p-raw)<=rad&&prof.total[r]>best){best=prof.total[r];node=p;}}}
-   const strength=prof&&prof.max>0?best/prof.max:0,evid=prof?Math.min(1,strength):.5,score=100*(.5*evid+.2*.25+.15*.5+.15*.5);
-   if(score>=cfg.scoreMin&&(!prof||strength>=cfg.nodeMin&&evid>=cfg.evidMin)){const price=raw+(node-raw)*cfg.pullMax*Math.min(1,evid/.65);levels.push({price,support:pl,score,time:b.time});}
+  return Math.floor(guess / 1000);
+}
+function shiftLocalDate(y, m, d, delta) {
+  const x = new Date(Date.UTC(y, m - 1, d + delta));
+  return { year: x.getUTCFullYear(), month: x.getUTCMonth() + 1, day: x.getUTCDate() };
+}
+function marketDayStart(epochSec, spec) {
+  const p = zonedParts(epochSec, spec.zone);
+  let start = localDateEpoch(p.year, p.month, p.day, spec.hour, spec.zone);
+  if (epochSec < start) { const prev = shiftLocalDate(p.year, p.month, p.day, -1); start = localDateEpoch(prev.year, prev.month, prev.day, spec.hour, spec.zone); }
+  return start;
+}
+function buildMarketDailyLevels(bars, symbol) {
+  if (!bars || !bars.length) return { today: null, previous: null };
+  const spec = marketDaySpec(symbol), todayStart = marketDayStart(bars[bars.length - 1].time, spec);
+  const p = zonedParts(todayStart, spec.zone), pd = shiftLocalDate(p.year, p.month, p.day, -1);
+  const previousStart = localDateEpoch(pd.year, pd.month, pd.day, spec.hour, spec.zone);
+  let today = null, previous = null;
+  for (const b of bars) {
+    const start = marketDayStart(b.time, spec);
+    if (start === todayStart) { if (!today && b.time >= todayStart) today = { open: b.open, startT: b.time }; }
+    else if (start === previousStart) {
+      if (!previous) previous = { high: b.high, low: b.low, highT: b.time, lowT: b.time };
+      if (b.high > previous.high) { previous.high = b.high; previous.highT = b.time; }
+      if (b.low < previous.low) { previous.low = b.low; previous.lowT = b.time; }
+    }
   }
-  vpsrLevels=levels.slice(-cfg.maxLvl);
- }else vpsrLevels=[];
+  return { today, previous };
 }
 
 function recalcAllDCC() {
@@ -1453,7 +1475,7 @@ function recalcAllDCC() {
     document.querySelectorAll('#dcc-table td').forEach(td => td.style.fontSize = txtSize);
   }
 
-  tsmResult = calcTSM(); sqzResult = calcSQZ(); calcVPSR();
+  tsmResult = calcTSM(); sqzResult = calcSQZ();
   const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
   const maVals = [null, null, null, null];
   maConfigs.forEach((mc, idx) => {
@@ -1580,12 +1602,13 @@ function recalcAllDCC() {
   }
 
   keyLevels = [];
-  if (cfg.enableLevels && d1Candles.length >= 2) {
-    const todayD = d1Candles[d1Candles.length - 1], prevD  = d1Candles[d1Candles.length - 2], dec = close > 50 ? 2 : 5;
-    if (cfg.showDailyOpen) keyLevels.push({ name: `DO ${todayD.open.toFixed(dec)}`, price: todayD.open, col: cfg.cuDaily, sty: cfg.styDO, wid: cfg.widDO, startT: candles[dyO].time });
-    if (cfg.showPDLvl) {
-      keyLevels.push({ name: `PDH ${prevD.high.toFixed(dec)}`, price: prevD.high, col: cfg.cuPD, sty: cfg.styPDLvl, wid: cfg.widPDLvl, startT: candles[dyO].time });
-      keyLevels.push({ name: `PDL ${prevD.low.toFixed(dec)}`,  price: prevD.low,  col: cfg.cuPD, sty: cfg.styPDLvl, wid: cfg.widPDLvl, startT: candles[dyO].time });
+  if (cfg.enableLevels) {
+    const levels = buildMarketDailyLevels(candles, currentSymbol);
+    const dec = close > 50 ? 2 : 5;
+    if (cfg.showDailyOpen && levels.today) keyLevels.push({ name: `DO ${levels.today.open.toFixed(dec)}`, price: levels.today.open, col: cfg.cuDaily, sty: cfg.styDO, wid: cfg.widDO, startT: levels.today.startT });
+    if (cfg.showPDLvl && levels.previous) {
+      keyLevels.push({ name: `PDH ${levels.previous.high.toFixed(dec)}`, price: levels.previous.high, col: cfg.cuPD, sty: cfg.styPDLvl, wid: cfg.widPDLvl, startT: levels.previous.highT });
+      keyLevels.push({ name: `PDL ${levels.previous.low.toFixed(dec)}`, price: levels.previous.low, col: cfg.cuPD, sty: cfg.styPDLvl, wid: cfg.widPDLvl, startT: levels.previous.lowT });
     }
   }
 
@@ -1725,19 +1748,6 @@ function renderOverlayFrame() {
       const todayStartT = candles[todayStartIndex]?.time;
       const todayStartX = todayStartT == null ? null : ts.timeToCoordinate(todayStartT);
 
-      if(cfg.enableSR&&vpsrLevels.length){
-        const srStartX=todayStartX;
-        if(srStartX!=null&&rawX!=null){
-          for(const lv of vpsrLevels){
-            const y=candleSeries.priceToCoordinate(lv.price);if(y==null||y<0||y>paneH)continue;
-            ctx.save();ctx.strokeStyle=(lv.support?cfg.cuBull:cfg.cuBear);ctx.lineWidth=Number(cfg.widSR)||1;
-            ctx.setLineDash(cfg.srLvlStyle==='Dotted'?[2,3]:cfg.srLvlStyle==='Dashed'?[5,4]:[]);
-            ctx.beginPath();ctx.moveTo(srStartX,y);ctx.lineTo(rawX,y);ctx.stroke();ctx.setLineDash([]);
-            if(cfg.showEdge){ctx.fillStyle=ctx.strokeStyle;ctx.fillText(String(Math.round(lv.score)),Math.max(srStartX,rawX-28),y-3);}
-            ctx.restore();
-          }
-        }
-      }
       for (const b of sessionBoxes) {
         const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
         const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
@@ -1818,43 +1828,6 @@ function renderOverlayFrame() {
         ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
       }
 
-      // Rolling Volume Profile and profile-guided S/R are calculated only when enabled.
-      if(vpsrProfile&&cfg.enableVP&&vpsrProfile.max>0){
-        const p=vpsrProfile,maxW=Math.max(15,Number(cfg.profW)||45);
-        // Anchor to the latest candle's time coordinate so the profile pans
-        // together with the chart instead of remaining fixed to the screen edge.
-        const profileAnchor=ts.timeToCoordinate(candles[candles.length-1].time);
-        // Reserve the complete visible VWAP/key-level label lane before placing
-        // the profile. The labels are painted first; the profile starts after them.
-        const labelsRight=items.reduce((right,it)=>{
-          if(it.y==null||it.y<6||it.y>paneH-6)return right;
-          const x=rawX+it.rel;
-          return (x+it.w>=0&&x<=paneW)?Math.max(right,x+it.w):right;
-        },profileAnchor==null?paneW:profileAnchor);
-        const profileStart=labelsRight+Math.max(6,Number(cfg.profOff)||8);
-        for(let r=0;r<p.total.length;r++){
-          const vol=p.total[r];if(vol<=0)continue;
-          const yTop=candleSeries.priceToCoordinate(p.lo+(r+.92)*p.step),yBot=candleSeries.priceToCoordinate(p.lo+(r+.08)*p.step);
-          if(yTop==null||yBot==null)continue;
-          const width=Math.max(1,maxW*vol/p.max),x0=profileStart,buyW=width*(p.buy[r]/vol),y=Math.min(yTop,yBot),height=Math.max(1,Math.abs(yBot-yTop));
-          ctx.fillStyle=cfg.cuBull+'B8';ctx.fillRect(x0,y,buyW,height);
-          ctx.fillStyle=cfg.cuBear+'B8';ctx.fillRect(x0+buyW,y,width-buyW,height);
-          if(cfg.showPoc&&r===p.poc){ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=2;ctx.strokeRect(x0,y,width,height);}
-        }
-        if(cfg.showPoc){
-          const pocPrice=p.lo+(p.poc+.5)*p.step,py=candleSeries.priceToCoordinate(pocPrice);
-          if(py!=null){
-            // Use the same chart-candle day boundary as DO/PDH/PDL.
-            // D1 timestamps do not always map to an intraday chart coordinate.
-            const sx=todayStartX;
-            if(sx!=null&&rawX!=null){
-              ctx.save();ctx.strokeStyle=cfg.cuFast;ctx.lineWidth=1.5;ctx.setLineDash([]);
-              ctx.beginPath();ctx.moveTo(sx,py);ctx.lineTo(rawX,py);ctx.stroke();ctx.restore();
-            }
-            ctx.fillStyle=cfg.cuFast;ctx.textAlign='left';ctx.fillText('POC',profileStart+maxW+4,py-2);ctx.textAlign='center';
-          }
-        }
-      }
       ctx.restore();
 
       if (cfg.showCountdown !== false && currentPriceToRender > 0) {
@@ -1954,7 +1927,7 @@ function buildSettingsUI() {
       <div class="row"><span>VWAP Lane Offset / Gap</span><div class="controls"><input type="number" value="${cfg.avLabelOffset}" onchange="upd('avLabelOffset',parseInt(this.value)||3)"><input type="number" value="${cfg.avLblGap}" onchange="upd('avLblGap',parseInt(this.value)||4)"></div></div>
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
-    <div class="tab-pane" id="pane-2"><div class="grp-title">13 • Large Rolling Volume Profile</div><div class="row"><span>VPSR Timeframe</span><select onchange="upd('vpTf',this.value)"><option value="CHART" ${cfg.vpTf==='CHART'?'selected':''}>Chart</option><option value="5" ${cfg.vpTf==='5'?'selected':''}>M5</option><option value="15" ${cfg.vpTf==='15'?'selected':''}>M15</option><option value="30" ${cfg.vpTf==='30'?'selected':''}>M30</option><option value="60" ${cfg.vpTf==='60'?'selected':''}>1H</option><option value="240" ${cfg.vpTf==='240'?'selected':''}>4H</option><option value="1D" ${cfg.vpTf==='1D'?'selected':''}>1D</option></select></div><div class="row"><span>Enable Volume Profile (Master Switch)</span><input type="checkbox" ${cfg.enableVP ? 'checked' : ''} onchange="upd('enableVP',this.checked)"></div><div class="row"><span>Lookback</span><input type="number" min="100" max="1500" step="1" value="${cfg.profLb}" onchange="upd('profLb',clampNum(this.value,100,1500,360))"></div><div class="row"><span>Rows</span><input type="number" min="24" max="100" step="1" value="${cfg.profRows}" onchange="upd('profRows',clampNum(this.value,24,100,72))"></div><div class="row"><span>Width</span><input type="number" min="15" max="110" step="1" value="${cfg.profW}" onchange="upd('profW',clampNum(this.value,15,110,45))"></div><div class="row"><span>Offset</span><input type="number" min="2" max="50" step="1" value="${cfg.profOff}" onchange="upd('profOff',clampNum(this.value,2,50,8))"></div><div class="row"><span>Show POC</span><input type="checkbox" ${cfg.showPoc ? 'checked' : ''} onchange="upd('showPoc',this.checked)"></div><div class="row"><span>Highlight Level Rows</span><input type="checkbox" ${cfg.showLvlRows ? 'checked' : ''} onchange="upd('showLvlRows',this.checked)"></div><div class="grp-title">14 • Profile-Guided S/R</div><div class="row"><span>Enable Profile S/R (Master Switch)</span><input type="checkbox" ${cfg.enableSR ? 'checked' : ''} onchange="upd('enableSR',this.checked)"></div><div class="row"><span>Swing Length</span><input type="number" min="2" max="25" step="1" value="${cfg.swingLen}" onchange="upd('swingLen',clampNum(this.value,2,25,4))"></div><div class="row"><span>Search ATR</span><input type="number" min="0.2" max="3" step="0.05" value="${cfg.srchAtr}" onchange="upd('srchAtr',clampNum(this.value,0.2,3,0.95))"></div><div class="row"><span>Min Node</span><input type="number" min="0" max="1" step="0.01" value="${cfg.nodeMin}" onchange="upd('nodeMin',clampNum(this.value,0,1,0.12))"></div><div class="row"><span>Min Evidence</span><input type="number" min="0" max="1" step="0.01" value="${cfg.evidMin}" onchange="upd('evidMin',clampNum(this.value,0,1,0.3))"></div><div class="row"><span>Profile Pull</span><input type="number" min="0" max="1" step="0.05" value="${cfg.pullMax}" onchange="upd('pullMax',clampNum(this.value,0,1,0.7))"></div><div class="row"><span>Min Score</span><input type="number" min="0" max="100" step="1" value="${cfg.scoreMin}" onchange="upd('scoreMin',clampNum(this.value,0,100,40))"></div><div class="row"><span>Max Levels</span><input type="number" min="2" max="40" step="1" value="${cfg.maxLvl}" onchange="upd('maxLvl',clampNum(this.value,2,40,10))"></div><div class="row"><span>Merge ATR</span><input type="number" min="0" max="1" step="0.02" value="${cfg.mergeAtr}" onchange="upd('mergeAtr',clampNum(this.value,0,1,0.25))"></div><div class="row"><span>Break ATR</span><input type="number" min="0" max="0.5" step="0.01" value="${cfg.breakAtr}" onchange="upd('breakAtr',clampNum(this.value,0,0.5,0.12))"></div><div class="row"><span>Line Style</span><select onchange="upd('srLvlStyle',this.value)"><option value="Solid" ${cfg.srLvlStyle==='Solid'?'selected':''}>Solid</option><option value="Dotted" ${cfg.srLvlStyle==='Dotted'?'selected':''}>Dotted</option><option value="Dashed" ${cfg.srLvlStyle==='Dashed'?'selected':''}>Dashed</option></select></div><div class="row"><span>Width</span><input type="number" min="1" max="4" step="1" value="${cfg.widSR}" onchange="upd('widSR',clampNum(this.value,1,4,1))"></div><div class="row"><span>Show Raw Pivot Lines</span><input type="checkbox" ${cfg.showRaw ? 'checked' : ''} onchange="upd('showRaw',this.checked)"></div><div class="row"><span>Show Score at Edge</span><input type="checkbox" ${cfg.showEdge ? 'checked' : ''} onchange="upd('showEdge',this.checked)"></div></div><div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div><div class="row"><span>TSM HTF Confirmation Mode</span><select onchange="upd('tsmConfirmMode',this.value)"><option value="Live HTF" ${cfg.tsmConfirmMode==='Live HTF'?'selected':''}>Live HTF</option><option value="Last Closed HTF" ${cfg.tsmConfirmMode==='Last Closed HTF'?'selected':''}>Last Closed HTF</option></select></div><div class="row"><span>HTF 1</span><select onchange="upd('tsmTf1',this.value)"><option value="CHART" ${cfg.tsmTf1==='CHART'?'selected':''}>Chart</option><option value="5" ${cfg.tsmTf1==='5'?'selected':''}>M5</option><option value="15" ${cfg.tsmTf1==='15'?'selected':''}>M15</option><option value="30" ${cfg.tsmTf1==='30'?'selected':''}>M30</option><option value="60" ${cfg.tsmTf1==='60'?'selected':''}>1H</option><option value="240" ${cfg.tsmTf1==='240'?'selected':''}>4H</option><option value="1D" ${cfg.tsmTf1==='1D'?'selected':''}>1D</option></select></div><div class="row"><span>HTF 2</span><select onchange="upd('tsmTf2',this.value)"><option value="CHART" ${cfg.tsmTf2==='CHART'?'selected':''}>Chart</option><option value="5" ${cfg.tsmTf2==='5'?'selected':''}>M5</option><option value="15" ${cfg.tsmTf2==='15'?'selected':''}>M15</option><option value="30" ${cfg.tsmTf2==='30'?'selected':''}>M30</option><option value="60" ${cfg.tsmTf2==='60'?'selected':''}>1H</option><option value="240" ${cfg.tsmTf2==='240'?'selected':''}>4H</option><option value="1D" ${cfg.tsmTf2==='1D'?'selected':''}>1D</option></select></div><div class="row"><span>HTF 3</span><select onchange="upd('tsmTf3',this.value)"><option value="CHART" ${cfg.tsmTf3==='CHART'?'selected':''}>Chart</option><option value="5" ${cfg.tsmTf3==='5'?'selected':''}>M5</option><option value="15" ${cfg.tsmTf3==='15'?'selected':''}>M15</option><option value="30" ${cfg.tsmTf3==='30'?'selected':''}>M30</option><option value="60" ${cfg.tsmTf3==='60'?'selected':''}>1H</option><option value="240" ${cfg.tsmTf3==='240'?'selected':''}>4H</option><option value="1D" ${cfg.tsmTf3==='1D'?'selected':''}>1D</option></select></div><div class="row"><span>Strong Trend Highlight Threshold (%)</span><input type="number" min="0" max="100" step="1" value="${cfg.tsmMinStrength}" onchange="upd('tsmMinStrength',clampNum(this.value,0,100,50))"></div><div class="grp-title">TSM Calculation Parameters</div><div class="row"><span>RSI Length</span><input type="number" min="5" max="30" step="1" value="${cfg.tsmRsiLength}" onchange="upd('tsmRsiLength',clampNum(this.value,5,30,14))"></div><div class="row"><span>MACD Fast</span><input type="number" min="5" max="30" step="1" value="${cfg.tsmMacdFast}" onchange="upd('tsmMacdFast',clampNum(this.value,5,30,12))"></div><div class="row"><span>MACD Slow</span><input type="number" min="10" max="50" step="1" value="${cfg.tsmMacdSlow}" onchange="upd('tsmMacdSlow',clampNum(this.value,10,50,26))"></div><div class="row"><span>MACD Signal</span><input type="number" min="3" max="20" step="1" value="${cfg.tsmMacdSignal}" onchange="upd('tsmMacdSignal',clampNum(this.value,3,20,9))"></div><div class="row"><span>ADX Length</span><input type="number" min="5" max="30" step="1" value="${cfg.tsmAdxLength}" onchange="upd('tsmAdxLength',clampNum(this.value,5,30,14))"></div><div class="row"><span>MA Length</span><input type="number" min="20" max="200" step="1" value="${cfg.tsmMaLength}" onchange="upd('tsmMaLength',clampNum(this.value,20,200,50))"></div></div><div class="tab-pane" id="pane-4"><div class="grp-title">15 • Squeeze Index (Table Only)</div><div class="row"><span>Enable Squeeze Index in Table</span><input type="checkbox" ${cfg.enableSqz ? 'checked' : ''} onchange="upd('enableSqz',this.checked)"></div><div class="row"><span>Convergence Factor</span><input type="number" min="1" max="1000" step="1" value="${cfg.sqzConv}" onchange="upd('sqzConv',clampNum(this.value,1,1000,40))"></div><div class="row"><span>Length</span><input type="number" min="1" max="1000" step="1" value="${cfg.sqzLen}" onchange="upd('sqzLen',clampNum(this.value,1,1000,20))"></div><div class="row"><span>Source</span><select onchange="upd('sqzSrc',this.value)"><option value="close" ${cfg.sqzSrc==='close'?'selected':''}>Close</option><option value="open" ${cfg.sqzSrc==='open'?'selected':''}>Open</option><option value="high" ${cfg.sqzSrc==='high'?'selected':''}>High</option><option value="low" ${cfg.sqzSrc==='low'?'selected':''}>Low</option><option value="hl2" ${cfg.sqzSrc==='hl2'?'selected':''}>HL2</option><option value="hlc3" ${cfg.sqzSrc==='hlc3'?'selected':''}>HLC3</option><option value="ohlc4" ${cfg.sqzSrc==='ohlc4'?'selected':''}>OHLC4</option></select></div><div class="row"><span>Compression Threshold</span><input type="number" min="-100" max="200" step="0.1" value="${cfg.sqzThreshold}" onchange="upd('sqzThreshold',clampNum(this.value,-100,200,80))"></div></div><div class="tab-pane" id="pane-5">
+    <div class="tab-pane" id="pane-2"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div><div class="row"><span>TSM HTF Confirmation Mode</span><select onchange="upd('tsmConfirmMode',this.value)"><option value="Live HTF" ${cfg.tsmConfirmMode==='Live HTF'?'selected':''}>Live HTF</option><option value="Last Closed HTF" ${cfg.tsmConfirmMode==='Last Closed HTF'?'selected':''}>Last Closed HTF</option></select></div><div class="row"><span>HTF 1</span><select onchange="upd('tsmTf1',this.value)"><option value="CHART" ${cfg.tsmTf1==='CHART'?'selected':''}>Chart</option><option value="5" ${cfg.tsmTf1==='5'?'selected':''}>M5</option><option value="15" ${cfg.tsmTf1==='15'?'selected':''}>M15</option><option value="30" ${cfg.tsmTf1==='30'?'selected':''}>M30</option><option value="60" ${cfg.tsmTf1==='60'?'selected':''}>1H</option><option value="240" ${cfg.tsmTf1==='240'?'selected':''}>4H</option><option value="1D" ${cfg.tsmTf1==='1D'?'selected':''}>1D</option></select></div><div class="row"><span>HTF 2</span><select onchange="upd('tsmTf2',this.value)"><option value="CHART" ${cfg.tsmTf2==='CHART'?'selected':''}>Chart</option><option value="5" ${cfg.tsmTf2==='5'?'selected':''}>M5</option><option value="15" ${cfg.tsmTf2==='15'?'selected':''}>M15</option><option value="30" ${cfg.tsmTf2==='30'?'selected':''}>M30</option><option value="60" ${cfg.tsmTf2==='60'?'selected':''}>1H</option><option value="240" ${cfg.tsmTf2==='240'?'selected':''}>4H</option><option value="1D" ${cfg.tsmTf2==='1D'?'selected':''}>1D</option></select></div><div class="row"><span>HTF 3</span><select onchange="upd('tsmTf3',this.value)"><option value="CHART" ${cfg.tsmTf3==='CHART'?'selected':''}>Chart</option><option value="5" ${cfg.tsmTf3==='5'?'selected':''}>M5</option><option value="15" ${cfg.tsmTf3==='15'?'selected':''}>M15</option><option value="30" ${cfg.tsmTf3==='30'?'selected':''}>M30</option><option value="60" ${cfg.tsmTf3==='60'?'selected':''}>1H</option><option value="240" ${cfg.tsmTf3==='240'?'selected':''}>4H</option><option value="1D" ${cfg.tsmTf3==='1D'?'selected':''}>1D</option></select></div><div class="row"><span>Strong Trend Highlight Threshold (%)</span><input type="number" min="0" max="100" step="1" value="${cfg.tsmMinStrength}" onchange="upd('tsmMinStrength',clampNum(this.value,0,100,50))"></div><div class="grp-title">TSM Calculation Parameters</div><div class="row"><span>RSI Length</span><input type="number" min="5" max="30" step="1" value="${cfg.tsmRsiLength}" onchange="upd('tsmRsiLength',clampNum(this.value,5,30,14))"></div><div class="row"><span>MACD Fast</span><input type="number" min="5" max="30" step="1" value="${cfg.tsmMacdFast}" onchange="upd('tsmMacdFast',clampNum(this.value,5,30,12))"></div><div class="row"><span>MACD Slow</span><input type="number" min="10" max="50" step="1" value="${cfg.tsmMacdSlow}" onchange="upd('tsmMacdSlow',clampNum(this.value,10,50,26))"></div><div class="row"><span>MACD Signal</span><input type="number" min="3" max="20" step="1" value="${cfg.tsmMacdSignal}" onchange="upd('tsmMacdSignal',clampNum(this.value,3,20,9))"></div><div class="row"><span>ADX Length</span><input type="number" min="5" max="30" step="1" value="${cfg.tsmAdxLength}" onchange="upd('tsmAdxLength',clampNum(this.value,5,30,14))"></div><div class="row"><span>MA Length</span><input type="number" min="20" max="200" step="1" value="${cfg.tsmMaLength}" onchange="upd('tsmMaLength',clampNum(this.value,20,200,50))"></div></div><div class="tab-pane" id="pane-2"><div class="grp-title">15 • Squeeze Index (Table Only)</div><div class="row"><span>Enable Squeeze Index in Table</span><input type="checkbox" ${cfg.enableSqz ? 'checked' : ''} onchange="upd('enableSqz',this.checked)"></div><div class="row"><span>Convergence Factor</span><input type="number" min="1" max="1000" step="1" value="${cfg.sqzConv}" onchange="upd('sqzConv',clampNum(this.value,1,1000,40))"></div><div class="row"><span>Length</span><input type="number" min="1" max="1000" step="1" value="${cfg.sqzLen}" onchange="upd('sqzLen',clampNum(this.value,1,1000,20))"></div><div class="row"><span>Source</span><select onchange="upd('sqzSrc',this.value)"><option value="close" ${cfg.sqzSrc==='close'?'selected':''}>Close</option><option value="open" ${cfg.sqzSrc==='open'?'selected':''}>Open</option><option value="high" ${cfg.sqzSrc==='high'?'selected':''}>High</option><option value="low" ${cfg.sqzSrc==='low'?'selected':''}>Low</option><option value="hl2" ${cfg.sqzSrc==='hl2'?'selected':''}>HL2</option><option value="hlc3" ${cfg.sqzSrc==='hlc3'?'selected':''}>HLC3</option><option value="ohlc4" ${cfg.sqzSrc==='ohlc4'?'selected':''}>OHLC4</option></select></div><div class="row"><span>Compression Threshold</span><input type="number" min="-100" max="200" step="0.1" value="${cfg.sqzThreshold}" onchange="upd('sqzThreshold',clampNum(this.value,-100,200,80))"></div></div><div class="tab-pane" id="pane-2">
       <div class="grp-title">03 • ADX</div>
       <div class="row"><span>Enable ADX Row</span><input type="checkbox" ${cfg.enableADX ? 'checked' : ''} onchange="upd('enableADX',this.checked)"></div>
       <div class="row"><span>ADX Timeframe</span><select onchange="upd('adxTF',this.value)">${tfOpts.map(([v, l]) => `<option value="${v}" ${cfg.adxTF === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -1976,7 +1949,7 @@ function buildSettingsUI() {
       <div class="row"><span>Table Txt / Val (Neut)</span><div class="controls"><input type="color" value="${cfg.cuTblText}" onchange="upd('cuTblText',this.value)"><input type="color" value="${cfg.cuTblVal}" onchange="upd('cuTblVal',this.value)"></div></div>
       <div class="row"><span>Bull / Bear</span><div class="controls"><input type="color" value="${cfg.cuBull}" onchange="upd('cuBull',this.value)"><input type="color" value="${cfg.cuBear}" onchange="upd('cuBear',this.value)"></div></div>
     </div>
-    <div class="tab-pane" id="pane-6">
+    <div class="tab-pane" id="pane-2">
       <div class="grp-title">05/06 • Trading Sessions & Boxes</div>
       <div class="row"><span>Enable Sessions / Range Boxes</span><div class="controls"><label><input type="checkbox" ${cfg.enableSessions ? 'checked' : ''} onchange="upd('enableSessions',this.checked)"> Sess</label><label><input type="checkbox" ${cfg.enableRangeBoxes ? 'checked' : ''} onchange="upd('enableRangeBoxes',this.checked)"> Boxes</label></div></div>
       <div class="row"><span>Tokyo (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableTokyo ? 'checked' : ''} onchange="upd('enableTokyo',this.checked)"><input type="text" value="${cfg.tokyoTime}" onchange="upd('tokyoTime',this.value)"><input type="color" value="${cfg.cuTokyo}" onchange="upd('cuTokyo',this.value)"></div></div>
@@ -1992,7 +1965,7 @@ function buildSettingsUI() {
       <div class="row"><span>KL Lane Offset / Gap</span><div class="controls"><input type="number" value="${cfg.labOffset}" onchange="upd('labOffset',parseInt(this.value)||9)"><input type="number" value="${cfg.labSpacing}" onchange="upd('labSpacing',parseInt(this.value)||10)"></div></div>
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
     </div>
-    <div class="tab-pane" id="pane-7">
+    <div class="tab-pane" id="pane-2">
       <div class="grp-title">CANDLES</div>
       <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
       <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
@@ -2005,7 +1978,7 @@ function buildSettingsUI() {
       <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
       <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"></div></div>
     </div>
-    <div class="tab-pane" id="pane-8">
+    <div class="tab-pane" id="pane-2">
       <div class="grp-title">API SETTINGS</div>
       <div class="row api-setting-row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">Oanda Account and API Key</span><button class="api-icon-btn" type="button" aria-label="Paste API key" title="Paste API key" onclick="if(window.AndroidBridge && AndroidBridge.pasteApiKey) AndroidBridge.pasteApiKey()">&#x2398;</button></div>
     </div>
