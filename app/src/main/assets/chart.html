@@ -2093,10 +2093,16 @@ function escHtml(t) { return String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '
 function updateLegend(bar, showTime) {
   const b = bar || candles[candles.length - 1];
   if (!b) { legendEl.innerHTML = ''; return; }
-  const f = v => Number(v).toFixed(priceDec), cls = b.close >= b.open ? 'up' : 'dn', chg = b.close - b.open, pct = b.open ? (chg / b.open) * 100 : 0;
+  const f = v => Number(v).toFixed(priceDec);
+  const previousDaily = d1Candles.length >= 2 ? d1Candles[d1Candles.length - 2].close : null;
+  const dayPrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : candles[candles.length - 1].close;
+  const dayChange = previousDaily > 0 ? dayPrice - previousDaily : null;
+  const dayPct = previousDaily > 0 ? (dayChange / previousDaily) * 100 : null;
+  const dayCls = dayChange == null ? '' : (dayChange >= 0 ? 'up' : 'dn');
+  const dayLine = dayChange == null ? '' : `<div class="${dayCls}"><span class="lab">DAY</span>${dayChange >= 0 ? '+' : ''}${f(dayChange)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)</div>`;
   let timeStr = '';
   if (showTime) { try { timeStr = `<span class="tm">${formatTz(b.time, 'full')}</span>`; } catch(e) {} }
-  legendEl.innerHTML = `<div><span class="sym">${escHtml(currentSymbol)}</span><span class="lab">${escHtml(currentTf)}</span></div><div class="${cls}"><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div><div class="${cls}">${chg >= 0 ? '+' : ''}${f(chg)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)</div>` + timeStr;
+  legendEl.innerHTML = `<div><span class="sym">${escHtml(currentSymbol)}</span><span class="lab">${escHtml(currentTf)}</span></div><div><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div>` + dayLine + timeStr;
 }
 
 chart.subscribeCrosshairMove(param => {
