@@ -1744,9 +1744,10 @@ let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
 function renderOverlayFrame() {
   const frameNow = performance.now();
-  // The overlay contains static session/level geometry; 10 FPS is sufficient
-  // for the countdown while avoiding a continuous 30 FPS canvas workload.
-  if (frameNow - lastOverlayFrameAt < 100) { requestAnimationFrame(renderOverlayFrame); return; }
+  // Keep session boxes and price labels closely synchronized with chart
+  // panning/zooming. A 30 FPS cap is smoother than the former 10 FPS limit
+  // without forcing a full overlay redraw on every display refresh.
+  if (frameNow - lastOverlayFrameAt < 33) { requestAnimationFrame(renderOverlayFrame); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
