@@ -656,11 +656,13 @@ class MainActivity : AppCompatActivity() {
     private fun styledPillButton(label: String, bg: String, fg: String): TextView {
         return TextView(this).apply {
             text = label
-            textSize = 11.5f
+            textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(fg))
-            background = pill(bg, 8)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = pill(bg, 9, "#344154")
+            minimumWidth = dp(38)
+            minimumHeight = dp(36)
+            setPadding(0, 0, 0, 0)
             gravity = Gravity.CENTER
         }
     }
@@ -730,7 +732,7 @@ class MainActivity : AppCompatActivity() {
         }
         tfScroll.addView(tfRow)
 
-        alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#344154").apply {
+        alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#E0D2B8").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -738,18 +740,16 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showAlertDialog() }
         }
 
-        val dccBtn = styledPillButton("⚙️", "#263244", "#43536A").apply {
+        val dccBtn = styledPillButton("⚙️", "#202B3B", "#E0D2B8").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { rightMargin = dp(5) }
-            textSize = 19f
             contentDescription = "DCC Settings"
             setOnClickListener { js("window.toggleSettingsPanel();") }
         }
 
-        val apiBtn = styledPillButton("✏️", "#263244", "#43536A").apply {
-            textSize = 19f
+        val apiBtn = styledPillButton("✏️", "#202B3B", "#E0D2B8").apply {
             contentDescription = "Drawing tools"
             setOnClickListener { js("window.openDrawingPopup();") }
         }
