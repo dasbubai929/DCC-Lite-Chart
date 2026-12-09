@@ -116,6 +116,21 @@
     #dcc-table td.bull { color: #4F7965 !important; font-weight: 700; }
     #dcc-table td.bear { color: #A35C62 !important; font-weight: 700; }
 
+    #tsm-overlay {
+      display:none; position:absolute; z-index:6; min-width:190px; max-width:calc(100% - 76px);
+      border:1px solid #8C7F6A; border-radius:5px; overflow:hidden; pointer-events:none;
+      background:rgba(236,225,205,.96); color:#2f3e46; box-shadow:0 3px 12px rgba(0,0,0,.22);
+      font-size:9px; line-height:1.25;
+    }
+    #tsm-overlay.visible { display:block; }
+    #tsm-overlay table { width:100%; border-collapse:collapse; }
+    #tsm-overlay th,#tsm-overlay td { padding:4px 5px; border:1px solid #9E917B; text-align:center; white-space:nowrap; }
+    #tsm-overlay th { background:#707A80; color:#fff; font-weight:700; }
+    #tsm-overlay .tsm-bull { color:#4F7965; font-weight:800; }
+    #tsm-overlay .tsm-bear { color:#A35C62; font-weight:800; }
+    #tsm-overlay .tsm-neutral { color:#6D7A80; font-weight:700; }
+    #tsm-overlay .tsm-title { text-align:left; font-weight:800; background:#E0D2B8; }
+
     /* Mobile-Responsive DCC Settings Modal */
     #settings-modal {
       display: none; position: absolute; top: 6px; bottom: 6px; left: 6px; right: 6px; z-index: 200;
@@ -262,6 +277,8 @@
     <tr id="row-tsm"><td class="lbl">TSM</td><td class="val" id="t-tsm-val">--</td></tr>
     <tr id="row-sqz"><td class="lbl">SQZ</td><td class="val" id="t-sqz-val">--</td></tr>
   </table>
+
+  <div id="tsm-overlay" aria-label="Trend Strength Matrix"></div>
 
   <div id="settings-modal">
     <div class="modal-header">
@@ -1465,6 +1482,33 @@ function buildMarketDailyLevels(bars, symbol) {
   return { today, previous };
 }
 
+function renderTSMOverlay() {
+  const el=document.getElementById('tsm-overlay');
+  if(!el)return;
+  const show=cfg.enableTSM&&cfg.tsmDisplayMode==='Full Mobile TSM Table'&&!!tsmResult;
+  el.classList.toggle('visible',show);
+  if(!show){el.innerHTML='';return;}
+  const tfLabel=tf=>({'CHART':'Chart','5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','1D':'1D'}[String(tf)]||String(tf));
+  const labels=cfg.tsmUseMTF?['Chart',tfLabel(cfg.tsmTf2),tfLabel(cfg.tsmTf3),tfLabel(cfg.tsmTf4)]:['Chart'];
+  const rows=tsmResult.frames.map((f,i)=>{
+    const pct=f.composite*100,cls=pct>20?'tsm-bull':pct< -20?'tsm-bear':'tsm-neutral';
+    const cell=(v)=>{const n=v*100,c=n>0?'tsm-bull':n<0?'tsm-bear':'tsm-neutral';return '<td class="'+c+'">'+n.toFixed(0)+'%</td>';};
+    return '<tr><td>'+labels[i]+'</td>'+cell(f.rsiScore)+cell(f.macdScore)+cell(f.adxScore)+cell(f.maScore)+'<td class="'+cls+'">'+pct.toFixed(0)+'%</td></tr>';
+  }).join('');
+  const overall=tsmResult.score*100,overallClass=overall>20?'tsm-bull':overall< -20?'tsm-bear':'tsm-neutral';
+  el.innerHTML='<table><thead><tr><th colspan="6" class="tsm-title">TREND STRENGTH MATRIX</th></tr><tr><th>TF</th><th>RSI</th><th>MACD</th><th>ADX</th><th>MA</th><th>Total</th></tr></thead><tbody>'+rows+'<tr><td colspan="5" class="tsm-title">Overall MTF</td><td class="'+overallClass+'">'+overall.toFixed(0)+'%</td></tr></tbody></table>';
+  el.style.top='';el.style.bottom='';el.style.left='';el.style.right='';el.style.transform='';
+  const pos=cfg.tsmDashPos||'Top Right';
+  if(pos==='Top Left'){el.style.top='74px';el.style.left='8px';}
+  else if(pos==='Top Center'){el.style.top='74px';el.style.left='50%';el.style.transform='translateX(-50%)';}
+  else if(pos==='Top Right'){el.style.top='74px';el.style.right='62px';}
+  else if(pos==='Middle Left'){el.style.top='50%';el.style.left='8px';el.style.transform='translateY(-50%)';}
+  else if(pos==='Middle Right'){el.style.top='50%';el.style.right='62px';el.style.transform='translateY(-50%)';}
+  else if(pos==='Bottom Left'){el.style.bottom='28px';el.style.left='8px';}
+  else if(pos==='Bottom Center'){el.style.bottom='28px';el.style.left='50%';el.style.transform='translateX(-50%)';}
+  else {el.style.bottom='28px';el.style.right='62px';}
+}
+
 function recalcAllDCC() {
   if (!candles.length) return;
   const lastC = candles[candles.length - 1], close = lastC.close;
@@ -1487,6 +1531,7 @@ function recalcAllDCC() {
   }
 
   tsmResult = calcTSM(); sqzResult = calcSQZ();
+  renderTSMOverlay();
   const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
   const maVals = [null, null, null, null];
   maConfigs.forEach((mc, idx) => {
