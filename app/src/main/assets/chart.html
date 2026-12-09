@@ -1529,7 +1529,8 @@ function recalcAllDCC() {
     document.querySelectorAll('#dcc-table td').forEach(td => td.style.fontSize = txtSize);
   }
 
-  tsmResult = calcTSM(); sqzResult = calcSQZ();
+  tsmResult = cfg.enableTSM ? calcTSM() : null;
+  sqzResult = cfg.enableSqz ? calcSQZ() : null;
   renderTSMOverlay();
   const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
   const maVals = [null, null, null, null];
@@ -1743,7 +1744,9 @@ let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
 function renderOverlayFrame() {
   const frameNow = performance.now();
-  if (frameNow - lastOverlayFrameAt < 33) { requestAnimationFrame(renderOverlayFrame); return; }
+  // The overlay contains static session/level geometry; 10 FPS is sufficient
+  // for the countdown while avoiding a continuous 30 FPS canvas workload.
+  if (frameNow - lastOverlayFrameAt < 100) { requestAnimationFrame(renderOverlayFrame); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -2058,23 +2061,42 @@ window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig()
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 window.switchTab = function(idx) {
   const modal = document.getElementById('settings-modal');
-  const buttons = modal ? modal.querySelectorAll('.tabs .tab-btn') : [];
-  const panes = document.querySelectorAll('#settings-body .tab-pane');
-  const selected = Math.max(0, Math.min(Number(idx) || 0, panes.length - 1));
-  buttons.forEach((button, i) => button.classList.toggle('active', i === selected));
-  panes.forEach((pane, i) => pane.classList.toggle('active', i === selected));
   const body = document.getElementById('settings-body');
-  if (body) body.scrollTop = 0;
+  if (!modal || !body) return;
+  const buttons = modal.querySelectorAll('.tabs .tab-btn');
+  const panes = body.querySelectorAll('.tab-pane');
+  if (!panes.length) { console.warn('Settings tabs are not built yet'); return; }
+  const requested = Number(idx);
+  const selected = Number.isFinite(requested) ? Math.max(0, Math.min(Math.trunc(requested), Math.min(buttons.length, panes.length) - 1)) : 0;
+  buttons.forEach((button, i) => { button.classList.toggle('active', i === selected); button.setAttribute('aria-selected', i === selected ? 'true' : 'false'); });
+  panes.forEach((pane, i) => { pane.classList.toggle('active', i === selected); pane.hidden = i !== selected; });
+  body.scrollTop = 0;
 };
 
 let settingsBuilt = false;
 window.toggleSettingsPanel = function() {
   const m = document.getElementById('settings-modal');
+  if (!m) { console.error('Settings modal element is missing'); return; }
   if (m.style.display === 'flex') { window.closeSettingsModal(); return; }
   const show = () => { m.style.display = 'flex'; m.classList.add('show'); };
-  if (settingsBuilt) { show(); return; }
+  const body = document.getElementById('settings-body');
+  if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 8) { show(); window.switchTab(0); return; }
+  settingsBuilt = false;
   showLoader('Opening settings...');
-  requestAnimationFrame(() => setTimeout(() => { buildSettingsUI(); settingsBuilt = true; hideLoader(); show(); }, 0));
+  requestAnimationFrame(() => setTimeout(() => {
+    try {
+      buildSettingsUI();
+      const panes = body ? body.querySelectorAll('.tab-pane') : [];
+      if (!body || panes.length !== 8) throw new Error('Settings UI did not create all 8 tabs (created ' + panes.length + ')');
+      settingsBuilt = true;
+      window.switchTab(0);
+      show();
+    } catch (e) {
+      console.error('Settings build failed:', e);
+      if (body) body.innerHTML = '<div class="grp-title">Settings could not load</div><div class="row"><span>' + String(e && e.message || e).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '</span></div><button type="button" onclick="window.toggleSettingsPanel()">Retry settings</button>';
+      show();
+    } finally { hideLoader(); }
+  }, 0));
 };
 window.closeSettingsModal = function() { document.getElementById('settings-modal').style.display = 'none'; };
 
@@ -2137,10 +2159,11 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag) {
 };
 
 window.onLiveTick = function(price, epochSec, hi, lo) {
-  if (!feedReady || !candles.length) return;
+  if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
+  let newChartBar = false;
   if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
-  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
   else return;
 
   currentLivePrice = price;
@@ -2154,7 +2177,9 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
     else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
   }
   if (!crosshairActive) updateLegend(null, false);
-  dataVer++; scheduleRecalc(1000);
+  // Keep price/candle updates immediate, but do expensive historical indicator
+  // work only when a new chart-timeframe candle starts (and on settings changes).
+  if (newChartBar) { dataVer++; scheduleRecalc(80); }
 };
 
 // Redraw drawings only when their coordinate system changes, not on every
