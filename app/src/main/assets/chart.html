@@ -1416,12 +1416,15 @@ function tsmBarsForTf(tf){
  return candles;
 }
 function calcTSM(){
- if(!cfg.enableTSM)return null;const chart=calcTSMFrame(candles);if(!chart)return null;
- if(!cfg.tsmUseMTF)return {frames:[chart],score:chart.composite,allBull:chart.composite>0,allBear:chart.composite<0};
- const frames=[chart,calcTSMFrame(tsmBarsForTf(cfg.tsmTf2)),calcTSMFrame(tsmBarsForTf(cfg.tsmTf3)),calcTSMFrame(tsmBarsForTf(cfg.tsmTf4))];
- if(frames.some(x=>!x))return null;
- const score=frames[0].composite*.40+frames[1].composite*.25+frames[2].composite*.20+frames[3].composite*.15;
- return {frames,score,allBull:frames.every(x=>x.composite>0),allBear:frames.every(x=>x.composite<0)};
+ if(!cfg.enableTSM)return null;
+ const configured=cfg.tsmUseMTF
+   ? [{tf:cfg.tsmTf2,weight:.25},{tf:cfg.tsmTf3,weight:.20},{tf:cfg.tsmTf4,weight:.15}]
+   : [{tf:cfg.tsmTf2,weight:1}];
+ const frames=configured.map(x=>({tf:x.tf,weight:x.weight,result:calcTSMFrame(tsmBarsForTf(x.tf))}));
+ if(frames.some(x=>!x.result))return null;
+ const weightTotal=frames.reduce((sum,x)=>sum+x.weight,0);
+ const score=frames.reduce((sum,x)=>sum+x.result.composite*x.weight,0)/weightTotal;
+ return {frames:frames.map(x=>({...x.result,tf:x.tf})),score,allBull:frames.every(x=>x.result.composite>0),allBear:frames.every(x=>x.result.composite<0)};
 }
 function calcSQZ(){
  if(!cfg.enableSqz||candles.length<cfg.sqzLen+2)return null;
@@ -1489,11 +1492,10 @@ function renderTSMOverlay() {
   el.classList.toggle('visible',show);
   if(!show){el.innerHTML='';return;}
   const tfLabel=tf=>({'CHART':'Chart','5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','1D':'1D'}[String(tf)]||String(tf));
-  const labels=cfg.tsmUseMTF?['Chart',tfLabel(cfg.tsmTf2),tfLabel(cfg.tsmTf3),tfLabel(cfg.tsmTf4)]:['Chart'];
-  const rows=tsmResult.frames.map((f,i)=>{
+  const rows=tsmResult.frames.map(f=>{
     const pct=f.composite*100,cls=pct>20?'tsm-bull':pct< -20?'tsm-bear':'tsm-neutral';
     const cell=(v)=>{const n=v*100,c=n>0?'tsm-bull':n<0?'tsm-bear':'tsm-neutral';return '<td class="'+c+'">'+n.toFixed(0)+'%</td>';};
-    return '<tr><td>'+labels[i]+'</td>'+cell(f.rsiScore)+cell(f.macdScore)+cell(f.adxScore)+cell(f.maScore)+'<td class="'+cls+'">'+pct.toFixed(0)+'%</td></tr>';
+    return '<tr><td>'+tfLabel(f.tf)+'</td>'+cell(f.rsiScore)+cell(f.macdScore)+cell(f.adxScore)+cell(f.maScore)+'<td class="'+cls+'">'+pct.toFixed(0)+'%</td></tr>';
   }).join('');
   const overall=tsmResult.score*100,overallClass=overall>20?'tsm-bull':overall< -20?'tsm-bear':'tsm-neutral';
   el.innerHTML='<table><thead><tr><th colspan="6" class="tsm-title">TREND STRENGTH MATRIX</th></tr><tr><th>TF</th><th>RSI</th><th>MACD</th><th>ADX</th><th>MA</th><th>Total</th></tr></thead><tbody>'+rows+'<tr><td colspan="5" class="tsm-title">Overall MTF</td><td class="'+overallClass+'">'+overall.toFixed(0)+'%</td></tr></tbody></table>';
@@ -1679,7 +1681,7 @@ function recalcAllDCC() {
 
     const tsmRow=document.getElementById('row-tsm'),sqzRow=document.getElementById('row-sqz');
     tsmRow.style.display=cfg.enableTSM?'':'none';sqzRow.style.display=cfg.enableSqz?'':'none';
-    if(tsmResult){const p=tsmResult.score*100,dirs=tsmResult.frames.map(x=>x.composite>.2?'▲':x.composite<-.2?'▼':'•');const cell=document.getElementById('t-tsm-val');const tfLabel=tf=>({'CHART':'Chart','5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','1D':'1D'}[String(tf)]||String(tf));const labels=cfg.tsmUseMTF?['Chart',tfLabel(cfg.tsmTf2),tfLabel(cfg.tsmTf3),tfLabel(cfg.tsmTf4)]:['Chart'];cell.textContent=labels.map((x,i)=>x+' '+dirs[i]).join('   ')+'   '+p.toFixed(0)+'%'+(Math.abs(p)>=cfg.tsmMinStrength?' ★':'');cell.className='val '+(p>20?'bull':p< -20?'bear':'');}else document.getElementById('t-tsm-val').textContent='Warming up';
+    if(tsmResult){const p=tsmResult.score*100,tfLabel=tf=>({'5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','1D':'1D'}[String(tf)]||String(tf));const labels=tsmResult.frames.map(x=>tfLabel(x.tf));const dirs=tsmResult.frames.map(x=>x.composite>.2?'▲':x.composite<-.2?'▼':'•');const cell=document.getElementById('t-tsm-val');cell.textContent=labels.map((x,i)=>x+' '+dirs[i]).join('   ')+'   '+p.toFixed(0)+'%'+(Math.abs(p)>=cfg.tsmMinStrength?' ★':'');cell.className='val '+(p>20?'bull':p< -20?'bear':'');}else document.getElementById('t-tsm-val').textContent='Warming up';
     if(sqzResult){const state=sqzResult.psi>=cfg.sqzThreshold?'COMP':sqzResult.psi<50?'REL':'IDLE',cell=document.getElementById('t-sqz-val');cell.textContent=sqzResult.psi.toFixed(1)+'  '+state;cell.className='val';cell.style.color=state==='COMP'?cfg.cuSqzComp:state==='REL'?cfg.cuSqzRel:cfg.cuTblVal;}
     const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
     const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
