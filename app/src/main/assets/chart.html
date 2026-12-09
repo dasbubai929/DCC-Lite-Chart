@@ -540,6 +540,7 @@ chartEl.addEventListener('touchstart', (e) => {
     clearTimeout(lpTimer);
     lpTimer = setTimeout(() => {
       lpActive = true;
+      setCrosshairPriceLabelVisible(true);
       chart.applyOptions({ handleScroll: { horzTouchDrag: false, vertTouchDrag: false } });
       summonCrosshairAt(t.clientX, t.clientY);
     }, 260);
@@ -558,6 +559,7 @@ chartEl.addEventListener('touchmove', (e) => {
     }
   } else {
     e.preventDefault();
+    setCrosshairPriceLabelVisible(true);
     summonCrosshairAt(t.clientX, t.clientY);
   }
 }, { passive: false });
@@ -1104,23 +1106,30 @@ function renderDrawingsNow() {
 
 const drawingPriceLines = new Map();
 function syncDrawingPriceLines() {
-  if (typeof candleSeries === 'undefined' || !candleSeries || typeof candleSeries.createPriceLine !== 'function') return;
+  if (!candleSeries || typeof candleSeries.createPriceLine !== 'function') return;
   const liveIds = new Set();
   drawings.forEach((d, index) => {
     if (d.type !== 'hline') return;
     liveIds.add(index);
-    let entry = drawingPriceLines.get(index);
-    if (!entry) {
-      const showMovingPrice = !!(drawPointerState && drawPointerState.mode === 'move-p1' && selectedDrawIdx === index);
-    const opts = { price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:showMovingPrice, title:'', lineVisible:false, zOrder:'top' };
-      try { entry = candleSeries.createPriceLine(opts); drawingPriceLines.set(index, entry); } catch (e) { return; }
-    } else {
-      try { candleSeries.removePriceLine(entry); } catch (e) {}
-      try {
-        entry = candleSeries.createPriceLine({ price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:showMovingPrice, title:'', lineVisible:false, zOrder:'top' });
-        drawingPriceLines.set(index, entry);
-      } catch (e) {}
+    const showMovingPrice = !!(drawPointerState && drawPointerState.mode === 'move-p1' && selectedDrawIdx === index);
+    const oldLine = drawingPriceLines.get(index);
+    if (oldLine) {
+      try { candleSeries.removePriceLine(oldLine); } catch (e) {}
+      drawingPriceLines.delete(index);
     }
+    try {
+      const line = candleSeries.createPriceLine({
+        price: Number(d.p1.price),
+        color: d.color || '#2962FF',
+        lineWidth: 1,
+        lineStyle: 0,
+        axisLabelVisible: showMovingPrice,
+        title: '',
+        lineVisible: false,
+        zOrder: 'top'
+      });
+      drawingPriceLines.set(index, line);
+    } catch (e) {}
   });
   for (const [index, line] of drawingPriceLines.entries()) {
     if (!liveIds.has(index)) {
@@ -1890,7 +1899,7 @@ function renderOverlayFrame() {
 
       ctx.restore();
 
-      if (cfg.showCountdown !== false && currentPriceToRender > 0) {
+      if (cfg.showCountdown !== false && currentPriceToRender > 0 && !crosshairPriceLabelActive) {
         const yL = candleSeries.priceToCoordinate(currentPriceToRender);
         if (yL != null && yL > 10 && yL < paneH - 20) {
           const remain = Math.max(0, lastBarTime + tfSeconds - Math.floor(Date.now() / 1000));
