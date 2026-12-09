@@ -79,6 +79,19 @@
     }
     #draw-manage.visible { display: flex; }
     #draw-manage .d-btn { width: 34px; height: 34px; font-size: 15px; background: transparent; border: 0; }
+    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:center; justify-content:center; padding:18px; background:rgba(0,0,0,.62); }
+    #draw-custom-overlay.open { display:flex; }
+    #draw-custom-modal { width:min(320px,100%); display:flex; flex-direction:column; gap:13px; padding:16px; border-radius:14px; color:#E5E7EB; background:linear-gradient(155deg,#202A39 0%,#121925 100%); border:1px solid var(--ui-border); box-shadow:0 16px 42px rgba(0,0,0,.5); }
+    .draw-custom-head { display:flex; align-items:center; justify-content:space-between; color:var(--ui-accent); font-size:14px; }
+    .draw-custom-head button { border:0; background:transparent; color:#E5E7EB; font-size:24px; }
+    #draw-custom-modal label { display:flex; flex-direction:column; gap:6px; font-size:12px; color:#D1D5DB; }
+    #draw-custom-modal input:not([type=checkbox]), #draw-custom-modal select { box-sizing:border-box; width:100%; min-height:38px; border-radius:8px; border:1px solid #465366; background:#182231; color:#F3F4F6; padding:7px 9px; font-size:14px; }
+    #draw-custom-modal input[type=color] { padding:3px; }
+    #draw-custom-modal .draw-check { flex-direction:row; align-items:center; }
+    #draw-custom-modal .draw-check input { width:18px; height:18px; }
+    .draw-custom-actions { display:flex; justify-content:flex-end; gap:8px; }
+    .draw-custom-actions button { border:1px solid #465366; border-radius:8px; padding:9px 14px; color:#E5E7EB; background:#263244; }
+    .draw-custom-actions button.primary { background:var(--ui-accent); color:#171A20; border-color:var(--ui-accent); font-weight:700; }
     #draw-tools-list { display: flex; flex-direction: row; gap: 10px; }
 
     #draw-hint {
@@ -227,7 +240,19 @@
   <div id="draw-manage">
     <button class="d-btn" id="btn-draw-undo" title="Undo Last" aria-label="Undo">&#x21A9;</button>
     <button class="d-btn" id="btn-draw-redo" title="Redo Last" aria-label="Redo">&#x21AA;</button>
+    <button class="d-btn" id="btn-draw-customize" title="Customize Selected" aria-label="Customize selected drawing">&#x2699;</button>
     <button class="d-btn danger" id="btn-draw-del" title="Delete Selected" aria-label="Delete selected drawing">&#x1F5D1;</button>
+  </div>
+  <div id="draw-custom-overlay">
+    <div id="draw-custom-modal">
+      <div class="draw-custom-head"><strong>Drawing settings</strong><button type="button" id="btn-draw-custom-close" aria-label="Close">×</button></div>
+      <label id="draw-price-row">Price / Coordinates<input id="draw-price-input" type="number" inputmode="decimal" step="any" /></label>
+      <label>Colour<input id="draw-color-input" type="color" value="#2962FF" /></label>
+      <label>Line style<select id="draw-style-input"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
+      <label>Line width<select id="draw-width-input"><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="4">4 px</option></select></label>
+      <label id="draw-midline-row" class="draw-check"><input id="draw-midline-input" type="checkbox" /> Show 50% middle line</label>
+      <div class="draw-custom-actions"><button type="button" id="btn-draw-custom-cancel">Cancel</button><button type="button" class="primary" id="btn-draw-custom-save">Save</button></div>
+    </div>
   </div>
 
   <table id="dcc-table">
@@ -558,6 +583,7 @@ function cloneDrawingsFrom(snapshot) {
 
 const drawPopupOverlay = document.getElementById('draw-popup-overlay');
 const drawManage = document.getElementById('draw-manage');
+const drawCustomOverlay = document.getElementById('draw-custom-overlay');
 const drawHint = document.getElementById('draw-hint');
 const btnDelSelected = document.getElementById('btn-draw-del');
 
@@ -593,6 +619,42 @@ function saveDrawingsForSymbol() {
   } catch (e) {}
 }
 
+function openDrawingCustomization() {
+  const d = drawings[selectedDrawIdx];
+  if (!d) return;
+  document.getElementById('draw-price-row').style.display = d.type === 'hline' ? 'flex' : 'none';
+  document.getElementById('draw-price-input').value = d.type === 'hline' ? Number(d.p1.price).toFixed(priceDec) : '';
+  document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#2962FF';
+  document.getElementById('draw-style-input').value = d.lineStyle || 'solid';
+  document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
+  document.getElementById('draw-midline-row').style.display = d.type === 'rect' ? 'flex' : 'none';
+  document.getElementById('draw-midline-input').checked = !!d.showMidline;
+  drawCustomOverlay.classList.add('open');
+}
+function closeDrawingCustomization() { drawCustomOverlay.classList.remove('open'); }
+document.getElementById('btn-draw-customize').addEventListener('click', openDrawingCustomization);
+document.getElementById('btn-draw-custom-close').addEventListener('click', closeDrawingCustomization);
+document.getElementById('btn-draw-custom-cancel').addEventListener('click', closeDrawingCustomization);
+drawCustomOverlay.addEventListener('click', e => { if (e.target === drawCustomOverlay) closeDrawingCustomization(); });
+document.getElementById('btn-draw-custom-save').addEventListener('click', () => {
+  const d = drawings[selectedDrawIdx];
+  if (!d) return;
+  const nextPrice = Number(document.getElementById('draw-price-input').value);
+  if (d.type === 'hline' && (!Number.isFinite(nextPrice) || nextPrice <= 0)) {
+    document.getElementById('draw-price-input').focus();
+    return;
+  }
+  recordDrawingHistory();
+  if (d.type === 'hline') d.p1.price = nextPrice;
+  d.color = document.getElementById('draw-color-input').value || '#2962FF';
+  d.lineStyle = document.getElementById('draw-style-input').value;
+  d.lineWidth = Number(document.getElementById('draw-width-input').value) || 1.5;
+  if (d.type === 'rect') d.showMidline = document.getElementById('draw-midline-input').checked;
+  saveDrawingsForSymbol();
+  closeDrawingCustomization();
+  renderDrawings();
+  syncDrawingPriceLines();
+});
 function updateSelectedUI() {
   drawManage.classList.toggle('visible', selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length);
   document.getElementById('btn-draw-undo').disabled = drawingUndoStack.length === 0;
@@ -721,14 +783,14 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     drawCanvas.setPointerCapture(e.pointerId);
     if (activeDrawTool === 'hline') {
       recordDrawingHistory();
-      drawings.push({ type: 'hline', p1: anchor, color: '#2962FF' });
+      drawings.push({ type: 'hline', p1: anchor, color: '#2962FF', lineStyle: 'solid', lineWidth: 1.5 });
       selectedDrawIdx = drawings.length - 1;
       drawCanvas.classList.add('editing-active');
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
-      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: '#2962FF' };
+      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: '#2962FF', lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
       drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
       drawHint.textContent = 'Drag to draw, or tap a second point';
       renderDrawings();
@@ -798,6 +860,7 @@ drawCanvas.addEventListener('pointermove', (e) => {
   }
   renderDrawings();
 });
+let lastDrawingTap = { index: -1, time: 0, x: 0, y: 0 };
 function finishDrawingPointer(e) {
   if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
   const st = drawPointerState;
@@ -816,10 +879,22 @@ function finishDrawingPointer(e) {
       drawHint.textContent = 'Tap or drag the second point';
     }
   } else {
+    const tap = !drawPointerState.moved && st.mode !== 'move-shape' && st.mode !== 'move-p1' && st.mode !== 'move-p2';
+    if (tap) {
+      const now = Date.now(), pt = getCanvasPoint(e);
+      if (lastDrawingTap.index === selectedDrawIdx && now - lastDrawingTap.time < 380 && Math.hypot(pt.x-lastDrawingTap.x, pt.y-lastDrawingTap.y) < 24) {
+        drawPointerState = null;
+        openDrawingCustomization();
+        lastDrawingTap = { index:-1, time:0, x:0, y:0 };
+        return;
+      }
+      lastDrawingTap = { index:selectedDrawIdx, time:now, x:pt.x, y:pt.y };
+    } else lastDrawingTap = { index:-1, time:0, x:0, y:0 };
     saveDrawingsForSymbol();
     renderDrawings();
   }
   drawPointerState = null;
+  syncDrawingPriceLines();
 }
 drawCanvas.addEventListener('pointerup', finishDrawingPointer);
 drawCanvas.addEventListener('pointercancel', finishDrawingPointer);
@@ -907,18 +982,17 @@ function renderDrawingsNow() {
     if (!s1) return;
     const col = d.color || '#2962FF';
 
+    const dash = d.lineStyle === 'dotted' ? [1, 3] : d.lineStyle === 'dashed' ? [7, 5] : [];
+    dctx.strokeStyle = col;
+    dctx.lineWidth = Number(d.lineWidth) || (isSelected ? 2 : 1.3);
+    dctx.setLineDash(dash);
+    dctx.lineCap = d.lineStyle === 'dotted' ? 'round' : 'butt';
     if (d.type === 'hline') {
-      dctx.strokeStyle = col;
-      dctx.lineWidth = isSelected ? 2 : 1.3;
-      dctx.setLineDash([]);
       dctx.beginPath();
       dctx.moveTo(0, s1.y);
       dctx.lineTo(paneW, s1.y);
       dctx.stroke();
 
-      dctx.fillStyle = col;
-      dctx.font = '600 9.5px sans-serif';
-      dctx.fillText(Number(d.p1.price).toFixed(priceDec), 8, s1.y - 4);
       if (isSelected) drawHandle(dctx, paneW / 2, s1.y);
       return;
     }
@@ -927,9 +1001,6 @@ function renderDrawingsNow() {
     if (!s2) return;
 
     if (d.type === 'trend') {
-      dctx.strokeStyle = col;
-      dctx.lineWidth = isSelected ? 2.2 : 1.5;
-      dctx.setLineDash([]);
       dctx.beginPath();
       dctx.moveTo(s1.x, s1.y);
       dctx.lineTo(s2.x, s2.y);
@@ -939,10 +1010,13 @@ function renderDrawingsNow() {
       const rw = Math.abs(s2.x - s1.x), rh = Math.abs(s2.y - s1.y);
       dctx.fillStyle = 'rgba(41, 98, 255, 0.12)';
       dctx.fillRect(left, top, rw, rh);
-      dctx.strokeStyle = col;
-      dctx.lineWidth = isSelected ? 2 : 1.2;
-      dctx.setLineDash([]);
       dctx.strokeRect(left, top, rw, rh);
+      if (d.showMidline) {
+        dctx.beginPath();
+        dctx.moveTo(left, (s1.y + s2.y) / 2);
+        dctx.lineTo(left + rw, (s1.y + s2.y) / 2);
+        dctx.stroke();
+      }
     } else if (d.type === 'fib') {
       const levels = [
         { r: 0, c: '#787B86' },
@@ -1001,6 +1075,34 @@ function renderDrawingsNow() {
   });
 
   dctx.restore();
+  syncDrawingPriceLines();
+}
+
+const drawingPriceLines = new Map();
+function syncDrawingPriceLines() {
+  if (typeof candleSeries === 'undefined' || !candleSeries || typeof candleSeries.createPriceLine !== 'function') return;
+  const liveIds = new Set();
+  drawings.forEach((d, index) => {
+    if (d.type !== 'hline') return;
+    liveIds.add(index);
+    let entry = drawingPriceLines.get(index);
+    if (!entry) {
+      const opts = { price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false };
+      try { entry = candleSeries.createPriceLine(opts); drawingPriceLines.set(index, entry); } catch (e) { return; }
+    } else {
+      try { candleSeries.removePriceLine(entry); } catch (e) {}
+      try {
+        entry = candleSeries.createPriceLine({ price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false });
+        drawingPriceLines.set(index, entry);
+      } catch (e) {}
+    }
+  });
+  for (const [index, line] of drawingPriceLines.entries()) {
+    if (!liveIds.has(index)) {
+      try { candleSeries.removePriceLine(line); } catch (e) {}
+      drawingPriceLines.delete(index);
+    }
+  }
 }
 
 // ---------------- Canvas Theme & Engine ----------------
