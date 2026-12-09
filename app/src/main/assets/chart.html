@@ -352,13 +352,19 @@ function loadSavedConfig() {
     const raw = localStorage.getItem('dcc_ma_vwap_cfg_v8');
     if (raw) {
       const parsed = JSON.parse(raw);
-      return {
+      const merged = {
         ...DEFAULT_CFG, ...parsed,
         ma1: { ...DEFAULT_CFG.ma1, ...(parsed.ma1 || {}) },
         ma2: { ...DEFAULT_CFG.ma2, ...(parsed.ma2 || {}) },
         ma3: { ...DEFAULT_CFG.ma3, ...(parsed.ma3 || {}) },
         ma4: { ...DEFAULT_CFG.ma4, ...(parsed.ma4 || {}) },
       };
+      // Migrate saved three-timeframe app settings to the JOAT four-frame model.
+      if (parsed.tsmTf1 !== undefined && parsed.tsmTf4 === undefined) {
+        merged.tsmUseMTF = true;
+        merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = '1D';
+      }
+      return merged;
     }
   } catch (e) {}
   return JSON.parse(JSON.stringify(DEFAULT_CFG));
