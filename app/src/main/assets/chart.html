@@ -1109,50 +1109,8 @@ function renderDrawingsNow() {
 
   dctx.restore();
 
-  // All price-scale chips share one geometry and typography for a consistent UI.
-  const axisTagW = Math.max(42, priceAxisW - 2);
-  const axisTagH = 18;
-  const axisTagX = paneW + 1;
-  const drawAxisTag = (text, y, background, foreground) => {
-    if (!Number.isFinite(y) || y < 0 || y > paneH || !text) return;
-    const top = Math.max(1, Math.min(paneH - axisTagH - 1, y - axisTagH / 2));
-    dctx.fillStyle = background || '#263244';
-    dctx.fillRect(axisTagX, top, axisTagW, axisTagH);
-    dctx.fillStyle = foreground || '#FFFFFF';
-    dctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    dctx.textAlign = 'center';
-    dctx.textBaseline = 'middle';
-    dctx.fillText(String(text), axisTagX + axisTagW / 2, top + axisTagH / 2, axisTagW - 6);
-    dctx.textBaseline = 'alphabetic';
-  };
+  // Price-scale chips are painted by the lightweight overlay loop.
 
-  const activeHLine = drawPointerState && drawPointerState.mode === 'move-p1'
-    ? drawings[selectedDrawIdx] : null;
-  const showHLineTag = !!(activeHLine && activeHLine.type === 'hline');
-  const showCursorTag = crosshairPriceLabelActive && Number.isFinite(cursorPriceLabelY);
-  const livePrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0
-    ? currentLivePrice : (candles.length ? Number(candles[candles.length - 1].close) : NaN);
-  const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
-
-  // Transient labels replace the live-price chip so they never collide.
-  if (showHLineTag) {
-    const linePrice = Number(activeHLine.p1.price);
-    drawAxisTag(linePrice.toFixed(priceDec), candleSeries.priceToCoordinate(linePrice), activeHLine.color || '#2962FF', '#FFFFFF');
-  } else if (showCursorTag) {
-    const cursorPrice = candleSeries.coordinateToPrice(cursorPriceLabelY);
-    if (Number.isFinite(cursorPrice)) drawAxisTag(cursorPrice.toFixed(priceDec), cursorPriceLabelY, cfg.cText || '#2f3e46', '#FFFFFF');
-  } else if (livePrice > 0) {
-    const liveBg = candles.length && livePrice >= Number(candles[candles.length - 1].open) ? cfg.cUpBody : cfg.cDnBody;
-    drawAxisTag(livePrice.toFixed(priceDec), liveY, liveBg, cfg.cBg || '#FFFFFF');
-  }
-
-  // Countdown uses the same chip size and is hidden during cursor/line dragging.
-  if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY)) {
-    const remain = Math.max(0, (candles.length ? Number(candles[candles.length - 1].time) : Math.floor(Date.now()/1000)) + tfSeconds - Math.floor(Date.now() / 1000));
-    const timerY = Math.max(axisTagH + 2, Math.min(paneH - axisTagH - 2, liveY + axisTagH + 2));
-    const timerBg = candles.length && livePrice >= Number(candles[candles.length - 1].open) ? cfg.cUpBody : cfg.cDnBody;
-    drawAxisTag(fmtCountdown(remain), timerY, timerBg, cfg.cBg || '#FFFFFF');
-  }
 }
 
 // Drawing price tags are rendered directly on drawCanvas. Native price-line
@@ -1812,12 +1770,11 @@ function renderOverlayFrame() {
       renderDrawings();
     }
 
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length].join('|');
+    const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
+    const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length, crosshairPriceLabelActive ? cursorPriceLabelY : '', activeLinePrice].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
-
-    // Refresh shared price-scale chips when the live price or timer changes.
-    renderDrawings();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -1920,7 +1877,42 @@ function renderOverlayFrame() {
 
       ctx.restore();
 
-      // Countdown is rendered with the shared price-scale chips on drawCanvas.
+      // Shared price-scale labels are painted on this lightweight overlay,
+      // not the drawing canvas, so live ticks never force all drawings to redraw.
+      const axisTagW = Math.max(42, priceAxisW - 2), axisTagH = 18, axisTagX = paneW + 1;
+      const drawAxisTag = (label, y, background, foreground) => {
+        if (!Number.isFinite(y) || y < 0 || y > paneH || !label) return;
+        const top = Math.max(1, Math.min(paneH - axisTagH - 1, y - axisTagH / 2));
+        ctx.fillStyle = background || '#263244';
+        ctx.fillRect(axisTagX, top, axisTagW, axisTagH);
+        ctx.fillStyle = foreground || '#FFFFFF';
+        ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(label), axisTagX + axisTagW / 2, top + axisTagH / 2, axisTagW - 6);
+        ctx.textBaseline = 'alphabetic';
+      };
+
+      const showCursorTag = crosshairPriceLabelActive && Number.isFinite(cursorPriceLabelY);
+      const showHLineTag = !!(activeHLineForLabel && activeHLineForLabel.type === 'hline');
+      const livePrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : ref;
+      const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
+      if (showHLineTag) {
+        const p = Number(activeHLineForLabel.p1.price);
+        drawAxisTag(p.toFixed(priceDec), candleSeries.priceToCoordinate(p), activeHLineForLabel.color || '#2962FF', '#FFFFFF');
+      } else if (showCursorTag) {
+        const p = candleSeries.coordinateToPrice(cursorPriceLabelY);
+        if (Number.isFinite(p)) drawAxisTag(p.toFixed(priceDec), cursorPriceLabelY, cfg.cText || '#2f3e46', '#FFFFFF');
+      } else if (livePrice > 0) {
+        const liveBg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
+        drawAxisTag(livePrice.toFixed(priceDec), liveY, liveBg, cfg.cBg || '#FFFFFF');
+      }
+
+      if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY)) {
+        const remain = Math.max(0, lastBarTime + tfSeconds - Math.floor(Date.now() / 1000));
+        const timerY = Math.max(axisTagH + 2, Math.min(paneH - axisTagH - 2, liveY + axisTagH + 2));
+        const timerBg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
+        drawAxisTag(fmtCountdown(remain), timerY, timerBg, cfg.cBg || '#FFFFFF');
+      }
     }
   } catch(e) {
     console.error("Overlay Render Error", e);
