@@ -1737,17 +1737,6 @@ function renderOverlayFrame() {
       let rawX = ts.timeToCoordinate(candles[nLast].time);
       if (rawX == null) rawX = paneW;
 
-      // Resolve the current day's first loaded chart candle in the same
-      // UTC+5:30 day convention used by the DO/PDH/PDL calculations.
-      const currentDayKey = Math.floor((candles[nLast].time + 19800) / 86400);
-      let todayStartIndex = nLast;
-      while (todayStartIndex > 0 &&
-             Math.floor((candles[todayStartIndex - 1].time + 19800) / 86400) === currentDayKey) {
-        todayStartIndex--;
-      }
-      const todayStartT = candles[todayStartIndex]?.time;
-      const todayStartX = todayStartT == null ? null : ts.timeToCoordinate(todayStartT);
-
       for (const b of sessionBoxes) {
         const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
         const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
