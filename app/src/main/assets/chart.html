@@ -1740,8 +1740,12 @@ function fmtCountdown(sec) {
 
 let lastSig = '';
 let lastPriceScaleKey = '';
+let lastOverlayFrameAt = 0;
 function renderOverlayFrame() {
-  const dpr = window.devicePixelRatio || 1;
+  const frameNow = performance.now();
+  if (frameNow - lastOverlayFrameAt < 33) { requestAnimationFrame(renderOverlayFrame); return; }
+  lastOverlayFrameAt = frameNow;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
   const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
   if (overlay.width !== pxW || overlay.height !== pxH) { overlay.width = pxW; overlay.height = pxH; lastSig = ''; }
@@ -2052,7 +2056,16 @@ window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = 
 window.upd = function(key, val) { cfg[key] = val; saveConfig(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
-window.switchTab = function(idx) { document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', i === idx)); document.querySelectorAll('.tab-pane').forEach((p, i) => p.classList.toggle('active', i === idx)); };
+window.switchTab = function(idx) {
+  const modal = document.getElementById('settings-modal');
+  const buttons = modal ? modal.querySelectorAll('.tabs .tab-btn') : [];
+  const panes = document.querySelectorAll('#settings-body .tab-pane');
+  const selected = Math.max(0, Math.min(Number(idx) || 0, panes.length - 1));
+  buttons.forEach((button, i) => button.classList.toggle('active', i === selected));
+  panes.forEach((pane, i) => pane.classList.toggle('active', i === selected));
+  const body = document.getElementById('settings-body');
+  if (body) body.scrollTop = 0;
+};
 
 let settingsBuilt = false;
 window.toggleSettingsPanel = function() {
