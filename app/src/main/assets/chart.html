@@ -1110,12 +1110,12 @@ function syncDrawingPriceLines() {
     liveIds.add(index);
     let entry = drawingPriceLines.get(index);
     if (!entry) {
-      const opts = { price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false };
+      const opts = { price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false, zOrder:'top' };
       try { entry = candleSeries.createPriceLine(opts); drawingPriceLines.set(index, entry); } catch (e) { return; }
     } else {
       try { candleSeries.removePriceLine(entry); } catch (e) {}
       try {
-        entry = candleSeries.createPriceLine({ price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false });
+        entry = candleSeries.createPriceLine({ price:Number(d.p1.price), color:d.color || '#2962FF', lineWidth:1, lineStyle:0, axisLabelVisible:true, title:'', lineVisible:false, zOrder:'top' });
         drawingPriceLines.set(index, entry);
       } catch (e) {}
     }
@@ -1742,12 +1742,18 @@ function fmtCountdown(sec) {
 let lastSig = '';
 let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
+let overlayInteractionUntil = 0;
+// Spend extra redraw budget only while the user is actively manipulating the chart.
+chartEl.addEventListener('pointerdown', () => { overlayInteractionUntil = performance.now() + 1200; }, { passive:true });
+chartEl.addEventListener('pointermove', e => { if (e.buttons || e.pressure > 0) overlayInteractionUntil = performance.now() + 180; }, { passive:true });
+chartEl.addEventListener('pointerup', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
+chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 function renderOverlayFrame() {
   const frameNow = performance.now();
-  // Keep session boxes and price labels closely synchronized with chart
-  // panning/zooming. A 30 FPS cap is smoother than the former 10 FPS limit
-  // without forcing a full overlay redraw on every display refresh.
-  if (frameNow - lastOverlayFrameAt < 33) { requestAnimationFrame(renderOverlayFrame); return; }
+  // Target up to 60 FPS during chart gestures, while retaining the lighter
+  // 30 FPS cadence during normal live updates to protect WebView responsiveness.
+  const frameInterval = frameNow < overlayInteractionUntil ? 16 : 33;
+  if (frameNow - lastOverlayFrameAt < frameInterval) { requestAnimationFrame(renderOverlayFrame); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -1887,7 +1893,7 @@ function renderOverlayFrame() {
         if (yL != null && yL > 10 && yL < paneH - 20) {
           const remain = Math.max(0, lastBarTime + tfSeconds - Math.floor(Date.now() / 1000));
           const bw = Math.max(priceAxisW - 2, 44);
-          const boxTop = yL + 13;
+          const boxTop = Math.max(2, Math.min(paneH - 18, yL + 18));
           ctx.fillStyle = currentPriceToRender >= candles[nLast].open ? cfg.cUpBody : cfg.cDnBody;
           ctx.fillRect(paneW + 1, boxTop, bw, 16);
           ctx.fillStyle = cfg.cBg;
