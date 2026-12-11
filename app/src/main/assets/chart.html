@@ -1884,17 +1884,6 @@ function renderOverlayFrame() {
         items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col });
       }
 
-      for (const it of items) {
-        if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
-        const x = rawX + it.rel;
-        if (x + it.w < 0 || x > paneW) continue;
-        // Always paint an opaque backing in the chart's configured background.
-        // This also corrects older saved configs where lblBgOn was false.
-        ctx.fillStyle = cfg.cBg || '#ece1cd';
-        ctx.fillRect(x - 2, it.y - 6, it.w, 11);
-        ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
-      }
-
       // Native Volume Profile: distribute each candle's volume across every
       // price row intersected by its high-low range, then derive POC and VA.
       if (candles.length && cfg.vpNumBars > 0) {
@@ -1998,6 +1987,17 @@ function renderOverlayFrame() {
             }
           }
         }
+      }
+
+      for (const it of items) {
+        if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
+        const x = rawX + it.rel;
+        if (x + it.w < 0 || x > paneW) continue;
+        // Always paint an opaque backing in the chart's configured background.
+        // This also corrects older saved configs where lblBgOn was false.
+        ctx.fillStyle = cfg.cBg || '#ece1cd';
+        ctx.fillRect(x - 2, it.y - 6, it.w, 11);
+        ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
       }
 
       ctx.restore();
