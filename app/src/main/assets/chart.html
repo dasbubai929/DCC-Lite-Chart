@@ -1969,11 +1969,16 @@ function renderOverlayFrame() {
               ctx.fillRect(profileRight - width, Math.min(y1, y2) + (rowH - barH) / 2, width, barH);
             }
             ctx.globalAlpha = 1;
+            // Match the horizontal span of the Daily Open level: start at
+            // today's DO anchor and extend through the latest candle.
+            const dailyOpenLevel = keyLevels.find(level => String(level.name || '').startsWith('DO '));
+            const vpLineStartX = dailyOpenLevel ? (ts.timeToCoordinate(dailyOpenLevel.startT) ?? 0) : 0;
+            const vpLineEndX = rawX;
             const drawVpLine = (price, color, width) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
               ctx.strokeStyle = color; ctx.lineWidth = width;
-              ctx.beginPath(); ctx.moveTo(Math.max(0, profileRight - maxWidth), y); ctx.lineTo(profileRight, y); ctx.stroke();
+              ctx.beginPath(); ctx.moveTo(vpLineStartX, y); ctx.lineTo(vpLineEndX, y); ctx.stroke();
             };
             if (cfg.vpDisplayPoc) drawVpLine(vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444', clampNum(cfg.vpPocLineThickness, 1, 30, 1));
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
