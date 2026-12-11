@@ -475,7 +475,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: cfg.cLines || '#e6e1d5', timeVisible: true, secondsVisible: false, rightOffset: 24,
+    borderColor: cfg.cLines || '#e6e1d5', timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -1157,7 +1157,7 @@ function applyCanvasSettings() {
       horzLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
     rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5' },
-    timeScale: { borderColor: cfg.cLines || '#e6e1d5' }
+    timeScale: { borderColor: cfg.cLines || '#e6e1d5', rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
   });
 
   candleSeries.applyOptions({
@@ -1945,8 +1945,8 @@ function renderOverlayFrame() {
             // in its calculation range. This makes it behave like chart drawings:
             // it pans with its anchor candle and scales with the chart's bar spacing,
             // rather than being pinned to the pane/price-scale edge.
-            const profileAnchorBar = candles[rangeEnd];
-            const profileRight = profileAnchorBar ? ts.timeToCoordinate(profileAnchorBar.time) : null;
+            const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
+            const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
             if (Number.isFinite(profileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
@@ -2207,7 +2207,7 @@ function enhanceColorInputs(root) {
 }
 
 window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = v; cfg.srcOpIn = v; saveConfig(); document.querySelectorAll('select.av-src').forEach(sel => sel.value = v); scheduleRecalc(40); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
@@ -2439,7 +2439,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
     if (previousRange && previousCount > 0 && sameChart) {
       const shift = n - previousCount;
       chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
-    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 18 });
+    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + Math.max(18, clampNum(cfg.vpRightOffset, 0, 400, 70)) });
     currentLivePrice = candles[n - 1].close;
   }
   loadDrawingsForSymbol(symbol);
