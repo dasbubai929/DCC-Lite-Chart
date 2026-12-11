@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var statusDot: View
+    private lateinit var statusLabel: TextView
     private lateinit var symbolBtn: TextView
     private lateinit var alertBtn: TextView
     private lateinit var reloadBtn: TextView
@@ -214,10 +215,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(360)
-            )
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360))
+            isFillViewport = true
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
         }
         val listContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -337,6 +338,15 @@ class MainActivity : AppCompatActivity() {
         sheet.addView(searchInput)
         sheet.addView(scroll)
         dialog.setContentView(sheet)
+        dialog.setOnShowListener {
+            val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            bottomSheet?.let {
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+                behavior.isDraggable = false
+            }
+        }
         dialog.show()
     }
 
@@ -520,11 +530,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "Price Alerts · ${m.name}"
+            text = "Price alerts"
             setTextColor(Color.parseColor("#E0D2B8"))
-            textSize = 15f
+            textSize = 16f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(4))
+            setPadding(0, 0, 0, dp(3))
+        }
+        val symbolSubtitle = TextView(this).apply {
+            text = "${m.name} · ${m.symbol}"
+            setTextColor(Color.parseColor("#A5AFBE"))
+            textSize = 11f
+            setPadding(0, 0, 0, dp(8))
         }
 
         val curTv = TextView(this).apply {
@@ -565,18 +581,32 @@ class MainActivity : AppCompatActivity() {
         inputRow.addView(priceInput)
         inputRow.addView(addAlertBtn)
 
-        val listContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val listHeader = TextView(this).apply {
+            text = "ACTIVE ALERTS"
+            setTextColor(Color.parseColor("#9AA6B7"))
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(7))
+        }
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val alertScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
+            isFillViewport = true
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(listContainer)
         }
 
         fun renderAlertList() {
             listContainer.removeAllViews()
             val all = loadAlerts()
             var hasAny = false
+            var activeCount = 0
             for (i in 0 until all.length()) {
                 val o = all.getJSONObject(i)
                 if (o.getString("symbol") != m.symbol) continue
                 hasAny = true
+                activeCount++
                 val target = o.getDouble("target")
                 val dir = o.getString("dir")
                 val row = LinearLayout(this).apply {
@@ -597,9 +627,13 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 val delBtn = TextView(this).apply {
-                    text = "\u2715"
-                    setTextColor(Color.parseColor("#9CA3AF"))
+                    text = "✕"
+                    contentDescription = "Delete alert at $target"
+                    setTextColor(Color.parseColor("#E08B91"))
                     textSize = 14f
+                    gravity = Gravity.CENTER
+                    minimumWidth = dp(40)
+                    minimumHeight = dp(40)
                     setPadding(dp(10), dp(4), dp(6), dp(4))
                     setOnClickListener {
                         val updated = JSONArray()
@@ -616,13 +650,15 @@ class MainActivity : AppCompatActivity() {
             }
             if (!hasAny) {
                 val emptyTv = TextView(this).apply {
-                    text = "No active alerts for ${m.name}"
-                    setTextColor(Color.parseColor("#6B7280"))
+                    text = "No active alerts for ${m.name}. Add a target price above to get notified when price crosses it."
+                    setTextColor(Color.parseColor("#8B95A5"))
                     textSize = 12f
-                    setPadding(0, dp(4), 0, dp(4))
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = pill("#202631", 9)
                 }
                 listContainer.addView(emptyTv)
             }
+            listHeader.text = "ACTIVE ALERTS  ·  $activeCount"
         }
 
         addAlertBtn.setOnClickListener {
@@ -645,11 +681,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         renderAlertList()
+        val hint = TextView(this).apply {
+            text = "Alerts trigger when this market crosses your target price. Direction is selected automatically from the current price."
+            setTextColor(Color.parseColor("#8B95A5"))
+            textSize = 10.5f
+            setPadding(0, 0, 0, dp(10))
+        }
         sheet.addView(title)
+        sheet.addView(symbolSubtitle)
         sheet.addView(curTv)
         sheet.addView(inputRow)
-        sheet.addView(listContainer)
+        sheet.addView(hint)
+        sheet.addView(listHeader)
+        sheet.addView(alertScroll)
         dialog.setContentView(sheet)
+        dialog.setOnShowListener {
+            val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            bottomSheet?.let {
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+                behavior.isDraggable = false
+            }
+        }
         dialog.show()
     }
 
@@ -689,11 +743,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { rightMargin = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { rightMargin = dp(4) }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#A35C62"))
+                setColor(Color.parseColor("#D39B58"))
             }
+        }
+        statusLabel = TextView(this).apply {
+            text = "CONNECTING"
+            textSize = 8.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#D39B58"))
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
+            contentDescription = "Market data connection status"
         }
 
         symbolBtn = TextView(this).apply {
@@ -742,7 +805,7 @@ class MainActivity : AppCompatActivity() {
             contentDescription = "Reload chart data"
             setOnClickListener {
                 if (pageReady) {
-                    Toast.makeText(this@MainActivity, "Refreshing chart…", Toast.LENGTH_SHORT).show()
+                    js("window.beginLoading('Refreshing candles…');")
                     reloadFeed(true)
                 }
             }
@@ -771,6 +834,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         topBar.addView(statusDot)
+        topBar.addView(statusLabel)
         topBar.addView(symbolBtn)
         topBar.addView(tfScroll)
         topBar.addView(reloadBtn)
@@ -891,7 +955,7 @@ class MainActivity : AppCompatActivity() {
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote(label)});")
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")});")
 
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
@@ -911,8 +975,8 @@ class MainActivity : AppCompatActivity() {
                 syncAlertsToChart()
             }.onFailure { err ->
                 loadedKey = ""
-                webView.evaluateJavascript("window.endLoading();", null)
-                Toast.makeText(this@MainActivity, "Feed Error: ${err.message}", Toast.LENGTH_LONG).show()
+                webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
+                Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -938,8 +1002,10 @@ class MainActivity : AppCompatActivity() {
                         if (gen == streamGen) {
                             runOnUiThread {
                                 (statusDot.background as GradientDrawable).setColor(
-                                    Color.parseColor(if (connected) "#4F7965" else "#A35C62")
+                                    Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
                                 )
+                                statusLabel.text = if (connected) "LIVE" else "RETRY"
+                                statusLabel.setTextColor(Color.parseColor(if (connected) "#73C49A" else "#D39B58"))
                             }
                         }
                     },
