@@ -359,12 +359,15 @@ const tzList = [
 ];
 
 const DEFAULT_CFG = {
-  ma1: { en: true, tf: '', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#A66B45', wid: 1, bias: true },
-  ma2: { en: true, tf: '', typ: 'EMA', len: 20, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#654541', wid: 1, bias: true },
-  ma3: { en: true, tf: '60', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#A66B45', wid: 1, bias: true },
-  ma4: { en: true, tf: '60', typ: 'EMA', len: 20, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#654541', wid: 1, bias: true },
+  ma1: { en:true,tf:'',typ:'EMA',len:9,src:'close',dsp:'Actual HTF MA',val:'Live',sty:'Solid',col:'#7C8290',opacity:100,wid:1,bias:true },
+  ma2: { en:true,tf:'',typ:'EMA',len:20,src:'close',dsp:'Actual HTF MA',val:'Live',sty:'Solid',col:'#434651',opacity:100,wid:1,bias:true },
+  ma3: { en:true,tf:'60',typ:'EMA',len:9,src:'close',dsp:'Actual HTF MA',val:'Live',sty:'Solid',col:'#7C8290',opacity:100,wid:1,bias:true },
+  ma4: { en:true,tf:'60',typ:'EMA',len:20,src:'close',dsp:'Actual HTF MA',val:'Live',sty:'Solid',col:'#434651',opacity:100,wid:1,bias:true },
   lowTfMode: 'Fallback to chart TF', almaOffset: 0.85, almaSigma: 6.0,
-  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B7AA98', vpBarOpacity: 50, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 100, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#8C9B83', vpVaBarOpacity: 50, vpVahColor: '#8C9B83', vpValColor: '#B77C70', vpVaLineOpacity: 100, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vwColorSy:'#8C8174',vwOpacitySy:100,vwColorTk:'#8C8174',vwOpacityTk:100,vwColorLn:'#8C8174',vwOpacityLn:100,vwColorNy:'#8C8174',vwOpacityNy:100,
+  vwColorSWH:'#8C8174',vwOpacitySWH:100,vwColorSWL:'#8C8174',vwOpacitySWL:100,vwColorHH:'#8C8174',vwOpacityHH:100,vwColorLL:'#8C8174',vwOpacityLL:100,
+  vwColorDYO:'#8C8174',vwOpacityDYO:100,vwColorDYH:'#8C8174',vwOpacityDYH:100,vwColorDYL:'#8C8174',vwOpacityDYL:100,vwColorWKO:'#8C8174',vwOpacityWKO:100,vwColorWKH:'#8C8174',vwOpacityWKH:100,vwColorWKL:'#8C8174',vwOpacityWKL:100,vwColorMOO:'#8C8174',vwOpacityMOO:100,vwColorMOH:'#8C8174',vwOpacityMOH:100,vwColorMOL:'#8C8174',vwOpacityMOL:100,
+  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 65, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 100, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 65, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 100, vpDisplayVaLines: true, vpVaLinesThickness: 1,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -396,26 +399,27 @@ const DEFAULT_CFG = {
   labOffset: 9, labSpacing: 10, labTolATR: 0.5,
   cuDaily: '#A66F63', cuPD: '#A66F63',
   cuTokyo: '#C15912', cuLondon: '#1E4D6B', cuNY: '#B37D13', cuSydney: '#4B524A',
-  cSwH: '#A66F63', cSwL: '#84977C', cHH: '#A66F63', cLL: '#84977C',
-  cDyO: '#8A7560', cDyH: '#8A7560', cDyL: '#8A7560',
-  cWkO: '#8A7560', cWkH: '#8A7560', cWkL: '#8A7560',
-  cMoO: '#8A7560', cMoH: '#8A7560', cMoL: '#8A7560',
+  cSwH: '#A47777', cSwL: '#718A80', cHH: '#A47777', cLL: '#718A80',
+  cDyO: '#8C8174', cDyH: '#8C8174', cDyL: '#8C8174',
+  cWkO: '#8C8174', cWkH: '#8C8174', cWkL: '#8C8174',
+  cMoO: '#8C8174', cMoH: '#8C8174', cMoL: '#8C8174',
   cuTblLabel: '#E0D2B8', cuTblValue: '#E0D2B8', cuTblText: '#654541', cuTblVal: '#9B9082',
-  cuBull: '#4F7965', cuBear: '#A35C62',
+  cuBull: '#718A80', cuBear: '#A47777',
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
-  cBg: '#EBE3D5', cLines: '#D8CEC0', cText: '#654541', cTxtSize: 12,
-  cChStyle: 'Dashed', cChWid: 1, cChCol: '#9B9082',
-  cUpBody: '#B0A695', cDnBody: '#776B5D', cUpBord: '#776B5D', cDnBord: '#776B5D', cUpWick: '#776B5D', cDnWick: '#776B5D',
-  cUpBodyOpacity: 65, cDnBodyOpacity: 100, cUpBordOpacity: 85, cDnBordOpacity: 85, cUpWickOpacity: 85, cDnWickOpacity: 85,
-  cGridOpacity: 35, cCrossOpacity: 70, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#BFBFBF', cVwapColor: '#8A7560', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
+  cBg: '#E8E4DC', cLines: '#F0F3FA', cText: '#B2B5BE', cTxtSize: 12,
+  cChStyle: 'Dashed', cChWid: 1, cChCol: '#9598A1',
+  cUpBody: '#B2B5BE', cDnBody: '#434651', cUpBord: '#000000', cDnBord: '#000000', cUpWick: '#000000', cDnWick: '#000000',
+  cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
+  cGridOpacity: 0, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#9598A1', cVwapColor: '#8C8174', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
+  tableBg:'#E8E4DC',tableBgOpacity:96,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:65,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
   timezone: 'Asia/Kolkata'
 };
 
 let cfg = loadSavedConfig();
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
-  Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B0A695', cDnBody:'#776B5D', cUpBord:'#776B5D', cDnBord:'#776B5D', cUpWick:'#776B5D', cDnWick:'#776B5D', cUpBodyOpacity:65, cDnBodyOpacity:100, cUpBordOpacity:85, cDnBordOpacity:85, cUpWickOpacity:85, cDnWickOpacity:85, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', vpPocLineColor:'#A07842', vpVahColor:'#8C9B83', vpValColor:'#B77C70', vpBarColor:'#B7AA98', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
+  Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', vpPocLineColor:'#A07842', vpVahColor:'#8C9B83', vpValColor:'#B77C70', vpBarColor:'#B7AA98', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
   ['ma1','ma3'].forEach(k => cfg[k].col='#A66B45');
   ['ma2','ma4'].forEach(k => { cfg[k].len=20; cfg[k].col='#654541'; });
   ['cDyO','cDyH','cDyL','cWkO','cWkH','cWkL','cMoO','cMoH','cMoL'].forEach(k => cfg[k]='#8A7560');
@@ -425,13 +429,14 @@ if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
 
 // v2: overwrite legacy saved blue chart-theme values once on existing installs.
 if (localStorage.getItem('dcc_palette_migration_v2') !== '1') {
-  Object.assign(cfg, { cLines:'#D8CEC0', cChCol:'#9B9082', cGridOpacity:35, cCrossOpacity:70,
+  Object.assign(cfg, { cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,
     cUpBody:'#B0A695', cDnBody:'#776B5D', cUpBord:'#776B5D', cDnBord:'#776B5D',
     cUpWick:'#776B5D', cDnWick:'#776B5D', cUpBodyOpacity:65, cDnBodyOpacity:100,
     cUpBordOpacity:85, cDnBordOpacity:85, cUpWickOpacity:85, cDnWickOpacity:85 });
   saveConfig();
   localStorage.setItem('dcc_palette_migration_v2','1');
 }
+if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpBarColor:'#B2B5BE',vpBarOpacity:65,vpVaBarColor:'#B2B5BE',vpVaBarOpacity:65,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
 
 function loadSavedConfig() {
   try {
@@ -1201,7 +1206,8 @@ function applyCanvasSettings() {
   document.documentElement.style.setProperty('--bg-color', cfg.cBg || '#ece1cd');
   document.documentElement.style.setProperty('--text-color', cfg.cText || '#2f3e46');
   document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
-  document.documentElement.style.setProperty('--ch-color', cfg.cChCol || '#6d7a80');
+  document.documentElement.style.setProperty('--ch-color', cfg.cChCol || '#9598A1');
+  let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);ts.textContent=`#dcc-table{background:${tb(cfg.tableBg,cfg.tableBgOpacity)};border-color:${tb(cfg.tableLine,cfg.tableLineOpacity)}}#dcc-table td{border-color:${tb(cfg.tableLine,cfg.tableLineOpacity)}}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:${tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)}!important;color:${tb(cfg.tableText,cfg.tableTextOpacity)}!important}#dcc-table td.val,#tsm-overlay table{background:${tb(cfg.tableBg,cfg.tableBgOpacity)}!important;color:${tb(cfg.tableText,cfg.tableTextOpacity)}!important}#tsm-overlay td{border-color:${tb(cfg.tableLine,cfg.tableLineOpacity)}!important}#tsm-overlay .tsm-bull{color:${tb(cfg.tableBull,cfg.tableBullOpacity)}!important}#tsm-overlay .tsm-bear{color:${tb(cfg.tableBear,cfg.tableBearOpacity)}!important}`;
 
   chart.applyOptions({
     layout: {
@@ -1604,7 +1610,7 @@ function recalcAllDCC() {
   maConfigs.forEach((mc, idx) => {
     const pts = buildMtfMaSeries(mc);
     const lineStyleEnum = mc.sty === 'Solid' ? 0 : mc.sty === 'Dashed' ? 2 : 1;
-    maSeriesList[idx].applyOptions({ color: mc.col, lineWidth: Number(mc.wid) || 1, lineStyle: lineStyleEnum });
+    maSeriesList[idx].applyOptions({ color: hexToRgba(mc.col,clampNum(mc.opacity,0,100,100)/100), lineWidth: Number(mc.wid) || 1, lineStyle: lineStyleEnum });
     maSeriesList[idx].setData(pts);
     if (pts.length) maVals[idx] = pts[pts.length - 1].value;
   });
@@ -1712,7 +1718,7 @@ function recalcAllDCC() {
   for (const v of vwapDefs) {
     const pts = buildAnchoredVWAP(v.idx, v.isH, v.isL);
     if (pts.length > maxP) pts.splice(0, pts.length - maxP);
-    const s = getVwapSeries(v.kind, cfg.cVwapColor || v.col);
+    const s = getVwapSeries(v.kind, hexToRgba(cfg['vwColor'+v.kind] || v.col,clampNum(cfg['vwOpacity'+v.kind],0,100,100)/100));
     s.setData(pts);
     if (pts.length) {
       const val = pts[pts.length - 1].value;
@@ -2180,7 +2186,7 @@ function buildSettingsUI() {
       <div class="row"><span>Timeframe & Type</span><div class="controls"><select onchange="updMa('${key}','tf',this.value)">${tfHtml}</select><select onchange="updMa('${key}','typ',this.value)">${typHtml}</select></div></div>
       <div class="row"><span>Length & Source</span><div class="controls"><input type="number" min="1" max="500" value="${m.len}" onchange="updMa('${key}','len',parseInt(this.value)||9)"><select onchange="updMa('${key}','src',this.value)">${srcHtml}</select></div></div>
       <div class="row"><span>HTF Mode</span><div class="controls"><select onchange="updMa('${key}','dsp',this.value)"><option value="Actual HTF MA" ${dspAct}>Actual HTF</option><option value="Smoothed Approximation" ${dspSm}>Smoothed</option></select></div></div>
-      <div class="row"><span>Line Style / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',parseInt(this.value)||1)"></div></div>`;
+      <div class="row"><span>Line Style / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',parseInt(this.value)||1)"></div></div><div class="row"><span>MA ${num} Colour / Opacity %</span><div class="controls"><input type="color" value="${m.col}" onchange="updMa('${key}','col',this.value)"><input type="number" min="0" max="100" value="${m.opacity ?? 100}" onchange="updMa('${key}','opacity',clampNum(this.value,0,100,100))"></div></div>`;
   }
 
   body.innerHTML = `
@@ -2215,6 +2221,7 @@ function buildSettingsUI() {
       <div class="grp-title">02g • Monthly Anchors</div>
       <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" ${cfg.showMoO ? 'checked' : ''} onchange="upd('showMoO',this.checked)"> O</label><label><input type="checkbox" ${cfg.showMoH ? 'checked' : ''} onchange="upd('showMoH',this.checked)"> H</label><label><input type="checkbox" ${cfg.showMoL ? 'checked' : ''} onchange="upd('showMoL',this.checked)"> L</label></div></div>
       <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.monthlyKeep}" onchange="upd('monthlyKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.monthlyExtend ? 'checked' : ''} onchange="upd('monthlyExtend',this.checked)"> Ext</label></div></div>
+      <div class="grp-title">VWAP COLOURS & OPACITY</div><div class="row"><span>Sydney Session Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorSy}" onchange="upd('vwColorSy',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySy}" onchange="upd('vwOpacitySy',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Tokyo Session Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorTk}" onchange="upd('vwColorTk',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityTk}" onchange="upd('vwOpacityTk',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>London Session Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorLn}" onchange="upd('vwColorLn',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLn}" onchange="upd('vwOpacityLn',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>New York Session Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorNy}" onchange="upd('vwColorNy',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityNy}" onchange="upd('vwOpacityNy',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Swing High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorSWH}" onchange="upd('vwColorSWH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySWH}" onchange="upd('vwOpacitySWH',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Swing Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorSWL}" onchange="upd('vwColorSWL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySWL}" onchange="upd('vwOpacitySWL',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Lookback High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorHH}" onchange="upd('vwColorHH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityHH}" onchange="upd('vwOpacityHH',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Lookback Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorLL}" onchange="upd('vwColorLL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLL}" onchange="upd('vwOpacityLL',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Daily Open Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorDYO}" onchange="upd('vwColorDYO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYO}" onchange="upd('vwOpacityDYO',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Daily High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorDYH}" onchange="upd('vwColorDYH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYH}" onchange="upd('vwOpacityDYH',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Daily Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorDYL}" onchange="upd('vwColorDYL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYL}" onchange="upd('vwOpacityDYL',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Weekly Open Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorWKO}" onchange="upd('vwColorWKO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKO}" onchange="upd('vwOpacityWKO',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Weekly High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorWKH}" onchange="upd('vwColorWKH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKH}" onchange="upd('vwOpacityWKH',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Weekly Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorWKL}" onchange="upd('vwColorWKL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKL}" onchange="upd('vwOpacityWKL',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Monthly Open Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorMOO}" onchange="upd('vwColorMOO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOO}" onchange="upd('vwOpacityMOO',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Monthly High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorMOH}" onchange="upd('vwColorMOH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOH}" onchange="upd('vwOpacityMOH',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Monthly Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorMOL}" onchange="upd('vwColorMOL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOL}" onchange="upd('vwOpacityMOL',clampNum(this.value,0,100,100))"></div></div>
       <div class="grp-title">02h • Labels (VWAPs)</div>
       <div class="row"><span>VWAP Labels / Name Style</span><div class="controls"><input type="checkbox" ${cfg.showVwapLabels ? 'checked' : ''} onchange="upd('showVwapLabels',this.checked)"><select onchange="upd('lblNameStyle',this.value)"><option ${cfg.lblNameStyle === 'Code' ? 'selected' : ''}>Code</option><option ${cfg.lblNameStyle === 'Full' ? 'selected' : ''}>Full</option></select></div></div>
       <div class="row"><span>Ses / Swg / Lb Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblSessOn ? 'checked' : ''} onchange="upd('lblSessOn',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.lblSwingOn ? 'checked' : ''} onchange="upd('lblSwingOn',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.lblLookbackOn ? 'checked' : ''} onchange="upd('lblLookbackOn',this.checked)"> Lb</label></div></div>
@@ -2233,6 +2240,7 @@ function buildSettingsUI() {
       <div class="row"><span>Bar Length Multiplier [1–50]</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
       <div class="row"><span>Right Offset [0–400]</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
       <div class="row"><span>Volume Type</span><select onchange="upd('vpVolumeType',this.value)"><option ${cfg.vpVolumeType==='Both'?'selected':''}>Both</option><option ${cfg.vpVolumeType==='Bullish'?'selected':''}>Bullish</option><option ${cfg.vpVolumeType==='Bearish'?'selected':''}>Bearish</option></select></div>
+      <div class="grp-title">PROFILE COLOURS & OPACITY</div><div class="row"><span>Volume Profile Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpBarColor}" onchange="upd('vpBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpBarOpacity}" onchange="upd('vpBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>Value Area Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpVaBarColor}" onchange="upd('vpVaBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaBarOpacity}" onchange="upd('vpVaBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>POC Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpPocLineColor}" onchange="upd('vpPocLineColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpPocOpacity}" onchange="upd('vpPocOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>VAH Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpVahColor}" onchange="upd('vpVahColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>VAL Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpValColor}" onchange="upd('vpValColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div>
       <div class="grp-title">POINT OF CONTROL</div>
       <div class="row"><span>Display Point of Control (PoC)</span><input type="checkbox" ${cfg.vpDisplayPoc?'checked':''} onchange="upd('vpDisplayPoc',this.checked)"></div>
       <div class="row"><span>PoC Line Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpPocLineThickness}" onchange="upd('vpPocLineThickness',clampNum(this.value,1,30,1))"></div>
@@ -2298,14 +2306,13 @@ function buildSettingsUI() {
       <div class="grp-title">DRAWING APPEARANCE</div>
       <div class="row"><span>Box fill colour / opacity %</span><div class="controls"><input type="color" value="${cfg.cDrawingBoxColor}" onchange="updCan('cDrawingBoxColor',this.value)"><input type="number" min="0" max="100" value="${cfg.cDrawFillOpacity}" onchange="updCan('cDrawFillOpacity',clampNum(this.value,0,100,12))"></div></div>
       <div class="row"><span>Global drawing opacity %</span><input type="number" min="0" max="100" value="${cfg.cDrawOpacity}" onchange="updCan('cDrawOpacity',clampNum(this.value,0,100,100))"></div>
-      <div class="grp-title">DCC COLOUR PALETTE</div>
-      <div class="row"><span>EMA 9 / EMA 20</span><div class="controls"><input type="color" value="${cfg.ma1.col}" onchange="updMa('ma1','col',this.value)"><input type="color" value="${cfg.ma2.col}" onchange="updMa('ma2','col',this.value)"></div></div>
-      <div class="row"><span>VWAP</span><input type="color" value="${cfg.cVwapColor}" onchange="updCan('cVwapColor',this.value)"></div>
-      <div class="row"><span>POC / VAH / VAL</span><div class="controls"><input type="color" value="${cfg.vpPocLineColor}" onchange="upd('vpPocLineColor',this.value)"><input type="color" value="${cfg.vpVahColor}" onchange="upd('vpVahColor',this.value)"><input type="color" value="${cfg.vpValColor}" onchange="upd('vpValColor',this.value)"></div></div>
-      <div class="row"><span>Support / Resistance</span><div class="controls"><input type="color" value="${cfg.cSwL}" onchange="upd('cSwL',this.value)"><input type="color" value="${cfg.cSwH}" onchange="upd('cSwH',this.value)"></div></div>
-      <div class="row"><span>Volume profile / Neutral</span><div class="controls"><input type="color" value="${cfg.vpBarColor}" onchange="upd('vpBarColor',this.value)"><input type="color" value="${cfg.cuTblVal}" onchange="upd('cuTblVal',this.value)"></div></div>
-      <div class="row"><span>Volume / POC / VA opacity %</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.vpBarOpacity}" onchange="upd('vpBarOpacity',clampNum(this.value,0,100,50))"><input type="number" min="0" max="100" value="${cfg.vpPocOpacity}" onchange="upd('vpPocOpacity',clampNum(this.value,0,100,100))"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div>
-      <div class="row"><span>Value-area fill opacity %</span><input type="number" min="0" max="100" value="${cfg.vpVaBarOpacity}" onchange="upd('vpVaBarOpacity',clampNum(this.value,0,100,50))"></div>
+      <div class="grp-title">UNIVERSAL TABLE STYLE • DCC + TSM</div>
+      <div class="row"><span>Table Background / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableBg}" onchange="upd('tableBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBgOpacity}" onchange="upd('tableBgOpacity',clampNum(this.value,0,100,96))"></div></div>
+      <div class="row"><span>Header Background / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableHeaderBg}" onchange="upd('tableHeaderBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableHeaderOpacity}" onchange="upd('tableHeaderOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Text Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableText}" onchange="upd('tableText',this.value)"><input type="number" min="0" max="100" value="${cfg.tableTextOpacity}" onchange="upd('tableTextOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Divider Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableLine}" onchange="upd('tableLine',this.value)"><input type="number" min="0" max="100" value="${cfg.tableLineOpacity}" onchange="upd('tableLineOpacity',clampNum(this.value,0,100,65))"></div></div>
+      <div class="row"><span>Bullish Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableBull}" onchange="upd('tableBull',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBullOpacity}" onchange="upd('tableBullOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Bearish Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableBear}" onchange="upd('tableBear',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBearOpacity}" onchange="upd('tableBearOpacity',clampNum(this.value,0,100,100))"></div></div>
       <div class="grp-title">CANVAS & DATA</div>
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
@@ -2440,7 +2447,7 @@ const SETTINGS_GUIDES = [
   'Trend Strength: TSM, ADX and Squeeze settings.',
   'Dashboard: choose which status panels and values appear on the chart.',
   'Sessions & Levels: trading hours, session ranges and key price levels.',
-  'Appearance: chart colours, candle opacity and drawing style.',
+  'Appearance: Emotionless chart, candles, grid, crosshair, drawing and universal DCC/TSM table styling.',
   'Account & Backup: connection details and portable chart backups.'
 ];
 window.switchTab = function(idx) {
