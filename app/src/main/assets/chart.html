@@ -487,11 +487,11 @@ const chart = LightweightCharts.createChart(chartEl, {
     fontSize: Number(cfg.cTxtSize) || 12,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
   },
-  grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#e6e1d5', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
+  grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) } },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
     vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
-    horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#6d7a80', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelVisible: false, labelBackgroundColor: cfg.cText || '#2f3e46' },
+    horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelVisible: false, labelBackgroundColor: cfg.cText || '#2f3e46' },
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
@@ -1188,9 +1188,9 @@ function applyCanvasSettings() {
       textColor: cfg.cText || '#2f3e46',
       fontSize: Number(cfg.cTxtSize) || 12
     },
-    grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
+    grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
     crosshair: {
-      vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
+      vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
     rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5' },
