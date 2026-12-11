@@ -20,6 +20,11 @@ import android.text.TextWatcher
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -47,7 +52,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusDot: View
     private lateinit var symbolBtn: TextView
     private lateinit var alertBtn: TextView
-    private val tfViews = mutableMapOf<String, TextView>()
+    private lateinit var reloadBtn: TextView
+    private var hasResumedOnce = false
+    private lateinit var timeframeBtn: TextView
     private val oanda = OandaClient()
 
     private var streamJob: Job? = null
@@ -56,6 +63,9 @@ class MainActivity : AppCompatActivity() {
     private var streamGen = 0
     private var loadedKey = ""
     private var pageReady = false
+    private var pendingBackupJson: String? = null
+    private val backupExportRequest = 7401
+    private val backupImportRequest = 7402
 
     private val markets = mutableListOf<Market>()
     private var currentMarketIdx = 0
@@ -144,12 +154,7 @@ class MainActivity : AppCompatActivity() {
     private fun selectTimeframe(tf: String) {
         currentTf = tf
         prefs().edit().putString("last_tf", tf).apply()
-        for ((k, tv) in tfViews) {
-            val active = k == tf
-            tv.setTextColor(Color.parseColor(if (active) "#171A20" else "#A6AEBC"))
-            tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tv.background = if (active) pill("#E6D4AC", 8) else null
-        }
+        timeframeBtn.text = "$tf  ▾"
         reloadFeed(false)
     }
 
@@ -198,6 +203,80 @@ class MainActivity : AppCompatActivity() {
         header.addView(title)
         header.addView(addBtn)
 
+        // Drag-to-dismiss is deliberately scoped to the visible selector header.
+        // The symbol list and search field never participate in this gesture.
+        fun installHeaderDrag(target: View, sheetView: View) {
+            val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+            var downX = 0f
+            var downY = 0f
+            var startTranslationY = 0f
+            var dragging = false
+            var velocityTracker: VelocityTracker? = null
+
+            target.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        startTranslationY = sheetView.translationY
+                        dragging = false
+                        velocityTracker?.recycle()
+                        velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        velocityTracker?.addMovement(event)
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
+                            dragging = true
+                            view.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        if (dragging) {
+                            sheetView.translationY = (startTranslationY + dy).coerceAtLeast(0f)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        velocityTracker?.addMovement(event)
+                        velocityTracker?.computeCurrentVelocity(1000)
+                        val velocityY = velocityTracker?.yVelocity ?: 0f
+                        velocityTracker?.recycle()
+                        velocityTracker = null
+
+                        if (dragging) {
+                            val distance = sheetView.translationY
+                            val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                                (distance >= dp(96) || velocityY >= dp(900))
+                            val endY = if (dismiss) sheetView.height.toFloat() else 0f
+                            ValueAnimator.ofFloat(sheetView.translationY, endY).apply {
+                                duration = if (dismiss) 190L else 230L
+                                interpolator = DecelerateInterpolator(1.8f)
+                                addUpdateListener { animator ->
+                                    sheetView.translationY = animator.animatedValue as Float
+                                }
+                                if (dismiss) {
+                                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                                            dialog.dismiss()
+                                        }
+                                    })
+                                }
+                                start()
+                            }
+                        } else if (event.actionMasked == MotionEvent.ACTION_UP && view.isClickable) {
+                            // Preserve the + Add tap while allowing a drag to take over.
+                            view.performClick()
+                        }
+                        dragging = false
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+
         val searchInput = EditText(this).apply {
             hint = "Search symbol (e.g. XAU, BTC, EUR)..."
             setHintTextColor(Color.parseColor("#6B7280"))
@@ -212,10 +291,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(360)
-            )
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360))
+            isFillViewport = true
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
         }
         val listContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -335,6 +414,21 @@ class MainActivity : AppCompatActivity() {
         sheet.addView(searchInput)
         sheet.addView(scroll)
         dialog.setContentView(sheet)
+        dialog.setOnShowListener {
+            val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            bottomSheet?.let {
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+                // Keep native sheet dragging disabled; only the selector header owns drag-to-dismiss.
+                behavior.isDraggable = false
+                it.translationY = 0f
+                installHeaderDrag(handle, it)
+                installHeaderDrag(header, it)
+                installHeaderDrag(title, it)
+                installHeaderDrag(addBtn, it)
+            }
+        }
         dialog.show()
     }
 
@@ -517,12 +611,33 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(12), dp(16), dp(18))
         }
 
+        val dragHandle = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(10)
+            }
+            background = pill("#3B4252", 2)
+        }
+
         val title = TextView(this).apply {
-            text = "Price Alerts · ${m.name}"
+            text = "Price alerts"
             setTextColor(Color.parseColor("#E0D2B8"))
-            textSize = 15f
+            textSize = 16f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(4))
+            setPadding(0, 0, 0, dp(3))
+        }
+        val symbolSubtitle = TextView(this).apply {
+            text = "${m.name} · ${m.symbol}"
+            setTextColor(Color.parseColor("#A5AFBE"))
+            textSize = 11f
+            setPadding(0, 0, 0, dp(8))
+        }
+
+        val alertHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(dragHandle)
+            addView(title)
+            addView(symbolSubtitle)
         }
 
         val curTv = TextView(this).apply {
@@ -563,18 +678,32 @@ class MainActivity : AppCompatActivity() {
         inputRow.addView(priceInput)
         inputRow.addView(addAlertBtn)
 
-        val listContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val listHeader = TextView(this).apply {
+            text = "ACTIVE ALERTS"
+            setTextColor(Color.parseColor("#9AA6B7"))
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(7))
+        }
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val alertScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
+            isFillViewport = true
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(listContainer)
         }
 
         fun renderAlertList() {
             listContainer.removeAllViews()
             val all = loadAlerts()
             var hasAny = false
+            var activeCount = 0
             for (i in 0 until all.length()) {
                 val o = all.getJSONObject(i)
                 if (o.getString("symbol") != m.symbol) continue
                 hasAny = true
+                activeCount++
                 val target = o.getDouble("target")
                 val dir = o.getString("dir")
                 val row = LinearLayout(this).apply {
@@ -595,9 +724,13 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 val delBtn = TextView(this).apply {
-                    text = "\u2715"
-                    setTextColor(Color.parseColor("#9CA3AF"))
+                    text = "✕"
+                    contentDescription = "Delete alert at $target"
+                    setTextColor(Color.parseColor("#E08B91"))
                     textSize = 14f
+                    gravity = Gravity.CENTER
+                    minimumWidth = dp(40)
+                    minimumHeight = dp(40)
                     setPadding(dp(10), dp(4), dp(6), dp(4))
                     setOnClickListener {
                         val updated = JSONArray()
@@ -614,13 +747,15 @@ class MainActivity : AppCompatActivity() {
             }
             if (!hasAny) {
                 val emptyTv = TextView(this).apply {
-                    text = "No active alerts for ${m.name}"
-                    setTextColor(Color.parseColor("#6B7280"))
+                    text = "No active alerts for ${m.name}. Add a target price above to get notified when price crosses it."
+                    setTextColor(Color.parseColor("#8B95A5"))
                     textSize = 12f
-                    setPadding(0, dp(4), 0, dp(4))
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = pill("#202631", 9)
                 }
                 listContainer.addView(emptyTv)
             }
+            listHeader.text = "ACTIVE ALERTS  ·  $activeCount"
         }
 
         addAlertBtn.setOnClickListener {
@@ -643,11 +778,89 @@ class MainActivity : AppCompatActivity() {
         }
 
         renderAlertList()
-        sheet.addView(title)
+        val hint = TextView(this).apply {
+            text = "Alerts trigger when this market crosses your target price. Direction is selected automatically from the current price."
+            setTextColor(Color.parseColor("#8B95A5"))
+            textSize = 10.5f
+            setPadding(0, 0, 0, dp(10))
+        }
+        sheet.addView(alertHeader)
         sheet.addView(curTv)
         sheet.addView(inputRow)
-        sheet.addView(listContainer)
+        sheet.addView(hint)
+        sheet.addView(listHeader)
+        sheet.addView(alertScroll)
         dialog.setContentView(sheet)
+        dialog.setOnShowListener {
+            val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            bottomSheet?.let {
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+                behavior.isDraggable = false
+
+                fun installAlertHeaderDrag(target: View) {
+                    val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+                    var downX = 0f
+                    var downY = 0f
+                    var dragging = false
+                    var tracker: VelocityTracker? = null
+                    target.setOnTouchListener { view, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                downX = event.rawX
+                                downY = event.rawY
+                                dragging = false
+                                tracker?.recycle()
+                                tracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                                true
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                tracker?.addMovement(event)
+                                val dx = event.rawX - downX
+                                val dy = event.rawY - downY
+                                if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
+                                    dragging = true
+                                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                                }
+                                if (dragging) it.translationY = (dy).coerceAtLeast(0f)
+                                true
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                tracker?.addMovement(event)
+                                tracker?.computeCurrentVelocity(1000)
+                                val velocityY = tracker?.yVelocity ?: 0f
+                                tracker?.recycle()
+                                tracker = null
+                                if (dragging) {
+                                    val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                                        (it.translationY >= dp(96) || velocityY >= dp(900))
+                                    val targetY = if (dismiss) it.height.toFloat() else 0f
+                                    ValueAnimator.ofFloat(it.translationY, targetY).apply {
+                                        duration = if (dismiss) 190L else 230L
+                                        interpolator = DecelerateInterpolator(1.8f)
+                                        addUpdateListener { animator -> it.translationY = animator.animatedValue as Float }
+                                        if (dismiss) addListener(object : android.animation.AnimatorListenerAdapter() {
+                                            override fun onAnimationEnd(animation: android.animation.Animator) { dialog.dismiss() }
+                                        })
+                                        start()
+                                    }
+                                }
+                                dragging = false
+                                view.parent?.requestDisallowInterceptTouchEvent(false)
+                                true
+                            }
+                            else -> true
+                        }
+                    }
+                }
+                it.translationY = 0f
+                installAlertHeaderDrag(dragHandle)
+                installAlertHeaderDrag(alertHeader)
+                installAlertHeaderDrag(title)
+                installAlertHeaderDrag(symbolSubtitle)
+            }
+        }
         dialog.show()
     }
 
@@ -656,11 +869,13 @@ class MainActivity : AppCompatActivity() {
     private fun styledPillButton(label: String, bg: String, fg: String): TextView {
         return TextView(this).apply {
             text = label
-            textSize = 11.5f
+            textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(fg))
-            background = pill(bg, 8)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = pill(bg, 9, "#344154")
+            minimumWidth = dp(38)
+            minimumHeight = dp(36)
+            setPadding(0, 0, 0, 0)
             gravity = Gravity.CENTER
         }
     }
@@ -685,11 +900,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { rightMargin = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
+                rightMargin = dp(9)
+                leftMargin = dp(3)
+            }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#A35C62"))
+                setColor(Color.parseColor("#D39B58"))
             }
+            contentDescription = "Market data connecting"
+            elevation = dp(1).toFloat()
         }
 
         symbolBtn = TextView(this).apply {
@@ -702,35 +922,45 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showSymbolBottomSheet() }
         }
 
-        val tfScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = dp(6)
+        timeframeBtn = TextView(this).apply {
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#E8D9B8"))
+            gravity = Gravity.CENTER
+            text = "$currentTf  ▾"
+            background = pill("#202B3B", 9, "#3A4659")
+            setPadding(dp(11), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(dp(66), dp(36)).apply {
+                leftMargin = dp(7)
                 rightMargin = dp(6)
             }
-        }
-        val tfRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        for (tf in timeframes) {
-            val tv = TextView(this).apply {
-                text = tf
-                textSize = 11.5f
-                setPadding(dp(8), dp(5), dp(8), dp(5))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = dp(2) }
-                setOnClickListener { selectTimeframe(tf) }
+            contentDescription = "Select chart timeframe"
+            setOnClickListener {
+                val menu = PopupMenu(this@MainActivity, this)
+                timeframes.forEach { tf -> menu.menu.add(tf) }
+                menu.setOnMenuItemClickListener { item ->
+                    selectTimeframe(item.title.toString())
+                    true
+                }
+                menu.show()
             }
-            tfViews[tf] = tv
-            tfRow.addView(tv)
         }
-        tfScroll.addView(tfRow)
 
-        alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#344154").apply {
+        reloadBtn = styledPillButton("🔄", "#202B3B", "#E0D2B8").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(5) }
+            contentDescription = "Reload chart data"
+            setOnClickListener {
+                if (pageReady) {
+                    js("window.beginLoading('Refreshing candles…');")
+                    reloadFeed(true)
+                }
+            }
+        }
+
+        alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#E0D2B8").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -738,25 +968,24 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showAlertDialog() }
         }
 
-        val dccBtn = styledPillButton("⚙️", "#263244", "#43536A").apply {
+        val dccBtn = styledPillButton("⚙️", "#202B3B", "#E0D2B8").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { rightMargin = dp(5) }
-            textSize = 19f
             contentDescription = "DCC Settings"
             setOnClickListener { js("window.toggleSettingsPanel();") }
         }
 
-        val apiBtn = styledPillButton("✏️", "#263244", "#43536A").apply {
-            textSize = 19f
+        val apiBtn = styledPillButton("✏️", "#202B3B", "#E0D2B8").apply {
             contentDescription = "Drawing tools"
             setOnClickListener { js("window.openDrawingPopup();") }
         }
 
         topBar.addView(statusDot)
         topBar.addView(symbolBtn)
-        topBar.addView(tfScroll)
+        topBar.addView(timeframeBtn)
+        topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
         topBar.addView(dccBtn)
         topBar.addView(apiBtn)
@@ -770,12 +999,7 @@ class MainActivity : AppCompatActivity() {
         symbolBtn.text = "${markets[symPos].name} \u25BE"
 
         currentTf = if (timeframes.contains(lastTf)) lastTf else "M5"
-        for ((k, tv) in tfViews) {
-            val active = k == currentTf
-            tv.setTextColor(Color.parseColor(if (active) "#171A20" else "#A6AEBC"))
-            tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tv.background = if (active) pill("#E0D2B8", 7) else null
-        }
+        timeframeBtn.text = "$currentTf  ▾"
         updateAlertBadge()
 
         WebView.setWebContentsDebuggingEnabled(true)
@@ -813,6 +1037,30 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun showApiSettings() {
                     runOnUiThread { showApiDialog() }
+                }
+
+                @JavascriptInterface
+                fun exportChartBackup(json: String) {
+                    runOnUiThread {
+                        pendingBackupJson = json
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_TITLE, "DCC-Lite-Chart-Backup.json")
+                        }
+                        startActivityForResult(intent, backupExportRequest)
+                    }
+                }
+
+                @JavascriptInterface
+                fun importChartBackup() {
+                    runOnUiThread {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                        }
+                        startActivityForResult(intent, backupImportRequest)
+                    }
                 }
 
                 @JavascriptInterface
@@ -860,6 +1108,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun reloadFeed(force: Boolean) {
         if (!pageReady || markets.isEmpty()) return
+        if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
         val instrument = market.symbol
 
@@ -873,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote(label)});")
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")});")
 
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
@@ -888,13 +1137,17 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)});"
+                val call = "window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
                 loadedKey = ""
-                webView.evaluateJavascript("window.endLoading();", null)
-                Toast.makeText(this@MainActivity, "Feed Error: ${err.message}", Toast.LENGTH_LONG).show()
+                runOnUiThread {
+                    (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
+                    statusDot.contentDescription = "Market data offline"
+                }
+                webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
+                Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -920,8 +1173,9 @@ class MainActivity : AppCompatActivity() {
                         if (gen == streamGen) {
                             runOnUiThread {
                                 (statusDot.background as GradientDrawable).setColor(
-                                    Color.parseColor(if (connected) "#4F7965" else "#A35C62")
+                                    Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
                                 )
+                                statusDot.contentDescription = if (connected) "Market data live" else "Market data connecting or retrying"
                             }
                         }
                     },
@@ -1007,6 +1261,45 @@ class MainActivity : AppCompatActivity() {
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
 
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) webView.onResume()
+        if (hasResumedOnce && pageReady) {
+            js("window.refreshChartLayout && window.refreshChartLayout();")
+            reloadFeed(true)
+        }
+        hasResumedOnce = true
+    }
+
+    override fun onPause() {
+        if (::webView.isInitialized) webView.onPause()
+        super.onPause()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data?.data == null) { pendingBackupJson = null; return }
+        try {
+            when (requestCode) {
+                backupExportRequest -> {
+                    val payload = pendingBackupJson ?: throw IllegalStateException("No backup data prepared")
+                    contentResolver.openOutputStream(data.data!!)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
+                        ?: throw IllegalStateException("Unable to write backup file")
+                    Toast.makeText(this, "Chart backup exported", Toast.LENGTH_LONG).show()
+                }
+                backupImportRequest -> {
+                    val payload = contentResolver.openInputStream(data.data!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Unable to read backup file")
+                    val parsed = JSONObject(payload)
+                    if (parsed.optString("app") != "DCC-Lite-Chart" || parsed.optInt("formatVersion", 0) != 1) throw IllegalArgumentException("This is not a supported DCC Lite Chart backup")
+                    js("window.importChartBackup && window.importChartBackup(" + JSONObject.quote(payload) + ");")
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
+        } finally { pendingBackupJson = null }
+    }
     override fun onDestroy() {
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
         streamJob?.cancel()

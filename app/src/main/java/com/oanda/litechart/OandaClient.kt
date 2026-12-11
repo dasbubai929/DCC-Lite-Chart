@@ -31,6 +31,10 @@ class OandaClient {
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
 
+    fun clearCache() {
+        synchronized(cache) { cache.clear() }
+    }
+
     // Retry transient gateway/server/network failures without asking the user to reconnect.
     private fun executeWithRetry(request: Request): Response {
         var lastError: IOException? = null
@@ -140,9 +144,9 @@ class OandaClient {
         instrument: String,
         granularity: String
     ): JSONArray {
-        val gran = if (idx == 0) granularity else if (idx == 1) "H1" else "D"
-        val count = if (idx == 0) 1000 else if (idx == 1) 300 else 10
-        val ttl = if (idx == 0) 20000L else if (idx == 1) 120000L else 300000L
+        val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
+        val count = if (idx == 0) 1000 else 300
+        val ttl = if (idx == 0) 20000L else 300000L
         val prefix = if (crypto) "B:" else "O:" + host + ":"
         val key = prefix + instrument + ":" + gran + ":" + count
         val now = System.currentTimeMillis()
@@ -175,10 +179,10 @@ class OandaClient {
         try {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-            val results = arrayOfNulls<JSONArray>(3)
-            val errors = arrayOfNulls<Exception>(3)
+            val results = arrayOfNulls<JSONArray>(7)
+            val errors = arrayOfNulls<Exception>(7)
             val workers = ArrayList<Thread>()
-            for (idx in 0..2) {
+            for (idx in 0..6) {
                 val worker = Thread {
                     try {
                         results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity)
@@ -197,8 +201,12 @@ class OandaClient {
             }
             val payload = JSONObject()
             payload.put("main", results[0])
-            payload.put("h1", results[1])
-            payload.put("d1", results[2])
+            payload.put("m5", results[1])
+            payload.put("m15", results[2])
+            payload.put("m30", results[3])
+            payload.put("h1", results[4])
+            payload.put("h4", results[5])
+            payload.put("d1", results[6])
             Result.success(payload.toString())
         } catch (e: Exception) {
             Result.failure(e)
