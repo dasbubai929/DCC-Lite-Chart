@@ -614,6 +614,14 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(12), dp(16), dp(18))
         }
 
+        val dragHandle = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(10)
+            }
+            background = pill("#3B4252", 2)
+        }
+
         val title = TextView(this).apply {
             text = "Price alerts"
             setTextColor(Color.parseColor("#E0D2B8"))
@@ -626,6 +634,13 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#A5AFBE"))
             textSize = 11f
             setPadding(0, 0, 0, dp(8))
+        }
+
+        val alertHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(dragHandle)
+            addView(title)
+            addView(symbolSubtitle)
         }
 
         val curTv = TextView(this).apply {
@@ -772,8 +787,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 10.5f
             setPadding(0, 0, 0, dp(10))
         }
-        sheet.addView(title)
-        sheet.addView(symbolSubtitle)
+        sheet.addView(alertHeader)
         sheet.addView(curTv)
         sheet.addView(inputRow)
         sheet.addView(hint)
@@ -787,6 +801,67 @@ class MainActivity : AppCompatActivity() {
                 behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                 behavior.skipCollapsed = true
                 behavior.isDraggable = false
+
+                fun installAlertHeaderDrag(target: View) {
+                    val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+                    var downX = 0f
+                    var downY = 0f
+                    var dragging = false
+                    var tracker: VelocityTracker? = null
+                    target.setOnTouchListener { view, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                downX = event.rawX
+                                downY = event.rawY
+                                dragging = false
+                                tracker?.recycle()
+                                tracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                                true
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                tracker?.addMovement(event)
+                                val dx = event.rawX - downX
+                                val dy = event.rawY - downY
+                                if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
+                                    dragging = true
+                                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                                }
+                                if (dragging) it.translationY = (dy).coerceAtLeast(0f)
+                                true
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                tracker?.addMovement(event)
+                                tracker?.computeCurrentVelocity(1000)
+                                val velocityY = tracker?.yVelocity ?: 0f
+                                tracker?.recycle()
+                                tracker = null
+                                if (dragging) {
+                                    val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                                        (it.translationY >= dp(96) || velocityY >= dp(900))
+                                    val targetY = if (dismiss) it.height.toFloat() else 0f
+                                    ValueAnimator.ofFloat(it.translationY, targetY).apply {
+                                        duration = if (dismiss) 190L else 230L
+                                        interpolator = DecelerateInterpolator(1.8f)
+                                        addUpdateListener { animator -> it.translationY = animator.animatedValue as Float }
+                                        if (dismiss) addListener(object : android.animation.AnimatorListenerAdapter() {
+                                            override fun onAnimationEnd(animation: android.animation.Animator) { dialog.dismiss() }
+                                        })
+                                        start()
+                                    }
+                                }
+                                dragging = false
+                                view.parent?.requestDisallowInterceptTouchEvent(false)
+                                true
+                            }
+                            else -> true
+                        }
+                    }
+                }
+                it.translationY = 0f
+                installAlertHeaderDrag(dragHandle)
+                installAlertHeaderDrag(alertHeader)
+                installAlertHeaderDrag(title)
+                installAlertHeaderDrag(symbolSubtitle)
             }
         }
         dialog.show()
