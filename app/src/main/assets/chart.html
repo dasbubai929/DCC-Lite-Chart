@@ -245,8 +245,8 @@
     #legend .sym { font-weight: 700; font-size: 12px; }
     #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; }
     #legend .lab:first-child { margin-left: 0; }
-    #legend .up { color: #62A383; font-weight: 600; }
-    #legend .dn { color: #CC727A; font-weight: 600; }
+    #legend .up { color: #718A80; font-weight: 600; }
+    #legend .dn { color: #A47777; font-weight: 600; }
     #legend .tm { display: block; color: var(--ch-color); font-size: 10px; }
     #loader {
       position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
@@ -413,7 +413,7 @@ const DEFAULT_CFG = {
   cUpBody: '#B2B5BE', cDnBody: '#434651', cUpBord: '#000000', cDnBord: '#000000', cUpWick: '#000000', cDnWick: '#000000',
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
   cGridOpacity: 0, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#9598A1', cVwapColor: '#8C8174', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
-  tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#557B68',tableBullOpacity:100,tableBear:'#A45F63',tableBearOpacity:100,
+  tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
   timezone: 'Asia/Kolkata'
 };
 
@@ -474,6 +474,12 @@ if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
 if(localStorage.getItem('dcc_unified_table_palette_migration_v7')!=='1'){
   Object.assign(cfg,{tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#557B68',tableBullOpacity:100,tableBear:'#A45F63',tableBearOpacity:100});
   saveConfig();localStorage.setItem('dcc_unified_table_palette_migration_v7','1');
+}
+
+
+if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
+  Object.assign(cfg,{tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100});
+  saveConfig();localStorage.setItem('dcc_muted_signal_palette_migration_v8','1');
 }
 
 function loadSavedConfig() {
