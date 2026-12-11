@@ -267,6 +267,9 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 start()
                             }
+                        } else if (event.actionMasked == MotionEvent.ACTION_UP && view.isClickable) {
+                            // Preserve the + Add tap while allowing a drag to take over.
+                            view.performClick()
                         }
                         dragging = false
                         view.parent?.requestDisallowInterceptTouchEvent(false)
@@ -426,6 +429,7 @@ class MainActivity : AppCompatActivity() {
                 installHeaderDrag(handle, it)
                 installHeaderDrag(header, it)
                 installHeaderDrag(title, it)
+                installHeaderDrag(addBtn, it)
             }
         }
         dialog.show()
