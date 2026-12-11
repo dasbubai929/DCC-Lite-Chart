@@ -50,12 +50,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var statusDot: View
-    private lateinit var statusLabel: TextView
     private lateinit var symbolBtn: TextView
     private lateinit var alertBtn: TextView
     private lateinit var reloadBtn: TextView
     private var hasResumedOnce = false
-    private val tfViews = mutableMapOf<String, TextView>()
+    private lateinit var timeframeBtn: TextView
     private val oanda = OandaClient()
 
     private var streamJob: Job? = null
@@ -152,12 +151,7 @@ class MainActivity : AppCompatActivity() {
     private fun selectTimeframe(tf: String) {
         currentTf = tf
         prefs().edit().putString("last_tf", tf).apply()
-        for ((k, tv) in tfViews) {
-            val active = k == tf
-            tv.setTextColor(Color.parseColor(if (active) "#171A20" else "#A6AEBC"))
-            tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tv.background = if (active) pill("#E6D4AC", 8) else null
-        }
+        timeframeBtn.text = "$tf  ▾"
         reloadFeed(false)
     }
 
@@ -903,20 +897,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { rightMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
+                rightMargin = dp(9)
+                leftMargin = dp(3)
+            }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#D39B58"))
             }
-        }
-        statusLabel = TextView(this).apply {
-            text = "CONNECTING"
-            textSize = 8.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#D39B58"))
-            maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
-            contentDescription = "Market data connection status"
+            contentDescription = "Market data connecting"
+            elevation = dp(1).toFloat()
         }
 
         symbolBtn = TextView(this).apply {
@@ -929,33 +919,29 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showSymbolBottomSheet() }
         }
 
-        val tfScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = dp(6)
+        timeframeBtn = TextView(this).apply {
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#E8D9B8"))
+            gravity = Gravity.CENTER
+            text = "$currentTf  ▾"
+            background = pill("#202B3B", 9, "#3A4659")
+            setPadding(dp(11), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(dp(66), dp(36)).apply {
+                leftMargin = dp(7)
                 rightMargin = dp(6)
             }
-        }
-        val tfRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        for (tf in timeframes) {
-            val tv = TextView(this).apply {
-                text = tf
-                textSize = 11.5f
-                setPadding(dp(8), dp(5), dp(8), dp(5))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = dp(2) }
-                setOnClickListener { selectTimeframe(tf) }
+            contentDescription = "Select chart timeframe"
+            setOnClickListener {
+                val menu = PopupMenu(this@MainActivity, this)
+                timeframes.forEach { tf -> menu.menu.add(tf) }
+                menu.setOnMenuItemClickListener { item ->
+                    selectTimeframe(item.title.toString())
+                    true
+                }
+                menu.show()
             }
-            tfViews[tf] = tv
-            tfRow.addView(tv)
         }
-        tfScroll.addView(tfRow)
 
         reloadBtn = styledPillButton("🔄", "#202B3B", "#E0D2B8").apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -994,9 +980,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         topBar.addView(statusDot)
-        topBar.addView(statusLabel)
         topBar.addView(symbolBtn)
-        topBar.addView(tfScroll)
+        topBar.addView(timeframeBtn)
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
         topBar.addView(dccBtn)
@@ -1011,12 +996,7 @@ class MainActivity : AppCompatActivity() {
         symbolBtn.text = "${markets[symPos].name} \u25BE"
 
         currentTf = if (timeframes.contains(lastTf)) lastTf else "M5"
-        for ((k, tv) in tfViews) {
-            val active = k == currentTf
-            tv.setTextColor(Color.parseColor(if (active) "#171A20" else "#A6AEBC"))
-            tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            tv.background = if (active) pill("#E0D2B8", 7) else null
-        }
+        timeframeBtn.text = "$currentTf  ▾"
         updateAlertBadge()
 
         WebView.setWebContentsDebuggingEnabled(true)
@@ -1135,6 +1115,10 @@ class MainActivity : AppCompatActivity() {
                 syncAlertsToChart()
             }.onFailure { err ->
                 loadedKey = ""
+                runOnUiThread {
+                    (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
+                    statusDot.contentDescription = "Market data offline"
+                }
                 webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
                 Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
             }
@@ -1164,8 +1148,7 @@ class MainActivity : AppCompatActivity() {
                                 (statusDot.background as GradientDrawable).setColor(
                                     Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
                                 )
-                                statusLabel.text = if (connected) "LIVE" else "RETRY"
-                                statusLabel.setTextColor(Color.parseColor(if (connected) "#73C49A" else "#D39B58"))
+                                statusDot.contentDescription = if (connected) "Market data live" else "Market data connecting or retrying"
                             }
                         }
                     },
