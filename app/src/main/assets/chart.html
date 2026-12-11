@@ -380,7 +380,7 @@ const DEFAULT_CFG = {
   cuBull: '#4F7965', cuBear: '#A35C62',
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
-  showCountdown: true,
+  showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
   cBg: '#ece1cd', cLines: '#e6e1d5', cText: '#2f3e46', cTxtSize: 12,
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#6d7a80',
   cUpBody: '#4F7965', cDnBody: '#A35C62', cUpBord: '#4F7965', cDnBord: '#A35C62', cUpWick: '#4F7965', cDnWick: '#A35C62',
@@ -1793,7 +1793,7 @@ function renderOverlayFrame() {
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
     const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, vpSig, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length, crosshairPriceLabelActive ? cursorPriceLabelY : '', activeLinePrice].join('|');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, vpSig, cfg.livePriceLineStyle, cfg.livePriceLineColor, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length, crosshairPriceLabelActive ? cursorPriceLabelY : '', activeLinePrice].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
@@ -2027,16 +2027,18 @@ function renderOverlayFrame() {
       const showHLineTag = !!(activeHLineForLabel && activeHLineForLabel.type === 'hline');
       const livePrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : ref;
       const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
-      // TradingView-style live price guide: connect the active candle to its
-      // matching price-scale label. currentLivePrice changes on every stream tick.
+      // TradingView-style live price guide: a one-pixel line aligned with
+      // the default single-row volume-profile column thickness.
       if (!showHLineTag && !showCursorTag && livePrice > 0 && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
-        const liveColor = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
         const liveLineStartX = Math.max(0, Math.min(paneW, rawX + Math.max(1, barPx * 0.5)));
+        const liveStyle = cfg.livePriceLineStyle || 'Dotted';
+        const liveDash = liveStyle === 'Solid' ? [] : liveStyle === 'Dashed' ? [4, 3] : [1, 2];
         ctx.save();
-        ctx.strokeStyle = liveColor || '#6D7A80';
+        ctx.strokeStyle = cfg.livePriceLineColor || '#6d7a80';
         ctx.globalAlpha = 0.85;
         ctx.lineWidth = 1;
-        ctx.setLineDash([3, 3]);
+        ctx.lineCap = liveStyle === 'Dotted' ? 'round' : 'butt';
+        ctx.setLineDash(liveDash);
         ctx.beginPath();
         ctx.moveTo(liveLineStartX, liveY);
         ctx.lineTo(paneW, liveY);
@@ -2212,6 +2214,9 @@ function buildSettingsUI() {
       <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
       <div class="row"><span>Wick (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpWick}" onchange="updCan('cUpWick',this.value)"><input type="color" value="${cfg.cDnWick}" onchange="updCan('cDnWick',this.value)"></div></div>
       <div class="row"><span>Candle Countdown Timer</span><input type="checkbox" ${cfg.showCountdown !== false ? 'checked' : ''} onchange="upd('showCountdown',this.checked)"></div>
+      <div class="grp-title">LIVE PRICE SCALE LINE</div>
+      <div class="row"><span>Line Type</span><select onchange="upd('livePriceLineStyle',this.value)"><option value="Solid" ${cfg.livePriceLineStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.livePriceLineStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.livePriceLineStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select></div>
+      <div class="row"><span>Line Color</span><input type="color" value="${cfg.livePriceLineColor || '#6d7a80'}" onchange="upd('livePriceLineColor',this.value)"></div>
       <div class="grp-title">CANVAS & DATA</div>
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
