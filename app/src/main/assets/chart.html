@@ -1792,7 +1792,8 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length, crosshairPriceLabelActive ? cursorPriceLabelY : '', activeLinePrice].join('|');
+    const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, vpSig, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length, crosshairPriceLabelActive ? cursorPriceLabelY : '', activeLinePrice].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
@@ -1893,6 +1894,92 @@ function renderOverlayFrame() {
           ctx.fillRect(x - 2, it.y - 6, it.w, 11);
         }
         ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
+      }
+
+      // Native Volume Profile: distribute each candle's volume across every
+      // price row intersected by its high-low range, then derive POC and VA.
+      if (candles.length && cfg.vpNumBars > 0) {
+        const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
+        const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
+        const rangeStart = cfg.vpUseVisibleRange ? visibleFrom : Math.max(0, candles.length - clampNum(cfg.vpLookbackDepth, 10, 3000, 288));
+        const rangeEnd = cfg.vpUseVisibleRange ? Math.max(rangeStart, visibleTo) : nLast;
+        const sample = candles.slice(rangeStart, rangeEnd + 1);
+        let vpHigh = -Infinity, vpLow = Infinity;
+        for (const b of sample) {
+          const hi = Number(b.high), lo = Number(b.low);
+          if (Number.isFinite(hi)) vpHigh = Math.max(vpHigh, hi);
+          if (Number.isFinite(lo)) vpLow = Math.min(vpLow, lo);
+        }
+        const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
+        if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
+          const step = (vpHigh - vpLow) / rowCount;
+          const bins = new Array(rowCount).fill(0);
+          for (const b of sample) {
+            const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
+            if (!(hi > lo) || !vol) continue;
+            const bullish = Number(b.close) >= Number(b.open);
+            if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
+            if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
+            const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
+            const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
+            for (let j = first; j <= last; j++) {
+              const price = vpLow + j * step;
+              if (price >= lo && price < hi) bins[j] += vol;
+            }
+          }
+          let maxVol = 0, pocIdx = 0, totalVol = 0;
+          for (let j = 0; j < rowCount; j++) {
+            totalVol += bins[j];
+            if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
+          }
+          if (maxVol > 0 && totalVol > 0) {
+            let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
+            const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
+            while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
+              const down = vaLow > 0 ? bins[vaLow - 1] : -1;
+              const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
+              if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
+              else { vaLow--; vaVol += Math.max(0, down); }
+            }
+            const latestX = rawX;
+            const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
+            const desiredRight = latestX + offsetBars * Math.max(2, barPx);
+            const profileRight = Math.min(paneW - 3, Math.max(3, desiredRight));
+            const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
+            const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
+            const baseColor = cfg.vpBarColor || '#707A7B';
+            const vaColor = cfg.vpVaBarColor || '#1E4D6B';
+            const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
+            const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
+            ctx.save();
+            ctx.globalAlpha = 0.30;
+            for (let j = 0; j < rowCount; j++) {
+              if (!bins[j]) continue;
+              const y1 = rowTop(j), y2 = rowBottom(j);
+              if (!Number.isFinite(y1) || !Number.isFinite(y2)) continue;
+              const rowH = Math.max(1, Math.abs(y2 - y1));
+              const width = Math.max(1, maxWidth * bins[j] / maxVol);
+              const isPoc = j === pocIdx, inVa = cfg.vpDisplayVa && j >= vaLow && j <= vaHigh;
+              ctx.globalAlpha = 0.30;
+              ctx.fillStyle = isPoc ? (cfg.vpPocLineColor || '#A64444') : (inVa ? vaColor : baseColor);
+              const barH = Math.max(1, Math.min(rowH, thickness));
+              ctx.fillRect(profileRight - width, Math.min(y1, y2) + (rowH - barH) / 2, width, barH);
+            }
+            ctx.globalAlpha = 1;
+            const drawVpLine = (price, color, width) => {
+              const y = candleSeries.priceToCoordinate(price);
+              if (!Number.isFinite(y) || y < 0 || y > paneH) return;
+              ctx.strokeStyle = color; ctx.lineWidth = width;
+              ctx.beginPath(); ctx.moveTo(Math.max(0, profileRight - maxWidth), y); ctx.lineTo(profileRight, y); ctx.stroke();
+            };
+            if (cfg.vpDisplayPoc) drawVpLine(vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444', clampNum(cfg.vpPocLineThickness, 1, 30, 1));
+            if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
+              drawVpLine(vpLow + (vaHigh + 1) * step, vaColor, clampNum(cfg.vpVaLinesThickness, 1, 20, 1));
+              drawVpLine(vpLow + vaLow * step, vaColor, clampNum(cfg.vpVaLinesThickness, 1, 20, 1));
+            }
+            ctx.restore();
+          }
+        }
       }
 
       ctx.restore();
