@@ -1975,15 +1975,17 @@ function renderOverlayFrame() {
             const vpLineStartX = dailyOpenLevel ? (ts.timeToCoordinate(dailyOpenLevel.startT) ?? 0) : 0;
             // Match the thin key-level line weight (DO/PDH/PDL), and terminate
             // each line at the left edge of its own profile row.
-            const vpLineWidth = Math.max(1, Number(dailyOpenLevel && dailyOpenLevel.wid) || 1);
+            // Use a hairline weight (thinner than the DO/PDH/PDL levels).
+            // Each level runs from its matching profile row back to the DO anchor.
+            const vpLineWidth = 0.65;
             const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
               const rowVolume = bins[rowIndex] || 0;
               const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
-              const vpLineEndX = profileRight - Math.max(1, rowWidth);
+              const vpColumnStartX = profileRight - Math.max(1, rowWidth);
               ctx.strokeStyle = color; ctx.lineWidth = vpLineWidth;
-              ctx.beginPath(); ctx.moveTo(vpLineStartX, y); ctx.lineTo(vpLineEndX, y); ctx.stroke();
+              ctx.beginPath(); ctx.moveTo(vpColumnStartX, y); ctx.lineTo(vpLineStartX, y); ctx.stroke();
             };
             if (cfg.vpDisplayPoc) drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444');
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
