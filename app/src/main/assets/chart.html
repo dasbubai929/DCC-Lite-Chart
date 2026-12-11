@@ -364,10 +364,10 @@ const DEFAULT_CFG = {
   ma3: { en:true,tf:'60',typ:'EMA',len:9,src:'close',dsp:'Actual HTF MA',val:'Live',sty:'Solid',col:'#7C8290',opacity:100,wid:1,bias:true },
   ma4: { en:true,tf:'60',typ:'EMA',len:20,src:'close',dsp:'Actual HTF MA',val:'Live',sty:'Solid',col:'#434651',opacity:100,wid:1,bias:true },
   lowTfMode: 'Fallback to chart TF', almaOffset: 0.85, almaSigma: 6.0,
-  vwColorSyH:'#A18B78',vwOpacitySyH:100,vwColorSyL:'#7D6E60',vwOpacitySyL:100,vwColorTkH:'#8996A4',vwOpacityTkH:100,vwColorTkL:'#687889',vwOpacityTkL:100,vwColorLnH:'#A58A62',vwOpacityLnH:100,vwColorLnL:'#806B4D',vwOpacityLnL:100,vwColorNyH:'#9B8297',vwOpacityNyH:100,vwColorNyL:'#78627A',vwOpacityNyL:100,
-  vwColorSWH:'#8FA397',vwOpacitySWH:100,vwColorSWL:'#637F72',vwOpacitySWL:100,vwColorHH:'#B18484',vwOpacityHH:100,vwColorLL:'#896A72',vwOpacityLL:100,
-  vwColorDYO:'#A07842',vwOpacityDYO:100,vwColorDYH:'#C19A62',vwOpacityDYH:100,vwColorDYL:'#795A32',vwOpacityDYL:100,vwColorWKO:'#788B9A',vwOpacityWKO:100,vwColorWKH:'#9AABB8',vwOpacityWKH:100,vwColorWKL:'#596F80',vwOpacityWKL:100,vwColorMOO:'#8E7B9B',vwOpacityMOO:100,vwColorMOH:'#AA98B5',vwOpacityMOH:100,vwColorMOL:'#6E5C7C',vwOpacityMOL:100,
-  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 65, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 100, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 65, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 100, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
+  vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
+  vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
+  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -392,13 +392,13 @@ const DEFAULT_CFG = {
   enableLondon: true, londonName: 'London', londonTime: '0800-1700', londonAutoDST: true,
   enableNY: true, nyName: 'New York', nyTime: '0800-1700', nyAutoDST: true,
   enableSydney: true, sydneyName: 'Sydney', sydneyTime: '0800-1700', sydneyAutoDST: true,
-  enableRangeBoxes: true, rangeTransparency: 95, showRangeLabel: true,
-  showRangeOutline: true, outlineTransp: 75, sessHistLimit: 4,
+  enableRangeBoxes: true, rangeTransparency: 97, showRangeLabel: true,
+  showRangeOutline: false, outlineTransp: 75, sessHistLimit: 4,
   enableLevels: true, showDailyOpen: true, styDO: 'Dotted', widDO: 1,
   showPDLvl: true, styPDLvl: 'Dotted', widPDLvl: 1,
   labOffset: 9, labSpacing: 10, labTolATR: 0.5,
-  cuDaily: '#A66F63', cuPD: '#A66F63',
-  cuTokyo: '#C15912', cuLondon: '#1E4D6B', cuNY: '#B37D13', cuSydney: '#4B524A',
+  cuDaily: '#A07842', cuPD: '#788B9A',
+  cuTokyo: '#A18B78', cuLondon: '#8996A4', cuNY: '#A58A62', cuSydney: '#9B8297',
   cSwH: '#A47777', cSwL: '#718A80', cHH: '#A47777', cLL: '#718A80',
   cDyO: '#8C8174', cDyH: '#8C8174', cDyL: '#8C8174',
   cWkO: '#8C8174', cWkH: '#8C8174', cWkL: '#8C8174',
@@ -408,7 +408,7 @@ const DEFAULT_CFG = {
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
-  cBg: '#E8E4DC', cLines: '#F0F3FA', cText: '#B2B5BE', cTxtSize: 12,
+  cBg: '#DDD8CE', cLines: '#F0F3FA', cText: '#B2B5BE', cTxtSize: 12,
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#9598A1',
   cUpBody: '#B2B5BE', cDnBody: '#434651', cUpBord: '#000000', cDnBord: '#000000', cUpWick: '#000000', cDnWick: '#000000',
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
@@ -449,6 +449,24 @@ if(localStorage.getItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(c
     vwColorMOO:'#8E7B9B',vwOpacityMOO:100,vwColorMOH:'#AA98B5',vwOpacityMOH:100,vwColorMOL:'#6E5C7C',vwOpacityMOL:100
   });
   saveConfig();localStorage.setItem('dcc_vwap_palette_migration_v4','1');
+}
+if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
+  Object.assign(cfg,{
+    cBg:'#DDD8CE',
+    vpBarOpacity:80,vpVaBarOpacity:80,vpPocOpacity:80,vpVaLineOpacity:80,
+    vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,
+    vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,
+    vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,
+    vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
+    vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,
+    vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
+    vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,
+    vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
+    rangeTransparency:97,showRangeOutline:false,
+    cuSydney:'#9B8297',cuTokyo:'#A18B78',cuLondon:'#8996A4',cuNY:'#A58A62',
+    cuDaily:'#A07842',cuPD:'#788B9A'
+  });
+  saveConfig();localStorage.setItem('dcc_appearance_palette_migration_v6','1');
 }
 if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpBarColor:'#B2B5BE',vpBarOpacity:65,vpVaBarColor:'#B2B5BE',vpVaBarOpacity:65,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
 
