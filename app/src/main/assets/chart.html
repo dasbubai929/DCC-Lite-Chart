@@ -2198,6 +2198,10 @@ function buildSettingsUI() {
     <div class="tab-pane" id="pane-8">
       <div class="grp-title">API SETTINGS</div>
       <div class="row api-setting-row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">Oanda Account and API Key</span><button class="api-icon-btn" type="button" aria-label="Paste API key" title="Paste API key" onclick="if(window.AndroidBridge && AndroidBridge.pasteApiKey) AndroidBridge.pasteApiKey()">&#x2398;</button></div>
+      <div class="grp-title">BACKUP & RESTORE</div>
+      <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Export your chart settings and saved drawings to a JSON backup, or restore them on this or another device. API credentials and account secrets are never included.</p>
+      <div class="row"><button type="button" onclick="window.exportChartBackup && window.exportChartBackup()">Export Backup</button><button type="button" onclick="window.requestChartBackupImport && window.requestChartBackupImport()">Import Backup</button></div>
+      <div id="backup-status" style="font-size:11px;color:var(--muted,#9AA3B2);padding:4px 0">Backup includes chart configuration and drawings for all saved symbols.</div>
     </div>
   `;
   enhanceColorInputs(body);
@@ -2217,6 +2221,90 @@ function enhanceColorInputs(root) {
     ci.parentNode.insertBefore(ti, ci.nextSibling);
   });
 }
+
+window.exportChartBackup = function() {
+  try {
+    const drawingsBySymbol = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('dcc_drawings_')) {
+        const sym = key.substring('dcc_drawings_'.length);
+        const value = JSON.parse(localStorage.getItem(key) || '[]');
+        if (!Array.isArray(value)) throw new Error('Invalid saved drawings for ' + sym);
+        drawingsBySymbol[sym] = value;
+      }
+    }
+    const backup = {
+      app: 'DCC-Lite-Chart',
+      formatVersion: 1,
+      createdAt: new Date().toISOString(),
+      contents: ['chart-settings', 'saved-drawings'],
+      config: cfg,
+      drawings: drawingsBySymbol
+    };
+    const json = JSON.stringify(backup, null, 2);
+    if (window.AndroidBridge && AndroidBridge.exportChartBackup) {
+      document.getElementById('backup-status').textContent = 'Preparing backup…';
+      AndroidBridge.exportChartBackup(json);
+    } else {
+      document.getElementById('backup-status').textContent = 'Native file access is unavailable.';
+    }
+  } catch (e) {
+    document.getElementById('backup-status').textContent = 'Export failed: ' + e.message;
+  }
+};
+
+window.requestChartBackupImport = function() {
+  if (window.AndroidBridge && AndroidBridge.importChartBackup) {
+    document.getElementById('backup-status').textContent = 'Choose a DCC Lite Chart backup file…';
+    AndroidBridge.importChartBackup();
+  } else {
+    document.getElementById('backup-status').textContent = 'Native file access is unavailable.';
+  }
+};
+
+window.importChartBackup = function(json) {
+  try {
+    const backup = JSON.parse(json);
+    if (!backup || backup.app !== 'DCC-Lite-Chart' || backup.formatVersion !== 1 ||
+        !backup.config || typeof backup.config !== 'object' || Array.isArray(backup.config) ||
+        !backup.drawings || typeof backup.drawings !== 'object' || Array.isArray(backup.drawings)) {
+      throw new Error('Unsupported or invalid backup file.');
+    }
+    const nextDrawings = {};
+    for (const [sym, items] of Object.entries(backup.drawings)) {
+      if (!sym || !Array.isArray(items)) throw new Error('Invalid drawings data in backup.');
+      nextDrawings[sym] = items;
+    }
+    const nextCfg = {
+      ...DEFAULT_CFG, ...backup.config,
+      ma1: { ...DEFAULT_CFG.ma1, ...(backup.config.ma1 || {}) },
+      ma2: { ...DEFAULT_CFG.ma2, ...(backup.config.ma2 || {}) },
+      ma3: { ...DEFAULT_CFG.ma3, ...(backup.config.ma3 || {}) },
+      ma4: { ...DEFAULT_CFG.ma4, ...(backup.config.ma4 || {}) }
+    };
+    // All data is validated before changing local storage.
+    localStorage.setItem('dcc_ma_vwap_cfg_v8', JSON.stringify(nextCfg));
+    for (const key of Object.keys(localStorage)) {
+      if (key && key.startsWith('dcc_drawings_')) localStorage.removeItem(key);
+    }
+    for (const [sym, items] of Object.entries(nextDrawings)) {
+      localStorage.setItem('dcc_drawings_' + sym, JSON.stringify(items));
+    }
+    cfg = nextCfg;
+    loadDrawingsForSymbol(currentSymbol);
+    buildSettingsUI();
+    applyCanvasSettings();
+    recalcAllDCC();
+    const status = document.getElementById('backup-status');
+    if (status) status.textContent = 'Backup restored successfully. Chart settings and saved drawings have been restored.';
+    return true;
+  } catch (e) {
+    const status = document.getElementById('backup-status');
+    if (status) status.textContent = 'Import failed: ' + e.message;
+    return false;
+  }
+};
 
 window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = v; cfg.srcOpIn = v; saveConfig(); document.querySelectorAll('select.av-src').forEach(sel => sel.value = v); scheduleRecalc(40); };
 window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
