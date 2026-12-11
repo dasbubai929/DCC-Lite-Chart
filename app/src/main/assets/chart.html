@@ -2469,7 +2469,7 @@ window.filterSettings = function(query) {
     let hits = 0;
     pane.querySelectorAll('.row').forEach(row => { const match = row.textContent.toLowerCase().includes(q); row.style.display = match ? '' : 'none'; if (match) hits++; });
     pane.querySelectorAll('.grp-title').forEach(title => title.style.display = '');
-    if (hits && firstMatch < 0) firstMatch = idx >= 5 ? idx - 1 : idx;
+    if (hits && firstMatch < 0) firstMatch = idx >= 5 ? idx - 1 : (idx === 4 ? 3 : idx);
   });
   if (firstMatch >= 0) {
     window.switchTab(firstMatch);
