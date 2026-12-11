@@ -47,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusDot: View
     private lateinit var symbolBtn: TextView
     private lateinit var alertBtn: TextView
+    private lateinit var reloadBtn: TextView
+    private var hasResumedOnce = false
     private val tfViews = mutableMapOf<String, TextView>()
     private val oanda = OandaClient()
 
@@ -732,6 +734,20 @@ class MainActivity : AppCompatActivity() {
         }
         tfScroll.addView(tfRow)
 
+        reloadBtn = styledPillButton("🔄", "#202B3B", "#E0D2B8").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(5) }
+            contentDescription = "Reload chart data"
+            setOnClickListener {
+                if (pageReady) {
+                    Toast.makeText(this@MainActivity, "Refreshing chart…", Toast.LENGTH_SHORT).show()
+                    reloadFeed(true)
+                }
+            }
+        }
+
         alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#E0D2B8").apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -757,6 +773,7 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(statusDot)
         topBar.addView(symbolBtn)
         topBar.addView(tfScroll)
+        topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
         topBar.addView(dccBtn)
         topBar.addView(apiBtn)
@@ -860,6 +877,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun reloadFeed(force: Boolean) {
         if (!pageReady || markets.isEmpty()) return
+        if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
         val instrument = market.symbol
 
@@ -888,7 +906,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)});"
+                val call = "window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
@@ -1006,6 +1024,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) webView.onResume()
+        if (hasResumedOnce && pageReady) {
+            js("window.refreshChartLayout && window.refreshChartLayout();")
+            reloadFeed(true)
+        }
+        hasResumedOnce = true
+    }
+
+    override fun onPause() {
+        if (::webView.isInitialized) webView.onPause()
+        super.onPause()
+    }
 
     override fun onDestroy() {
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
