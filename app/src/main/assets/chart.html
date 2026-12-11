@@ -1973,19 +1973,27 @@ function renderOverlayFrame() {
             // today's DO anchor and extend through the latest candle.
             const dailyOpenLevel = keyLevels.find(level => String(level.name || '').startsWith('DO '));
             const vpLineStartX = dailyOpenLevel ? (ts.timeToCoordinate(dailyOpenLevel.startT) ?? 0) : 0;
-            // Match the thin key-level line weight (DO/PDH/PDL), and terminate
-            // each line at the left edge of its own profile row.
-            // Use a hairline weight (thinner than the DO/PDH/PDL levels).
-            // Each level runs from its matching profile row back to the DO anchor.
-            const vpLineWidth = 0.65;
+            // Make each POC/VA boundary level visually continue its matching
+            // profile row: identical pixel thickness, with a five-bar chart-space gap.
             const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
               const rowVolume = bins[rowIndex] || 0;
               const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
               const vpColumnStartX = profileRight - Math.max(1, rowWidth);
-              ctx.strokeStyle = color; ctx.lineWidth = vpLineWidth;
-              ctx.beginPath(); ctx.moveTo(vpColumnStartX, y); ctx.lineTo(vpLineStartX, y); ctx.stroke();
+              const rowY1 = candleSeries.priceToCoordinate(vpLow + (rowIndex + 1) * step);
+              const rowY2 = candleSeries.priceToCoordinate(vpLow + rowIndex * step);
+              const columnThickness = Math.max(1, Math.min(Math.max(1, Math.abs(rowY2 - rowY1)), thickness));
+              const fiveBarGap = 5 * Math.max(2, barPx);
+              const levelEndX = vpColumnStartX - fiveBarGap;
+              if (levelEndX <= vpLineStartX) return;
+              ctx.strokeStyle = color;
+              ctx.lineWidth = columnThickness;
+              ctx.lineCap = 'butt';
+              ctx.beginPath();
+              ctx.moveTo(levelEndX, y);
+              ctx.lineTo(vpLineStartX, y);
+              ctx.stroke();
             };
             if (cfg.vpDisplayPoc) drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444');
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
