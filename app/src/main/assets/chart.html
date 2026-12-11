@@ -471,6 +471,11 @@ if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
   saveConfig();localStorage.setItem('dcc_appearance_palette_migration_v6','1');
 }
 
+if(localStorage.getItem('dcc_unified_table_palette_migration_v7')!=='1'){
+  Object.assign(cfg,{tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#557B68',tableBullOpacity:100,tableBear:'#A45F63',tableBearOpacity:100});
+  saveConfig();localStorage.setItem('dcc_unified_table_palette_migration_v7','1');
+}
+
 function loadSavedConfig() {
   try {
     const raw = localStorage.getItem('dcc_ma_vwap_cfg_v8');
@@ -1240,7 +1245,7 @@ function applyCanvasSettings() {
   document.documentElement.style.setProperty('--text-color', cfg.cText || '#2f3e46');
   document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
   document.documentElement.style.setProperty('--ch-color', cfg.cChCol || '#9598A1');
-  let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);const headText=tb(cfg.tableHeaderText||'#F3F0E9',cfg.tableHeaderTextOpacity||100),bodyText=tb(cfg.tableText||'#434651',cfg.tableTextOpacity||100);ts.textContent='#dcc-table{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val,#tsm-overlay,#tsm-overlay table,#tsm-overlay td{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.bull,#tsm-overlay .tsm-bull{color:'+tb(cfg.tableBull,cfg.tableBullOpacity)+'!important;font-weight:800!important}#dcc-table td.bear,#tsm-overlay .tsm-bear{color:'+tb(cfg.tableBear,cfg.tableBearOpacity)+'!important;font-weight:800!important}#tsm-overlay .tsm-neutral{color:'+bodyText+'!important;font-weight:700!important}#tsm-overlay td,#tsm-overlay th{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}';
+  let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);const headText=tb(cfg.tableHeaderText||'#F3F0E9',cfg.tableHeaderTextOpacity||100),bodyText=tb(cfg.tableText||'#434651',cfg.tableTextOpacity||100);ts.textContent='#dcc-table{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td.lbl{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val,#tsm-overlay,#tsm-overlay table,#tsm-overlay td{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.bull,#tsm-overlay .tsm-bull{color:'+tb(cfg.tableBull,cfg.tableBullOpacity)+'!important;font-weight:800!important}#dcc-table td.bear,#tsm-overlay .tsm-bear{color:'+tb(cfg.tableBear,cfg.tableBearOpacity)+'!important;font-weight:800!important}#tsm-overlay .tsm-neutral{color:'+bodyText+'!important;font-weight:700!important}#tsm-overlay td,#tsm-overlay th{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}';
 
   chart.applyOptions({
     layout: {
@@ -1781,13 +1786,10 @@ function recalcAllDCC() {
     document.getElementById('row-ma').style.display  = cfg.showTblMaBias ? '' : 'none';
     document.getElementById('row-vw').style.display  = cfg.showTblVwBias ? '' : 'none';
 
-    document.querySelectorAll('#dcc-table td.lbl').forEach(el => { el.style.background = cfg.cuTblLabel; el.style.color = cfg.cuTblText; });
-    document.querySelectorAll('#dcc-table td.val').forEach(el => { el.style.background = cfg.cuTblValue; el.style.color = cfg.cuTblVal; });
-
     const tsmRow=document.getElementById('row-tsm'),sqzRow=document.getElementById('row-sqz');
     tsmRow.style.display=cfg.enableTSM?'':'none';sqzRow.style.display=cfg.enableSqz?'':'none';
     if(tsmResult){const p=tsmResult.score*100,tfLabel=tf=>({'':'Chart','CHART':'Chart','5':'5m','15':'15m','30':'30m','60':'1H','240':'4H','D':'1D','1D':'1D'}[String(tf)]||String(tf));const labels=tsmResult.frames.map(x=>tfLabel(x.tf));const dirs=tsmResult.frames.map(x=>x.composite>.2?'▲':x.composite<-.2?'▼':'•');const cell=document.getElementById('t-tsm-val');cell.textContent=labels.map((x,i)=>x+' '+dirs[i]).join('   ')+'   '+p.toFixed(0)+'%'+(Math.abs(p)>=cfg.tsmMinStrength?' ★':'');cell.className='val '+(p>20?'bull':p< -20?'bear':'');}else document.getElementById('t-tsm-val').textContent='Warming up';
-    if(sqzResult){const state=sqzResult.psi>=cfg.sqzThreshold?'COMP':sqzResult.psi<50?'REL':'IDLE',cell=document.getElementById('t-sqz-val');cell.textContent=sqzResult.psi.toFixed(1)+'  '+state;cell.className='val';cell.style.color=state==='COMP'?cfg.cuSqzComp:state==='REL'?cfg.cuSqzRel:cfg.cuTblVal;}
+    if(sqzResult){const state=sqzResult.psi>=cfg.sqzThreshold?'COMP':sqzResult.psi<50?'REL':'IDLE',cell=document.getElementById('t-sqz-val');cell.textContent=sqzResult.psi.toFixed(1)+'  '+state;cell.className='val '+(state==='COMP'?'bear':state==='REL'?'bull':'');}
     const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
     const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
     document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
@@ -2336,8 +2338,6 @@ function buildSettingsUI() {
       <div class="grp-title">14 • Colors</div>
       <div class="row"><span>SWG / HHLL / DY VWAPs</span><div class="controls"><input type="color" value="${cfg.cSwH}" onchange="upd('cSwH',this.value)"><input type="color" value="${cfg.cSwL}" onchange="upd('cSwL',this.value)"><input type="color" value="${cfg.cHH}" onchange="upd('cHH',this.value)"><input type="color" value="${cfg.cLL}" onchange="upd('cLL',this.value)"><input type="color" value="${cfg.cDyO}" onchange="upd('cDyO',this.value)"><input type="color" value="${cfg.cDyH}" onchange="upd('cDyH',this.value)"><input type="color" value="${cfg.cDyL}" onchange="upd('cDyL',this.value)"></div></div>
       <div class="row"><span>WK / MO VWAPs</span><div class="controls"><input type="color" value="${cfg.cWkO}" onchange="upd('cWkO',this.value)"><input type="color" value="${cfg.cWkH}" onchange="upd('cWkH',this.value)"><input type="color" value="${cfg.cWkL}" onchange="upd('cWkL',this.value)"><input type="color" value="${cfg.cMoO}" onchange="upd('cMoO',this.value)"><input type="color" value="${cfg.cMoH}" onchange="upd('cMoH',this.value)"><input type="color" value="${cfg.cMoL}" onchange="upd('cMoL',this.value)"></div></div>
-      <div class="row"><span>Table Lbl Bg / Val Bg</span><div class="controls"><input type="color" value="${cfg.cuTblLabel}" onchange="upd('cuTblLabel',this.value)"><input type="color" value="${cfg.cuTblValue}" onchange="upd('cuTblValue',this.value)"></div></div>
-      <div class="row"><span>Table Txt / Val (Neut)</span><div class="controls"><input type="color" value="${cfg.cuTblText}" onchange="upd('cuTblText',this.value)"><input type="color" value="${cfg.cuTblVal}" onchange="upd('cuTblVal',this.value)"></div></div>
       <div class="row"><span>Bull / Bear</span><div class="controls"><input type="color" value="${cfg.cuBull}" onchange="upd('cuBull',this.value)"><input type="color" value="${cfg.cuBear}" onchange="upd('cuBear',this.value)"></div></div>
     </div>
     <div class="tab-pane" id="pane-6">
@@ -2502,7 +2502,7 @@ window.importChartBackup = function(json) {
 };
 
 window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = v; cfg.srcOpIn = v; saveConfig(); document.querySelectorAll('select.av-src').forEach(sel => sel.value = v); scheduleRecalc(40); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key.startsWith('table')) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
