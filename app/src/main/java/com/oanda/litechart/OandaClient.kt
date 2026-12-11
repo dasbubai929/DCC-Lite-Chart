@@ -31,6 +31,10 @@ class OandaClient {
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
 
+    fun clearCache() {
+        synchronized(cache) { cache.clear() }
+    }
+
     // Retry transient gateway/server/network failures without asking the user to reconnect.
     private fun executeWithRetry(request: Request): Response {
         var lastError: IOException? = null
