@@ -2285,9 +2285,12 @@ window.importChartBackup = function(json) {
     };
     // All data is validated before changing local storage.
     localStorage.setItem('dcc_ma_vwap_cfg_v8', JSON.stringify(nextCfg));
-    for (const key of Object.keys(localStorage)) {
-      if (key && key.startsWith('dcc_drawings_')) localStorage.removeItem(key);
+    const oldDrawingKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('dcc_drawings_')) oldDrawingKeys.push(key);
     }
+    oldDrawingKeys.forEach(key => localStorage.removeItem(key));
     for (const [sym, items] of Object.entries(nextDrawings)) {
       localStorage.setItem('dcc_drawings_' + sym, JSON.stringify(items));
     }
