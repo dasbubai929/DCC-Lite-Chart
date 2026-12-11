@@ -282,9 +282,9 @@
       <div class="draw-custom-head"><strong>Drawing settings</strong><button type="button" id="btn-draw-custom-close" aria-label="Close">×</button></div>
       <label id="draw-price-row">Price / Coordinates<input id="draw-price-input" type="number" inputmode="decimal" step="any" /></label>
       <label>Line colour<input id="draw-color-input" type="color" value="#2962FF" /></label>
-      <label>Line opacity <input id="draw-opacity-input" type="range" min="0" max="100" value="100" /></label>
+      <label>Line opacity <input id="draw-opacity-input" type="number" min="0" max="100" value="100" /></label>
       <label>Fill colour<input id="draw-fill-color-input" type="color" value="#2962FF" /></label>
-      <label>Fill opacity <input id="draw-fill-opacity-input" type="range" min="0" max="100" value="12" /></label>
+      <label>Fill opacity <input id="draw-fill-opacity-input" type="number" min="0" max="100" value="12" /></label>
       <label>Line style<select id="draw-style-input"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       <label>Line width<select id="draw-width-input"><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="4">4 px</option></select></label>
       <label id="draw-midline-row" class="draw-check"><input id="draw-midline-input" type="checkbox" /> Show 50% middle line</label>
@@ -2625,6 +2625,8 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
   candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
   candleSeries.setData(candles);
+  // Re-assert configured candle palette after every symbol/timeframe data refresh.
+  candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
   chart.priceScale('right').applyOptions({ autoScale: true });
   const n = candles.length;
   if (n) {
