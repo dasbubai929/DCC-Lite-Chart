@@ -2176,14 +2176,14 @@ window.toggleSettingsPanel = function() {
     m.classList.add('show');
   };
   const body = document.getElementById('settings-body');
-  if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 8) { show(); window.switchTab(0); return; }
+  if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 9) { show(); window.switchTab(0); return; }
   settingsBuilt = false;
   showLoader('Opening settings...');
   requestAnimationFrame(() => setTimeout(() => {
     try {
       buildSettingsUI();
       const panes = body ? body.querySelectorAll('.tab-pane') : [];
-      if (!body || panes.length !== 8) throw new Error('Settings UI did not create all 8 tabs (created ' + panes.length + ')');
+      if (!body || panes.length !== 9) throw new Error('Settings UI did not create all 9 tabs (created ' + panes.length + ')');
       settingsBuilt = true;
       window.switchTab(0);
       show();
