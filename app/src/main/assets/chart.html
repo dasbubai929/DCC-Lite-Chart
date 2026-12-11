@@ -140,9 +140,14 @@
       pointer-events: auto;
     }
     .modal-header {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 12px 14px; background: rgba(255,255,255,0.035); border-bottom: 1px solid var(--ui-border);
-      border-radius: 12px 12px 0 0; gap: 6px;
+      position: relative; display: flex; justify-content: space-between; align-items: center;
+      padding: 22px 14px 12px; background: rgba(255,255,255,0.035); border-bottom: 1px solid var(--ui-border);
+      border-radius: 12px 12px 0 0; gap: 6px; touch-action: none;
+      cursor: grab;
+    }
+    .modal-header::before {
+      content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+      width: 40px; height: 4px; border-radius: 4px; background: #526075;
     }
     .modal-header h3 { font-size: 13px; letter-spacing: .2px; color: var(--ui-accent); white-space: nowrap; }
     .modal-actions { display: flex; gap: 6px; }
@@ -2139,7 +2144,12 @@ window.toggleSettingsPanel = function() {
   const m = document.getElementById('settings-modal');
   if (!m) { console.error('Settings modal element is missing'); return; }
   if (m.style.display === 'flex') { window.closeSettingsModal(); return; }
-  const show = () => { m.style.display = 'flex'; m.classList.add('show'); };
+  const show = () => {
+    m.style.transition = 'transform 210ms cubic-bezier(.2,.75,.25,1)';
+    m.style.transform = 'translateY(0)';
+    m.style.display = 'flex';
+    m.classList.add('show');
+  };
   const body = document.getElementById('settings-body');
   if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 8) { show(); window.switchTab(0); return; }
   settingsBuilt = false;
@@ -2159,7 +2169,60 @@ window.toggleSettingsPanel = function() {
     } finally { hideLoader(); }
   }, 0));
 };
-window.closeSettingsModal = function() { document.getElementById('settings-modal').style.display = 'none'; };
+window.closeSettingsModal = function() {
+  const modal = document.getElementById('settings-modal');
+  if (!modal || modal.style.display === 'none') return;
+  modal.style.transition = 'transform 190ms cubic-bezier(.22,.7,.25,1)';
+  modal.style.transform = 'translateY(105%)';
+  window.setTimeout(() => {
+    modal.style.display = 'none';
+    modal.classList.remove('show');
+    modal.style.transform = 'translateY(0)';
+  }, 195);
+};
+
+// Drag-to-dismiss is restricted to the DCC Settings header only.
+(() => {
+  const header = document.querySelector('#settings-modal .modal-header');
+  const modal = document.getElementById('settings-modal');
+  if (!header || !modal || header.dataset.dragDismissReady) return;
+  header.dataset.dragDismissReady = '1';
+  let startY = 0, lastY = 0, lastTime = 0, velocityY = 0, dragging = false;
+  header.addEventListener('pointerdown', event => {
+    if (event.target.closest('button')) return;
+    startY = lastY = event.clientY;
+    lastTime = event.timeStamp;
+    velocityY = 0;
+    dragging = false;
+    modal.style.transition = 'none';
+    try { header.setPointerCapture(event.pointerId); } catch (_) {}
+  });
+  header.addEventListener('pointermove', event => {
+    if (!header.hasPointerCapture(event.pointerId)) return;
+    const dy = event.clientY - startY;
+    if (!dragging && dy > 7) dragging = true;
+    if (!dragging) return;
+    const now = event.timeStamp, dt = Math.max(1, now - lastTime);
+    velocityY = (event.clientY - lastY) / dt;
+    lastY = event.clientY;
+    lastTime = now;
+    modal.style.transform = 'translateY(' + Math.max(0, dy) + 'px)';
+  });
+  const finishDrag = event => {
+    if (!dragging) return;
+    const distance = Math.max(0, event.clientY - startY);
+    const dismiss = event.type === 'pointerup' && (distance >= 96 || velocityY >= 0.9);
+    dragging = false;
+    if (dismiss) {
+      window.closeSettingsModal();
+    } else {
+      modal.style.transition = 'transform 230ms cubic-bezier(.18,.75,.25,1)';
+      modal.style.transform = 'translateY(0)';
+    }
+  };
+  header.addEventListener('pointerup', finishDrag);
+  header.addEventListener('pointercancel', finishDrag);
+})();
 
 let feedReady = false, loaderTimer = null, recalcTimer = null, recalcDue = 0, dataVer = 0, priceDec = 2, crosshairActive = false;
 
