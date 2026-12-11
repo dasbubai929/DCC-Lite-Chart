@@ -20,6 +20,11 @@ import android.text.TextWatcher
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -201,6 +206,77 @@ class MainActivity : AppCompatActivity() {
         header.addView(title)
         header.addView(addBtn)
 
+        // Drag-to-dismiss is deliberately scoped to the visible selector header.
+        // The symbol list and search field never participate in this gesture.
+        fun installHeaderDrag(target: View, sheetView: View) {
+            val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+            var downX = 0f
+            var downY = 0f
+            var startTranslationY = 0f
+            var dragging = false
+            var velocityTracker: VelocityTracker? = null
+
+            target.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        startTranslationY = sheetView.translationY
+                        dragging = false
+                        velocityTracker?.recycle()
+                        velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        velocityTracker?.addMovement(event)
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
+                            dragging = true
+                            view.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        if (dragging) {
+                            sheetView.translationY = (startTranslationY + dy).coerceAtLeast(0f)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        velocityTracker?.addMovement(event)
+                        velocityTracker?.computeCurrentVelocity(1000)
+                        val velocityY = velocityTracker?.yVelocity ?: 0f
+                        velocityTracker?.recycle()
+                        velocityTracker = null
+
+                        if (dragging) {
+                            val distance = sheetView.translationY
+                            val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                                (distance >= dp(96) || velocityY >= dp(900))
+                            val endY = if (dismiss) sheetView.height.toFloat() else 0f
+                            ValueAnimator.ofFloat(sheetView.translationY, endY).apply {
+                                duration = if (dismiss) 190L else 230L
+                                interpolator = DecelerateInterpolator(1.8f)
+                                addUpdateListener { animator ->
+                                    sheetView.translationY = animator.animatedValue as Float
+                                }
+                                if (dismiss) {
+                                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                                            dialog.dismiss()
+                                        }
+                                    })
+                                }
+                                start()
+                            }
+                        }
+                        dragging = false
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+
         val searchInput = EditText(this).apply {
             hint = "Search symbol (e.g. XAU, BTC, EUR)..."
             setHintTextColor(Color.parseColor("#6B7280"))
@@ -344,7 +420,12 @@ class MainActivity : AppCompatActivity() {
                 val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
                 behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                 behavior.skipCollapsed = true
+                // Keep native sheet dragging disabled; only the selector header owns drag-to-dismiss.
                 behavior.isDraggable = false
+                it.translationY = 0f
+                installHeaderDrag(handle, it)
+                installHeaderDrag(header, it)
+                installHeaderDrag(title, it)
             }
         }
         dialog.show()
