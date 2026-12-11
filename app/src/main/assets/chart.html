@@ -155,8 +155,12 @@
     }
     .tabs {
       display: flex; background: rgba(7,12,20,0.48); border-bottom: 1px solid var(--ui-border);
-      overflow-x: auto;
+      overflow-x: auto; scrollbar-width: thin; scrollbar-color: #526075 transparent; padding: 0 4px;
     }
+    .settings-tools { padding: 9px 10px 7px; background: rgba(7,12,20,0.22); border-bottom: 1px solid var(--ui-border); }
+    #settings-search { width:100%; min-height:38px; border-radius:9px; border:1px solid #465366; background:#172231; color:#F3F4F6; padding:8px 11px; font-size:12px; }
+    #settings-search::placeholder { color:#8793A5; }
+    #settings-guide { color:#A5AFBE; font-size:10.5px; line-height:1.35; padding:6px 2px 0; }
     .tab-btn {
       flex: 1 0 auto; padding: 9px 10px; background: transparent; border: none;
       color: var(--ui-muted); font-size: 11px; font-weight: 600; white-space: nowrap; transition: color 120ms ease, background 120ms ease;
@@ -293,15 +297,19 @@
         <button class="primary" onclick="closeSettingsModal()">Done</button>
       </div>
     </div>
-    <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab(0)">MAs</button>
-      <button class="tab-btn" onclick="switchTab(1)">VWAPs</button>
-      <button class="tab-btn" onclick="switchTab(2)">TSM</button>
-      <button class="tab-btn" onclick="switchTab(3)">SQZ</button>
-      <button class="tab-btn" onclick="switchTab(4)">Table</button>
-      <button class="tab-btn" onclick="switchTab(5)">Sessions</button>
-      <button class="tab-btn" onclick="switchTab(6)">Canvas</button>
-      <button class="tab-btn" onclick="switchTab(7)">API</button>
+    <div class="tabs" role="tablist" aria-label="Settings categories">
+      <button class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab(0)">Trend</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(1)">VWAP</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(2)">Strength</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(3)">Squeeze</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(4)">Dashboard</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(5)">Sessions</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(6)">Drawings</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(7)">Connection</button>
+    </div>
+    <div class="settings-tools">
+      <input id="settings-search" type="search" placeholder="Search settings (e.g. EMA, colour, timezone)" aria-label="Search all settings" oninput="filterSettings(this.value)">
+      <div id="settings-guide">Trend: moving averages and directional bias.</div>
     </div>
     <div class="tab-body" id="settings-body"></div>
   </div>
@@ -2077,18 +2085,48 @@ window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = 
 window.upd = function(key, val) { cfg[key] = val; saveConfig(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
+const SETTINGS_GUIDES = [
+  'Trend: moving averages, crossover context and directional bias.',
+  'VWAP: anchored, session, swing, daily, weekly and monthly VWAP lines.',
+  'Strength: higher-timeframe RSI, MACD, ADX and moving-average confluence.',
+  'Squeeze: volatility compression and expansion settings.',
+  'Dashboard: choose which status panels and values appear on the chart.',
+  'Sessions: trading-session windows, colours and range display.',
+  'Drawings: chart canvas, visual appearance and drawing-related options.',
+  'Connection: data source, account and API connection options.'
+];
 window.switchTab = function(idx) {
-  const modal = document.getElementById('settings-modal');
-  const body = document.getElementById('settings-body');
+  const modal = document.getElementById('settings-modal'), body = document.getElementById('settings-body');
   if (!modal || !body) return;
-  const buttons = modal.querySelectorAll('.tabs .tab-btn');
-  const panes = body.querySelectorAll('.tab-pane');
+  const buttons = modal.querySelectorAll('.tabs .tab-btn'), panes = body.querySelectorAll('.tab-pane');
   if (!panes.length) { console.warn('Settings tabs are not built yet'); return; }
-  const requested = Number(idx);
-  const selected = Number.isFinite(requested) ? Math.max(0, Math.min(Math.trunc(requested), Math.min(buttons.length, panes.length) - 1)) : 0;
+  const requested = Number(idx), selected = Number.isFinite(requested) ? Math.max(0, Math.min(Math.trunc(requested), Math.min(buttons.length, panes.length) - 1)) : 0;
   buttons.forEach((button, i) => { button.classList.toggle('active', i === selected); button.setAttribute('aria-selected', i === selected ? 'true' : 'false'); });
   panes.forEach((pane, i) => { pane.classList.toggle('active', i === selected); pane.hidden = i !== selected; });
+  const guide = document.getElementById('settings-guide');
+  if (guide) guide.textContent = SETTINGS_GUIDES[selected] || 'Choose a category to explore its settings.';
   body.scrollTop = 0;
+};
+window.filterSettings = function(query) {
+  const body = document.getElementById('settings-body'); if (!body) return;
+  const q = String(query || '').trim().toLowerCase(), panes = Array.from(body.querySelectorAll('.tab-pane'));
+  if (!q) { body.querySelectorAll('.row, .grp-title').forEach(el => el.style.display = ''); window.switchTab(0); return; }
+  let firstMatch = -1;
+  panes.forEach((pane, idx) => {
+    let hits = 0;
+    pane.querySelectorAll('.row').forEach(row => { const match = row.textContent.toLowerCase().includes(q); row.style.display = match ? '' : 'none'; if (match) hits++; });
+    pane.querySelectorAll('.grp-title').forEach(title => title.style.display = '');
+    if (hits && firstMatch < 0) firstMatch = idx;
+  });
+  if (firstMatch >= 0) {
+    window.switchTab(firstMatch);
+    const guide = document.getElementById('settings-guide');
+    if (guide) guide.textContent = 'Search results for “' + q + '” are shown in ' + (document.querySelectorAll('.tabs .tab-btn')[firstMatch]?.textContent || 'this category') + '.';
+  } else {
+    window.switchTab(0);
+    const guide = document.getElementById('settings-guide');
+    if (guide) guide.textContent = 'No settings found for “' + q + '”. Try a shorter search term.';
+  }
 };
 
 let settingsBuilt = false;
@@ -2172,7 +2210,9 @@ chart.subscribeCrosshairMove(param => {
   renderDrawings();
 });
 
-window.loadDccBundle = function(bundle, symbol, tf, sourceTag) {
+window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport) {
+  const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
+  const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
   currentSource = sourceTag;
   candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
@@ -2189,14 +2229,29 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag) {
   chart.priceScale('right').applyOptions({ autoScale: true });
   const n = candles.length;
   if (n) {
-    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 18 });
+    if (previousRange && previousCount > 0 && sameChart) {
+      const shift = n - previousCount;
+      chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
+    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 18 });
     currentLivePrice = candles[n - 1].close;
   }
   loadDrawingsForSymbol(symbol);
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
-  setTimeout(() => { runRecalc(); hideLoader(); }, 16);
+  setTimeout(() => {
+    chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+    chart.priceScale('right').applyOptions({ autoScale: true });
+    runRecalc(); renderDrawings(); hideLoader();
+  }, 40);
 };
 
+window.refreshChartLayout = function() {
+  requestAnimationFrame(() => {
+    chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+    chart.priceScale('right').applyOptions({ autoScale: true });
+    if (candles.length) { candleSeries.setData(candles); candleSeries.update(candles[candles.length - 1]); }
+    renderDrawings(); scheduleRecalc(40);
+  });
+};
 window.onLiveTick = function(price, epochSec, hi, lo) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
