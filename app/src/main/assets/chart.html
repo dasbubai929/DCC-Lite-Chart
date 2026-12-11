@@ -233,9 +233,14 @@
       animation: spin .75s linear infinite;
     }
     #loader .txt {
-      font-size: 11px; color: var(--text-color); background: color-mix(in srgb, var(--bg-color) 92%, transparent);
-      padding: 5px 12px; border-radius: 14px; border: 1px solid var(--line-color);
+      max-width: min(86vw, 340px); text-align:center; line-height:1.4;
+      font-size: 11px; color: var(--text-color); background: color-mix(in srgb, var(--bg-color) 94%, transparent);
+      padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line-color);
+      box-shadow: 0 8px 24px rgba(0,0,0,.24);
     }
+    #loader.error .spin { display:none; }
+    #loader.error .txt { color:#E7A0A4; border-color:rgba(210,112,120,.45); }
+    #loader.loading .txt { color:var(--text-color); }
     @keyframes spin { to { transform: rotate(360deg); } }
   </style>
   <script src="lightweight-charts.js"></script>
@@ -2158,10 +2163,33 @@ window.closeSettingsModal = function() { document.getElementById('settings-modal
 
 let feedReady = false, loaderTimer = null, recalcTimer = null, recalcDue = 0, dataVer = 0, priceDec = 2, crosshairActive = false;
 
-function showLoader(text) { document.getElementById('loader-txt').textContent = text || 'Loading...'; document.getElementById('loader').classList.add('on'); clearTimeout(loaderTimer); loaderTimer = setTimeout(() => { document.getElementById('loader-txt').textContent = 'Still loading... check connection / API keys'; loaderTimer = setTimeout(hideLoader, 12000); }, 15000); }
-function hideLoader() { clearTimeout(loaderTimer); document.getElementById('loader').classList.remove('on'); }
-window.beginLoading = function(text) { currentSource = text.split('·')[0].trim(); feedReady = false; showLoader(text); };
+function showLoader(text) {
+  const loader = document.getElementById('loader');
+  loader.classList.remove('error'); loader.classList.add('loading','on');
+  document.getElementById('spin').style.display = '';
+  document.getElementById('loader-txt').textContent = text || 'Loading market data…';
+  clearTimeout(loaderTimer);
+  loaderTimer = setTimeout(() => {
+    document.getElementById('loader-txt').textContent = 'Still waiting for market data. Check your connection or API settings.';
+  }, 15000);
+}
+function hideLoader() {
+  clearTimeout(loaderTimer);
+  document.getElementById('loader').classList.remove('on','loading','error');
+}
+window.beginLoading = function(text) {
+  currentSource = String(text || '').split('·')[0].trim();
+  feedReady = false; showLoader(text || 'Loading candles…');
+};
 window.endLoading = hideLoader;
+window.feedError = function(message) {
+  clearTimeout(loaderTimer);
+  const loader = document.getElementById('loader');
+  loader.classList.remove('loading'); loader.classList.add('error','on');
+  document.getElementById('spin').style.display = 'none';
+  document.getElementById('loader-txt').textContent = 'Unable to load candles: ' + String(message || 'Check connection and API settings') + ' · Tap Reload to try again';
+  loaderTimer = setTimeout(hideLoader, 9000);
+};
 
 function runRecalc() { try { recalcAllDCC(); } catch (e) { console.error(e); } dataVer++; }
 function scheduleRecalc(delay) { const due = performance.now() + delay; if (recalcTimer) { if (due >= recalcDue) return; clearTimeout(recalcTimer); } recalcDue = due; recalcTimer = setTimeout(() => { recalcTimer = null; runRecalc(); }, delay); }
