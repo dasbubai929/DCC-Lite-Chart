@@ -283,7 +283,7 @@
       <label id="draw-price-row">Price / Coordinates<input id="draw-price-input" type="number" inputmode="decimal" step="any" /></label>
       <label>Line colour<input id="draw-color-input" type="color" value="#654541" /></label>
       <label>Line opacity <input id="draw-opacity-input" type="number" min="0" max="100" value="100" /></label>
-      <label>Fill colour<input id="draw-fill-color-input" type="color" value="#2962FF" /></label>
+      <label>Fill colour<input id="draw-fill-color-input" type="color" value="#654541" /></label>
       <label>Fill opacity <input id="draw-fill-opacity-input" type="number" min="0" max="100" value="12" /></label>
       <label>Line style<select id="draw-style-input"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       <label>Line width<select id="draw-width-input"><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="4">4 px</option></select></label>
@@ -722,7 +722,7 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
   }
   recordDrawingHistory();
   if (d.type === 'hline') d.p1.price = nextPrice;
-  d.color = document.getElementById('draw-color-input').value || '#2962FF';
+  d.color = document.getElementById('draw-color-input').value || '#654541';
   d.opacity = clampNum(document.getElementById('draw-opacity-input').value, 0, 100, 100);
   d.fillColor = document.getElementById('draw-fill-color-input').value || d.color;
   d.fillOpacity = clampNum(document.getElementById('draw-fill-opacity-input').value, 0, 100, 12);
@@ -1019,7 +1019,7 @@ function pointToSegDist(px, py, x1, y1, x2, y2) {
 
 function drawHandle(c, x, y) {
   c.fillStyle = '#FFFFFF';
-  c.strokeStyle = '#2962FF';
+  c.strokeStyle = '#654541';
   c.lineWidth = 2;
   c.beginPath();
   c.arc(x, y, 4.5, 0, Math.PI * 2);
@@ -1062,7 +1062,7 @@ function renderDrawingsNow() {
     const isSelected = idx === selectedDrawIdx || d === draftDrawing;
     const s1 = anchorToScreen(d.p1);
     if (!s1) return;
-    const col = d.color || '#2962FF';
+    const col = d.color || '#654541';
 
     const dash = d.lineStyle === 'dotted' ? [1, 3] : d.lineStyle === 'dashed' ? [7, 5] : [];
     dctx.strokeStyle = hexToRgba(col, (clampNum(d.opacity, 0, 100, 100) / 100) * (clampNum(cfg.cDrawOpacity, 0, 100, 100) / 100));
@@ -1140,7 +1140,7 @@ function renderDrawingsNow() {
       ratios.forEach(r => {
         const endX = s1.x + dx * mult;
         const endY = s1.y + (dy * r) * mult;
-        dctx.strokeStyle = r === 1 ? '#E91E63' : '#2962FF';
+        dctx.strokeStyle = r === 1 ? '#E91E63' : '#654541';
         dctx.lineWidth = r === 1 ? 1.5 : 1;
         dctx.setLineDash([]);
         dctx.beginPath();
