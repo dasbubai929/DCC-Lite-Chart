@@ -1047,7 +1047,7 @@ function renderDrawingsNow() {
     const col = d.color || '#2962FF';
 
     const dash = d.lineStyle === 'dotted' ? [1, 3] : d.lineStyle === 'dashed' ? [7, 5] : [];
-    dctx.strokeStyle = hexToRgba(col, clampNum(d.opacity, 0, 100, 100) / 100);
+    dctx.strokeStyle = hexToRgba(col, (clampNum(d.opacity, 0, 100, 100) / 100) * (clampNum(cfg.cDrawOpacity, 0, 100, 100) / 100));
     dctx.lineWidth = Number(d.lineWidth) || (isSelected ? 2 : 1.3);
     dctx.setLineDash(dash);
     dctx.lineCap = d.lineStyle === 'dotted' ? 'round' : 'butt';
@@ -1072,7 +1072,7 @@ function renderDrawingsNow() {
     } else if (d.type === 'rect') {
       const left = Math.min(s1.x, s2.x), top = Math.min(s1.y, s2.y);
       const rw = Math.abs(s2.x - s1.x), rh = Math.abs(s2.y - s1.y);
-      dctx.fillStyle = hexToRgba(d.fillColor || col, clampNum(d.fillOpacity, 0, 100, 12) / 100);
+      dctx.fillStyle = hexToRgba(d.fillColor || col, (clampNum(d.fillOpacity, 0, 100, 12) / 100) * (clampNum(cfg.cDrawOpacity, 0, 100, 100) / 100));
       dctx.fillRect(left, top, rw, rh);
       dctx.strokeRect(left, top, rw, rh);
       if (d.showMidline) {
@@ -2065,7 +2065,7 @@ function renderOverlayFrame() {
       const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
       // TradingView-style live price guide: a one-pixel line aligned with
       // the default single-row volume-profile column thickness.
-      if (!showHLineTag && !showCursorTag && livePrice > 0 && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
+      if (cfg.cLiveLineVisible !== false && !showHLineTag && !showCursorTag && livePrice > 0 && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
         const liveLineStartX = Math.max(0, Math.min(paneW, rawX + Math.max(1, barPx * 0.5)));
         const liveStyle = cfg.livePriceLineStyle || 'Dotted';
         const liveDash = liveStyle === 'Solid' ? [] : liveStyle === 'Dashed' ? [4, 3] : [1, 2];
@@ -2256,6 +2256,8 @@ function buildSettingsUI() {
       <div class="grp-title">LIVE PRICE SCALE LINE</div>
       <div class="row"><span>Line Type</span><select onchange="upd('livePriceLineStyle',this.value)"><option value="Solid" ${cfg.livePriceLineStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.livePriceLineStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.livePriceLineStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select></div>
       <div class="row"><span>Line Color</span><input type="color" value="${cfg.livePriceLineColor || '#6d7a80'}" onchange="upd('livePriceLineColor',this.value)"></div>
+      <div class="grp-title">DRAWING APPEARANCE</div>
+      <div class="row"><span>Global drawing opacity %</span><input type="range" min="0" max="100" value="${cfg.cDrawOpacity}" oninput="updCan('cDrawOpacity',+this.value)"></div>
       <div class="grp-title">CANVAS & DATA</div>
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
