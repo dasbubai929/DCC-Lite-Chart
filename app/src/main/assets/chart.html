@@ -1867,7 +1867,7 @@ function renderOverlayFrame() {
         if (prevP !== null && Math.abs(g.price - prevP) <= tolVw) run++; else run = 0;
         const rel = vwLane + (run * vwGap);
         prevP = g.price;
-        items.push({ text: g.text, y: candleSeries.priceToCoordinate(g.price), rel: rel, w, col: g.col, bg: cfg.lblBgOn ? 0.88 : 0 });
+        items.push({ text: g.text, y: candleSeries.priceToCoordinate(g.price), rel: rel, w, col: g.col, bg: cfg.lblBgOn ? 1 : 0 });
       }
 
       const kls = [...keyLevels].sort((a, b) => a.price - b.price);
@@ -1881,7 +1881,7 @@ function renderOverlayFrame() {
         if (prevP !== null && Math.abs(k.price - prevP) <= tolKl) run++; else run = 0;
         const rel = klLane + (run * klGap);
         prevP = k.price;
-        items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col, bg: cfg.lblBgOn ? 0.9 : 0 });
+        items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col, bg: cfg.lblBgOn ? 1 : 0 });
       }
 
       for (const it of items) {
@@ -1889,8 +1889,8 @@ function renderOverlayFrame() {
         const x = rawX + it.rel;
         if (x + it.w < 0 || x > paneW) continue;
         if (cfg.lblBgOn) {
-          const bgRgb = hexToRgb(cfg.cBg);
-          ctx.fillStyle = `rgba(${bgRgb}, ${it.bg})`;
+          // Label backing uses the exact chart canvas colour (no translucency).
+          ctx.fillStyle = cfg.cBg || '#ece1cd';
           ctx.fillRect(x - 2, it.y - 6, it.w, 11);
         }
         ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
@@ -1981,19 +1981,14 @@ function renderOverlayFrame() {
               const rowVolume = bins[rowIndex] || 0;
               const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
               const vpColumnStartX = profileRight - Math.max(1, rowWidth);
-              const rowY1 = candleSeries.priceToCoordinate(vpLow + (rowIndex + 1) * step);
-              const rowY2 = candleSeries.priceToCoordinate(vpLow + rowIndex * step);
-              const columnThickness = Math.max(1, Math.min(Math.max(1, Math.abs(rowY2 - rowY1)), thickness));
               const fiveBarGap = 5 * Math.max(2, barPx);
               const levelEndX = vpColumnStartX - fiveBarGap;
               if (levelEndX <= vpLineStartX) return;
-              ctx.strokeStyle = color;
-              ctx.lineWidth = columnThickness;
-              ctx.lineCap = 'butt';
-              ctx.beginPath();
-              ctx.moveTo(levelEndX, y);
-              ctx.lineTo(vpLineStartX, y);
-              ctx.stroke();
+              // Use the same fixed one-CSS-pixel thickness as the live price
+              // guide and the default volume-profile columns. A filled strip
+              // avoids stroke-centering/antialiasing making the level look heavy.
+              ctx.fillStyle = color;
+              ctx.fillRect(vpLineStartX, Math.round(y) - 0.5, levelEndX - vpLineStartX, 1);
             };
             if (cfg.vpDisplayPoc) drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444');
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
