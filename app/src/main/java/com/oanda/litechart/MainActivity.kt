@@ -63,6 +63,9 @@ class MainActivity : AppCompatActivity() {
     private var streamGen = 0
     private var loadedKey = ""
     private var pageReady = false
+    private var pendingBackupJson: String? = null
+    private val backupExportRequest = 7401
+    private val backupImportRequest = 7402
 
     private val markets = mutableListOf<Market>()
     private var currentMarketIdx = 0
@@ -1037,6 +1040,30 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun exportChartBackup(json: String) {
+                    runOnUiThread {
+                        pendingBackupJson = json
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_TITLE, "DCC-Lite-Chart-Backup.json")
+                        }
+                        startActivityForResult(intent, backupExportRequest)
+                    }
+                }
+
+                @JavascriptInterface
+                fun importChartBackup() {
+                    runOnUiThread {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                        }
+                        startActivityForResult(intent, backupImportRequest)
+                    }
+                }
+
+                @JavascriptInterface
                 fun pasteApiKey() {
                     runOnUiThread {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1249,6 +1276,30 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data?.data == null) { pendingBackupJson = null; return }
+        try {
+            when (requestCode) {
+                backupExportRequest -> {
+                    val payload = pendingBackupJson ?: throw IllegalStateException("No backup data prepared")
+                    contentResolver.openOutputStream(data.data!!)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
+                        ?: throw IllegalStateException("Unable to write backup file")
+                    Toast.makeText(this, "Chart backup exported", Toast.LENGTH_LONG).show()
+                }
+                backupImportRequest -> {
+                    val payload = contentResolver.openInputStream(data.data!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Unable to read backup file")
+                    val parsed = JSONObject(payload)
+                    if (parsed.optString("app") != "DCC-Lite-Chart" || parsed.optInt("formatVersion", 0) != 1) throw IllegalArgumentException("This is not a supported DCC Lite Chart backup")
+                    js("window.importChartBackup && window.importChartBackup(" + JSONObject.quote(payload) + ");")
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
+        } finally { pendingBackupJson = null }
+    }
     override fun onDestroy() {
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
         streamJob?.cancel()
