@@ -1956,7 +1956,11 @@ function renderOverlayFrame() {
               ctx.globalAlpha = 0.50;
               ctx.fillStyle = isPoc ? (cfg.vpPocLineColor || '#A64444') : (inVa ? vaColor : baseColor);
               const barH = Math.max(1, Math.min(rowH, thickness));
-              ctx.fillRect(profileRight - width, Math.min(y1, y2) + (rowH - barH) / 2, width, barH);
+              const dpr = window.devicePixelRatio || 1;
+              const rawBarY = Math.min(y1, y2) + (rowH - barH) / 2;
+              const barY = Math.round(rawBarY * dpr) / dpr;
+              const pixelBarH = Math.max(1 / dpr, Math.round(barH * dpr) / dpr);
+              ctx.fillRect(profileRight - width, barY, width, pixelBarH);
             }
             ctx.globalAlpha = 1;
             // Match the horizontal span of the Daily Open level: start at
@@ -1971,6 +1975,9 @@ function renderOverlayFrame() {
               if (!Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
               const lineH = Math.max(1, Math.min(rowH, thickness));
+              const dpr = window.devicePixelRatio || 1;
+              const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
+              const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
               const rowVolume = bins[rowIndex] || 0;
               const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
               const vpColumnStartX = profileRight - Math.max(1, rowWidth);
@@ -1978,7 +1985,7 @@ function renderOverlayFrame() {
               const levelEndX = vpColumnStartX - fiveBarGap;
               if (levelEndX <= vpLineStartX) return;
               ctx.fillStyle = color;
-              ctx.fillRect(vpLineStartX, y - lineH / 2, levelEndX - vpLineStartX, lineH);
+              ctx.fillRect(vpLineStartX, lineY, levelEndX - vpLineStartX, pixelLineH);
             };
             if (cfg.vpDisplayPoc) drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444');
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
