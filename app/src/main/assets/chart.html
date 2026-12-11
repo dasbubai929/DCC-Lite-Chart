@@ -281,7 +281,7 @@
     <div id="draw-custom-modal">
       <div class="draw-custom-head"><strong>Drawing settings</strong><button type="button" id="btn-draw-custom-close" aria-label="Close">×</button></div>
       <label id="draw-price-row">Price / Coordinates<input id="draw-price-input" type="number" inputmode="decimal" step="any" /></label>
-      <label>Line colour<input id="draw-color-input" type="color" value="#2962FF" /></label>
+      <label>Line colour<input id="draw-color-input" type="color" value="#654541" /></label>
       <label>Line opacity <input id="draw-opacity-input" type="number" min="0" max="100" value="100" /></label>
       <label>Fill colour<input id="draw-fill-color-input" type="color" value="#2962FF" /></label>
       <label>Fill opacity <input id="draw-fill-opacity-input" type="number" min="0" max="100" value="12" /></label>
@@ -385,10 +385,10 @@ const DEFAULT_CFG = {
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
   cBg: '#EBE3D5', cLines: '#D8CEC0', cText: '#654541', cTxtSize: 12,
-  cChStyle: 'Dashed', cChWid: 1, cChCol: '#6d7a80',
+  cChStyle: 'Dashed', cChWid: 1, cChCol: '#9B9082',
   cUpBody: '#B0A695', cDnBody: '#776B5D', cUpBord: '#776B5D', cDnBord: '#776B5D', cUpWick: '#776B5D', cDnWick: '#776B5D',
   cUpBodyOpacity: 65, cDnBodyOpacity: 100, cUpBordOpacity: 85, cDnBordOpacity: 85, cUpWickOpacity: 85, cDnWickOpacity: 85,
-  cGridOpacity: 100, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#BFBFBF', cVwapColor: '#8A7560', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
+  cGridOpacity: 35, cCrossOpacity: 70, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#BFBFBF', cVwapColor: '#8A7560', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   timezone: 'Asia/Kolkata'
 };
 
@@ -399,6 +399,17 @@ if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
   ['ma2','ma4'].forEach(k => { cfg[k].len=20; cfg[k].col='#654541'; });
   ['cDyO','cDyH','cDyL','cWkO','cWkH','cWkL','cMoO','cMoH','cMoL'].forEach(k => cfg[k]='#8A7560');
   saveConfig(); localStorage.setItem('dcc_palette_migration_v1','1');
+}
+
+
+// v2: overwrite legacy saved blue chart-theme values once on existing installs.
+if (localStorage.getItem('dcc_palette_migration_v2') !== '1') {
+  Object.assign(cfg, { cLines:'#D8CEC0', cChCol:'#9B9082', cGridOpacity:35, cCrossOpacity:70,
+    cUpBody:'#B0A695', cDnBody:'#776B5D', cUpBord:'#776B5D', cDnBord:'#776B5D',
+    cUpWick:'#776B5D', cDnWick:'#776B5D', cUpBodyOpacity:65, cDnBodyOpacity:100,
+    cUpBordOpacity:85, cDnBordOpacity:85, cUpWickOpacity:85, cDnWickOpacity:85 });
+  saveConfig();
+  localStorage.setItem('dcc_palette_migration_v2','1');
 }
 
 function loadSavedConfig() {
@@ -476,10 +487,10 @@ const chart = LightweightCharts.createChart(chartEl, {
     fontSize: Number(cfg.cTxtSize) || 12,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
   },
-  grid: { vertLines: { color: hexToRgba(cfg.cLines || '#e6e1d5', clampNum(cfg.cGridOpacity,0,100,100)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#e6e1d5', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
+  grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#e6e1d5', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#6d7a80', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
+    vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
     horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#6d7a80', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelVisible: false, labelBackgroundColor: cfg.cText || '#2f3e46' },
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
@@ -686,9 +697,9 @@ function openDrawingCustomization() {
   if (!d) return;
   document.getElementById('draw-price-row').style.display = d.type === 'hline' ? 'flex' : 'none';
   document.getElementById('draw-price-input').value = d.type === 'hline' ? Number(d.p1.price).toFixed(priceDec) : '';
-  document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#2962FF';
+  document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#654541';
   document.getElementById('draw-opacity-input').value = String(clampNum(d.opacity, 0, 100, 100));
-  document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : (d.color || '#2962FF'));
+  document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : (d.color || '#654541'));
   document.getElementById('draw-fill-opacity-input').value = String(clampNum(d.fillOpacity, 0, 100, 12));
   document.getElementById('draw-style-input').value = d.lineStyle || 'solid';
   document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
@@ -851,14 +862,14 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     drawCanvas.setPointerCapture(e.pointerId);
     if (activeDrawTool === 'hline') {
       recordDrawingHistory();
-      drawings.push({ type: 'hline', p1: anchor, color: '#2962FF', lineStyle: 'solid', lineWidth: 1.5 });
+      drawings.push({ type: 'hline', p1: anchor, color: '#654541', lineStyle: 'solid', lineWidth: 1.5 });
       selectedDrawIdx = drawings.length - 1;
       drawCanvas.classList.add('editing-active');
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
-      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: activeDrawTool === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#2962FF', fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity,0,100,12), opacity: 100, lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
+      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: activeDrawTool === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#654541', fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity,0,100,12), opacity: 100, lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
       drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
       drawHint.textContent = 'Drag to draw, or tap a second point';
       renderDrawings();
@@ -1158,8 +1169,10 @@ function syncDrawingPriceLines() {}
 // ---------------- Canvas Theme & Engine ----------------
 
 function hexToRgba(hex, alpha) {
-  const m = /^#?([a-f\\d]{2})([a-f\\d]{2})([a-f\\d]{2})$/i.exec(String(hex || ''));
-  if (!m) return `rgba(41,98,255,${alpha})`;
+  // Parse numeric and alphabetic hex digits; the old regex rejected 0-9
+  // and silently replaced valid palette colours with bright blue.
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(String(hex || ''));
+  if (!m) return `rgba(101,69,65,${Math.max(0,Math.min(1,Number(alpha)||0))})`;
   return `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${Math.max(0,Math.min(1,Number(alpha)||0))})`;
 }
 
@@ -2091,7 +2104,7 @@ function renderOverlayFrame() {
       }
       if (showHLineTag) {
         const p = Number(activeHLineForLabel.p1.price);
-        drawAxisTag(p.toFixed(priceDec), candleSeries.priceToCoordinate(p), activeHLineForLabel.color || '#2962FF', '#FFFFFF');
+        drawAxisTag(p.toFixed(priceDec), candleSeries.priceToCoordinate(p), activeHLineForLabel.color || '#654541', '#FFFFFF');
       } else if (showCursorTag) {
         const p = candleSeries.coordinateToPrice(cursorPriceLabelY);
         if (Number.isFinite(p)) drawAxisTag(p.toFixed(priceDec), cursorPriceLabelY, cfg.cText || '#2f3e46', '#FFFFFF');
