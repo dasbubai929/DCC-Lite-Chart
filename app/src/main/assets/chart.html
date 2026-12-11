@@ -281,7 +281,10 @@
     <div id="draw-custom-modal">
       <div class="draw-custom-head"><strong>Drawing settings</strong><button type="button" id="btn-draw-custom-close" aria-label="Close">×</button></div>
       <label id="draw-price-row">Price / Coordinates<input id="draw-price-input" type="number" inputmode="decimal" step="any" /></label>
-      <label>Colour<input id="draw-color-input" type="color" value="#2962FF" /></label>
+      <label>Line colour<input id="draw-color-input" type="color" value="#2962FF" /></label>
+      <label>Line opacity <input id="draw-opacity-input" type="range" min="0" max="100" value="100" /></label>
+      <label>Fill colour<input id="draw-fill-color-input" type="color" value="#2962FF" /></label>
+      <label>Fill opacity <input id="draw-fill-opacity-input" type="range" min="0" max="100" value="12" /></label>
       <label>Line style<select id="draw-style-input"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       <label>Line width<select id="draw-width-input"><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="4">4 px</option></select></label>
       <label id="draw-midline-row" class="draw-check"><input id="draw-midline-input" type="checkbox" /> Show 50% middle line</label>
@@ -384,6 +387,8 @@ const DEFAULT_CFG = {
   cBg: '#ece1cd', cLines: '#e6e1d5', cText: '#2f3e46', cTxtSize: 12,
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#6d7a80',
   cUpBody: '#4F7965', cDnBody: '#A35C62', cUpBord: '#4F7965', cDnBord: '#A35C62', cUpWick: '#4F7965', cDnWick: '#A35C62',
+  cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
+  cGridOpacity: 100, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   timezone: 'Asia/Kolkata'
 };
 
@@ -464,11 +469,11 @@ const chart = LightweightCharts.createChart(chartEl, {
     fontSize: Number(cfg.cTxtSize) || 12,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
   },
-  grid: { vertLines: { color: cfg.cLines || '#e6e1d5' }, horzLines: { color: cfg.cLines || '#e6e1d5' } },
+  grid: { vertLines: { color: hexToRgba(cfg.cLines || '#e6e1d5', clampNum(cfg.cGridOpacity,0,100,100)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#e6e1d5', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
-    horzLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelVisible: false, labelBackgroundColor: cfg.cText || '#2f3e46' },
+    vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#6d7a80', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
+    horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#6d7a80', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelVisible: false, labelBackgroundColor: cfg.cText || '#2f3e46' },
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
@@ -675,6 +680,9 @@ function openDrawingCustomization() {
   document.getElementById('draw-price-row').style.display = d.type === 'hline' ? 'flex' : 'none';
   document.getElementById('draw-price-input').value = d.type === 'hline' ? Number(d.p1.price).toFixed(priceDec) : '';
   document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#2962FF';
+  document.getElementById('draw-opacity-input').value = String(clampNum(d.opacity, 0, 100, 100));
+  document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.color || '#2962FF');
+  document.getElementById('draw-fill-opacity-input').value = String(clampNum(d.fillOpacity, 0, 100, 12));
   document.getElementById('draw-style-input').value = d.lineStyle || 'solid';
   document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
   document.getElementById('draw-midline-row').style.display = d.type === 'rect' ? 'flex' : 'none';
@@ -697,6 +705,9 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
   recordDrawingHistory();
   if (d.type === 'hline') d.p1.price = nextPrice;
   d.color = document.getElementById('draw-color-input').value || '#2962FF';
+  d.opacity = clampNum(document.getElementById('draw-opacity-input').value, 0, 100, 100);
+  d.fillColor = document.getElementById('draw-fill-color-input').value || d.color;
+  d.fillOpacity = clampNum(document.getElementById('draw-fill-opacity-input').value, 0, 100, 12);
   d.lineStyle = document.getElementById('draw-style-input').value;
   d.lineWidth = Number(document.getElementById('draw-width-input').value) || 1.5;
   if (d.type === 'rect') d.showMidline = document.getElementById('draw-midline-input').checked;
@@ -1036,7 +1047,7 @@ function renderDrawingsNow() {
     const col = d.color || '#2962FF';
 
     const dash = d.lineStyle === 'dotted' ? [1, 3] : d.lineStyle === 'dashed' ? [7, 5] : [];
-    dctx.strokeStyle = col;
+    dctx.strokeStyle = hexToRgba(col, clampNum(d.opacity, 0, 100, 100) / 100);
     dctx.lineWidth = Number(d.lineWidth) || (isSelected ? 2 : 1.3);
     dctx.setLineDash(dash);
     dctx.lineCap = d.lineStyle === 'dotted' ? 'round' : 'butt';
@@ -1061,7 +1072,7 @@ function renderDrawingsNow() {
     } else if (d.type === 'rect') {
       const left = Math.min(s1.x, s2.x), top = Math.min(s1.y, s2.y);
       const rw = Math.abs(s2.x - s1.x), rh = Math.abs(s2.y - s1.y);
-      dctx.fillStyle = 'rgba(41, 98, 255, 0.12)';
+      dctx.fillStyle = hexToRgba(d.fillColor || col, clampNum(d.fillOpacity, 0, 100, 12) / 100);
       dctx.fillRect(left, top, rw, rh);
       dctx.strokeRect(left, top, rw, rh);
       if (d.showMidline) {
@@ -1139,6 +1150,12 @@ function syncDrawingPriceLines() {}
 
 // ---------------- Canvas Theme & Engine ----------------
 
+function hexToRgba(hex, alpha) {
+  const m = /^#?([a-f\\d]{2})([a-f\\d]{2})([a-f\\d]{2})$/i.exec(String(hex || ''));
+  if (!m) return `rgba(41,98,255,${alpha})`;
+  return `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${Math.max(0,Math.min(1,Number(alpha)||0))})`;
+}
+
 function applyCanvasSettings() {
   document.documentElement.style.setProperty('--bg-color', cfg.cBg || '#ece1cd');
   document.documentElement.style.setProperty('--text-color', cfg.cText || '#2f3e46');
@@ -1161,9 +1178,9 @@ function applyCanvasSettings() {
   });
 
   candleSeries.applyOptions({
-    upColor: cfg.cUpBody, downColor: cfg.cDnBody,
-    borderUpColor: cfg.cUpBord, borderDownColor: cfg.cDnBord,
-    wickUpColor: cfg.cUpWick, wickDownColor: cfg.cDnWick
+    upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,100)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100),
+    borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,100)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,100)/100),
+    wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,100)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,100)/100)
   });
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
@@ -2232,6 +2249,9 @@ function buildSettingsUI() {
       <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
       <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
       <div class="row"><span>Wick (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpWick}" onchange="updCan('cUpWick',this.value)"><input type="color" value="${cfg.cDnWick}" onchange="updCan('cDnWick',this.value)"></div></div>
+      <div class="row"><span>Body opacity % (Up/Dn)</span><div class="controls"><input type="range" min="0" max="100" value="${cfg.cUpBodyOpacity}" oninput="updCan('cUpBodyOpacity',+this.value)"><input type="range" min="0" max="100" value="${cfg.cDnBodyOpacity}" oninput="updCan('cDnBodyOpacity',+this.value)"></div></div>
+      <div class="row"><span>Border opacity % (Up/Dn)</span><div class="controls"><input type="range" min="0" max="100" value="${cfg.cUpBordOpacity}" oninput="updCan('cUpBordOpacity',+this.value)"><input type="range" min="0" max="100" value="${cfg.cDnBordOpacity}" oninput="updCan('cDnBordOpacity',+this.value)"></div></div>
+      <div class="row"><span>Wick opacity % (Up/Dn)</span><div class="controls"><input type="range" min="0" max="100" value="${cfg.cUpWickOpacity}" oninput="updCan('cUpWickOpacity',+this.value)"><input type="range" min="0" max="100" value="${cfg.cDnWickOpacity}" oninput="updCan('cDnWickOpacity',+this.value)"></div></div>
       <div class="row"><span>Candle Countdown Timer</span><input type="checkbox" ${cfg.showCountdown !== false ? 'checked' : ''} onchange="upd('showCountdown',this.checked)"></div>
       <div class="grp-title">LIVE PRICE SCALE LINE</div>
       <div class="row"><span>Line Type</span><select onchange="upd('livePriceLineStyle',this.value)"><option value="Solid" ${cfg.livePriceLineStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.livePriceLineStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.livePriceLineStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select></div>
@@ -2239,9 +2259,11 @@ function buildSettingsUI() {
       <div class="grp-title">CANVAS & DATA</div>
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
-      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"></div></div>
+      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"><input type="range" min="0" max="100" value="${cfg.cGridOpacity}" oninput="updCan('cGridOpacity',+this.value)" title="Grid opacity %"></div></div>
       <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
-      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"></div></div>
+      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="range" min="0" max="100" value="${cfg.cCrossOpacity}" oninput="updCan('cCrossOpacity',+this.value)" title="Crosshair opacity %"></div></div>
+      <div class="row"><span>Crosshair vertical / horizontal</span><div class="controls"><label><input type="checkbox" ${cfg.cCrossVVisible !== false ? 'checked' : ''} onchange="updCan('cCrossVVisible',this.checked)"> Vertical</label><label><input type="checkbox" ${cfg.cCrossHVisible !== false ? 'checked' : ''} onchange="updCan('cCrossHVisible',this.checked)"> Horizontal</label></div></div>
+      <div class="row"><span>Live price line</span><label><input type="checkbox" ${cfg.cLiveLineVisible !== false ? 'checked' : ''} onchange="updCan('cLiveLineVisible',this.checked)"> Show</label></div>
     </div>
     <div class="tab-pane" id="pane-8">
       <div class="grp-title">API SETTINGS</div>
