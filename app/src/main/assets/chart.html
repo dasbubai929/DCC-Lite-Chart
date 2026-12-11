@@ -2233,15 +2233,12 @@ function buildSettingsUI() {
       <div class="row"><span>Bar Length Multiplier [1–50]</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
       <div class="row"><span>Right Offset [0–400]</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
       <div class="row"><span>Volume Type</span><select onchange="upd('vpVolumeType',this.value)"><option ${cfg.vpVolumeType==='Both'?'selected':''}>Both</option><option ${cfg.vpVolumeType==='Bullish'?'selected':''}>Bullish</option><option ${cfg.vpVolumeType==='Bearish'?'selected':''}>Bearish</option></select></div>
-      <div class="row"><span>Volume Bar Color</span><input type="color" value="${cfg.vpBarColor}" onchange="upd('vpBarColor',this.value)"></div>
       <div class="grp-title">POINT OF CONTROL</div>
       <div class="row"><span>Display Point of Control (PoC)</span><input type="checkbox" ${cfg.vpDisplayPoc?'checked':''} onchange="upd('vpDisplayPoc',this.checked)"></div>
       <div class="row"><span>PoC Line Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpPocLineThickness}" onchange="upd('vpPocLineThickness',clampNum(this.value,1,30,1))"></div>
-      <div class="row"><span>PoC Line Color</span><input type="color" value="${cfg.vpPocLineColor}" onchange="upd('vpPocLineColor',this.value)"></div>
       <div class="grp-title">VALUE AREA</div>
       <div class="row"><span>Display Value Area</span><input type="checkbox" ${cfg.vpDisplayVa?'checked':''} onchange="upd('vpDisplayVa',this.checked)"></div>
       <div class="row"><span>Value Area Percentage [5–95]</span><input type="number" min="5" max="95" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,5,95,70))"></div>
-      <div class="row"><span>Value Area Bar Color</span><input type="color" value="${cfg.vpVaBarColor}" onchange="upd('vpVaBarColor',this.value)"></div>
       <div class="row"><span>Display Value Area Lines</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
       <div class="row"><span>Value Area Lines Thickness [1–20]</span><input type="number" min="1" max="20" value="${cfg.vpVaLinesThickness}" onchange="upd('vpVaLinesThickness',clampNum(this.value,1,20,1))"></div>
     </div>
