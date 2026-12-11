@@ -337,11 +337,10 @@
       <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(1)">VWAPs</button>
       <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(2)">Volume Profile</button>
       <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(3)">Trend Strength</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(4)">Squeeze</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(5)">Dashboard</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(6)">Sessions & Levels</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(7)">Appearance</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(8)">Account & Backup</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(4)">Dashboard</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(5)">Sessions & Levels</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(6)">Appearance</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(7)">Account & Backup</button>
     </div>
     <div class="settings-tools">
       <input id="settings-search" type="search" placeholder="Find a setting…" aria-label="Search all settings" oninput="filterSettings(this.value)">
@@ -2438,24 +2437,25 @@ window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpR
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
-  'Trend: moving averages, crossover context and directional bias.',
-  'VWAP: anchored, session, swing, daily, weekly and monthly VWAP lines.',
-  'VP: fixed-range volume distribution, Point of Control and Value Area.',
-  'Strength: higher-timeframe RSI, MACD, ADX and moving-average confluence.',
-  'Squeeze: volatility compression and expansion settings.',
+  'Moving Averages: chart and higher-timeframe averages, style and bias.',
+  'VWAPs: anchored, session, swing and higher-timeframe VWAPs.',
+  'Volume Profile: visible-range or fixed-range volume, POC and value area.',
+  'Trend Strength: TSM, ADX and Squeeze settings.',
   'Dashboard: choose which status panels and values appear on the chart.',
-  'Sessions: trading-session windows, colours and range display.',
-  'Drawings: chart canvas, visual appearance and drawing-related options.',
-  'Connection: data source, account and API connection options.'
+  'Sessions & Levels: trading hours, session ranges and key price levels.',
+  'Appearance: chart colours, candle opacity and drawing style.',
+  'Account & Backup: connection details and portable chart backups.'
 ];
 window.switchTab = function(idx) {
   const modal = document.getElementById('settings-modal'), body = document.getElementById('settings-body');
   if (!modal || !body) return;
   const buttons = modal.querySelectorAll('.tabs .tab-btn'), panes = body.querySelectorAll('.tab-pane');
   if (!panes.length) { console.warn('Settings tabs are not built yet'); return; }
-  const requested = Number(idx), selected = Number.isFinite(requested) ? Math.max(0, Math.min(Math.trunc(requested), Math.min(buttons.length, panes.length) - 1)) : 0;
+  const requested = Number(idx), selected = Number.isFinite(requested) ? Math.max(0, Math.min(Math.trunc(requested), buttons.length - 1)) : 0;
+  const paneGroups = [[0], [1], [2], [3,4], [5], [6], [7], [8]];
+  const visiblePanes = paneGroups[selected] || [0];
   buttons.forEach((button, i) => { button.classList.toggle('active', i === selected); button.setAttribute('aria-selected', i === selected ? 'true' : 'false'); });
-  panes.forEach((pane, i) => { pane.classList.toggle('active', i === selected); pane.hidden = i !== selected; });
+  panes.forEach((pane, i) => { const visible = visiblePanes.includes(i); pane.classList.toggle('active', visible); pane.hidden = !visible; });
   const guide = document.getElementById('settings-guide');
   if (guide) guide.textContent = SETTINGS_GUIDES[selected] || 'Choose a category to explore its settings.';
   body.scrollTop = 0;
@@ -2469,7 +2469,7 @@ window.filterSettings = function(query) {
     let hits = 0;
     pane.querySelectorAll('.row').forEach(row => { const match = row.textContent.toLowerCase().includes(q); row.style.display = match ? '' : 'none'; if (match) hits++; });
     pane.querySelectorAll('.grp-title').forEach(title => title.style.display = '');
-    if (hits && firstMatch < 0) firstMatch = idx;
+    if (hits && firstMatch < 0) firstMatch = idx >= 5 ? idx - 1 : idx;
   });
   if (firstMatch >= 0) {
     window.switchTab(firstMatch);
