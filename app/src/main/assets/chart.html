@@ -1955,7 +1955,7 @@ function renderOverlayFrame() {
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             ctx.save();
-            ctx.globalAlpha = 0.30;
+            ctx.globalAlpha = 0.50;
             for (let j = 0; j < rowCount; j++) {
               if (!bins[j]) continue;
               const y1 = rowTop(j), y2 = rowBottom(j);
@@ -1963,7 +1963,7 @@ function renderOverlayFrame() {
               const rowH = Math.max(1, Math.abs(y2 - y1));
               const width = Math.max(1, maxWidth * bins[j] / maxVol);
               const isPoc = j === pocIdx, inVa = cfg.vpDisplayVa && j >= vaLow && j <= vaHigh;
-              ctx.globalAlpha = 0.30;
+              ctx.globalAlpha = 0.50;
               ctx.fillStyle = isPoc ? (cfg.vpPocLineColor || '#A64444') : (inVa ? vaColor : baseColor);
               const barH = Math.max(1, Math.min(rowH, thickness));
               ctx.fillRect(profileRight - width, Math.min(y1, y2) + (rowH - barH) / 2, width, barH);
@@ -2027,6 +2027,22 @@ function renderOverlayFrame() {
       const showHLineTag = !!(activeHLineForLabel && activeHLineForLabel.type === 'hline');
       const livePrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : ref;
       const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
+      // TradingView-style live price guide: connect the active candle to its
+      // matching price-scale label. currentLivePrice changes on every stream tick.
+      if (!showHLineTag && !showCursorTag && livePrice > 0 && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
+        const liveColor = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
+        const liveLineStartX = Math.max(0, Math.min(paneW, rawX + Math.max(1, barPx * 0.5)));
+        ctx.save();
+        ctx.strokeStyle = liveColor || '#6D7A80';
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(liveLineStartX, liveY);
+        ctx.lineTo(paneW, liveY);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (showHLineTag) {
         const p = Number(activeHLineForLabel.p1.price);
         drawAxisTag(p.toFixed(priceDec), candleSeries.priceToCoordinate(p), activeHLineForLabel.color || '#2962FF', '#FFFFFF');
