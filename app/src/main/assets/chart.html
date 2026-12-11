@@ -338,12 +338,12 @@ const tzList = [
 ];
 
 const DEFAULT_CFG = {
-  ma1: { en: true, tf: '', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#B37D13', wid: 1, bias: true },
-  ma2: { en: true, tf: '', typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#1E4D6B', wid: 1, bias: true },
-  ma3: { en: true, tf: '60', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#B37D13', wid: 1, bias: true },
-  ma4: { en: true, tf: '60', typ: 'EMA', len: 21, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#1E4D6B', wid: 1, bias: true },
+  ma1: { en: true, tf: '', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#A66B45', wid: 1, bias: true },
+  ma2: { en: true, tf: '', typ: 'EMA', len: 20, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#654541', wid: 1, bias: true },
+  ma3: { en: true, tf: '60', typ: 'EMA', len: 9, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#A66B45', wid: 1, bias: true },
+  ma4: { en: true, tf: '60', typ: 'EMA', len: 20, src: 'close', dsp: 'Actual HTF MA', val: 'Live', sty: 'Solid', col: '#654541', wid: 1, bias: true },
   lowTfMode: 'Fallback to chart TF', almaOffset: 0.85, almaSigma: 6.0,
-  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#707A7B', vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A64444', vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#1E4D6B', vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B7AA98', vpBarOpacity: 50, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 100, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#8C9B83', vpVaBarOpacity: 50, vpVahColor: '#8C9B83', vpValColor: '#B77C70', vpVaLineOpacity: 100, vpDisplayVaLines: true, vpVaLinesThickness: 1,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -373,26 +373,33 @@ const DEFAULT_CFG = {
   enableLevels: true, showDailyOpen: true, styDO: 'Dotted', widDO: 1,
   showPDLvl: true, styPDLvl: 'Dotted', widPDLvl: 1,
   labOffset: 9, labSpacing: 10, labTolATR: 0.5,
-  cuDaily: '#707A7B', cuPD: '#802C44',
+  cuDaily: '#A66F63', cuPD: '#A66F63',
   cuTokyo: '#C15912', cuLondon: '#1E4D6B', cuNY: '#B37D13', cuSydney: '#4B524A',
-  cSwH: '#A35C62', cSwL: '#4F7965', cHH: '#9A6A4F', cLL: '#4F8A9A',
-  cDyO: '#87999A', cDyH: '#58777A', cDyL: '#B5C3C1',
-  cWkO: '#9B8CB5', cWkH: '#6E5A8F', cWkL: '#C0B5D0',
-  cMoO: '#668BA6', cMoH: '#3F6684', cMoL: '#9BB8CC',
-  cuTblLabel: '#E0D2B8', cuTblValue: '#E0D2B8', cuTblText: '#2F3D46', cuTblVal: '#6D7A80',
+  cSwH: '#A66F63', cSwL: '#84977C', cHH: '#A66F63', cLL: '#84977C',
+  cDyO: '#8A7560', cDyH: '#8A7560', cDyL: '#8A7560',
+  cWkO: '#8A7560', cWkH: '#8A7560', cWkL: '#8A7560',
+  cMoO: '#8A7560', cMoH: '#8A7560', cMoL: '#8A7560',
+  cuTblLabel: '#E0D2B8', cuTblValue: '#E0D2B8', cuTblText: '#654541', cuTblVal: '#9B9082',
   cuBull: '#4F7965', cuBear: '#A35C62',
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
-  cBg: '#ece1cd', cLines: '#e6e1d5', cText: '#2f3e46', cTxtSize: 12,
+  cBg: '#EBE3D5', cLines: '#D8CEC0', cText: '#654541', cTxtSize: 12,
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#6d7a80',
-  cUpBody: '#4F7965', cDnBody: '#A35C62', cUpBord: '#4F7965', cDnBord: '#A35C62', cUpWick: '#4F7965', cDnWick: '#A35C62',
-  cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
-  cGridOpacity: 100, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
+  cUpBody: '#B0A695', cDnBody: '#776B5D', cUpBord: '#776B5D', cDnBord: '#776B5D', cUpWick: '#776B5D', cDnWick: '#776B5D',
+  cUpBodyOpacity: 65, cDnBodyOpacity: 100, cUpBordOpacity: 85, cDnBordOpacity: 85, cUpWickOpacity: 85, cDnWickOpacity: 85,
+  cGridOpacity: 100, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#BFBFBF', cVwapColor: '#8A7560', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   timezone: 'Asia/Kolkata'
 };
 
 let cfg = loadSavedConfig();
+if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
+  Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B0A695', cDnBody:'#776B5D', cUpBord:'#776B5D', cDnBord:'#776B5D', cUpWick:'#776B5D', cDnWick:'#776B5D', cUpBodyOpacity:65, cDnBodyOpacity:100, cUpBordOpacity:85, cDnBordOpacity:85, cUpWickOpacity:85, cDnWickOpacity:85, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', vpPocLineColor:'#A07842', vpVahColor:'#8C9B83', vpValColor:'#B77C70', vpBarColor:'#B7AA98', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
+  ['ma1','ma3'].forEach(k => cfg[k].col='#A66B45');
+  ['ma2','ma4'].forEach(k => { cfg[k].len=20; cfg[k].col='#654541'; });
+  ['cDyO','cDyH','cDyL','cWkO','cWkH','cWkL','cMoO','cMoH','cMoL'].forEach(k => cfg[k]='#8A7560');
+  saveConfig(); localStorage.setItem('dcc_palette_migration_v1','1');
+}
 
 function loadSavedConfig() {
   try {
@@ -486,7 +493,7 @@ const chart = LightweightCharts.createChart(chartEl, {
 });
 
 const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
-  upColor: cfg.cUpBody, downColor: cfg.cDnBody, borderVisible: true, borderColor: cfg.cUpBord, borderUpColor: cfg.cUpBord, borderDownColor: cfg.cDnBord, wickUpColor: cfg.cUpWick, wickDownColor: cfg.cDnWick,
+  upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100),
   // Use the shared canvas label system for consistent price-scale styling.
   priceLineVisible: false, lastValueVisible: false
 });
@@ -681,7 +688,7 @@ function openDrawingCustomization() {
   document.getElementById('draw-price-input').value = d.type === 'hline' ? Number(d.p1.price).toFixed(priceDec) : '';
   document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#2962FF';
   document.getElementById('draw-opacity-input').value = String(clampNum(d.opacity, 0, 100, 100));
-  document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.color || '#2962FF');
+  document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : (d.color || '#2962FF'));
   document.getElementById('draw-fill-opacity-input').value = String(clampNum(d.fillOpacity, 0, 100, 12));
   document.getElementById('draw-style-input').value = d.lineStyle || 'solid';
   document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
@@ -851,7 +858,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
-      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: '#2962FF', lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
+      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: activeDrawTool === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#2962FF', fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity,0,100,12), opacity: 100, lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
       drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
       drawHint.textContent = 'Drag to draw, or tap a second point';
       renderDrawings();
@@ -1168,19 +1175,19 @@ function applyCanvasSettings() {
       textColor: cfg.cText || '#2f3e46',
       fontSize: Number(cfg.cTxtSize) || 12
     },
-    grid: { vertLines: { color: cfg.cLines || '#e6e1d5' }, horzLines: { color: cfg.cLines || '#e6e1d5' } },
+    grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
     crosshair: {
-      vertLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
-      horzLine: { color: cfg.cChCol || '#6d7a80', width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
+      vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
+      horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
     rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5' },
     timeScale: { borderColor: cfg.cLines || '#e6e1d5', rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
   });
 
   candleSeries.applyOptions({
-    upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,100)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100),
-    borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,100)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,100)/100),
-    wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,100)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,100)/100)
+    upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100),
+    borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100),
+    wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100)
   });
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
@@ -1671,7 +1678,7 @@ function recalcAllDCC() {
   for (const v of vwapDefs) {
     const pts = buildAnchoredVWAP(v.idx, v.isH, v.isL);
     if (pts.length > maxP) pts.splice(0, pts.length - maxP);
-    const s = getVwapSeries(v.kind, v.col);
+    const s = getVwapSeries(v.kind, cfg.cVwapColor || v.col);
     s.setData(pts);
     if (pts.length) {
       const val = pts[pts.length - 1].value;
@@ -1957,12 +1964,12 @@ function renderOverlayFrame() {
             if (Number.isFinite(profileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
-            const baseColor = cfg.vpBarColor || '#707A7B';
-            const vaColor = cfg.vpVaBarColor || '#1E4D6B';
+            const baseColor = cfg.vpBarColor || '#B7AA98';
+            const vaColor = cfg.vpVaBarColor || '#8C9B83';
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             ctx.save();
-            ctx.globalAlpha = 0.50;
+            ctx.globalAlpha = clampNum(cfg.vpBarOpacity,0,100,50)/100;
             for (let j = 0; j < rowCount; j++) {
               if (!bins[j]) continue;
               const y1 = rowTop(j), y2 = rowBottom(j);
@@ -1970,8 +1977,8 @@ function renderOverlayFrame() {
               const rowH = Math.max(1, Math.abs(y2 - y1));
               const width = Math.max(1, maxWidth * bins[j] / maxVol);
               const isPoc = j === pocIdx, inVa = cfg.vpDisplayVa && j >= vaLow && j <= vaHigh;
-              ctx.globalAlpha = 0.50;
-              ctx.fillStyle = isPoc ? (cfg.vpPocLineColor || '#A64444') : (inVa ? vaColor : baseColor);
+              ctx.globalAlpha = (clampNum(cfg.vpBarOpacity,0,100,50)/100) * (isPoc ? clampNum(cfg.vpPocOpacity,0,100,100)/100 : (inVa ? clampNum(cfg.vpVaBarOpacity,0,100,50)/100 : 1));
+              ctx.fillStyle = isPoc ? (cfg.vpPocLineColor || '#A07842') : (inVa ? vaColor : baseColor);
               const barH = Math.max(1, Math.min(rowH, thickness));
               const dpr = window.devicePixelRatio || 1;
               const rawBarY = Math.min(y1, y2) + (rowH - barH) / 2;
@@ -2004,10 +2011,11 @@ function renderOverlayFrame() {
               ctx.fillStyle = color;
               ctx.fillRect(vpLineStartX, lineY, levelEndX - vpLineStartX, pixelLineH);
             };
-            if (cfg.vpDisplayPoc) drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444');
+            if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A07842'); }
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
-              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vaColor);
-              drawVpLine(vaLow, vpLow + vaLow * step, vaColor);
+              ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
+              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, cfg.vpVahColor || '#8C9B83');
+              drawVpLine(vaLow, vpLow + vaLow * step, cfg.vpValColor || '#B77C70');
             }
             ctx.restore();
             }
@@ -2249,21 +2257,30 @@ function buildSettingsUI() {
       <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
       <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
       <div class="row"><span>Wick (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpWick}" onchange="updCan('cUpWick',this.value)"><input type="color" value="${cfg.cDnWick}" onchange="updCan('cDnWick',this.value)"></div></div>
-      <div class="row"><span>Body opacity % (Up/Dn)</span><div class="controls"><input type="range" min="0" max="100" value="${cfg.cUpBodyOpacity}" oninput="updCan('cUpBodyOpacity',+this.value)"><input type="range" min="0" max="100" value="${cfg.cDnBodyOpacity}" oninput="updCan('cDnBodyOpacity',+this.value)"></div></div>
-      <div class="row"><span>Border opacity % (Up/Dn)</span><div class="controls"><input type="range" min="0" max="100" value="${cfg.cUpBordOpacity}" oninput="updCan('cUpBordOpacity',+this.value)"><input type="range" min="0" max="100" value="${cfg.cDnBordOpacity}" oninput="updCan('cDnBordOpacity',+this.value)"></div></div>
-      <div class="row"><span>Wick opacity % (Up/Dn)</span><div class="controls"><input type="range" min="0" max="100" value="${cfg.cUpWickOpacity}" oninput="updCan('cUpWickOpacity',+this.value)"><input type="range" min="0" max="100" value="${cfg.cDnWickOpacity}" oninput="updCan('cDnWickOpacity',+this.value)"></div></div>
+      <div class="row"><span>Body opacity % (Up/Dn)</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.cUpBodyOpacity}" onchange="updCan('cUpBodyOpacity',clampNum(this.value,0,100,65))"><input type="number" min="0" max="100" value="${cfg.cDnBodyOpacity}" onchange="updCan('cDnBodyOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Border opacity % (Up/Dn)</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.cUpBordOpacity}" onchange="updCan('cUpBordOpacity',clampNum(this.value,0,100,85))"><input type="number" min="0" max="100" value="${cfg.cDnBordOpacity}" onchange="updCan('cDnBordOpacity',clampNum(this.value,0,100,85))"></div></div>
+      <div class="row"><span>Wick opacity % (Up/Dn)</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.cUpWickOpacity}" onchange="updCan('cUpWickOpacity',clampNum(this.value,0,100,85))"><input type="number" min="0" max="100" value="${cfg.cDnWickOpacity}" onchange="updCan('cDnWickOpacity',clampNum(this.value,0,100,85))"></div></div>
       <div class="row"><span>Candle Countdown Timer</span><input type="checkbox" ${cfg.showCountdown !== false ? 'checked' : ''} onchange="upd('showCountdown',this.checked)"></div>
       <div class="grp-title">LIVE PRICE SCALE LINE</div>
       <div class="row"><span>Line Type</span><select onchange="upd('livePriceLineStyle',this.value)"><option value="Solid" ${cfg.livePriceLineStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.livePriceLineStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.livePriceLineStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select></div>
       <div class="row"><span>Line Color</span><input type="color" value="${cfg.livePriceLineColor || '#6d7a80'}" onchange="upd('livePriceLineColor',this.value)"></div>
       <div class="grp-title">DRAWING APPEARANCE</div>
-      <div class="row"><span>Global drawing opacity %</span><input type="range" min="0" max="100" value="${cfg.cDrawOpacity}" oninput="updCan('cDrawOpacity',+this.value)"></div>
+      <div class="row"><span>Box fill colour / opacity %</span><div class="controls"><input type="color" value="${cfg.cDrawingBoxColor}" onchange="updCan('cDrawingBoxColor',this.value)"><input type="number" min="0" max="100" value="${cfg.cDrawFillOpacity}" onchange="updCan('cDrawFillOpacity',clampNum(this.value,0,100,12))"></div></div>
+      <div class="row"><span>Global drawing opacity %</span><input type="number" min="0" max="100" value="${cfg.cDrawOpacity}" onchange="updCan('cDrawOpacity',clampNum(this.value,0,100,100))"></div>
+      <div class="grp-title">DCC COLOUR PALETTE</div>
+      <div class="row"><span>EMA 9 / EMA 20</span><div class="controls"><input type="color" value="${cfg.ma1.col}" onchange="updMa('ma1','col',this.value)"><input type="color" value="${cfg.ma2.col}" onchange="updMa('ma2','col',this.value)"></div></div>
+      <div class="row"><span>VWAP</span><input type="color" value="${cfg.cVwapColor}" onchange="updCan('cVwapColor',this.value)"></div>
+      <div class="row"><span>POC / VAH / VAL</span><div class="controls"><input type="color" value="${cfg.vpPocLineColor}" onchange="upd('vpPocLineColor',this.value)"><input type="color" value="${cfg.vpVahColor}" onchange="upd('vpVahColor',this.value)"><input type="color" value="${cfg.vpValColor}" onchange="upd('vpValColor',this.value)"></div></div>
+      <div class="row"><span>Support / Resistance</span><div class="controls"><input type="color" value="${cfg.cSwL}" onchange="upd('cSwL',this.value)"><input type="color" value="${cfg.cSwH}" onchange="upd('cSwH',this.value)"></div></div>
+      <div class="row"><span>Volume profile / Neutral</span><div class="controls"><input type="color" value="${cfg.vpBarColor}" onchange="upd('vpBarColor',this.value)"><input type="color" value="${cfg.cuTblVal}" onchange="upd('cuTblVal',this.value)"></div></div>
+      <div class="row"><span>Volume / POC / VA opacity %</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.vpBarOpacity}" onchange="upd('vpBarOpacity',clampNum(this.value,0,100,50))"><input type="number" min="0" max="100" value="${cfg.vpPocOpacity}" onchange="upd('vpPocOpacity',clampNum(this.value,0,100,100))"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Value-area fill opacity %</span><input type="number" min="0" max="100" value="${cfg.vpVaBarOpacity}" onchange="upd('vpVaBarOpacity',clampNum(this.value,0,100,50))"></div>
       <div class="grp-title">CANVAS & DATA</div>
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
-      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"><input type="range" min="0" max="100" value="${cfg.cGridOpacity}" oninput="updCan('cGridOpacity',+this.value)" title="Grid opacity %"></div></div>
+      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"><input type="number" min="0" max="100" value="${cfg.cGridOpacity}" onchange="updCan('cGridOpacity',clampNum(this.value,0,100,100))" title="Grid opacity %"></div></div>
       <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
-      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="range" min="0" max="100" value="${cfg.cCrossOpacity}" oninput="updCan('cCrossOpacity',+this.value)" title="Crosshair opacity %"></div></div>
+      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="number" min="0" max="100" value="${cfg.cCrossOpacity}" onchange="updCan('cCrossOpacity',clampNum(this.value,0,100,100))" title="Crosshair opacity %"></div></div>
       <div class="row"><span>Crosshair vertical / horizontal</span><div class="controls"><label><input type="checkbox" ${cfg.cCrossVVisible !== false ? 'checked' : ''} onchange="updCan('cCrossVVisible',this.checked)"> Vertical</label><label><input type="checkbox" ${cfg.cCrossHVisible !== false ? 'checked' : ''} onchange="updCan('cCrossHVisible',this.checked)"> Horizontal</label></div></div>
       <div class="row"><span>Live price line</span><label><input type="checkbox" ${cfg.cLiveLineVisible !== false ? 'checked' : ''} onchange="updCan('cLiveLineVisible',this.checked)"> Show</label></div>
     </div>
