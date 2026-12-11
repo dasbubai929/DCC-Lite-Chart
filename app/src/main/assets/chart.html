@@ -450,6 +450,8 @@ if(localStorage.getItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(c
   });
   saveConfig();localStorage.setItem('dcc_vwap_palette_migration_v4','1');
 }
+if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpBarColor:'#B2B5BE',vpBarOpacity:65,vpVaBarColor:'#B2B5BE',vpVaBarOpacity:65,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
+
 if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
   Object.assign(cfg,{
     cBg:'#DDD8CE',
@@ -468,7 +470,6 @@ if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
   });
   saveConfig();localStorage.setItem('dcc_appearance_palette_migration_v6','1');
 }
-if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpBarColor:'#B2B5BE',vpBarOpacity:65,vpVaBarColor:'#B2B5BE',vpVaBarOpacity:65,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
 
 function loadSavedConfig() {
   try {
