@@ -133,12 +133,34 @@
 
     /* Mobile-Responsive DCC Settings Modal */
     #settings-modal {
-      display: none; position: absolute; top: 6px; bottom: 6px; left: 6px; right: 6px; z-index: 200;
-      background: linear-gradient(160deg, #1D2735 0%, #111722 100%); border: 1px solid var(--ui-border); border-radius: 16px;
-      flex-direction: column; color: #E5E7EB;
-      box-shadow: 0 12px 35px rgba(0,0,0,0.85);
-      pointer-events: auto;
+      display: none; position: absolute; top: 8px; bottom: 8px; left: 8px; right: 8px; z-index: 200;
+      background: #151D29; border: 1px solid rgba(224,210,184,.18); border-radius: 18px;
+      flex-direction: column; color: #F1F3F6;
+      box-shadow: 0 18px 48px rgba(0,0,0,.48);
+      pointer-events: auto; overflow: hidden;
     }
+    #settings-modal .modal-header { padding: 24px 16px 14px; background: #1B2635; border-bottom: 1px solid rgba(224,210,184,.12); }
+    #settings-modal .modal-header h3 { font-size: 15px; letter-spacing: .35px; color: #E6D4AC; }
+    #settings-modal .tabs { gap: 3px; padding: 7px 9px 0; background: #111925; border-bottom: 1px solid rgba(224,210,184,.12); scrollbar-width: none; }
+    #settings-modal .tabs::-webkit-scrollbar { display:none; }
+    #settings-modal .tab-btn { flex: 0 0 auto; min-height: 38px; padding: 0 13px; margin: 0 0 -1px; border: 1px solid transparent; border-radius: 9px 9px 0 0; font-size: 11px; color:#AAB4C2; }
+    #settings-modal .tab-btn.active { color:#F1E5C9; background:#263447; border-color:rgba(224,210,184,.14); border-bottom:2px solid #D9C49B; }
+    #settings-modal .settings-tools { padding: 10px 13px 8px; background:#151F2D; border-bottom:1px solid rgba(224,210,184,.10); }
+    #settings-modal #settings-search { min-height:40px; border-radius:10px; background:#101925; border:1px solid #344357; font-size:13px; }
+    #settings-modal #settings-guide { font-size:11px; color:#94A2B4; padding:7px 2px 0; }
+    #settings-modal .tab-body { padding: 13px 14px 24px; background:#151D29; font-size:12px; }
+    #settings-modal .grp-title { color:#D9C49B; font-size:10px; letter-spacing:.8px; margin:18px 0 7px; padding-bottom:7px; border-bottom:1px solid rgba(224,210,184,.15); }
+    #settings-modal .grp-title:first-child { margin-top:2px; }
+    #settings-modal .row { min-height:44px; gap:10px; padding:7px 2px; border-bottom:1px solid rgba(255,255,255,.055); }
+    #settings-modal .row > span { flex:1 1 42%; min-width:115px; color:#D8DEE7; font-size:12px; line-height:1.35; }
+    #settings-modal .controls { justify-content:flex-end; gap:7px; }
+    #settings-modal select, #settings-modal input[type="number"], #settings-modal input[type="text"] { min-height:38px; border-radius:9px; background:#202D3E; border:1px solid #3A4A60; color:#F4F6F8; font-size:12px; }
+    #settings-modal input[type="number"] { width:62px; }
+    #settings-modal input[type="text"] { width:92px; }
+    #settings-modal input[type="color"] { width:30px; height:28px; border-radius:7px; border:1px solid #526176; overflow:hidden; }
+    #settings-modal input[type="checkbox"] { accent-color:#D9C49B; width:17px; height:17px; }
+    #settings-modal .modal-actions button { min-height:38px; padding:0 13px; border-radius:9px; }
+    #settings-modal .modal-actions button.primary { background:#D9C49B; color:#1C2633; }
     .modal-header {
       position: relative; display: flex; justify-content: space-between; align-items: center;
       padding: 22px 14px 12px; background: rgba(255,255,255,0.035); border-bottom: 1px solid var(--ui-border);
@@ -311,18 +333,18 @@
       </div>
     </div>
     <div class="tabs" role="tablist" aria-label="Settings categories">
-      <button class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab(0)">Trend</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(1)">VWAP</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(2)">VP</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(3)">Strength</button>
+      <button class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab(0)">Moving Averages</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(1)">VWAPs</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(2)">Volume Profile</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(3)">Trend Strength</button>
       <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(4)">Squeeze</button>
       <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(5)">Dashboard</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(6)">Sessions</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(7)">Drawings</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(8)">Connection</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(6)">Sessions & Levels</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(7)">Appearance</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(8)">Account & Backup</button>
     </div>
     <div class="settings-tools">
-      <input id="settings-search" type="search" placeholder="Search settings (e.g. EMA, colour, timezone)" aria-label="Search all settings" oninput="filterSettings(this.value)">
+      <input id="settings-search" type="search" placeholder="Find a setting…" aria-label="Search all settings" oninput="filterSettings(this.value)">
       <div id="settings-guide">Trend: moving averages and directional bias.</div>
     </div>
     <div class="tab-body" id="settings-body"></div>
@@ -2159,7 +2181,7 @@ function buildSettingsUI() {
       <div class="row"><span>Timeframe & Type</span><div class="controls"><select onchange="updMa('${key}','tf',this.value)">${tfHtml}</select><select onchange="updMa('${key}','typ',this.value)">${typHtml}</select></div></div>
       <div class="row"><span>Length & Source</span><div class="controls"><input type="number" min="1" max="500" value="${m.len}" onchange="updMa('${key}','len',parseInt(this.value)||9)"><select onchange="updMa('${key}','src',this.value)">${srcHtml}</select></div></div>
       <div class="row"><span>HTF Mode</span><div class="controls"><select onchange="updMa('${key}','dsp',this.value)"><option value="Actual HTF MA" ${dspAct}>Actual HTF</option><option value="Smoothed Approximation" ${dspSm}>Smoothed</option></select></div></div>
-      <div class="row"><span>Style / Color / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="color" value="${m.col}" onchange="updMa('${key}','col',this.value)"><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',parseInt(this.value)||1)"></div></div>`;
+      <div class="row"><span>Line Style / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',parseInt(this.value)||1)"></div></div>`;
   }
 
   body.innerHTML = `
