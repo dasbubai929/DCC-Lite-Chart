@@ -1973,17 +1973,22 @@ function renderOverlayFrame() {
             // today's DO anchor and extend through the latest candle.
             const dailyOpenLevel = keyLevels.find(level => String(level.name || '').startsWith('DO '));
             const vpLineStartX = dailyOpenLevel ? (ts.timeToCoordinate(dailyOpenLevel.startT) ?? 0) : 0;
-            const vpLineEndX = rawX;
-            const drawVpLine = (price, color, width) => {
+            // Match the thin key-level line weight (DO/PDH/PDL), and terminate
+            // each line at the left edge of its own profile row.
+            const vpLineWidth = Math.max(1, Number(dailyOpenLevel && dailyOpenLevel.wid) || 1);
+            const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
-              ctx.strokeStyle = color; ctx.lineWidth = width;
+              const rowVolume = bins[rowIndex] || 0;
+              const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
+              const vpLineEndX = profileRight - Math.max(1, rowWidth);
+              ctx.strokeStyle = color; ctx.lineWidth = vpLineWidth;
               ctx.beginPath(); ctx.moveTo(vpLineStartX, y); ctx.lineTo(vpLineEndX, y); ctx.stroke();
             };
-            if (cfg.vpDisplayPoc) drawVpLine(vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444', clampNum(cfg.vpPocLineThickness, 1, 30, 1));
+            if (cfg.vpDisplayPoc) drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444');
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
-              drawVpLine(vpLow + (vaHigh + 1) * step, vaColor, clampNum(cfg.vpVaLinesThickness, 1, 20, 1));
-              drawVpLine(vpLow + vaLow * step, vaColor, clampNum(cfg.vpVaLinesThickness, 1, 20, 1));
+              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vaColor);
+              drawVpLine(vaLow, vpLow + vaLow * step, vaColor);
             }
             ctx.restore();
             }
