@@ -23,7 +23,7 @@
     }
     #wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
     #chart { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; contain: layout paint; }
-    #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 10; pointer-events: none; }
+    #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 20; pointer-events: none; }
     #draw-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 12; pointer-events: none; will-change: contents; }
     #draw-canvas.drawing-active, #draw-canvas.editing-active { pointer-events: auto; touch-action: none; }
 
@@ -1816,6 +1816,8 @@ function renderOverlayFrame() {
       let rawX = ts.timeToCoordinate(candles[nLast].time);
       if (rawX == null) rawX = paneW;
 
+      const rangeLabels = [];
+
       for (const b of sessionBoxes) {
         const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
         const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
@@ -1828,7 +1830,7 @@ function renderOverlayFrame() {
           ctx.strokeStyle = (b.col || '#ffffff') + Math.round(((100 - (Number(cfg.outlineTransp) || 75)) / 100) * 255).toString(16).padStart(2, '0');
           ctx.lineWidth = 1; ctx.strokeRect(left, top, width, height);
         }
-        if (cfg.showRangeLabel && top > 12) { ctx.fillStyle = b.col; ctx.fillText(b.name, left + width / 2, top - 3); }
+        if (cfg.showRangeLabel && top > 12) rangeLabels.push({ text: b.name, x: left + width / 2, y: top - 3, col: b.col });
       }
 
       const xl1 = nLast > 0 ? ts.timeToCoordinate(candles[nLast - 1].time) : rawX - 7;
@@ -1989,16 +1991,32 @@ function renderOverlayFrame() {
         }
       }
 
+      // Top-most label pass: session names, VWAP labels and key-level labels.
+      // This pass is deliberately last so no chart overlay can paint over labels.
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '600 9px sans-serif';
+      for (const it of rangeLabels) {
+        if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 6 || it.y > paneH - 2) continue;
+        const w = Math.ceil(ctx.measureText(it.text).width) + 8;
+        if (it.x + w / 2 < 0 || it.x - w / 2 > paneW) continue;
+        ctx.fillStyle = cfg.cBg || '#ece1cd';
+        ctx.fillRect(it.x - w / 2, it.y - 7, w, 12);
+        ctx.fillStyle = it.col;
+        ctx.fillText(it.text, it.x, it.y + 2);
+      }
+      ctx.textAlign = 'left';
+      ctx.font = `700 ${lblSize} sans-serif`;
       for (const it of items) {
         if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
         const x = rawX + it.rel;
         if (x + it.w < 0 || x > paneW) continue;
-        // Always paint an opaque backing in the chart's configured background.
-        // This also corrects older saved configs where lblBgOn was false.
         ctx.fillStyle = cfg.cBg || '#ece1cd';
         ctx.fillRect(x - 2, it.y - 6, it.w, 11);
-        ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
+        ctx.fillStyle = it.col;
+        ctx.fillText(it.text, x, it.y + 3);
       }
+      ctx.restore();
 
       ctx.restore();
 
