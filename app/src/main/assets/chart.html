@@ -1867,7 +1867,7 @@ function renderOverlayFrame() {
         if (prevP !== null && Math.abs(g.price - prevP) <= tolVw) run++; else run = 0;
         const rel = vwLane + (run * vwGap);
         prevP = g.price;
-        items.push({ text: g.text, y: candleSeries.priceToCoordinate(g.price), rel: rel, w, col: g.col, bg: cfg.lblBgOn ? 1 : 0 });
+        items.push({ text: g.text, y: candleSeries.priceToCoordinate(g.price), rel: rel, w, col: g.col });
       }
 
       const kls = [...keyLevels].sort((a, b) => a.price - b.price);
@@ -1881,18 +1881,17 @@ function renderOverlayFrame() {
         if (prevP !== null && Math.abs(k.price - prevP) <= tolKl) run++; else run = 0;
         const rel = klLane + (run * klGap);
         prevP = k.price;
-        items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col, bg: cfg.lblBgOn ? 1 : 0 });
+        items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col });
       }
 
       for (const it of items) {
         if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
         const x = rawX + it.rel;
         if (x + it.w < 0 || x > paneW) continue;
-        if (cfg.lblBgOn) {
-          // Label backing uses the exact chart canvas colour (no translucency).
-          ctx.fillStyle = cfg.cBg || '#ece1cd';
-          ctx.fillRect(x - 2, it.y - 6, it.w, 11);
-        }
+        // Always paint an opaque backing in the chart's configured background.
+        // This also corrects older saved configs where lblBgOn was false.
+        ctx.fillStyle = cfg.cBg || '#ece1cd';
+        ctx.fillRect(x - 2, it.y - 6, it.w, 11);
         ctx.fillStyle = it.col; ctx.fillText(it.text, x, it.y + 3);
       }
 
@@ -1973,22 +1972,22 @@ function renderOverlayFrame() {
             // today's DO anchor and extend through the latest candle.
             const dailyOpenLevel = keyLevels.find(level => String(level.name || '').startsWith('DO '));
             const vpLineStartX = dailyOpenLevel ? (ts.timeToCoordinate(dailyOpenLevel.startT) ?? 0) : 0;
-            // Make each POC/VA boundary level visually continue its matching
-            // profile row: identical pixel thickness, with a five-bar chart-space gap.
+            // Match the Daily Open span and the actual rendered profile-row thickness.
             const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
+              const rowTopY = rowTop(rowIndex), rowBottomY = rowBottom(rowIndex);
+              if (!Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
+              const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
+              const lineH = Math.max(1, Math.min(rowH, thickness));
               const rowVolume = bins[rowIndex] || 0;
               const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
               const vpColumnStartX = profileRight - Math.max(1, rowWidth);
               const fiveBarGap = 5 * Math.max(2, barPx);
               const levelEndX = vpColumnStartX - fiveBarGap;
               if (levelEndX <= vpLineStartX) return;
-              // Use the same fixed one-CSS-pixel thickness as the live price
-              // guide and the default volume-profile columns. A filled strip
-              // avoids stroke-centering/antialiasing making the level look heavy.
               ctx.fillStyle = color;
-              ctx.fillRect(vpLineStartX, Math.round(y) - 0.5, levelEndX - vpLineStartX, 1);
+              ctx.fillRect(vpLineStartX, y - lineH / 2, levelEndX - vpLineStartX, lineH);
             };
             if (cfg.vpDisplayPoc) drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A64444');
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
@@ -2136,7 +2135,7 @@ function buildSettingsUI() {
       <div class="row"><span>VWAP Labels / Name Style</span><div class="controls"><input type="checkbox" ${cfg.showVwapLabels ? 'checked' : ''} onchange="upd('showVwapLabels',this.checked)"><select onchange="upd('lblNameStyle',this.value)"><option ${cfg.lblNameStyle === 'Code' ? 'selected' : ''}>Code</option><option ${cfg.lblNameStyle === 'Full' ? 'selected' : ''}>Full</option></select></div></div>
       <div class="row"><span>Ses / Swg / Lb Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblSessOn ? 'checked' : ''} onchange="upd('lblSessOn',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.lblSwingOn ? 'checked' : ''} onchange="upd('lblSwingOn',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.lblLookbackOn ? 'checked' : ''} onchange="upd('lblLookbackOn',this.checked)"> Lb</label></div></div>
       <div class="row"><span>Dy / Wk / Mo Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblDailyOn ? 'checked' : ''} onchange="upd('lblDailyOn',this.checked)"> Dy</label><label><input type="checkbox" ${cfg.lblWeeklyOn ? 'checked' : ''} onchange="upd('lblWeeklyOn',this.checked)"> Wk</label><label><input type="checkbox" ${cfg.lblMonthlyOn ? 'checked' : ''} onchange="upd('lblMonthlyOn',this.checked)"> Mo</label></div></div>
-      <div class="row"><span>Label Size / Background</span><div class="controls"><select onchange="upd('lblSizeTxt',this.value)"><option ${cfg.lblSizeTxt === 'Tiny' ? 'selected' : ''}>Tiny</option><option ${cfg.lblSizeTxt === 'Small' ? 'selected' : ''}>Small</option></select><input type="checkbox" ${cfg.lblBgOn ? 'checked' : ''} onchange="upd('lblBgOn',this.checked)"></div></div>
+       <div class="row"><span>Label Size / Background</span><div class="controls"><select onchange="upd('lblSizeTxt',this.value)"><option ${cfg.lblSizeTxt === 'Tiny' ? 'selected' : ''}>Tiny</option><option ${cfg.lblSizeTxt === 'Small' ? 'selected' : ''}>Small</option></select><span style="font-size:11px;color:var(--text-color)">Chart color</span></div></div>
       <div class="row"><span>VWAP Lane Offset / Gap</span><div class="controls"><input type="number" value="${cfg.avLabelOffset}" onchange="upd('avLabelOffset',parseInt(this.value)||3)"><input type="number" value="${cfg.avLblGap}" onchange="upd('avLblGap',parseInt(this.value)||4)"></div></div>
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
