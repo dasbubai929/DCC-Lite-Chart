@@ -34,7 +34,7 @@
       position: absolute; top: 6px; left: 8px; z-index: 4;
       background: color-mix(in srgb, var(--bg-color) 85%, transparent); color: var(--text-color);
       font-size: 10px; padding: 3px 7px; border-radius: 6px;
-      border: 1px solid var(--line-color); pointer-events: none;
+      border: 1px solid var(--scale-border-color, var(--line-color)); pointer-events: none;
     }
 
     /* Snap-to-Live Arrow Button (Bottom-Right next to price scale) */
@@ -243,7 +243,7 @@
       font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(255,255,255,0.5);
     }
     #legend .sym { font-weight: 700; font-size: var(--symbol-name-font, 9px); }
-    #legend { border: 1px solid var(--scale-border-color, var(--line-color)); border-radius: 5px; padding: 3px 5px; }
+    #legend { border: 0; border-radius: 0; padding: 0; }
     #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; }
     #legend .lab:first-child { margin-left: 0; }
     #legend .up { color: #718A80; font-weight: 600; }
@@ -588,10 +588,10 @@ const chart = LightweightCharts.createChart(chartEl, {
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
-  rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
+  rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
+    borderColor: cfg.cLines || '#e6e1d5', timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -1297,8 +1297,8 @@ function applyCanvasSettings() {
       vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
-    rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
-    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
+    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
+    timeScale: { borderColor: cfg.cLines || '#e6e1d5', rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
   });
 
   candleSeries.applyOptions({
@@ -1310,7 +1310,7 @@ function applyCanvasSettings() {
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
   const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
   const badge = document.getElementById('tz-badge');
-  if (badge) badge.textContent = `${currentSource || 'LIVE'} · ${tzName}`;
+  if (badge) badge.textContent = `${currentSource || 'LIVE'} - ${tzName}`;
 }
 
 let candles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
@@ -2393,7 +2393,7 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
     </div>
     <div class="tab-pane" id="pane-7">
-      <div class="grp-title">SCALE & SYMBOL BORDERS</div>
+      <div class="grp-title">PROVIDER NAME BORDER</div>
       <div class="row"><span>Border Colour</span><input type="color" value="${cfg.scaleBorderColor || cfg.cLines || '#F0F3FA'}" onchange="updCan('scaleBorderColor',this.value)"></div>
       <div class="row"><span>Border Opacity %</span><input type="number" min="0" max="100" value="${cfg.scaleBorderOpacity ?? 100}" onchange="updCan('scaleBorderOpacity',clampNum(this.value,0,100,100))"></div>
       <div class="grp-title">CHART DISPLAY SIZES</div>
@@ -2770,7 +2770,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
   const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
-  document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} · ${tzName}`;
+  document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} - ${tzName}`;
 
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
   candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
