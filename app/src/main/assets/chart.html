@@ -1272,14 +1272,14 @@ function applyCanvasSettings() {
     layout: {
       background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
       textColor: cfg.cText || '#2f3e46',
-      fontSize: Number(cfg.cTxtSize) || 12
+      fontSize: ({tiny:9,small:11,normal:13}[scaleSize] || 9)
     },
     grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
     crosshair: {
       vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
-    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: ({tiny:34,small:40,normal:48}[cfg.priceScaleSize] || 34) },
+    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
     timeScale: { borderColor: cfg.cLines || '#e6e1d5', rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
   });
 
