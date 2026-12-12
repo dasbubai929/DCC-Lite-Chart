@@ -108,8 +108,8 @@
       border: 1px solid #8C7F6A;
     }
     #dcc-table td {
-      padding: 2px 4px; border: 1px solid #9E917B;
-      font-weight: 600; line-height: 1.25;
+      padding: var(--dashboard-cell-y, 1px) var(--dashboard-cell-x, 2px); border: 1px solid #9E917B;
+      font-size: var(--dashboard-font, 7px); font-weight: 600; line-height: 1.12;
     }
     #dcc-table td.lbl { white-space: nowrap; }
     #dcc-table td.val { word-break: break-word; }
@@ -124,7 +124,7 @@
     }
     #tsm-overlay.visible { display:block; }
     #tsm-overlay table { width:100%; border-collapse:collapse; }
-    #tsm-overlay th,#tsm-overlay td { padding:5px 6px; border:1px solid #9E917B; text-align:center; white-space:nowrap; }
+    #tsm-overlay th,#tsm-overlay td { padding:var(--dashboard-cell-y, 1px) var(--dashboard-cell-x, 2px); border:1px solid #9E917B; text-align:center; white-space:nowrap; font-size:var(--dashboard-font, 7px); }
     #tsm-overlay th { background:#707A80; color:#fff; font-weight:700; }
     #tsm-overlay .tsm-bull { color:#4F7965; font-weight:800; }
     #tsm-overlay .tsm-bear { color:#A35C62; font-weight:800; }
@@ -239,15 +239,15 @@
     body { user-select: none; -webkit-user-select: none; }
     #legend {
       position: absolute; top: 24px; left: 8px; z-index: 4; pointer-events: none;
-      font-size: 9.5px; line-height: 1.4; color: var(--text-color); max-width: calc(100% - 64px);
+      font-size: var(--symbol-info-font, 8px); line-height: 1.3; color: var(--text-color); max-width: calc(100% - 52px);
       font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(255,255,255,0.5);
     }
-    #legend .sym { font-weight: 700; font-size: 10.5px; }
+    #legend .sym { font-weight: 700; font-size: var(--symbol-name-font, 9px); }
     #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; }
     #legend .lab:first-child { margin-left: 0; }
     #legend .up { color: #718A80; font-weight: 600; }
     #legend .dn { color: #A47777; font-weight: 600; }
-    #legend .tm { display: block; color: var(--ch-color); font-size: 9px; }
+    #legend .tm { display: block; color: var(--ch-color); font-size: var(--symbol-date-font, 7px); }
     #loader {
       position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
       flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -381,7 +381,7 @@ const DEFAULT_CFG = {
   lblDailyOn: true, lblWeeklyOn: true, lblMonthlyOn: true,
   lblSizeTxt: 'Tiny', lblBgOn: true, avLabelOffset: 3, avLblGap: 4, avLblTolAtr: 0.35,
   enableADX: true, adxTF: '60', adxLen: 14, adxSmooth: 14, adxTrendThresh: 25.0,
-  showTable: true, tablePosInput: 'Bottom Center', tblTextInput: 'Tiny',
+  showTable: true, tablePosInput: 'Bottom Center', dashboardSize: 'tiny',
   showTblMaBias: true, maBiasMode: 'Majority',
   biasUseMA1: true, biasUseMA2: true, biasUseMA3: true, biasUseMA4: true,
   showTblVwBias: true, vwBiasMode: 'Majority',
@@ -408,7 +408,7 @@ const DEFAULT_CFG = {
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
-  cBg: '#DDD8CE', cLines: '#F0F3FA', cText: '#B2B5BE', cTxtSize: 12,
+  cBg: '#DDD8CE', cLines: '#F0F3FA', cText: '#B2B5BE', symbolInfoSize: 'tiny', priceScaleSize: 'tiny',
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#9598A1',
   cUpBody: '#B2B5BE', cDnBody: '#434651', cUpBord: '#000000', cDnBord: '#000000', cUpWick: '#000000', cDnWick: '#000000',
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
@@ -489,6 +489,9 @@ function loadSavedConfig() {
       const parsed = JSON.parse(raw);
       const merged = {
         ...DEFAULT_CFG, ...parsed,
+        symbolInfoSize: parsed.symbolInfoSize || 'tiny',
+        priceScaleSize: parsed.priceScaleSize || 'tiny',
+        dashboardSize: parsed.dashboardSize || (parsed.tblTextInput === 'Normal' ? 'normal' : parsed.tblTextInput === 'Small' ? 'small' : 'tiny'),
         ma1: { ...DEFAULT_CFG.ma1, ...(parsed.ma1 || {}) },
         ma2: { ...DEFAULT_CFG.ma2, ...(parsed.ma2 || {}) },
         ma3: { ...DEFAULT_CFG.ma3, ...(parsed.ma3 || {}) },
@@ -554,7 +557,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   layout: {
     background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
     textColor: cfg.cText || '#2f3e46',
-    fontSize: Number(cfg.cTxtSize) || 12,
+    fontSize: ({tiny:10,small:11,normal:12}[cfg.priceScaleSize] || 10),
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
   },
   grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) } },
@@ -1247,6 +1250,15 @@ function hexToRgba(hex, alpha) {
 }
 
 function applyCanvasSettings() {
+  const scaleSize = cfg.priceScaleSize || 'tiny';
+  const infoSize = cfg.symbolInfoSize || 'tiny';
+  const dashSize = cfg.dashboardSize || 'tiny';
+  document.documentElement.style.setProperty('--symbol-info-font', ({tiny:'8px',small:'9px',normal:'10.5px'}[infoSize] || '8px'));
+  document.documentElement.style.setProperty('--symbol-name-font', ({tiny:'9px',small:'10px',normal:'11.5px'}[infoSize] || '9px'));
+  document.documentElement.style.setProperty('--symbol-date-font', ({tiny:'7px',small:'8px',normal:'9px'}[infoSize] || '7px'));
+  document.documentElement.style.setProperty('--dashboard-font', ({tiny:'7px',small:'8px',normal:'9.5px'}[dashSize] || '7px'));
+  document.documentElement.style.setProperty('--dashboard-cell-y', ({tiny:'1px',small:'2px',normal:'3px'}[dashSize] || '1px'));
+  document.documentElement.style.setProperty('--dashboard-cell-x', ({tiny:'2px',small:'3px',normal:'5px'}[dashSize] || '2px'));
   document.documentElement.style.setProperty('--bg-color', cfg.cBg || '#ece1cd');
   document.documentElement.style.setProperty('--text-color', cfg.cText || '#2f3e46');
   document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
@@ -1264,7 +1276,7 @@ function applyCanvasSettings() {
       vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
-    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: 42 },
+    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: ({tiny:34,small:40,normal:48}[cfg.priceScaleSize] || 34) },
     timeScale: { borderColor: cfg.cLines || '#e6e1d5', rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
   });
 
@@ -1642,9 +1654,7 @@ function recalcAllDCC() {
     else if (cfg.tablePosInput === 'Middle Right') { tbl.style.top = '50%'; tbl.style.right = '62px'; tbl.style.transform = 'translateY(-50%)'; }
     else if (cfg.tablePosInput === 'Top Center')   { tbl.style.top = '74px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
 
-    const txtSize = cfg.tblTextInput === 'Tiny' ? '9px' : cfg.tblTextInput === 'Small' ? '10px' : '11px';
-    document.querySelectorAll('#dcc-table td').forEach(td => td.style.fontSize = txtSize);
-  }
+      }
 
   tsmResult = cfg.enableTSM ? calcTSM() : null;
   sqzResult = cfg.enableSqz ? calcSQZ() : null;
@@ -2333,7 +2343,6 @@ function buildSettingsUI() {
       <div class="row"><span>Length / Smooth / Thresh</span><div class="controls"><input type="number" value="${cfg.adxLen}" onchange="upd('adxLen',parseInt(this.value)||14)"><input type="number" value="${cfg.adxSmooth}" onchange="upd('adxSmooth',parseInt(this.value)||14)"><input type="number" value="${cfg.adxTrendThresh}" onchange="upd('adxTrendThresh',parseFloat(this.value)||25)"></div></div>
       <div class="grp-title">04a • DCC Table Layout</div>
       <div class="row"><span>Show Table / Position</span><div class="controls"><input type="checkbox" ${cfg.showTable ? 'checked' : ''} onchange="upd('showTable',this.checked)"><select onchange="upd('tablePosInput',this.value)">${['Bottom Left', 'Bottom Right', 'Top Left', 'Top Right', 'Bottom Center', 'Middle Left', 'Middle Right', 'Top Center'].map(p => `<option ${cfg.tablePosInput === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div></div>
-      <div class="row"><span>Text Size</span><select onchange="upd('tblTextInput',this.value)"><option ${cfg.tblTextInput === 'Tiny' ? 'selected' : ''}>Tiny</option><option ${cfg.tblTextInput === 'Small' ? 'selected' : ''}>Small</option><option ${cfg.tblTextInput === 'Normal' ? 'selected' : ''}>Normal</option></select></div>
       <div class="grp-title">04b • MA Bias Row</div>
       <div class="row"><span>Show MA Bias / Verdict Mode</span><div class="controls"><input type="checkbox" ${cfg.showTblMaBias ? 'checked' : ''} onchange="upd('showTblMaBias',this.checked)"><select onchange="upd('maBiasMode',this.value)"><option ${cfg.maBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option ${cfg.maBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
       <div class="row"><span>Include MA 1 / 2 / 3 / 4</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseMA1 ? 'checked' : ''} onchange="upd('biasUseMA1',this.checked)"> M1</label><label><input type="checkbox" ${cfg.biasUseMA2 ? 'checked' : ''} onchange="upd('biasUseMA2',this.checked)"> M2</label><label><input type="checkbox" ${cfg.biasUseMA3 ? 'checked' : ''} onchange="upd('biasUseMA3',this.checked)"> M3</label><label><input type="checkbox" ${cfg.biasUseMA4 ? 'checked' : ''} onchange="upd('biasUseMA4',this.checked)"> M4</label></div></div>
@@ -2363,6 +2372,10 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
     </div>
     <div class="tab-pane" id="pane-7">
+      <div class="grp-title">CHART DISPLAY SIZES</div>
+      <div class="row"><span>Symbol Information Size</span><select onchange="upd('symbolInfoSize',this.value)"><option value="tiny" ${cfg.symbolInfoSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.symbolInfoSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.symbolInfoSize==='normal'?'selected':''}>Normal</option></select></div>
+      <div class="row"><span>Price Scale Size</span><select onchange="upd('priceScaleSize',this.value)"><option value="tiny" ${cfg.priceScaleSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.priceScaleSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.priceScaleSize==='normal'?'selected':''}>Normal</option></select></div>
+      <div class="row"><span>Dashboard Size</span><select onchange="upd('dashboardSize',this.value)"><option value="tiny" ${cfg.dashboardSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.dashboardSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.dashboardSize==='normal'?'selected':''}>Normal</option></select></div>
       <div class="grp-title">CANDLES</div>
       <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
       <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
@@ -2388,7 +2401,7 @@ function buildSettingsUI() {
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
       <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"><input type="number" min="0" max="100" value="${cfg.cGridOpacity}" onchange="updCan('cGridOpacity',clampNum(this.value,0,100,100))" title="Grid opacity %"></div></div>
-      <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
+      <div class="row"><span>Text Colour</span><div class="controls"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
       <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="number" min="0" max="100" value="${cfg.cCrossOpacity}" onchange="updCan('cCrossOpacity',clampNum(this.value,0,100,100))" title="Crosshair opacity %"></div></div>
       <div class="row"><span>Crosshair vertical / horizontal</span><div class="controls"><label><input type="checkbox" ${cfg.cCrossVVisible !== false ? 'checked' : ''} onchange="updCan('cCrossVVisible',this.checked)"> Vertical</label><label><input type="checkbox" ${cfg.cCrossHVisible !== false ? 'checked' : ''} onchange="updCan('cCrossHVisible',this.checked)"> Horizontal</label></div></div>
       <div class="row"><span>Live price line</span><label><input type="checkbox" ${cfg.cLiveLineVisible !== false ? 'checked' : ''} onchange="updCan('cLiveLineVisible',this.checked)"> Show</label></div>
@@ -2508,7 +2521,7 @@ window.importChartBackup = function(json) {
 };
 
 window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = v; cfg.srcOpIn = v; saveConfig(); document.querySelectorAll('select.av-src').forEach(sel => sel.value = v); scheduleRecalc(40); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key.startsWith('table')) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
