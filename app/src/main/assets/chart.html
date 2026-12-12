@@ -102,13 +102,13 @@
 
     /* Mobile-Responsive DCC Table */
     #dcc-table {
-      position: absolute; z-index: 5; border-collapse: collapse; font-size: 10px;
-      max-width: calc(100% - 72px);
+      position: absolute; z-index: 5; border-collapse: collapse; font-size: 9px;
+      max-width: calc(100% - 64px);
       box-shadow: 0 2px 10px rgba(0,0,0,0.1); pointer-events: none;
       border: 1px solid #8C7F6A;
     }
     #dcc-table td {
-      padding: 3px 6px; border: 1px solid #9E917B;
+      padding: 2px 4px; border: 1px solid #9E917B;
       font-weight: 600; line-height: 1.25;
     }
     #dcc-table td.lbl { white-space: nowrap; }
@@ -239,15 +239,15 @@
     body { user-select: none; -webkit-user-select: none; }
     #legend {
       position: absolute; top: 24px; left: 8px; z-index: 4; pointer-events: none;
-      font-size: 10.5px; line-height: 1.5; color: var(--text-color); max-width: calc(100% - 76px);
+      font-size: 9.5px; line-height: 1.4; color: var(--text-color); max-width: calc(100% - 64px);
       font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(255,255,255,0.5);
     }
-    #legend .sym { font-weight: 700; font-size: 12px; }
+    #legend .sym { font-weight: 700; font-size: 10.5px; }
     #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; }
     #legend .lab:first-child { margin-left: 0; }
     #legend .up { color: #718A80; font-weight: 600; }
     #legend .dn { color: #A47777; font-weight: 600; }
-    #legend .tm { display: block; color: var(--ch-color); font-size: 10px; }
+    #legend .tm { display: block; color: var(--ch-color); font-size: 9px; }
     #loader {
       position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
       flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -565,7 +565,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
-  rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', scaleMargins: { top: 0.08, bottom: 0.18 } },
+  rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
     borderColor: cfg.cLines || '#e6e1d5', timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
@@ -1264,7 +1264,7 @@ function applyCanvasSettings() {
       vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
-    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5' },
+    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', minimumWidth: 42 },
     timeScale: { borderColor: cfg.cLines || '#e6e1d5', rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
   });
 
