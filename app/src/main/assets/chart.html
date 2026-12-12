@@ -2729,7 +2729,7 @@ function updateLegend(bar, showTime) {
   const dayLine = dayChange == null ? '' : `<div class="${dayCls}"><span class="lab">DAY</span>${dayChange >= 0 ? '+' : ''}${f(dayChange)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)</div>`;
   let timeStr = '';
   if (showTime) { try { timeStr = `<span class="tm">${formatTz(b.time, 'full')}</span>`; } catch(e) {} }
-  legendEl.innerHTML = `<div><span class="sym">${escHtml(currentSymbol)}</span><span class="lab">${escHtml(currentTf)}</span></div><div><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div>` + dayLine + timeStr;
+  legendEl.innerHTML = `<div><span class="sym">${escHtml(currentSymbol)}</span></div><div><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div>` + dayLine + timeStr;
 }
 
 let crosshairPriceLabelActive = false;
