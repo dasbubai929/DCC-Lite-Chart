@@ -497,6 +497,9 @@ function loadSavedConfig() {
         ma3: { ...DEFAULT_CFG.ma3, ...(parsed.ma3 || {}) },
         ma4: { ...DEFAULT_CFG.ma4, ...(parsed.ma4 || {}) },
       };
+      // Retire legacy size controls after migrating their values to Appearance.
+      delete merged.tblTextInput;
+      delete merged.cTxtSize;
       // Migrate saved three-timeframe app settings to the JOAT four-frame model.
       if (parsed.tsmTf1 !== undefined && parsed.tsmTf4 === undefined) {
         merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = '1D';
