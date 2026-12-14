@@ -2138,9 +2138,12 @@ function renderOverlayFrame() {
     // Lightweight Charts does not emit a dependable public event for every
     // finger-move while the user drags the price scale. Probe two fixed prices
     // every animation frame so vertical scale changes are detected immediately.
-    const scaleProbe = ref > 0 ? ref * 1.01 : ref + 1;
-    const yRef = ref > 0 ? candleSeries.priceToCoordinate(ref) : null;
-    const yProbe = ref > 0 ? candleSeries.priceToCoordinate(scaleProbe) : null;
+    // Probe fixed historical prices: using the moving live close here would
+    // invalidate the historical overlay on every tick even when the scale is fixed.
+    const scaleBase = candles.length ? Number(candles[0].close) : 0;
+    const scaleProbe = scaleBase > 0 ? scaleBase * 1.01 : scaleBase + 1;
+    const yRef = scaleBase > 0 ? candleSeries.priceToCoordinate(scaleBase) : null;
+    const yProbe = scaleBase > 0 ? candleSeries.priceToCoordinate(scaleProbe) : null;
     const scaleKey = [yRef, yProbe].map(v => Number.isFinite(v) ? v.toFixed(2) : 'na').join(':');
     if (scaleKey !== lastPriceScaleKey) {
       lastPriceScaleKey = scaleKey;
@@ -2150,7 +2153,7 @@ function renderOverlayFrame() {
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
     const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
