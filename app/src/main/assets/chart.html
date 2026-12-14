@@ -804,7 +804,7 @@ function applyDrawingTemplate(type, drawing) {
   let saved={};
   try { saved=JSON.parse(localStorage.getItem(drawingTemplateKey(type))||'{}')||{}; } catch(e) {}
   const base={color:type==='rect'?(cfg.cDrawingBoxColor||'#BFBFBF'):'#654541',opacity:100,fillColor:cfg.cDrawingBoxColor||'#BFBFBF',fillOpacity:clampNum(cfg.cDrawFillOpacity,0,100,12),lineStyle:'solid',lineWidth:1.5,showMidline:false};
-  Object.assign(drawing,base,saved,drawing);
+  Object.assign(drawing,base,drawing,saved);
   return drawing;
 }
 function saveDrawingTemplate(d) {
