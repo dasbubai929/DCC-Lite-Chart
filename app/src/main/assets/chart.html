@@ -270,11 +270,13 @@
     #loader .progress-head { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:11px; color:var(--text-color); margin-bottom:9px; }
     #loader .progress-track { height:7px; width:100%; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--text-color) 16%,transparent); position:relative; }
     #loader .progress-fill { height:100%; width:0%; border-radius:99px; background:var(--text-color); transition:width .55s cubic-bezier(.22,.72,.2,1); position:relative; overflow:hidden; }
+    #loader.loading:not(.preparing) .progress-track::after { content:""; position:absolute; top:0; bottom:0; left:-34%; width:34%; border-radius:99px; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--text-color) 82%,transparent),transparent); animation:loaderSweepTrack 1.35s ease-in-out infinite; }
     #loader.preparing .progress-fill::after { content:""; position:absolute; inset:0; width:42%; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--bg-color) 72%,transparent),transparent); animation:loaderSweep 1.15s ease-in-out infinite; }
     #loader .progress-detail { margin-top:9px; text-align:center; font-size:10px; color:color-mix(in srgb,var(--text-color) 76%,transparent); font-variant-numeric:tabular-nums; letter-spacing:.1px; }
     #loader .progress-card { transition:transform .22s ease, opacity .22s ease; }
     #loader.on .progress-card { animation:loaderCardIn .28s cubic-bezier(.2,.75,.25,1) both; }
     @keyframes loaderSweep { 0% { transform:translateX(-115%); } 100% { transform:translateX(250%); } }
+    @keyframes loaderSweepTrack { 0% { left:-34%; } 100% { left:100%; } }
     @keyframes loaderCardIn { from { opacity:0; transform:translateY(7px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
     #loader.error .progress-card { display:none; }
     #loader.error .spin { display:none; }
@@ -2751,6 +2753,8 @@ function showLoader(text) {
   document.getElementById('spin').style.display = 'none';
   document.getElementById('loader-txt').textContent = text || 'Loading market data…';
   setLoadingProgress(0, 1, 'Downloading candle history…');
+  const pct = document.getElementById('loader-pct');
+  if (pct) pct.textContent = '…';
   clearTimeout(loaderTimer);
 }
 function setLoadingProgress(done, total, detail) {
