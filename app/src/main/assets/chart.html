@@ -80,9 +80,9 @@
     }
     #draw-manage.visible { display: flex; }
     #draw-manage .d-btn { width: 34px; height: 34px; font-size: 15px; background: transparent; border: 0; }
-    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:center; justify-content:center; padding:18px; background:rgba(0,0,0,.62); }
+    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:flex-start; justify-content:center; padding:12px 18px; background:rgba(0,0,0,.62); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
     #draw-custom-overlay.open { display:flex; }
-    #draw-custom-modal { width:min(320px,100%); display:flex; flex-direction:column; gap:13px; padding:16px; border-radius:14px; color:#E5E7EB; background:linear-gradient(155deg,#202A39 0%,#121925 100%); border:1px solid var(--ui-border); box-shadow:0 16px 42px rgba(0,0,0,.5); }
+    #draw-custom-modal { width:min(320px,100%); max-height:calc(100% - 24px); min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; display:flex; flex-direction:column; gap:13px; margin:auto 0; padding:16px; border-radius:14px; color:#E5E7EB; background:linear-gradient(155deg,#202A39 0%,#121925 100%); border:1px solid var(--ui-border); box-shadow:0 16px 42px rgba(0,0,0,.5); }
     .draw-custom-head { display:flex; align-items:center; justify-content:space-between; color:var(--ui-accent); font-size:14px; }
     .draw-custom-head button { border:0; background:transparent; color:#E5E7EB; font-size:24px; }
     #draw-custom-modal label { display:flex; flex-direction:column; gap:6px; font-size:12px; color:#D1D5DB; }
@@ -320,6 +320,12 @@
     <div id="draw-custom-modal">
       <div class="draw-custom-head"><strong>Drawing settings</strong><button type="button" id="btn-draw-custom-close" aria-label="Close">×</button></div>
       <label id="draw-price-row">Price / Coordinates<input id="draw-price-input" type="number" inputmode="decimal" step="any" /></label>
+      <div id="fib-coordinate-fields" style="display:none;gap:10px">
+        <div style="font-size:12px;color:var(--ui-accent);font-weight:700">Fibonacci coordinates</div>
+        <label>Point 1 price (high / start)<input id="fib-point1-price" type="number" inputmode="decimal" step="any" /></label>
+        <label>Point 2 price (low / end)<input id="fib-point2-price" type="number" inputmode="decimal" step="any" /></label>
+        <div style="font-size:11px;color:#9CA3AF">Enter exact prices for both anchors. Their chart positions and time coordinates remain unchanged.</div>
+      </div>
       <label>Line colour<input id="draw-color-input" type="color" value="#654541" /></label>
       <label>Line opacity <input id="draw-opacity-input" type="number" min="0" max="100" value="100" /></label>
       <label>Fill colour<input id="draw-fill-color-input" type="color" value="#654541" /></label>
@@ -845,6 +851,12 @@ function openDrawingCustomization() {
   if (!d) return;
   document.getElementById('draw-price-row').style.display = d.type === 'hline' ? 'flex' : 'none';
   document.getElementById('draw-price-input').value = d.type === 'hline' ? Number(d.p1.price).toFixed(priceDec) : '';
+  const fibCoords=document.getElementById('fib-coordinate-fields');
+  fibCoords.style.display=d.type==='fib'?'grid':'none';
+  if(d.type==='fib'){
+    document.getElementById('fib-point1-price').value=Number(d.p1.price).toFixed(priceDec);
+    document.getElementById('fib-point2-price').value=Number(d.p2.price).toFixed(priceDec);
+  }
   document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#654541';
   document.getElementById('draw-opacity-input').value = String(clampNum(d.opacity, 0, 100, 100));
   document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : (d.color || '#654541'));
@@ -892,6 +904,15 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
   }
   recordDrawingHistory();
   if (d.type === 'hline') d.p1.price = nextPrice;
+  if(d.type==='fib'){
+    const p1=Number(document.getElementById('fib-point1-price').value);
+    const p2=Number(document.getElementById('fib-point2-price').value);
+    if(!Number.isFinite(p1)||p1<=0||!Number.isFinite(p2)||p2<=0){
+      document.getElementById(!Number.isFinite(p1)||p1<=0?'fib-point1-price':'fib-point2-price').focus();
+      return;
+    }
+    d.p1.price=p1; d.p2.price=p2;
+  }
   d.color = document.getElementById('draw-color-input').value || '#654541';
   d.opacity = clampNum(document.getElementById('draw-opacity-input').value, 0, 100, 100);
   d.fillColor = document.getElementById('draw-fill-color-input').value || d.color;
