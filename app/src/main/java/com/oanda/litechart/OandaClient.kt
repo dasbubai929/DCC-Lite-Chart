@@ -299,7 +299,7 @@ class OandaClient(private val context: Context) {
         historyCount: Int
     ): JSONArray {
         val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
-        val count = if (idx == 0) historyCount.coerceIn(1, 100000) else 300
+        val count = if (idx == 0) historyCount.coerceIn(1, 100000) else 500
         val prefix = if (crypto) "B:" else "O:" + host + ":"
         val key = prefix + instrument + ":" + gran
         val memoryKey = key + ":" + count
