@@ -795,7 +795,28 @@ function applyFibTemplate(d) {
   d.trendColor=t.trendColor; d.labelMode=t.labelMode; d.lineStyle=t.lineStyle;
   d.lineWidth=t.lineWidth; d.levelStyle=t.levelStyle; d.levelWidth=t.levelWidth;
   d.extendRight=t.extendRight;
-  return d;
+  return applyDrawingTemplate('fib',d);
+}
+
+const DRAWING_TEMPLATE_PREFIX = 'dcc_drawing_template_v1_';
+function drawingTemplateKey(type) { return DRAWING_TEMPLATE_PREFIX + String(type||'default'); }
+function applyDrawingTemplate(type, drawing) {
+  let saved={};
+  try { saved=JSON.parse(localStorage.getItem(drawingTemplateKey(type))||'{}')||{}; } catch(e) {}
+  const base={color:type==='rect'?(cfg.cDrawingBoxColor||'#BFBFBF'):'#654541',opacity:100,fillColor:cfg.cDrawingBoxColor||'#BFBFBF',fillOpacity:clampNum(cfg.cDrawFillOpacity,0,100,12),lineStyle:'solid',lineWidth:1.5,showMidline:false};
+  Object.assign(drawing,base,saved,drawing);
+  return drawing;
+}
+function saveDrawingTemplate(d) {
+  if(!d||!d.type) return;
+  const template={color:d.color,opacity:d.opacity,fillColor:d.fillColor,fillOpacity:d.fillOpacity,lineStyle:d.lineStyle,lineWidth:d.lineWidth};
+  if(d.type==='rect') template.showMidline=!!d.showMidline;
+  if(d.type==='fib') Object.assign(template,{
+    levels:cloneFibLevels(fibLevels(d)),reverse:!!d.reverse,showTrend:d.showTrend!==false,
+    trendColor:d.trendColor||'#434651',labelMode:d.labelMode||'both',levelStyle:d.levelStyle||'solid',
+    levelWidth:Number(d.levelWidth)||1,extendRight:d.extendRight!==false
+  });
+  try { localStorage.setItem(drawingTemplateKey(d.type),JSON.stringify(template)); } catch(e) {}
 }
 function fibRatio(d, value) { return d.reverse ? Number(value) : 1-Number(value); }
 
@@ -970,9 +991,10 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
       value:Number(document.querySelector('[data-fib-value="'+i+'"]').value),
       color:document.querySelector('[data-fib-color="'+i+'"]').value,
       visible:document.querySelector('[data-fib-visible="'+i+'"]').checked
-      saveFibTemplate(d);
-  })).filter(lv=>Number.isFinite(lv.value));
+    })).filter(lv=>Number.isFinite(lv.value));
+    saveFibTemplate(d);
   }
+  saveDrawingTemplate(d);
   saveDrawingsForSymbol();
   closeDrawingCustomization();
   renderDrawings();
@@ -1106,14 +1128,14 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     drawCanvas.setPointerCapture(e.pointerId);
     if (activeDrawTool === 'hline') {
       recordDrawingHistory();
-      drawings.push({ type: 'hline', p1: anchor, color: '#654541', lineStyle: 'solid', lineWidth: 1.5 });
+      drawings.push(applyDrawingTemplate('hline',{ type: 'hline', p1: anchor }));
       selectedDrawIdx = drawings.length - 1;
       drawCanvas.classList.add('editing-active');
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
-      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: activeDrawTool === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#654541', fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity,0,100,12), opacity: 100, lineStyle: 'solid', lineWidth: 1.5, showMidline: false, ...(activeDrawTool === 'fib' ? applyFibTemplate({}) : {}) };
+      draftDrawing = applyDrawingTemplate(activeDrawTool,{ type: activeDrawTool, p1: anchor, p2: anchor, ...(activeDrawTool === 'fib' ? applyFibTemplate({}) : {}) });
       drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
       drawHint.textContent = 'Drag to draw, or tap a second point';
       renderDrawings();
