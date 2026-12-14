@@ -1149,7 +1149,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.updateLoadingProgress && window.updateLoadingProgress($safeHistoryCount + 3000, $safeHistoryCount + 3000, 'Candle history downloaded · Preparing chart…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.prepareChartLoading && window.prepareChartLoading('History downloaded · Preparing candles, indicators and chart layout…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
