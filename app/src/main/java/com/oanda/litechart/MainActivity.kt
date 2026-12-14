@@ -1064,6 +1064,12 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun setHistoryLength(count: Int) {
+                    val safeCount = count.coerceIn(1, 100000)
+                    runOnUiThread { reloadFeed(true, safeCount) }
+                }
+
+                @JavascriptInterface
                 fun pasteApiKey() {
                     runOnUiThread {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1082,7 +1088,10 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    reloadFeed(true)
+                    webView.evaluateJavascript("window.getHistoryLength ? window.getHistoryLength() : 10000") { value ->
+                        val count = value?.trim('\"')?.toIntOrNull()?.coerceIn(1, 100000) ?: 10000
+                        reloadFeed(true, count)
+                    }
                     syncAlertsToChart()
                 }
             }
@@ -1106,7 +1115,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Data Feed ----------------
 
-    private fun reloadFeed(force: Boolean) {
+    private fun reloadFeed(force: Boolean, historyCount: Int = 10000) {
         if (!pageReady || markets.isEmpty()) return
         if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
@@ -1116,7 +1125,8 @@ class MainActivity : AppCompatActivity() {
         val tf = currentTf
         val isLive = isLiveAccount()
         val isCrypto = oanda.isCryptoSymbol(instrument)
-        val key = "$instrument|$tf|$isLive|$token"
+        val safeHistoryCount = historyCount.coerceIn(1, 100000)
+        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
         if (!force && key == loadedKey) return
         loadedKey = key
 
@@ -1127,7 +1137,7 @@ class MainActivity : AppCompatActivity() {
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
             delay(40)
-            val res = oanda.fetchBundle(token, isLive, instrument, tf)
+            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
             res.onSuccess { json ->
                 try {
                     val rootObj = JSONObject(json)
