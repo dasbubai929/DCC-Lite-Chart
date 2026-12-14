@@ -1806,9 +1806,18 @@ function recalcAllDCC() {
   const liveVwapVal = {};
   activeVwapEndpoints = [];
   const maxP = Number(cfg.maxPts) || 5000;
+  const vwapRenderLimit = Math.min(maxP, 10000);
   for (const v of vwapDefs) {
-    const pts = buildAnchoredVWAP(v.idx, v.isH, v.isL);
+    let pts = buildAnchoredVWAP(v.idx, v.isH, v.isL);
     if (pts.length > maxP) pts.splice(0, pts.length - maxP);
+    // Calculate AVWAP using every candle, but thin the plotted path on very
+    // dense charts to keep mobile WebView touch/scroll responsive.
+    if (pts.length > vwapRenderLimit && vwapRenderLimit > 1) {
+      const sampled = [];
+      const stride = (pts.length - 1) / (vwapRenderLimit - 1);
+      for (let j = 0; j < vwapRenderLimit; j++) sampled.push(pts[Math.round(j * stride)]);
+      pts = sampled;
+    }
     const vColor = hexToRgba(cfg['vwColor'+v.kind] || v.col, clampNum(cfg['vwOpacity'+v.kind],0,100,100)/100);
     const s = getVwapSeries(v.kind, vColor);
     s.setData(pts);
