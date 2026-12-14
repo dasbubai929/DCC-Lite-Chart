@@ -266,6 +266,12 @@
       padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line-color);
       box-shadow: 0 8px 24px rgba(0,0,0,.24);
     }
+    #loader .progress-card { width:min(86vw,340px); box-sizing:border-box; padding:14px 16px; border:1px solid var(--line-color); border-radius:14px; background:color-mix(in srgb,var(--bg-color) 97%,transparent); box-shadow:0 10px 30px rgba(0,0,0,.28); }
+    #loader .progress-head { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:11px; color:var(--text-color); margin-bottom:9px; }
+    #loader .progress-track { height:6px; width:100%; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--text-color) 16%,transparent); }
+    #loader .progress-fill { height:100%; width:0%; border-radius:99px; background:var(--text-color); transition:width .18s ease-out; }
+    #loader .progress-detail { margin-top:8px; text-align:center; font-size:10px; color:color-mix(in srgb,var(--text-color) 76%,transparent); font-variant-numeric:tabular-nums; }
+    #loader.error .progress-card { display:none; }
     #loader.error .spin { display:none; }
     #loader.error .txt { color:#E7A0A4; border-color:rgba(210,112,120,.45); }
     #loader.loading .txt { color:var(--text-color); }
@@ -278,7 +284,7 @@
   <div id="tz-badge">UTC+5:30 IST</div>
   <div id="legend"></div>
   <div id="draw-hint"></div>
-  <div id="loader"><div class="spin" id="spin"></div><div class="txt" id="loader-txt">Loading...</div></div>
+  <div id="loader"><div class="spin" id="spin"></div><div class="progress-card"><div class="progress-head"><span id="loader-txt">Loading market data…</span><strong id="loader-pct">0%</strong></div><div class="progress-track"><div class="progress-fill" id="loader-fill"></div></div><div class="progress-detail" id="loader-detail">Preparing candle history…</div></div></div>
   <div id="chart"></div>
   <canvas id="overlay"></canvas>
   <canvas id="draw-canvas"></canvas>
@@ -2713,16 +2719,28 @@ let feedReady = false, loaderTimer = null, recalcTimer = null, recalcDue = 0, da
 function showLoader(text) {
   const loader = document.getElementById('loader');
   loader.classList.remove('error'); loader.classList.add('loading','on');
-  document.getElementById('spin').style.display = '';
+  document.getElementById('spin').style.display = 'none';
   document.getElementById('loader-txt').textContent = text || 'Loading market data…';
+  setLoadingProgress(0, 1, 'Preparing candle history…');
   clearTimeout(loaderTimer);
   loaderTimer = setTimeout(() => {
-    document.getElementById('loader-txt').textContent = 'Still waiting for market data. Check your connection or API settings.';
+    document.getElementById('loader-detail').textContent = 'Still downloading or waiting for the data provider…';
   }, 15000);
 }
+function setLoadingProgress(done, total, detail) {
+  const safeTotal = Math.max(1, Number(total) || 1);
+  const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
+  const pct = Math.max(0, Math.min(100, safeDone / safeTotal * 100));
+  const pctEl = document.getElementById('loader-pct'), fill = document.getElementById('loader-fill'), detailEl = document.getElementById('loader-detail');
+  if (pctEl) pctEl.textContent = Math.floor(pct) + '%';
+  if (fill) fill.style.width = pct.toFixed(2) + '%';
+  if (detailEl) detailEl.textContent = detail || (Math.round(safeDone).toLocaleString() + ' / ' + Math.round(safeTotal).toLocaleString() + ' candles');
+}
+window.updateLoadingProgress = function(done, total, detail) { setLoadingProgress(done, total, detail); };
 function hideLoader() {
   clearTimeout(loaderTimer);
   document.getElementById('loader').classList.remove('on','loading','error');
+  setLoadingProgress(0, 1, 'Ready');
 }
 window.beginLoading = function(text) {
   currentSource = String(text || '').split('·')[0].trim();
@@ -2734,7 +2752,8 @@ window.feedError = function(message) {
   const loader = document.getElementById('loader');
   loader.classList.remove('loading'); loader.classList.add('error','on');
   document.getElementById('spin').style.display = 'none';
-  document.getElementById('loader-txt').textContent = 'Unable to load candles: ' + String(message || 'Check connection and API settings') + ' · Tap Reload to try again';
+  document.getElementById('loader-txt').textContent = 'Unable to load candles';
+  document.getElementById('loader-detail').textContent = String(message || 'Check connection and API settings') + ' · Tap Reload to try again';
   loaderTimer = setTimeout(hideLoader, 9000);
 };
 
