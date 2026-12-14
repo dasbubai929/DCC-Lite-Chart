@@ -1791,9 +1791,8 @@ function recalcAllDCC() {
           : (mins >= state.startM || mins < state.endM);
       }
       if (act && !state.active) {
-        state.active = true; state.stIdx = i; state.hi = bar.high; state.lo = bar.low;
+        state.active = true; state.started = true; state.stIdx = i; state.hi = bar.high; state.lo = bar.low;
         state.hiIdx = i; state.loIdx = i;
-        if (s.enAv) lastSessKey = s.key;
       } else if (act && state.active) {
         if (bar.high > state.hi) { state.hi = bar.high; state.hiIdx = i; }
         if (bar.low < state.lo) { state.lo = bar.low; state.loIdx = i; }
@@ -1803,6 +1802,8 @@ function recalcAllDCC() {
       }
     }
   }
+  // Match the previous session-order precedence for the session AVWAP bias key.
+  for (let k = 0; k < sessionStates.length; k++) if (sessionStates[k].started && sessionStates[k].s.enAv) lastSessKey = sessionStates[k].s.key;
   for (let k = 0; k < sessionStates.length; k++) {
     const state = sessionStates[k], s = state.s;
     if (state.active && state.stIdx >= 0) state.boxes.push({ name: s.name, col: s.col, t1: candles[state.stIdx].time, t2: lastC.time, hi: state.hi, lo: state.lo });
