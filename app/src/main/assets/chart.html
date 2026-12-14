@@ -773,10 +773,31 @@ const FIB_DEFAULT_LEVELS = [
   { value:0.705, color:'#A07842', visible:true },
   { value:1, color:'#7C8290', visible:true }
 ];
-function fibLevels(d) {
-  return Array.isArray(d.levels) && d.levels.length ? d.levels : FIB_DEFAULT_LEVELS.map(x=>({...x}));
+const FIB_SETTINGS_KEY = 'dcc_fib_drawing_template_v1';
+function cloneFibLevels(levels) { return levels.map(lv=>({value:Number(lv.value),color:lv.color||'#7C8290',visible:lv.visible!==false})); }
+function loadFibTemplate() {
+  try {
+    const raw=localStorage.getItem(FIB_SETTINGS_KEY);
+    if(!raw) return {levels:cloneFibLevels(FIB_DEFAULT_LEVELS),reverse:false,showTrend:true,trendColor:'#434651',labelMode:'both',lineStyle:'solid',lineWidth:1.5,levelStyle:'solid',levelWidth:1,extendRight:true};
+    const saved=JSON.parse(raw);
+    return {...{levels:cloneFibLevels(FIB_DEFAULT_LEVELS),reverse:false,showTrend:true,trendColor:'#434651',labelMode:'both',lineStyle:'solid',lineWidth:1.5,levelStyle:'solid',levelWidth:1,extendRight:true},...saved,levels:Array.isArray(saved.levels)&&saved.levels.length?cloneFibLevels(saved.levels):cloneFibLevels(FIB_DEFAULT_LEVELS)};
+  } catch(e) { return {levels:cloneFibLevels(FIB_DEFAULT_LEVELS),reverse:false,showTrend:true,trendColor:'#434651',labelMode:'both',lineStyle:'solid',lineWidth:1.5,levelStyle:'solid',levelWidth:1,extendRight:true}; }
 }
-function fibRatio(d, value) { return d.reverse ? 1-Number(value) : Number(value); }
+function saveFibTemplate(d) {
+  try { localStorage.setItem(FIB_SETTINGS_KEY,JSON.stringify({levels:cloneFibLevels(fibLevels(d)),reverse:!!d.reverse,showTrend:d.showTrend!==false,trendColor:d.trendColor||'#434651',labelMode:d.labelMode||'both',lineStyle:d.lineStyle||'dashed',lineWidth:Number(d.lineWidth)||1.5,levelStyle:d.levelStyle||'solid',levelWidth:Number(d.levelWidth)||1,extendRight:d.extendRight!==false})); } catch(e) {}
+}
+function fibLevels(d) {
+  return Array.isArray(d.levels) && d.levels.length ? d.levels : cloneFibLevels(FIB_DEFAULT_LEVELS);
+}
+function applyFibTemplate(d) {
+  const t=loadFibTemplate();
+  d.levels=cloneFibLevels(t.levels); d.reverse=t.reverse; d.showTrend=t.showTrend;
+  d.trendColor=t.trendColor; d.labelMode=t.labelMode; d.lineStyle=t.lineStyle;
+  d.lineWidth=t.lineWidth; d.levelStyle=t.levelStyle; d.levelWidth=t.levelWidth;
+  d.extendRight=t.extendRight;
+  return d;
+}
+function fibRatio(d, value) { return d.reverse ? Number(value) : 1-Number(value); }
 
 let activeDrawTool = null;
 let drawings = [];
@@ -949,7 +970,8 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
       value:Number(document.querySelector('[data-fib-value="'+i+'"]').value),
       color:document.querySelector('[data-fib-color="'+i+'"]').value,
       visible:document.querySelector('[data-fib-visible="'+i+'"]').checked
-    })).filter(lv=>Number.isFinite(lv.value));
+      saveFibTemplate(d);
+  })).filter(lv=>Number.isFinite(lv.value));
   }
   saveDrawingsForSymbol();
   closeDrawingCustomization();
@@ -1091,7 +1113,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
-      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: activeDrawTool === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#654541', fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity,0,100,12), opacity: 100, lineStyle: 'solid', lineWidth: 1.5, showMidline: false, ...(activeDrawTool === 'fib' ? { levels: FIB_DEFAULT_LEVELS.map(lv=>({...lv})), trendColor:'#434651', showTrend:true, labelMode:'both', levelStyle:'solid', levelWidth:1, extendRight:true } : {}) };
+      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: activeDrawTool === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#654541', fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity,0,100,12), opacity: 100, lineStyle: 'solid', lineWidth: 1.5, showMidline: false, ...(activeDrawTool === 'fib' ? applyFibTemplate({}) : {}) };
       drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
       drawHint.textContent = 'Drag to draw, or tap a second point';
       renderDrawings();
