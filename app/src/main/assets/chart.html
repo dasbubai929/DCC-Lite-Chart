@@ -3003,7 +3003,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
-  maSeriesList.forEach(s => s.setData([])); Object.keys(vwapSeriesMap).forEach(k => vwapSeriesMap[k].setData([]));
+  maSeriesList.forEach(s => applyLineSeriesData(s, [])); Object.keys(vwapSeriesMap).forEach(k => applyLineSeriesData(vwapSeriesMap[k], []));
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
   const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
