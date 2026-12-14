@@ -170,10 +170,11 @@ class OandaClient {
         token: String,
         host: String,
         instrument: String,
-        granularity: String
+        granularity: String,
+        historyCount: Int
     ): JSONArray {
         val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
-        val count = if (idx == 0) 10000 else 300
+        val count = if (idx == 0) historyCount.coerceIn(1, 100000) else 300
         val ttl = if (idx == 0) 20000L else 300000L
         val prefix = if (crypto) "B:" else "O:" + host + ":"
         val key = prefix + instrument + ":" + gran + ":" + count
@@ -202,7 +203,8 @@ class OandaClient {
         token: String,
         isLive: Boolean,
         instrument: String,
-        granularity: String
+        granularity: String,
+        historyCount: Int = 10000
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val crypto = isCryptoSymbol(instrument)
@@ -213,7 +215,7 @@ class OandaClient {
             for (idx in 0..6) {
                 val worker = Thread {
                     try {
-                        results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity)
+                        results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
                     } catch (e: Exception) {
                         errors[idx] = e
                     }
