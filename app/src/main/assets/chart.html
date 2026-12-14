@@ -1432,16 +1432,36 @@ function computeMA(bars, typ, len, srcName) {
     const k = 1 / L; res[0] = src[0];
     for (let i = 1; i < n; i++) res[i] = src[i] * k + res[i - 1] * (1 - k);
   } else if (typ === 'WMA') {
+    // Rolling weighted sum: O(n) instead of rescanning up to L values per bar.
+    // The recurrence preserves the original oldest-to-newest weights 1..L.
+    let sum = 0, weighted = 0;
+    const fullDen = L * (L + 1) / 2;
     for (let i = 0; i < n; i++) {
-      let num = 0, den = 0, start = Math.max(0, i - L + 1);
-      for (let j = start; j <= i; j++) { const w = j - start + 1; num += src[j] * w; den += w; }
-      res[i] = num / den;
+      if (i < L) {
+        const count = i + 1;
+        sum += src[i];
+        weighted += count * src[i];
+        res[i] = weighted / (count * (count + 1) / 2);
+      } else {
+        const outgoing = src[i - L];
+        weighted = weighted - sum + L * src[i];
+        sum = sum - outgoing + src[i];
+        res[i] = weighted / fullDen;
+      }
     }
   } else if (typ === 'VWMA') {
+    // Maintain rolling price-volume and volume totals for constant work per bar.
+    let sumPV = 0, sumV = 0;
     for (let i = 0; i < n; i++) {
-      let num = 0, den = 0, start = Math.max(0, i - L + 1);
-      for (let j = start; j <= i; j++) { const v = Math.max(bars[j].volume || 1, 1); num += src[j] * v; den += v; }
-      res[i] = num / den;
+      const v = Math.max(bars[i].volume || 1, 1);
+      sumPV += src[i] * v;
+      sumV += v;
+      if (i >= L) {
+        const oldV = Math.max(bars[i - L].volume || 1, 1);
+        sumPV -= src[i - L] * oldV;
+        sumV -= oldV;
+      }
+      res[i] = sumV > 0 ? sumPV / sumV : src[i];
     }
   } else if (typ === 'DEMA') {
     const e1 = computeMA(bars, 'EMA', L, srcName).map(x => x.value);
