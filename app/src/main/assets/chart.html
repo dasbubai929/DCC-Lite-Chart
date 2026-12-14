@@ -1803,14 +1803,38 @@ function recalcAllDCC() {
 
   let hhIdx = -1, llIdx = -1;
   const lb = Math.max(2, Number(cfg.lookbackLen) || 50);
-  if (cfg.enableAV && (cfg.showHH || cfg.showLL)) for (let i = lb; i < candles.length; i++) {
-    let prevH = -Infinity, prevL = Infinity;
-    for (let j = i - lb; j < i; j++) {
-      if (candles[j].high > prevH) prevH = candles[j].high;
-      if (candles[j].low < prevL) prevL = candles[j].low;
+  if (cfg.enableAV && (cfg.showHH || cfg.showLL)) {
+    // Maintain the previous lb candles in monotonic index queues.
+    // This preserves the original strict breakout tests while reducing each
+    // rolling high/low lookup from O(lb) to amortized O(1).
+    const needHigh = !!cfg.showHH, needLow = !!cfg.showLL;
+    const maxQ = [], minQ = [];
+    let maxHead = 0, minHead = 0;
+    for (let i = 0; i < candles.length; i++) {
+      const addIdx = i - 1;
+      if (addIdx >= 0) {
+        if (needHigh) {
+          while (maxQ.length > maxHead && candles[maxQ[maxQ.length - 1]].high <= candles[addIdx].high) maxQ.pop();
+          maxQ.push(addIdx);
+        }
+        if (needLow) {
+          while (minQ.length > minHead && candles[minQ[minQ.length - 1]].low >= candles[addIdx].low) minQ.pop();
+          minQ.push(addIdx);
+        }
+      }
+      const firstAllowed = i - lb;
+      if (needHigh) {
+        while (maxHead < maxQ.length && maxQ[maxHead] < firstAllowed) maxHead++;
+        if (i >= lb && maxHead < maxQ.length && candles[i].high > candles[maxQ[maxHead]].high) hhIdx = i;
+      }
+      if (needLow) {
+        while (minHead < minQ.length && minQ[minHead] < firstAllowed) minHead++;
+        if (i >= lb && minHead < minQ.length && candles[i].low < candles[minQ[minHead]].low) llIdx = i;
+      }
+      // Compact occasionally so queue storage remains bounded by the active window.
+      if (maxHead > 1024 && maxHead * 2 > maxQ.length) { maxQ.splice(0, maxHead); maxHead = 0; }
+      if (minHead > 1024 && minHead * 2 > minQ.length) { minQ.splice(0, minHead); minHead = 0; }
     }
-    if (candles[i].high > prevH) hhIdx = i;
-    if (candles[i].low < prevL) llIdx = i;
   }
 
   let dyO = 0, dyH = 0, dyL = 0, dyHiV = -Infinity, dyLoV = Infinity, lastDay = -1;
