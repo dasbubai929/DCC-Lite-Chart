@@ -863,6 +863,15 @@ function openDrawingCustomization() {
   document.getElementById('draw-fill-opacity-input').value = String(clampNum(d.fillOpacity, 0, 100, 12));
   document.getElementById('draw-style-input').value = d.lineStyle || 'solid';
   document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
+  const generalStyleLabel=document.getElementById('draw-style-input').parentElement;
+  const generalWidthLabel=document.getElementById('draw-width-input').parentElement;
+  if(d.type==='fib'){
+    generalStyleLabel.firstChild.textContent='Trend line style';
+    generalWidthLabel.firstChild.textContent='Trend line width';
+  }else{
+    generalStyleLabel.firstChild.textContent='Line style';
+    generalWidthLabel.firstChild.textContent='Line width';
+  }
   document.getElementById('draw-midline-row').style.display = d.type === 'rect' ? 'flex' : 'none';
   document.getElementById('draw-midline-input').checked = !!d.showMidline;
   const fibBox = document.getElementById('fib-custom-fields');
@@ -1320,7 +1329,8 @@ function renderDrawingsNow() {
       if(d.showTrend!==false){
         dctx.strokeStyle=hexToRgba(d.trendColor||'#434651',(clampNum(d.opacity,0,100,100)/100)*(clampNum(cfg.cDrawOpacity,0,100,100)/100));
         dctx.lineWidth=Number(d.lineWidth)||1;
-        dctx.setLineDash([5,4]);
+        const trendDash=d.lineStyle==='dotted'?[1,3]:d.lineStyle==='solid'?[]:[5,4];
+        dctx.setLineDash(trendDash);
         dctx.beginPath(); dctx.moveTo(s1.x,s1.y); dctx.lineTo(s2.x,s2.y); dctx.stroke();
       }
       const placed=[];
