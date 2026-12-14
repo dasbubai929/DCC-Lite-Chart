@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
 
     private var streamJob: Job? = null
     private var dataJob: Job? = null
+    private var currentHistoryCount: Int = 10000
     private var streamKey = ""
     private var streamGen = 0
     private var loadedKey = ""
@@ -1066,7 +1067,7 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun setHistoryLength(count: Int) {
                     val safeCount = count.coerceIn(1, 100000)
-                    runOnUiThread { reloadFeed(true, safeCount) }
+                    runOnUiThread { currentHistoryCount = safeCount; reloadFeed(true, safeCount) }
                 }
 
                 @JavascriptInterface
@@ -1090,6 +1091,7 @@ class MainActivity : AppCompatActivity() {
                     pageReady = true
                     webView.evaluateJavascript("window.getHistoryLength ? window.getHistoryLength() : 10000") { value ->
                         val count = value?.trim('\"')?.toIntOrNull()?.coerceIn(1, 100000) ?: 10000
+                        currentHistoryCount = count
                         reloadFeed(true, count)
                     }
                     syncAlertsToChart()
@@ -1115,7 +1117,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Data Feed ----------------
 
-    private fun reloadFeed(force: Boolean, historyCount: Int = 10000) {
+    private fun reloadFeed(force: Boolean, historyCount: Int = currentHistoryCount) {
         if (!pageReady || markets.isEmpty()) return
         if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
