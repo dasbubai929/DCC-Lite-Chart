@@ -1487,11 +1487,18 @@ function computeMA(bars, typ, len, srcName) {
       res[i] = num / den;
     }
   } else if (typ === 'LSMA') {
+    let sumY = 0, sumXY = 0, sumX = 0, sumXX = 0;
     for (let i = 0; i < n; i++) {
-      const start = Math.max(0, i - L + 1), lenW = i - start + 1;
+      const lenW = Math.min(i + 1, L);
+      if (i < L) {
+        const x = i, y = src[i];
+        sumY += y; sumXY += x * y; sumX += x; sumXX += x * x;
+      } else {
+        const oldY = src[i - L], newY = src[i];
+        sumXY = sumXY - (sumY - oldY) + (L - 1) * newY;
+        sumY += newY - oldY;
+      }
       if (lenW < 2) { res[i] = src[i]; continue; }
-      let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
-      for (let k = 0; k < lenW; k++) { const y = src[start + k]; sumX += k; sumY += y; sumXY += k * y; sumXX += k * k; }
       const slope = (lenW * sumXY - sumX * sumY) / (lenW * sumXX - sumX * sumX);
       const intercept = (sumY - slope * sumX) / lenW;
       res[i] = intercept + slope * (lenW - 1);
