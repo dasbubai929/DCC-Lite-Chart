@@ -55,7 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var reloadBtn: TextView
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
-    private val oanda = OandaClient()
+    private val oanda by lazy { OandaClient(applicationContext) }
 
     private var streamJob: Job? = null
     private var dataJob: Job? = null
