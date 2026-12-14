@@ -421,7 +421,7 @@ const DEFAULT_CFG = {
   cuBull: '#718A80', cuBear: '#A47777',
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
-  showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
+  showCountdown: true, keepScreenAwake: false, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
   cBg: '#DDD8CE', cLines: '#F0F3FA', cText: '#B2B5BE', symbolInfoSize: 'tiny', priceScaleSize: 'tiny', scaleBorderColor: '#F0F3FA', scaleBorderOpacity: 100,
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#9598A1',
   cUpBody: '#B2B5BE', cDnBody: '#434651', cUpBord: '#000000', cDnBord: '#000000', cUpWick: '#000000', cDnWick: '#000000',
@@ -590,6 +590,8 @@ if (!hadSavedConfigBeforeBaseline) {
   saveConfig();
 }
 
+// Independent rendering surfaces: Lightweight Charts owns candles/scales, #overlay owns
+// indicator/session/live annotations, and #draw-canvas owns user drawings.
 const chartEl = document.getElementById('chart');
 const overlay = document.getElementById('overlay');
 const ctx = overlay.getContext('2d');
@@ -2605,6 +2607,8 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
     </div>
     <div class="tab-pane" id="pane-7">
+      <div class="grp-title">DEVICE</div>
+      <div class="row"><span>Keep screen awake while using the app</span><label><input type="checkbox" ${cfg.keepScreenAwake === true ? 'checked' : ''} onchange="upd('keepScreenAwake',this.checked)"> Keep awake</label></div>
       <div class="grp-title">PROVIDER & SCALE BORDERS</div>
       <div class="row"><span>Border Colour</span><input type="color" value="${cfg.scaleBorderColor || cfg.cLines || '#F0F3FA'}" onchange="updCan('scaleBorderColor',this.value)"></div>
       <div class="row"><span>Border Opacity %</span><input type="number" min="0" max="100" value="${cfg.scaleBorderOpacity ?? 100}" onchange="updCan('scaleBorderOpacity',clampNum(this.value,0,100,100))"></div>
@@ -2760,7 +2764,7 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
@@ -3069,6 +3073,7 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
 
 // Redraw drawings only when their coordinate system changes, not on every
 // overlay animation frame. RAF coalescing prevents bursts during pinch/pan.
+if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
 const scheduleDrawingRender = () => renderDrawings();
 chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDrawingRender);
 try {
