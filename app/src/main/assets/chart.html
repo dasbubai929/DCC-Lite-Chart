@@ -307,6 +307,7 @@
       <button class="d-btn" data-tool="trend" title="Trendline" aria-label="Trendline">&#x2571;</button>
       <button class="d-btn" data-tool="hline" title="Horizontal Line" aria-label="Horizontal Line">&#x2500;</button>
       <button class="d-btn" data-tool="rect" title="Rectangle" aria-label="Rectangle">&#x25AD;</button>
+      <button class="d-btn" data-tool="fib" title="Fibonacci Retracement" aria-label="Fibonacci Retracement">ƒ</button>
     </div>
   </div>
   <div id="draw-manage">
@@ -326,6 +327,16 @@
       <label>Line style<select id="draw-style-input"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       <label>Line width<select id="draw-width-input"><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="4">4 px</option></select></label>
       <label id="draw-midline-row" class="draw-check"><input id="draw-midline-input" type="checkbox" /> Show 50% middle line</label>
+      <div id="fib-custom-fields" style="display:none;grid-column:1/-1;border-top:1px solid var(--line-color);padding-top:10px">
+        <label class="draw-check"><input id="fib-reverse" type="checkbox" /> Reverse levels</label>
+        <label class="draw-check"><input id="fib-trend-visible" type="checkbox" checked /> Show trend line</label>
+        <label>Trend line colour<input id="fib-trend-color" type="color" value="#9598A1" /></label>
+        <label>Level labels<select id="fib-label-mode"><option value="both">Level + price</option><option value="level">Level only</option><option value="price">Price only</option><option value="none">Hidden</option></select></label>
+        <label>Level line style<select id="fib-line-style"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
+        <label>Level line width<select id="fib-line-width"><option>1</option><option>1.5</option><option>2</option><option>3</option></select></label>
+        <label class="draw-check"><input id="fib-extend-right" type="checkbox" checked /> Extend levels right</label>
+        <div id="fib-level-editor" style="display:grid;gap:6px"></div>
+      </div>
       <div class="draw-custom-actions"><button type="button" id="btn-draw-custom-cancel">Cancel</button><button type="button" class="primary" id="btn-draw-custom-save">Save</button></div>
     </div>
   </div>
@@ -747,6 +758,20 @@ chartEl.addEventListener('touchend', () => {
 }, { passive: true });
 
 // ---------------- Interactive Drawing Tools Engine ----------------
+const FIB_DEFAULT_LEVELS = [
+  { value:0, color:'#9598A1', visible:true },
+  { value:0.382, color:'#CC9393', visible:true },
+  { value:0.786, color:'#8EB5A3', visible:true },
+  { value:0.5, color:'#D4B886', visible:true },
+  { value:0.618, color:'#9BB0CC', visible:true },
+  { value:0.705, color:'#C9B39B', visible:true },
+  { value:1, color:'#9598A1', visible:true }
+];
+function fibLevels(d) {
+  return Array.isArray(d.levels) && d.levels.length ? d.levels : FIB_DEFAULT_LEVELS.map(x=>({...x}));
+}
+function fibRatio(d, value) { return d.reverse ? 1-Number(value) : Number(value); }
+
 let activeDrawTool = null;
 let drawings = [];
 let draftDrawing = null;
@@ -828,6 +853,28 @@ function openDrawingCustomization() {
   document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
   document.getElementById('draw-midline-row').style.display = d.type === 'rect' ? 'flex' : 'none';
   document.getElementById('draw-midline-input').checked = !!d.showMidline;
+  const fibBox = document.getElementById('fib-custom-fields');
+  fibBox.style.display = d.type === 'fib' ? 'grid' : 'none';
+  if (d.type === 'fib') {
+    document.getElementById('fib-reverse').checked = !!d.reverse;
+    document.getElementById('fib-trend-visible').checked = d.showTrend !== false;
+    document.getElementById('fib-trend-color').value = d.trendColor || '#9598A1';
+    document.getElementById('fib-label-mode').value = d.labelMode || 'both';
+    document.getElementById('fib-line-style').value = d.levelStyle || 'solid';
+    document.getElementById('fib-line-width').value = String(d.levelWidth || 1);
+    document.getElementById('fib-extend-right').checked = d.extendRight !== false;
+    const editor = document.getElementById('fib-level-editor');
+    editor.innerHTML = '';
+    fibLevels(d).forEach((lv,i) => {
+      const row=document.createElement('div');
+      row.style.cssText='display:grid;grid-template-columns:24px minmax(72px,1fr) 48px;gap:7px;align-items:center';
+      row.innerHTML='<input type="checkbox" data-fib-visible="'+i+'" aria-label="Show level"><input type="number" step="0.001" data-fib-value="'+i+'" aria-label="Level value"><input type="color" data-fib-color="'+i+'" aria-label="Level colour">';
+      row.querySelector('[data-fib-visible]').checked=lv.visible!==false;
+      row.querySelector('[data-fib-value]').value=lv.value;
+      row.querySelector('[data-fib-color]').value=lv.color||'#9598A1';
+      editor.appendChild(row);
+    });
+  }
   drawCustomOverlay.classList.add('open');
 }
 function closeDrawingCustomization() { drawCustomOverlay.classList.remove('open'); }
@@ -852,6 +899,20 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
   d.lineStyle = document.getElementById('draw-style-input').value;
   d.lineWidth = Number(document.getElementById('draw-width-input').value) || 1.5;
   if (d.type === 'rect') d.showMidline = document.getElementById('draw-midline-input').checked;
+  if (d.type === 'fib') {
+    d.reverse = document.getElementById('fib-reverse').checked;
+    d.showTrend = document.getElementById('fib-trend-visible').checked;
+    d.trendColor = document.getElementById('fib-trend-color').value;
+    d.labelMode = document.getElementById('fib-label-mode').value;
+    d.levelStyle = document.getElementById('fib-line-style').value;
+    d.levelWidth = Number(document.getElementById('fib-line-width').value)||1;
+    d.extendRight = document.getElementById('fib-extend-right').checked;
+    d.levels = fibLevels(d).map((lv,i)=>({
+      value:Number(document.querySelector('[data-fib-value="'+i+'"]').value),
+      color:document.querySelector('[data-fib-color="'+i+'"]').value,
+      visible:document.querySelector('[data-fib-visible="'+i+'"]').checked
+    })).filter(lv=>Number.isFinite(lv.value));
+  }
   saveDrawingsForSymbol();
   closeDrawingCustomization();
   renderDrawings();
@@ -877,7 +938,7 @@ function setActiveTool(tool) {
     drawHint.style.display = 'block';
     drawHint.textContent = tool === 'hline'
       ? 'Tap chart to place Horizontal Line'
-      : `Tap start point, then end point for ${tool.toUpperCase()}`;
+      : `Tap start point, then end point for ${tool === 'fib' ? 'Fibonacci Retracement' : tool.toUpperCase()}`;
   } else {
     drawCanvas.classList.remove('drawing-active');
     drawCanvas.classList.toggle('editing-active', selectedDrawIdx >= 0);
@@ -1254,6 +1315,49 @@ function renderDrawingsNow() {
       dctx.lineTo(s2.x, s2.y);
       dctx.stroke();
       dctx.setLineDash([]);
+    } else if (d.type === 'fib') {
+      const lvls=fibLevels(d).filter(lv=>lv.visible!==false && Number.isFinite(Number(lv.value)));
+      const lineDash=d.levelStyle==='dotted'?[1,3]:d.levelStyle==='dashed'?[6,4]:[];
+      const xStart=Math.max(0,Math.min(s1.x,s2.x));
+      const xEnd=d.extendRight===false?Math.max(s1.x,s2.x):paneW;
+      if(d.showTrend!==false){
+        dctx.strokeStyle=hexToRgba(d.trendColor||'#9598A1',(clampNum(d.opacity,0,100,100)/100)*(clampNum(cfg.cDrawOpacity,0,100,100)/100));
+        dctx.lineWidth=Number(d.lineWidth)||1;
+        dctx.setLineDash([5,4]);
+        dctx.beginPath(); dctx.moveTo(s1.x,s1.y); dctx.lineTo(s2.x,s2.y); dctx.stroke();
+      }
+      const placed=[];
+      lvls.forEach(lv=>{
+        const r=fibRatio(d,lv.value);
+        const price=d.p1.price+(d.p2.price-d.p1.price)*r;
+        const y=candleSeries.priceToCoordinate(price);
+        if(y==null || y < -20 || y > paneH+20) return;
+        const color=lv.color||'#9598A1';
+        dctx.strokeStyle=hexToRgba(color,(clampNum(d.opacity,0,100,100)/100)*(clampNum(cfg.cDrawOpacity,0,100,100)/100));
+        dctx.lineWidth=Number(d.levelWidth)||1;
+        dctx.setLineDash(lineDash);
+        dctx.beginPath(); dctx.moveTo(xStart,y); dctx.lineTo(xEnd,y); dctx.stroke();
+        if(d.labelMode!=='none'){
+          const mode=d.labelMode||'both';
+          const label=(mode==='price'?price.toFixed(priceDec):mode==='level'?String(lv.value):String(lv.value)+'  '+price.toFixed(priceDec));
+          placed.push({y,label,color});
+        }
+      });
+      // Keep labels inside the plot, right-aligned and collision-spaced.
+      placed.sort((a,b)=>a.y-b.y);
+      const gap=13, top=9, bottom=Math.max(top,paneH-8);
+      placed.forEach((p,i)=>{p.ly=Math.max(top,p.y); if(i&&p.ly<placed[i-1].ly+gap)p.ly=placed[i-1].ly+gap;});
+      for(let i=placed.length-1;i>=0;i--) if(placed[i].ly>bottom) placed[i].ly=bottom-(placed.length-1-i)*gap;
+      dctx.setLineDash([]);
+      dctx.font='600 9px sans-serif'; dctx.textAlign='right'; dctx.textBaseline='middle';
+      placed.forEach(p=>{
+        const tw=dctx.measureText(p.label).width;
+        const tx=Math.max(4,paneW-7);
+        dctx.fillStyle=hexToRgba(cfg.cBg||'#DDD8CE',0.92);
+        dctx.fillRect(tx-tw-5,p.ly-6,tw+5,12);
+        dctx.fillStyle=p.color; dctx.fillText(p.label,tx-2,p.ly);
+      });
+      dctx.textAlign='start'; dctx.textBaseline='alphabetic'; dctx.setLineDash([]);
     } else if (d.type === 'gann') {
       const ratios = [0.25, 0.5, 1, 2, 4];
       const dx = s2.x - s1.x;
