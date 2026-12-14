@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.WindowManager
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
 import android.view.View
@@ -1030,6 +1031,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             addJavascriptInterface(object {
+                @JavascriptInterface
+                fun setKeepScreenAwake(enabled: Boolean) {
+                    runOnUiThread {
+                        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
                 @JavascriptInterface
                 fun onChartPriceUpdate(price: Double) {
                     latestKnownPrice = price
