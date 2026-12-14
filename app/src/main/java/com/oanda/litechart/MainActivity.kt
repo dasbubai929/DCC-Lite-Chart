@@ -1134,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")});")
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Downloading main and six auxiliary timeframes…');")
 
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
@@ -1149,7 +1149,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.updateLoadingProgress && window.updateLoadingProgress($safeHistoryCount + 3000, $safeHistoryCount + 3000, 'Candle history downloaded · Preparing chart…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
