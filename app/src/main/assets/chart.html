@@ -2215,44 +2215,57 @@ function renderOverlayFrame() {
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
         const rangeStart = cfg.vpUseVisibleRange ? visibleFrom : Math.max(0, candles.length - clampNum(cfg.vpLookbackDepth, 10, 3000, 288));
         const rangeEnd = cfg.vpUseVisibleRange ? Math.max(rangeStart, visibleTo) : nLast;
-        const sample = candles.slice(rangeStart, rangeEnd + 1);
-        let vpHigh = -Infinity, vpLow = Infinity;
-        for (const b of sample) {
-          const hi = Number(b.high), lo = Number(b.low);
-          if (Number.isFinite(hi)) vpHigh = Math.max(vpHigh, hi);
-          if (Number.isFinite(lo)) vpLow = Math.min(vpLow, lo);
-        }
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
-        if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
-          const step = (vpHigh - vpLow) / rowCount;
-          const bins = new Array(rowCount).fill(0);
+        const liveBar = candles[nLast];
+        const vpCacheKey = [rangeStart, rangeEnd, rowCount, cfg.vpVolumeType, cfg.vpVaPercent, dataVer,
+          liveBar.time, liveBar.open, liveBar.high, liveBar.low, liveBar.close, liveBar.volume].join('|');
+        if (!window.__dccVpCalcCache || window.__dccVpCalcCache.key !== vpCacheKey) {
+          const sample = candles.slice(rangeStart, rangeEnd + 1);
+          let vpHigh = -Infinity, vpLow = Infinity;
           for (const b of sample) {
-            const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
-            if (!(hi > lo) || !vol) continue;
-            const bullish = Number(b.close) >= Number(b.open);
-            if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
-            if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
-            const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
-            const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
-            for (let j = first; j <= last; j++) {
-              const price = vpLow + j * step;
-              if (price >= lo && price < hi) bins[j] += vol;
+            const hi = Number(b.high), lo = Number(b.low);
+            if (Number.isFinite(hi)) vpHigh = Math.max(vpHigh, hi);
+            if (Number.isFinite(lo)) vpLow = Math.min(vpLow, lo);
+          }
+          let result = null;
+          if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
+            const step = (vpHigh - vpLow) / rowCount;
+            const bins = new Array(rowCount).fill(0);
+            for (const b of sample) {
+              const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
+              if (!(hi > lo) || !vol) continue;
+              const bullish = Number(b.close) >= Number(b.open);
+              if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
+              if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
+              const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
+              const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
+              for (let j = first; j <= last; j++) {
+                const price = vpLow + j * step;
+                if (price >= lo && price < hi) bins[j] += vol;
+              }
+            }
+            let maxVol = 0, pocIdx = 0, totalVol = 0;
+            for (let j = 0; j < rowCount; j++) {
+              totalVol += bins[j];
+              if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
+            }
+            if (maxVol > 0 && totalVol > 0) {
+              let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
+              const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
+              while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
+                const down = vaLow > 0 ? bins[vaLow - 1] : -1;
+                const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
+                if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
+                else { vaLow--; vaVol += Math.max(0, down); }
+              }
+              result = { vpHigh, vpLow, step, bins, maxVol, pocIdx, vaLow, vaHigh };
             }
           }
-          let maxVol = 0, pocIdx = 0, totalVol = 0;
-          for (let j = 0; j < rowCount; j++) {
-            totalVol += bins[j];
-            if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
-          }
-          if (maxVol > 0 && totalVol > 0) {
-            let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
-            const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
-            while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
-              const down = vaLow > 0 ? bins[vaLow - 1] : -1;
-              const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
-              if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
-              else { vaLow--; vaVol += Math.max(0, down); }
-            }
+          window.__dccVpCalcCache = { key: vpCacheKey, result };
+        }
+        const vpResult = window.__dccVpCalcCache.result;
+        if (vpResult) {
+          const { vpHigh, vpLow, step, bins, maxVol, pocIdx, vaLow, vaHigh } = vpResult;
             // Anchor the profile to the time coordinate of the final candle
             // in its calculation range. This makes it behave like chart drawings:
             // it pans with its anchor candle and scales with the chart's bar spacing,
