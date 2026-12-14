@@ -305,11 +305,8 @@ class OandaClient(private val context: Context) {
         val memoryKey = key + ":" + count
         val now = System.currentTimeMillis()
 
-        synchronized(cache) {
-            val hit = cache[memoryKey]
-            if (hit != null && now - hit.first < 20000L) return hit.second
-        }
-
+        // Always reconcile the persisted tail with the provider on a refresh;
+        // the disk cache is the warm-start source, not a 20-second stale shortcut.
         val stored = readDiskCache(key)
         val cachedCount = stored?.length() ?: 0
         val fresh: JSONArray
