@@ -182,9 +182,10 @@ class OandaClient(private val context: Context) {
         merged.values.toList().takeLast(requested).forEach { out.put(it) }
         return out
     }
-    private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int, to: String? = null): JSONArray {
+    private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int, to: String? = null, from: String? = null): JSONArray {
         val toParam = if (to != null) "&to=" + java.net.URLEncoder.encode(to, "UTF-8") else ""
-        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M$toParam"
+        val fromParam = if (from != null) "&from=" + java.net.URLEncoder.encode(from, "UTF-8") else ""
+        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M$toParam$fromParam"
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
@@ -240,6 +241,54 @@ class OandaClient(private val context: Context) {
         return out
     }
 
+    // Fetch every candle newer than the cached tail. This closes gaps after
+    // long disconnects instead of assuming only a few bars have elapsed.
+    private fun fetchNewBinanceCandles(symbol: String, interval: String, lastTimeSec: Long): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var startMs = lastTimeSec * 1000L + 1L
+        while (true) {
+            val page = fetchBinanceArray(symbol, interval, 1000, startTime = startMs)
+            if (page.length() == 0) break
+            var newestMs = 0L
+            for (i in 0 until page.length()) {
+                val item = page.getJSONObject(i)
+                val time = item.getLong("time")
+                merged[time] = item
+                newestMs = maxOf(newestMs, time * 1000L)
+            }
+            if (page.length() < 1000 || newestMs < startMs) break
+            val nextStart = newestMs + 1L
+            if (nextStart <= startMs) break
+            startMs = nextStart
+        }
+        val out = JSONArray()
+        merged.values.forEach { out.put(it) }
+        return out
+    }
+
+    private fun fetchNewOandaCandles(token: String, host: String, instrument: String, granularity: String, lastTimeSec: Long): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var cursor = Instant.ofEpochSecond(lastTimeSec + 1L).toString()
+        while (true) {
+            val page = fetchOandaArray(token, host, instrument, granularity, 5000, from = cursor)
+            if (page.length() == 0) break
+            var newest = 0L
+            for (i in 0 until page.length()) {
+                val item = page.getJSONObject(i)
+                val time = item.getLong("time")
+                merged[time] = item
+                newest = maxOf(newest, time)
+            }
+            if (page.length() < 5000 || newest < lastTimeSec) break
+            val nextCursor = Instant.ofEpochSecond(newest + 1L).toString()
+            if (nextCursor == cursor) break
+            cursor = nextCursor
+        }
+        val out = JSONArray()
+        merged.values.forEach { out.put(it) }
+        return out
+    }
+
     private fun loadSeries(
         idx: Int,
         crypto: Boolean,
@@ -267,12 +316,17 @@ class OandaClient(private val context: Context) {
         if (cachedCount >= count) {
             // Warm start: update only the newest three bars, then merge with
             // the persisted history. A manual refresh never redownloads the month.
-            val tail = if (crypto) {
-                fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 1000)
+            val lastCachedTime = stored!!.getJSONObject(cachedCount - 1).getLong("time")
+            val newBars = if (crypto) {
+                fetchNewBinanceCandles(toBinanceSymbol(instrument), toBinanceInterval(gran), lastCachedTime)
             } else {
-                fetchOandaArray(token, host, instrument, gran, 1000)
+                fetchNewOandaCandles(token, host, instrument, gran, lastCachedTime)
             }
-            val mergedHistory = mergeCandles(stored, tail, maxOf(cachedCount, count))
+            // Also refresh the still-forming candle, which may retain the same
+            // timestamp while its OHLCV values change.
+            val tail = if (crypto) fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 2)
+                       else fetchOandaArray(token, host, instrument, gran, 2)
+            val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
             writeDiskCache(key, mergedHistory)
             fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else {
