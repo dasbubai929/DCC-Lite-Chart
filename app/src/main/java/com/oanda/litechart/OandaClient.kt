@@ -130,8 +130,11 @@ class OandaClient(private val context: Context) {
         return "5m"
     }
 
-    private fun fetchBinanceArray(symbol: String, interval: String, limit: Int): JSONArray {
-        val url = "https://api.binance.com/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
+    private fun fetchBinanceArray(symbol: String, interval: String, limit: Int, startTime: Long? = null, endTime: Long? = null): JSONArray {
+        val params = StringBuilder("symbol=$symbol&interval=$interval&limit=${limit.coerceIn(1, 1000)}")
+        if (startTime != null) params.append("&startTime=").append(startTime)
+        if (endTime != null) params.append("&endTime=").append(endTime)
+        val url = "https://api.binance.com/api/v3/klines?$params"
         val req = Request.Builder().url(url).build()
         executeWithRetry(req).use { resp ->
             val body = resp.body?.string() ?: throw Exception("Empty Binance response")
@@ -153,6 +156,32 @@ class OandaClient(private val context: Context) {
         }
     }
 
+    // Binance caps each klines response at 1,000 bars. Walk backwards
+    // by endTime so long histories are complete, chronological and unique.
+    private fun fetchBinanceHistory(symbol: String, interval: String, total: Int): JSONArray {
+        val requested = total.coerceIn(1, 100000)
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var endTime: Long? = null
+        while (merged.size < requested) {
+            val batchSize = minOf(1000, requested - merged.size)
+            val page = fetchBinanceArray(symbol, interval, batchSize, endTime = endTime)
+            if (page.length() == 0) break
+            var oldestMs = Long.MAX_VALUE
+            for (i in 0 until page.length()) {
+                val candle = page.getJSONObject(i)
+                val openMs = candle.getLong("time") * 1000L
+                if (openMs < oldestMs) oldestMs = openMs
+                merged[candle.getLong("time")] = candle
+            }
+            if (page.length() < batchSize || oldestMs == Long.MAX_VALUE) break
+            val nextEnd = oldestMs - 1L
+            if (nextEnd == endTime) break
+            endTime = nextEnd
+        }
+        val out = JSONArray()
+        merged.values.toList().takeLast(requested).forEach { out.put(it) }
+        return out
+    }
     private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int, to: String? = null): JSONArray {
         val toParam = if (to != null) "&to=" + java.net.URLEncoder.encode(to, "UTF-8") else ""
         val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M$toParam"
@@ -239,9 +268,9 @@ class OandaClient(private val context: Context) {
             // Warm start: update only the newest three bars, then merge with
             // the persisted history. A manual refresh never redownloads the month.
             val tail = if (crypto) {
-                fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 3)
+                fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 1000)
             } else {
-                fetchOandaArray(token, host, instrument, gran, 3)
+                fetchOandaArray(token, host, instrument, gran, 1000)
             }
             val mergedHistory = mergeCandles(stored, tail, maxOf(cachedCount, count))
             writeDiskCache(key, mergedHistory)
@@ -250,7 +279,7 @@ class OandaClient(private val context: Context) {
             // Cold start or a longer requested history: fetch enough candles,
             // then persist them for subsequent launches and refreshes.
             val downloaded = if (crypto) {
-                fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
+                fetchBinanceHistory(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
             } else if (idx == 0) {
                 fetchOandaHistory(token, host, instrument, gran, count)
             } else {
