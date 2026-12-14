@@ -1767,26 +1767,48 @@ function recalcAllDCC() {
   ];
 
   sessionBoxes = []; lastSessKey = '';
-  sesDefs.forEach(s => {
-    let active = false, stIdx = -1, hi = -Infinity, lo = Infinity, hiIdx = -1, loIdx = -1;
-    const boxes = [];
-    for (let i = 0; i < candles.length; i++) {
-      const act = inSession(candles[i].time, s.key);
-      if (act && !active) {
-        active = true; stIdx = i; hi = candles[i].high; lo = candles[i].low; hiIdx = i; loIdx = i;
+  // Parse each configured session once, then process all four sessions during
+  // a single candle-history pass instead of rescanning the chart four times.
+  const sessionStates = sesDefs.map(s => {
+    let fmt = null, rangeStr = '', enabled = false;
+    if (s.key === 'Sy') { fmt = fmtSydney; rangeStr = cfg.sydneyTime; enabled = cfg.enableSydney; }
+    else if (s.key === 'Tk') { fmt = fmtTokyo; rangeStr = cfg.tokyoTime; enabled = cfg.enableTokyo; }
+    else if (s.key === 'Ln') { fmt = fmtLondon; rangeStr = cfg.londonTime; enabled = cfg.enableLondon; }
+    else if (s.key === 'Ny') { fmt = fmtNY; rangeStr = cfg.nyTime; enabled = cfg.enableNY; }
+    const range = parseSessionRange(rangeStr);
+    return { s, fmt, enabled: !!(cfg.enableSessions && enabled), startM: range[0], endM: range[1],
+      active: false, stIdx: -1, hi: -Infinity, lo: Infinity, hiIdx: -1, loIdx: -1, boxes: [] };
+  });
+  for (let i = 0; i < candles.length; i++) {
+    const bar = candles[i];
+    for (let k = 0; k < sessionStates.length; k++) {
+      const state = sessionStates[k], s = state.s;
+      let act = false;
+      if (state.enabled) {
+        const mins = getMinutesInZone(state.fmt, bar.time);
+        act = state.startM <= state.endM
+          ? (mins >= state.startM && mins < state.endM)
+          : (mins >= state.startM || mins < state.endM);
+      }
+      if (act && !state.active) {
+        state.active = true; state.stIdx = i; state.hi = bar.high; state.lo = bar.low;
+        state.hiIdx = i; state.loIdx = i;
         if (s.enAv) lastSessKey = s.key;
-      } else if (act && active) {
-        if (candles[i].high > hi) { hi = candles[i].high; hiIdx = i; }
-        if (candles[i].low < lo)  { lo = candles[i].low;  loIdx = i; }
-      } else if (!act && active) {
-        boxes.push({ name: s.name, col: s.col, t1: candles[stIdx].time, t2: candles[i - 1].time, hi, lo });
-        active = false;
+      } else if (act && state.active) {
+        if (bar.high > state.hi) { state.hi = bar.high; state.hiIdx = i; }
+        if (bar.low < state.lo) { state.lo = bar.low; state.loIdx = i; }
+      } else if (!act && state.active) {
+        state.boxes.push({ name: s.name, col: s.col, t1: candles[state.stIdx].time, t2: candles[i - 1].time, hi: state.hi, lo: state.lo });
+        state.active = false;
       }
     }
-    if (active && stIdx >= 0) boxes.push({ name: s.name, col: s.col, t1: candles[stIdx].time, t2: lastC.time, hi, lo });
-    if (cfg.enableSessions && cfg.enableRangeBoxes) sessionBoxes.push(...boxes.slice(-(Number(cfg.sessHistLimit) || 4)));
-    if (hiIdx >= 0 && s.enAv) s.hiIdx = hiIdx, s.loIdx = loIdx;
-  });
+  }
+  for (let k = 0; k < sessionStates.length; k++) {
+    const state = sessionStates[k], s = state.s;
+    if (state.active && state.stIdx >= 0) state.boxes.push({ name: s.name, col: s.col, t1: candles[state.stIdx].time, t2: lastC.time, hi: state.hi, lo: state.lo });
+    if (cfg.enableSessions && cfg.enableRangeBoxes) sessionBoxes.push(...state.boxes.slice(-(Number(cfg.sessHistLimit) || 4)));
+    if (state.hiIdx >= 0 && s.enAv) s.hiIdx = state.hiIdx, s.loIdx = state.loIdx;
+  }
 
   let swHIdx = -1, swLIdx = -1;
   const L = Math.max(1, Number(cfg.swingLeft) || 12), R = Math.max(1, Number(cfg.swingRight) || 12);
