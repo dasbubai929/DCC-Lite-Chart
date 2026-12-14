@@ -1757,12 +1757,13 @@ function recalcAllDCC() {
   let dyO = 0, dyH = 0, dyL = 0, dyHiV = -Infinity, dyLoV = Infinity, lastDay = -1;
   let wkO = 0, wkH = 0, wkL = 0, wkHiV = -Infinity, wkLoV = Infinity, lastWk = -1;
   let moO = 0, moH = 0, moL = 0, moHiV = -Infinity, moLoV = Infinity, lastMo = '';
+  let monthDateFormatter;
+  try { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  catch (_) { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
 
   for (let i = 0; i < candles.length; i++) {
     const t = candles[i].time, d = new Date(t * 1000);
-    let zonedParts;
-    try { zonedParts = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d); }
-    catch (_) { zonedParts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d); }
+    const zonedParts = monthDateFormatter.formatToParts(d);
     const part = type => zonedParts.find(p => p.type === type)?.value || '';
     const localYear = Number(part('year')), localMonth = Number(part('month')), localDay = Number(part('day'));
     const dayKey = `${localYear}-${localMonth}-${localDay}`, wkKey = Math.floor((Date.UTC(localYear, localMonth - 1, localDay) + 3 * 86400000) / (7 * 86400000)), moKey = `${localYear}-${localMonth}`;
