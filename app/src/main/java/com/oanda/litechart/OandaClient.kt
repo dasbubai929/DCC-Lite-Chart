@@ -3,6 +3,9 @@ package com.oanda.litechart
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -357,25 +360,14 @@ class OandaClient(private val context: Context) {
         try {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-            val results = arrayOfNulls<JSONArray>(7)
-            val errors = arrayOfNulls<Exception>(7)
-            val workers = ArrayList<Thread>()
-            for (idx in 0..6) {
-                val worker = Thread {
-                    try {
-                        results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
-                    } catch (e: Exception) {
-                        errors[idx] = e
+            // Reuse the shared IO dispatcher instead of creating seven raw
+            // threads and blocking this coroutine while joining them.
+            val results = coroutineScope {
+                (0..6).map { idx ->
+                    async(Dispatchers.IO) {
+                        loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
                     }
-                }
-                workers.add(worker)
-                worker.start()
-            }
-            for (worker in workers) {
-                worker.join()
-            }
-            for (err in errors) {
-                if (err != null) throw err
+                }.awaitAll()
             }
             val payload = JSONObject()
             payload.put("main", results[0])
