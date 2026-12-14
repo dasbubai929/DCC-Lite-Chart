@@ -2107,9 +2107,11 @@ chartEl.addEventListener('pointerup', () => { overlayInteractionUntil = performa
 chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 function renderOverlayFrame() {
   const frameNow = performance.now();
-  // Target up to 60 FPS during chart gestures, while retaining the lighter
-  // 30 FPS cadence during normal live updates to protect WebView responsiveness.
-  const frameInterval = frameNow < overlayInteractionUntil ? 16 : 33;
+  // During direct manipulation, render on every display animation frame.
+  // requestAnimationFrame naturally follows the device/WebView refresh cadence
+  // (including 90/120 Hz where the platform actually delivers it). Keep the
+  // lighter 30 FPS cadence while idle to avoid wasting battery on static charts.
+  const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
   if (frameNow - lastOverlayFrameAt < frameInterval) { requestAnimationFrame(renderOverlayFrame); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
