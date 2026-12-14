@@ -268,9 +268,14 @@
     }
     #loader .progress-card { width:min(86vw,340px); box-sizing:border-box; padding:14px 16px; border:1px solid var(--line-color); border-radius:14px; background:color-mix(in srgb,var(--bg-color) 97%,transparent); box-shadow:0 10px 30px rgba(0,0,0,.28); }
     #loader .progress-head { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:11px; color:var(--text-color); margin-bottom:9px; }
-    #loader .progress-track { height:6px; width:100%; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--text-color) 16%,transparent); }
-    #loader .progress-fill { height:100%; width:0%; border-radius:99px; background:var(--text-color); transition:width .18s ease-out; }
-    #loader .progress-detail { margin-top:8px; text-align:center; font-size:10px; color:color-mix(in srgb,var(--text-color) 76%,transparent); font-variant-numeric:tabular-nums; }
+    #loader .progress-track { height:7px; width:100%; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--text-color) 16%,transparent); position:relative; }
+    #loader .progress-fill { height:100%; width:0%; border-radius:99px; background:var(--text-color); transition:width .55s cubic-bezier(.22,.72,.2,1); position:relative; overflow:hidden; }
+    #loader.preparing .progress-fill::after { content:""; position:absolute; inset:0; width:42%; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--bg-color) 72%,transparent),transparent); animation:loaderSweep 1.15s ease-in-out infinite; }
+    #loader .progress-detail { margin-top:9px; text-align:center; font-size:10px; color:color-mix(in srgb,var(--text-color) 76%,transparent); font-variant-numeric:tabular-nums; letter-spacing:.1px; }
+    #loader .progress-card { transition:transform .22s ease, opacity .22s ease; }
+    #loader.on .progress-card { animation:loaderCardIn .28s cubic-bezier(.2,.75,.25,1) both; }
+    @keyframes loaderSweep { 0% { transform:translateX(-115%); } 100% { transform:translateX(250%); } }
+    @keyframes loaderCardIn { from { opacity:0; transform:translateY(7px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
     #loader.error .progress-card { display:none; }
     #loader.error .spin { display:none; }
     #loader.error .txt { color:#E7A0A4; border-color:rgba(210,112,120,.45); }
@@ -2742,14 +2747,11 @@ let feedReady = false, loaderTimer = null, recalcTimer = null, recalcDue = 0, da
 
 function showLoader(text) {
   const loader = document.getElementById('loader');
-  loader.classList.remove('error'); loader.classList.add('loading','on');
+  loader.classList.remove('error','preparing'); loader.classList.add('loading','on');
   document.getElementById('spin').style.display = 'none';
   document.getElementById('loader-txt').textContent = text || 'Loading market data…';
-  setLoadingProgress(0, 1, 'Preparing candle history…');
+  setLoadingProgress(0, 1, 'Downloading candle history…');
   clearTimeout(loaderTimer);
-  loaderTimer = setTimeout(() => {
-    document.getElementById('loader-detail').textContent = 'Still downloading or waiting for the data provider…';
-  }, 15000);
 }
 function setLoadingProgress(done, total, detail) {
   const safeTotal = Math.max(1, Number(total) || 1);
@@ -2761,9 +2763,23 @@ function setLoadingProgress(done, total, detail) {
   if (detailEl) detailEl.textContent = detail || (Math.round(safeDone).toLocaleString() + ' / ' + Math.round(safeTotal).toLocaleString() + ' candles');
 }
 window.updateLoadingProgress = function(done, total, detail) { setLoadingProgress(done, total, detail); };
+window.prepareChartLoading = function(detail) {
+  const loader = document.getElementById('loader');
+  loader.classList.add('preparing');
+  document.getElementById('loader-txt').textContent = 'Preparing chart…';
+  setLoadingProgress(68, 100, detail || 'Building candles, indicators and chart layout…');
+};
+window.completeChartLoading = function() {
+  const loader = document.getElementById('loader');
+  loader.classList.remove('preparing');
+  document.getElementById('loader-txt').textContent = 'Chart ready';
+  setLoadingProgress(100, 100, 'Finalizing chart display…');
+  setTimeout(hideLoader, 320);
+};
 function hideLoader() {
   clearTimeout(loaderTimer);
-  document.getElementById('loader').classList.remove('on','loading','error');
+  const loader = document.getElementById('loader');
+  loader.classList.remove('on','loading','error','preparing');
   setLoadingProgress(0, 1, 'Ready');
 }
 window.beginLoading = function(text) {
@@ -2860,7 +2876,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   setTimeout(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
     chart.priceScale('right').applyOptions({ autoScale: true });
-    runRecalc(); renderDrawings(); hideLoader();
+    runRecalc(); renderDrawings(); window.completeChartLoading();
   }, 40);
 };
 
