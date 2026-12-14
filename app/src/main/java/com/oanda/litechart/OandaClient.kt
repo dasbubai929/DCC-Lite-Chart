@@ -243,7 +243,9 @@ class OandaClient(private val context: Context) {
             } else {
                 fetchOandaArray(token, host, instrument, gran, 3)
             }
-            fresh = mergeCandles(stored, tail, count)
+            val mergedHistory = mergeCandles(stored, tail, maxOf(cachedCount, count))
+            writeDiskCache(key, mergedHistory)
+            fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else {
             // Cold start or a longer requested history: fetch enough candles,
             // then persist them for subsequent launches and refreshes.
@@ -257,7 +259,7 @@ class OandaClient(private val context: Context) {
             fresh = mergeCandles(stored, downloaded, maxOf(count, downloaded.length()))
         }
 
-        writeDiskCache(key, fresh)
+        if (cachedCount < count) writeDiskCache(key, fresh)
         synchronized(cache) {
             if (cache.size > 40) cache.clear()
             cache[memoryKey] = Pair(now, fresh)
