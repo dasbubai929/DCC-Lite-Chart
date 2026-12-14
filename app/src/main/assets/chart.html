@@ -1759,8 +1759,13 @@ function recalcAllDCC() {
   let moO = 0, moH = 0, moL = 0, moHiV = -Infinity, moLoV = Infinity, lastMo = '';
 
   for (let i = 0; i < candles.length; i++) {
-    const t = candles[i].time, istT = t + 19800, d = new Date(istT * 1000);
-    const dayKey = Math.floor(istT / 86400), wkKey = Math.floor((istT + 3 * 86400) / (7 * 86400)), moKey = `${d.getUTCFullYear()}-${d.getUTCMonth()}`;
+    const t = candles[i].time, d = new Date(t * 1000);
+    let zonedParts;
+    try { zonedParts = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d); }
+    catch (_) { zonedParts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d); }
+    const part = type => zonedParts.find(p => p.type === type)?.value || '';
+    const localYear = Number(part('year')), localMonth = Number(part('month')), localDay = Number(part('day'));
+    const dayKey = `${localYear}-${localMonth}-${localDay}`, wkKey = Math.floor((Date.UTC(localYear, localMonth - 1, localDay) + 3 * 86400000) / (7 * 86400000)), moKey = `${localYear}-${localMonth}`;
     if (dayKey !== lastDay) { lastDay = dayKey; dyO = i; dyH = i; dyL = i; dyHiV = candles[i].high; dyLoV = candles[i].low; }
     else { if (candles[i].high > dyHiV) { dyHiV = candles[i].high; dyH = i; } if (candles[i].low < dyLoV) { dyLoV = candles[i].low; dyL = i; } }
     if (wkKey !== lastWk) { lastWk = wkKey; wkO = i; wkH = i; wkL = i; wkHiV = candles[i].high; wkLoV = candles[i].low; }
@@ -2283,7 +2288,7 @@ function buildSettingsUI() {
       <div class="grp-title">02a • Anchored VWAP General</div>
       <div class="row"><span>Enable Anchored VWAPs</span><input type="checkbox" ${cfg.enableAV ? 'checked' : ''} onchange="upd('enableAV',this.checked)"></div>
       <div class="row"><span>Smoothing Method & Period</span><div class="controls"><select onchange="upd('smMethod',this.value)"><option ${cfg.smMethod === 'Standard' ? 'selected' : ''}>Standard</option><option ${cfg.smMethod === 'EMA' ? 'selected' : ''}>EMA</option><option ${cfg.smMethod === 'RMA' ? 'selected' : ''}>RMA</option></select><input type="number" value="${cfg.smPeriod}" onchange="upd('smPeriod',parseInt(this.value)||20)"></div></div>
-      <div class="row"><span>Max Length / Style / Width</span><div class="controls"><input type="number" style="width:58px" value="${cfg.maxPts}" onchange="upd('maxPts',parseInt(this.value)||5000)"><select onchange="upd('vwStyleIn',this.value)"><option ${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option ${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="${cfg.vwWidth}" onchange="upd('vwWidth',parseInt(this.value)||1)"></div></div>
+      <div class="row"><span>VWAP Length (Candles) / Style / Width</span><div class="controls"><input type="number" style="width:58px" value="${cfg.maxPts}" onchange="upd('maxPts',parseInt(this.value)||5000)"><select onchange="upd('vwStyleIn',this.value)"><option ${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option ${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="${cfg.vwWidth}" onchange="upd('vwWidth',parseInt(this.value)||1)"></div></div>
       <div class="row"><span>AVWAP Price Source (set all)</span><select onchange="setAllSrc(this.value)"><option value="">Choose...</option>${srcAv.map(s => `<option>${s}</option>`).join('')}</select></div>
       <div class="row"><span>Source: High / Low / Open VWAPs</span><div class="controls"><select class="av-src" onchange="upd('srcHiIn',this.value)">${avOpts(cfg.srcHiIn)}</select><select class="av-src" onchange="upd('srcLoIn',this.value)">${avOpts(cfg.srcLoIn)}</select><select class="av-src" onchange="upd('srcOpIn',this.value)">${avOpts(cfg.srcOpIn)}</select></div></div>
       <div class="grp-title">02b • Session VWAPs</div>
@@ -2558,7 +2563,8 @@ window.importChartBackup = function(json) {
 };
 
 window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = v; cfg.srcOpIn = v; saveConfig(); document.querySelectorAll('select.av-src').forEach(sel => sel.value = v); scheduleRecalc(40); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
