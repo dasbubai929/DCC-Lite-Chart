@@ -1776,6 +1776,32 @@ function renderTSMOverlay() {
   else {el.style.bottom='28px';el.style.right='62px';}
 }
 
+// Keep a snapshot per line series so live recalculations can patch only the tail.
+// Fall back to setData whenever history, point count, or an earlier value changes.
+const lineSeriesSnapshots = new WeakMap();
+function applyLineSeriesData(series, points) {
+  const next = Array.isArray(points) ? points : [];
+  const prev = lineSeriesSnapshots.get(series);
+  if (!prev || !next.length || !prev.length || next.length < prev.length || next.length > prev.length + 1) {
+    series.setData(next);
+    lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+    return;
+  }
+  const sharedPrefix = next.length === prev.length ? prev.length - 1 : prev.length;
+  for (let i = 0; i < sharedPrefix; i++) {
+    if (next[i].time !== prev[i].time || next[i].value !== prev[i].value) {
+      series.setData(next);
+      lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+      return;
+    }
+  }
+  const tail = next[next.length - 1];
+  const oldTail = prev[prev.length - 1];
+  if (!oldTail || tail.time >= oldTail.time) series.update(tail);
+  else series.setData(next);
+  lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+}
+
 function recalcAllDCC() {
   if (!candles.length) return;
   const lastC = candles[candles.length - 1], close = lastC.close;
@@ -1804,7 +1830,7 @@ function recalcAllDCC() {
     const pts = buildMtfMaSeries(mc);
     const lineStyleEnum = mc.sty === 'Solid' ? 0 : mc.sty === 'Dashed' ? 2 : 1;
     maSeriesList[idx].applyOptions({ color: hexToRgba(mc.col,clampNum(mc.opacity,0,100,100)/100), lineWidth: Number(mc.wid) || 1, lineStyle: lineStyleEnum });
-    maSeriesList[idx].setData(pts);
+    applyLineSeriesData(maSeriesList[idx], pts);
     if (pts.length) maVals[idx] = pts[pts.length - 1].value;
   });
 
@@ -1960,7 +1986,7 @@ function recalcAllDCC() {
   }
 
   const activeKinds = new Set(vwapDefs.map(v => v.kind));
-  for (const k of Object.keys(vwapSeriesMap)) if (!activeKinds.has(k)) vwapSeriesMap[k].setData([]);
+  for (const k of Object.keys(vwapSeriesMap)) if (!activeKinds.has(k)) applyLineSeriesData(vwapSeriesMap[k], []);
 
   atr14Val = calcATR14();
   const liveVwapVal = {};
@@ -1980,7 +2006,7 @@ function recalcAllDCC() {
     }
     const vColor = hexToRgba(cfg['vwColor'+v.kind] || v.col, clampNum(cfg['vwOpacity'+v.kind],0,100,100)/100);
     const s = getVwapSeries(v.kind, vColor);
-    s.setData(pts);
+    applyLineSeriesData(s, pts);
     if (pts.length) {
       const val = pts[pts.length - 1].value;
       liveVwapVal[v.kind] = val;
