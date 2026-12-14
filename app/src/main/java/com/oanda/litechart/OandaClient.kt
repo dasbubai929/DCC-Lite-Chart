@@ -142,9 +142,10 @@ class OandaClient {
     private fun fetchOandaHistory(token: String, host: String, instrument: String, granularity: String, total: Int): JSONArray {
         val merged = java.util.TreeMap<Long, JSONObject>()
         var cursor: String? = null
-        val pages = (total + 4999) / 5000
-        for (pageIndex in 0 until pages) {
-            val page = fetchOandaArray(token, host, instrument, granularity, 5000, cursor)
+        val requestedTotal = total.coerceIn(1, 100000)
+        while (merged.size < requestedTotal) {
+            val requestCount = minOf(5000, requestedTotal - merged.size)
+            val page = fetchOandaArray(token, host, instrument, granularity, requestCount, cursor)
             if (page.length() == 0) break
             var oldest = Long.MAX_VALUE
             for (i in 0 until page.length()) {
@@ -153,7 +154,7 @@ class OandaClient {
                 if (time < oldest) oldest = time
                 merged[time] = candle
             }
-            if (page.length() < 5000 || oldest == Long.MAX_VALUE) break
+            if (page.length() < requestCount || oldest == Long.MAX_VALUE) break
             val nextCursor = Instant.ofEpochSecond(oldest).toString()
             if (nextCursor == cursor) break
             cursor = nextCursor
