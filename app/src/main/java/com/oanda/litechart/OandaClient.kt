@@ -107,8 +107,9 @@ class OandaClient {
         }
     }
 
-    private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int): JSONArray {
-        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M"
+    private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int, to: String? = null): JSONArray {
+        val toParam = if (to != null) "&to=" + java.net.URLEncoder.encode(to, "UTF-8") else ""
+        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M$toParam"
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
@@ -136,6 +137,33 @@ class OandaClient {
         }
     }
 
+    // OANDA allows up to 5,000 candles per request. Page backwards to build
+    // a continuous, deduplicated history for the selected chart timeframe.
+    private fun fetchOandaHistory(token: String, host: String, instrument: String, granularity: String, total: Int): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var cursor: String? = null
+        val pages = (total + 4999) / 5000
+        for (pageIndex in 0 until pages) {
+            val page = fetchOandaArray(token, host, instrument, granularity, 5000, cursor)
+            if (page.length() == 0) break
+            var oldest = Long.MAX_VALUE
+            for (i in 0 until page.length()) {
+                val candle = page.getJSONObject(i)
+                val time = candle.getLong("time")
+                if (time < oldest) oldest = time
+                merged[time] = candle
+            }
+            if (page.length() < 5000 || oldest == Long.MAX_VALUE) break
+            val nextCursor = Instant.ofEpochSecond(oldest).toString()
+            if (nextCursor == cursor) break
+            cursor = nextCursor
+        }
+        val out = JSONArray()
+        val start = (merged.size - total).coerceAtLeast(0)
+        merged.values.drop(start).forEach { out.put(it) }
+        return out
+    }
+
     private fun loadSeries(
         idx: Int,
         crypto: Boolean,
@@ -145,7 +173,7 @@ class OandaClient {
         granularity: String
     ): JSONArray {
         val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
-        val count = if (idx == 0) 1000 else 300
+        val count = if (idx == 0) 10000 else 300
         val ttl = if (idx == 0) 20000L else 300000L
         val prefix = if (crypto) "B:" else "O:" + host + ":"
         val key = prefix + instrument + ":" + gran + ":" + count
@@ -160,7 +188,7 @@ class OandaClient {
         if (crypto) {
             fresh = fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
         } else {
-            fresh = fetchOandaArray(token, host, instrument, gran, count)
+            fresh = if (idx == 0) fetchOandaHistory(token, host, instrument, gran, count) else fetchOandaArray(token, host, instrument, gran, count)
         }
 
         synchronized(cache) {
