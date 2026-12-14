@@ -1,5 +1,7 @@
 package com.oanda.litechart
 
+import android.content.Context
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -17,7 +19,7 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-class OandaClient {
+class OandaClient(private val context: Context) {
     private val restClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -30,6 +32,50 @@ class OandaClient {
         .build()
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
+
+    private val diskCacheDir = File(context.filesDir, "dcc_candle_history").apply { mkdirs() }
+
+    private fun diskCacheFile(key: String): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(diskCacheDir, "$digest.json")
+    }
+
+    private fun readDiskCache(key: String): JSONArray? {
+        return try {
+            val file = diskCacheFile(key)
+            if (!file.isFile || file.length() <= 2L) null else JSONArray(file.readText(Charsets.UTF_8))
+        } catch (_: Exception) { null }
+    }
+
+    private fun writeDiskCache(key: String, candles: JSONArray) {
+        try {
+            val file = diskCacheFile(key)
+            val temp = File(diskCacheDir, file.name + ".tmp")
+            temp.writeText(candles.toString(), Charsets.UTF_8)
+            if (!temp.renameTo(file)) {
+                file.writeText(candles.toString(), Charsets.UTF_8)
+                temp.delete()
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun mergeCandles(old: JSONArray?, latest: JSONArray, limit: Int): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        if (old != null) for (i in 0 until old.length()) {
+            val item = old.getJSONObject(i)
+            merged[item.getLong("time")] = item
+        }
+        for (i in 0 until latest.length()) {
+            val item = latest.getJSONObject(i)
+            merged[item.getLong("time")] = item
+        }
+        val out = JSONArray()
+        merged.values.toList().takeLast(limit.coerceAtLeast(1)).forEach { out.put(it) }
+        return out
+    }
+
 
     fun clearCache() {
         synchronized(cache) { cache.clear() }
@@ -176,26 +222,45 @@ class OandaClient {
     ): JSONArray {
         val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
         val count = if (idx == 0) historyCount.coerceIn(1, 100000) else 300
-        val ttl = if (idx == 0) 20000L else 300000L
         val prefix = if (crypto) "B:" else "O:" + host + ":"
-        val key = prefix + instrument + ":" + gran + ":" + count
+        val key = prefix + instrument + ":" + gran
+        val memoryKey = key + ":" + count
         val now = System.currentTimeMillis()
 
         synchronized(cache) {
-            val hit = cache[key]
-            if (hit != null && now - hit.first < ttl) return hit.second
+            val hit = cache[memoryKey]
+            if (hit != null && now - hit.first < 20000L) return hit.second
         }
 
+        val stored = readDiskCache(key)
+        val cachedCount = stored?.length() ?: 0
         val fresh: JSONArray
-        if (crypto) {
-            fresh = fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
+        if (cachedCount >= count) {
+            // Warm start: update only the newest three bars, then merge with
+            // the persisted history. A manual refresh never redownloads the month.
+            val tail = if (crypto) {
+                fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 3)
+            } else {
+                fetchOandaArray(token, host, instrument, gran, 3)
+            }
+            fresh = mergeCandles(stored, tail, count)
         } else {
-            fresh = if (idx == 0) fetchOandaHistory(token, host, instrument, gran, count) else fetchOandaArray(token, host, instrument, gran, count)
+            // Cold start or a longer requested history: fetch enough candles,
+            // then persist them for subsequent launches and refreshes.
+            val downloaded = if (crypto) {
+                fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
+            } else if (idx == 0) {
+                fetchOandaHistory(token, host, instrument, gran, count)
+            } else {
+                fetchOandaArray(token, host, instrument, gran, count)
+            }
+            fresh = mergeCandles(stored, downloaded, maxOf(count, downloaded.length()))
         }
 
+        writeDiskCache(key, fresh)
         synchronized(cache) {
             if (cache.size > 40) cache.clear()
-            cache[key] = Pair(now, fresh)
+            cache[memoryKey] = Pair(now, fresh)
         }
         return fresh
     }
