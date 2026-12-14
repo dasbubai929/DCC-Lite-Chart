@@ -1563,21 +1563,70 @@ function calcATR14() {
   return atr;
 }
 
+// AVWAP cache stores only the stable historical prefix. The newest two
+// candles are recalculated each pass because the live candle can still mutate
+// and the preceding candle may have just closed on a new-bar transition.
+const anchoredVwapCache = new Map();
+function resetAnchoredVwapCache() { anchoredVwapCache.clear(); }
+
 function buildAnchoredVWAP(startIdx, isHigh, isLow) {
   if (startIdx < 0 || startIdx >= candles.length) return [];
-  const pts = [];
-  let sumPV = 0, sumV = 0;
-  const smW = cfg.smMethod === 'EMA' ? 2 / (Math.max(1, cfg.smPeriod) + 1) : cfg.smMethod === 'RMA' ? 1 / Math.max(1, cfg.smPeriod) : 0;
+  const smMethod = cfg.smMethod, smPeriod = Math.max(1, Number(cfg.smPeriod) || 1);
+  const smW = smMethod === 'EMA' ? 2 / (smPeriod + 1) : smMethod === 'RMA' ? 1 / smPeriod : 0;
   const srcOption = isHigh ? cfg.srcHiIn : isLow ? cfg.srcLoIn : cfg.srcOpIn;
+  const cacheKey = [startIdx, isHigh ? 1 : 0, isLow ? 1 : 0, srcOption, smMethod, smPeriod].join('|');
+  const stableEnd = Math.max(startIdx, candles.length - 2);
+  let cache = anchoredVwapCache.get(cacheKey);
+  const cacheValid = !!(cache && cache.endIndex <= stableEnd &&
+    (cache.endIndex === startIdx || candles[cache.endIndex - 1]?.time === cache.lastStableTime));
+  if (!cacheValid) {
+    cache = { endIndex: startIdx, points: [], sumPV: 0, sumV: 0, lastStableTime: null };
+  }
 
-  for (let i = startIdx; i < candles.length; i++) {
+  const pts = cache.points.slice();
+  let sumPV = cache.sumPV, sumV = cache.sumV;
+  for (let i = cache.endIndex; i < candles.length; i++) {
     const c = candles[i], price = (i === startIdx) ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
     const vol = Math.max(c.volume || 1, 1), pv = price * vol;
     if (i === startIdx) { sumPV = pv; sumV = vol; }
     else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
     else { sumPV += pv; sumV += vol; }
-    pts.push({ time: c.time, value: sumV > 0 ? sumPV / sumV : price });
+    const point = { time: c.time, value: sumV > 0 ? sumPV / sumV : price };
+    pts.push(point);
+    if (i + 1 === stableEnd) {
+      cache.endIndex = stableEnd;
+      cache.points = pts.slice();
+      cache.sumPV = sumPV;
+      cache.sumV = sumV;
+      cache.lastStableTime = c.time;
+    }
   }
+
+  // Keep cache state aligned when the history is shorter than the mutable tail.
+  if (cache.endIndex !== stableEnd) {
+    const prefixLength = Math.max(0, stableEnd - startIdx);
+    cache.endIndex = stableEnd;
+    cache.points = pts.slice(0, prefixLength);
+    if (prefixLength > 0) {
+      const lastStable = cache.points[prefixLength - 1];
+      cache.lastStableTime = lastStable.time;
+      // Rebuild the prefix accumulator exactly; this path is only used for
+      // very short histories where the stable prefix is empty or tiny.
+      sumPV = 0; sumV = 0;
+      for (let i = startIdx; i < stableEnd; i++) {
+        const c = candles[i], price = i === startIdx ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
+        const vol = Math.max(c.volume || 1, 1), pv = price * vol;
+        if (i === startIdx) { sumPV = pv; sumV = vol; }
+        else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
+        else { sumPV += pv; sumV += vol; }
+      }
+      cache.sumPV = sumPV; cache.sumV = sumV;
+    } else {
+      cache.lastStableTime = null; cache.sumPV = 0; cache.sumV = 0;
+    }
+  }
+  anchoredVwapCache.set(cacheKey, cache);
+  if (anchoredVwapCache.size > 64) anchoredVwapCache.delete(anchoredVwapCache.keys().next().value);
   return pts;
 }
 
@@ -2926,6 +2975,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   currentSource = sourceTag;
   candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
+  resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
   maSeriesList.forEach(s => s.setData([])); Object.keys(vwapSeriesMap).forEach(k => vwapSeriesMap[k].setData([]));
 
