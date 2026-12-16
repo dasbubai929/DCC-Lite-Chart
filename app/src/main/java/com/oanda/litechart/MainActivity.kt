@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.WindowManager
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
 import android.view.View
@@ -55,10 +56,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var reloadBtn: TextView
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
-    private val oanda = OandaClient()
+    private val oanda by lazy { OandaClient(applicationContext) }
 
     private var streamJob: Job? = null
     private var dataJob: Job? = null
+    private var currentHistoryCount: Int = 10000
     private var streamKey = ""
     private var streamGen = 0
     private var loadedKey = ""
@@ -1030,6 +1032,14 @@ class MainActivity : AppCompatActivity() {
             }
             addJavascriptInterface(object {
                 @JavascriptInterface
+                fun setKeepScreenAwake(enabled: Boolean) {
+                    runOnUiThread {
+                        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
+                @JavascriptInterface
                 fun onChartPriceUpdate(price: Double) {
                     latestKnownPrice = price
                 }
@@ -1064,6 +1074,12 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun setHistoryLength(count: Int) {
+                    val safeCount = count.coerceIn(1, 100000)
+                    runOnUiThread { currentHistoryCount = safeCount; reloadFeed(true, safeCount) }
+                }
+
+                @JavascriptInterface
                 fun pasteApiKey() {
                     runOnUiThread {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1082,7 +1098,11 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
-                    reloadFeed(true)
+                    webView.evaluateJavascript("window.getHistoryLength ? window.getHistoryLength() : 10000") { value ->
+                        val count = value?.trim('\"')?.toIntOrNull()?.coerceIn(1, 100000) ?: 10000
+                        currentHistoryCount = count
+                        reloadFeed(true, count)
+                    }
                     syncAlertsToChart()
                 }
             }
@@ -1106,7 +1126,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Data Feed ----------------
 
-    private fun reloadFeed(force: Boolean) {
+    private fun reloadFeed(force: Boolean, historyCount: Int = currentHistoryCount) {
         if (!pageReady || markets.isEmpty()) return
         if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
@@ -1116,18 +1136,19 @@ class MainActivity : AppCompatActivity() {
         val tf = currentTf
         val isLive = isLiveAccount()
         val isCrypto = oanda.isCryptoSymbol(instrument)
-        val key = "$instrument|$tf|$isLive|$token"
+        val safeHistoryCount = historyCount.coerceIn(1, 100000)
+        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
         if (!force && key == loadedKey) return
         loadedKey = key
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")});")
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Downloading main and six auxiliary timeframes…');")
 
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
             delay(40)
-            val res = oanda.fetchBundle(token, isLive, instrument, tf)
+            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
             res.onSuccess { json ->
                 try {
                     val rootObj = JSONObject(json)
@@ -1137,7 +1158,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.prepareChartLoading && window.prepareChartLoading('History downloaded · Preparing candles, indicators and chart layout…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->

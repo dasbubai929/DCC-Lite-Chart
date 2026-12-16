@@ -24,6 +24,7 @@
     #wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
     #chart { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; contain: layout paint; }
     #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 20; pointer-events: none; }
+    #live-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 21; pointer-events: none; }
     #draw-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 12; pointer-events: none; will-change: contents; }
     #draw-canvas.drawing-active, #draw-canvas.editing-active { pointer-events: auto; touch-action: none; }
 
@@ -34,7 +35,7 @@
       position: absolute; top: 6px; left: 8px; z-index: 4;
       background: color-mix(in srgb, var(--bg-color) 85%, transparent); color: var(--text-color);
       font-size: 10px; padding: 3px 7px; border-radius: 6px;
-      border: 1px solid var(--line-color); pointer-events: none;
+      border: 1px solid var(--scale-border-color, var(--line-color)); pointer-events: none;
     }
 
     /* Snap-to-Live Arrow Button (Bottom-Right next to price scale) */
@@ -79,9 +80,9 @@
     }
     #draw-manage.visible { display: flex; }
     #draw-manage .d-btn { width: 34px; height: 34px; font-size: 15px; background: transparent; border: 0; }
-    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:center; justify-content:center; padding:18px; background:rgba(0,0,0,.62); }
+    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:flex-start; justify-content:center; padding:12px 18px; background:rgba(0,0,0,.62); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
     #draw-custom-overlay.open { display:flex; }
-    #draw-custom-modal { width:min(320px,100%); display:flex; flex-direction:column; gap:13px; padding:16px; border-radius:14px; color:#E5E7EB; background:linear-gradient(155deg,#202A39 0%,#121925 100%); border:1px solid var(--ui-border); box-shadow:0 16px 42px rgba(0,0,0,.5); }
+    #draw-custom-modal { width:min(320px,100%); max-height:calc(100% - 24px); min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; display:flex; flex-direction:column; gap:13px; margin:auto 0; padding:16px; border-radius:14px; color:#E5E7EB; background:linear-gradient(155deg,#202A39 0%,#121925 100%); border:1px solid var(--ui-border); box-shadow:0 16px 42px rgba(0,0,0,.5); }
     .draw-custom-head { display:flex; align-items:center; justify-content:space-between; color:var(--ui-accent); font-size:14px; }
     .draw-custom-head button { border:0; background:transparent; color:#E5E7EB; font-size:24px; }
     #draw-custom-modal label { display:flex; flex-direction:column; gap:6px; font-size:12px; color:#D1D5DB; }
@@ -102,14 +103,14 @@
 
     /* Mobile-Responsive DCC Table */
     #dcc-table {
-      position: absolute; z-index: 5; border-collapse: collapse; font-size: 10px;
-      max-width: calc(100% - 72px);
+      position: absolute; z-index: 5; border-collapse: collapse; font-size: 9px;
+      max-width: calc(100% - 64px);
       box-shadow: 0 2px 10px rgba(0,0,0,0.1); pointer-events: none;
       border: 1px solid #8C7F6A;
     }
     #dcc-table td {
-      padding: 3px 6px; border: 1px solid #9E917B;
-      font-weight: 600; line-height: 1.25;
+      padding: var(--dashboard-cell-y, 1px) var(--dashboard-cell-x, 2px); border: 1px solid #9E917B;
+      font-size: var(--dashboard-font, 7px); font-weight: 600; line-height: 1.12;
     }
     #dcc-table td.lbl { white-space: nowrap; }
     #dcc-table td.val { word-break: break-word; }
@@ -124,7 +125,7 @@
     }
     #tsm-overlay.visible { display:block; }
     #tsm-overlay table { width:100%; border-collapse:collapse; }
-    #tsm-overlay th,#tsm-overlay td { padding:5px 6px; border:1px solid #9E917B; text-align:center; white-space:nowrap; }
+    #tsm-overlay th,#tsm-overlay td { padding:var(--dashboard-cell-y, 1px) var(--dashboard-cell-x, 2px); border:1px solid #9E917B; text-align:center; white-space:nowrap; font-size:var(--dashboard-font, 7px); }
     #tsm-overlay th { background:#707A80; color:#fff; font-weight:700; }
     #tsm-overlay .tsm-bull { color:#4F7965; font-weight:800; }
     #tsm-overlay .tsm-bear { color:#A35C62; font-weight:800; }
@@ -239,15 +240,16 @@
     body { user-select: none; -webkit-user-select: none; }
     #legend {
       position: absolute; top: 24px; left: 8px; z-index: 4; pointer-events: none;
-      font-size: 10.5px; line-height: 1.5; color: var(--text-color); max-width: calc(100% - 76px);
+      font-size: var(--symbol-info-font, 8px); line-height: 1.3; color: var(--text-color); max-width: calc(100% - 52px);
       font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(255,255,255,0.5);
     }
-    #legend .sym { font-weight: 700; font-size: 12px; }
+    #legend .sym { font-weight: 700; font-size: var(--symbol-name-font, 9px); }
+    #legend { border: 0; border-radius: 0; padding: 0; }
     #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; }
     #legend .lab:first-child { margin-left: 0; }
     #legend .up { color: #718A80; font-weight: 600; }
     #legend .dn { color: #A47777; font-weight: 600; }
-    #legend .tm { display: block; color: var(--ch-color); font-size: 10px; }
+    #legend .tm { display: block; color: var(--ch-color); font-size: var(--symbol-date-font, 7px); }
     #loader {
       position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
       flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -265,6 +267,19 @@
       padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line-color);
       box-shadow: 0 8px 24px rgba(0,0,0,.24);
     }
+    #loader .progress-card { width:min(86vw,340px); box-sizing:border-box; padding:14px 16px; border:1px solid var(--line-color); border-radius:14px; background:color-mix(in srgb,var(--bg-color) 97%,transparent); box-shadow:0 10px 30px rgba(0,0,0,.28); }
+    #loader .progress-head { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:11px; color:var(--text-color); margin-bottom:9px; }
+    #loader .progress-track { height:7px; width:100%; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--text-color) 16%,transparent); position:relative; }
+    #loader .progress-fill { height:100%; width:0%; border-radius:99px; background:var(--text-color); transition:width .55s cubic-bezier(.22,.72,.2,1); position:relative; overflow:hidden; }
+    #loader.loading:not(.preparing) .progress-track::after { content:""; position:absolute; top:0; bottom:0; left:-34%; width:34%; border-radius:99px; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--text-color) 82%,transparent),transparent); animation:loaderSweepTrack 1.35s ease-in-out infinite; }
+    #loader.preparing .progress-fill::after { content:""; position:absolute; inset:0; width:42%; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--bg-color) 72%,transparent),transparent); animation:loaderSweep 1.15s ease-in-out infinite; }
+    #loader .progress-detail { margin-top:9px; text-align:center; font-size:10px; color:color-mix(in srgb,var(--text-color) 76%,transparent); font-variant-numeric:tabular-nums; letter-spacing:.1px; }
+    #loader .progress-card { transition:transform .22s ease, opacity .22s ease; }
+    #loader.on .progress-card { animation:loaderCardIn .28s cubic-bezier(.2,.75,.25,1) both; }
+    @keyframes loaderSweep { 0% { transform:translateX(-115%); } 100% { transform:translateX(250%); } }
+    @keyframes loaderSweepTrack { 0% { left:-34%; } 100% { left:100%; } }
+    @keyframes loaderCardIn { from { opacity:0; transform:translateY(7px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
+    #loader.error .progress-card { display:none; }
     #loader.error .spin { display:none; }
     #loader.error .txt { color:#E7A0A4; border-color:rgba(210,112,120,.45); }
     #loader.loading .txt { color:var(--text-color); }
@@ -277,9 +292,10 @@
   <div id="tz-badge">UTC+5:30 IST</div>
   <div id="legend"></div>
   <div id="draw-hint"></div>
-  <div id="loader"><div class="spin" id="spin"></div><div class="txt" id="loader-txt">Loading...</div></div>
+  <div id="loader"><div class="spin" id="spin"></div><div class="progress-card"><div class="progress-head"><span id="loader-txt">Loading market data…</span><strong id="loader-pct">0%</strong></div><div class="progress-track"><div class="progress-fill" id="loader-fill"></div></div><div class="progress-detail" id="loader-detail">Preparing candle history…</div></div></div>
   <div id="chart"></div>
   <canvas id="overlay"></canvas>
+  <canvas id="live-overlay"></canvas>
   <canvas id="draw-canvas"></canvas>
 
   <!-- Snap-to-live arrow button -->
@@ -291,6 +307,7 @@
       <button class="d-btn" data-tool="trend" title="Trendline" aria-label="Trendline">&#x2571;</button>
       <button class="d-btn" data-tool="hline" title="Horizontal Line" aria-label="Horizontal Line">&#x2500;</button>
       <button class="d-btn" data-tool="rect" title="Rectangle" aria-label="Rectangle">&#x25AD;</button>
+      <button class="d-btn" data-tool="fib" title="Fibonacci Retracement" aria-label="Fibonacci Retracement">ƒ</button>
     </div>
   </div>
   <div id="draw-manage">
@@ -303,6 +320,12 @@
     <div id="draw-custom-modal">
       <div class="draw-custom-head"><strong>Drawing settings</strong><button type="button" id="btn-draw-custom-close" aria-label="Close">×</button></div>
       <label id="draw-price-row">Price / Coordinates<input id="draw-price-input" type="number" inputmode="decimal" step="any" /></label>
+      <div id="fib-coordinate-fields" style="display:none;gap:10px">
+        <div style="font-size:12px;color:var(--ui-accent);font-weight:700">Fibonacci coordinates</div>
+        <label>First anchor price<input id="fib-point1-price" type="number" inputmode="decimal" step="any" /></label>
+        <label>Second anchor price<input id="fib-point2-price" type="number" inputmode="decimal" step="any" /></label>
+        <div style="font-size:11px;color:#9CA3AF">Enter exact prices for both anchors. Their chart positions and time coordinates remain unchanged.</div>
+      </div>
       <label>Line colour<input id="draw-color-input" type="color" value="#654541" /></label>
       <label>Line opacity <input id="draw-opacity-input" type="number" min="0" max="100" value="100" /></label>
       <label>Fill colour<input id="draw-fill-color-input" type="color" value="#654541" /></label>
@@ -310,6 +333,16 @@
       <label>Line style<select id="draw-style-input"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       <label>Line width<select id="draw-width-input"><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="4">4 px</option></select></label>
       <label id="draw-midline-row" class="draw-check"><input id="draw-midline-input" type="checkbox" /> Show 50% middle line</label>
+      <div id="fib-custom-fields" style="display:none;grid-column:1/-1;border-top:1px solid var(--line-color);padding-top:10px">
+        <label class="draw-check"><input id="fib-reverse" type="checkbox" /> Reverse levels</label>
+        <label class="draw-check"><input id="fib-trend-visible" type="checkbox" checked /> Show trend line</label>
+        <label>Trend line colour<input id="fib-trend-color" type="color" value="#9598A1" /></label>
+        <label>Level labels<select id="fib-label-mode"><option value="both">Level + price</option><option value="level">Level only</option><option value="price">Price only</option><option value="none">Hidden</option></select></label>
+        <label>Level line style<select id="fib-line-style"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
+        <label>Level line width<select id="fib-line-width"><option>1</option><option>1.5</option><option>2</option><option>3</option></select></label>
+        <label class="draw-check"><input id="fib-extend-right" type="checkbox" checked /> Extend levels right</label>
+        <div id="fib-level-editor" style="display:grid;gap:6px"></div>
+      </div>
       <div class="draw-custom-actions"><button type="button" id="btn-draw-custom-cancel">Cancel</button><button type="button" class="primary" id="btn-draw-custom-save">Save</button></div>
     </div>
   </div>
@@ -381,7 +414,7 @@ const DEFAULT_CFG = {
   lblDailyOn: true, lblWeeklyOn: true, lblMonthlyOn: true,
   lblSizeTxt: 'Tiny', lblBgOn: true, avLabelOffset: 3, avLblGap: 4, avLblTolAtr: 0.35,
   enableADX: true, adxTF: '60', adxLen: 14, adxSmooth: 14, adxTrendThresh: 25.0,
-  showTable: true, tablePosInput: 'Bottom Center', tblTextInput: 'Tiny',
+  showTable: true, tablePosInput: 'Bottom Center', dashboardSize: 'tiny',
   showTblMaBias: true, maBiasMode: 'Majority',
   biasUseMA1: true, biasUseMA2: true, biasUseMA3: true, biasUseMA4: true,
   showTblVwBias: true, vwBiasMode: 'Majority',
@@ -404,11 +437,10 @@ const DEFAULT_CFG = {
   cWkO: '#8C8174', cWkH: '#8C8174', cWkL: '#8C8174',
   cMoO: '#8C8174', cMoH: '#8C8174', cMoL: '#8C8174',
   cuTblLabel: '#E0D2B8', cuTblValue: '#E0D2B8', cuTblText: '#654541', cuTblVal: '#9B9082',
-  cuBull: '#718A80', cuBear: '#A47777',
   enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
-  showCountdown: true, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
-  cBg: '#DDD8CE', cLines: '#F0F3FA', cText: '#B2B5BE', cTxtSize: 12,
+  showCountdown: true, keepScreenAwake: false, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
+  cBg: '#DDD8CE', cLines: '#F0F3FA', cText: '#B2B5BE', symbolInfoSize: 'tiny', priceScaleSize: 'tiny', scaleBorderColor: '#F0F3FA', scaleBorderOpacity: 100,
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#9598A1',
   cUpBody: '#B2B5BE', cDnBody: '#434651', cUpBord: '#000000', cDnBord: '#000000', cUpWick: '#000000', cDnWick: '#000000',
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
@@ -416,6 +448,10 @@ const DEFAULT_CFG = {
   tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
   timezone: 'Asia/Kolkata'
 };
+
+// User-provided DCC-Lite-Chart backup is the canonical baseline for new installs and Reset.
+Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpUseVisibleRange":false,"vpLookbackDepth":288,"vpNumBars":100,"vpBarThickness":1,"vpBarLenMult":15,"vpRightOffset":50,"vpVolumeType":"Both","vpBarColor":"#8396B1","vpBarOpacity":100,"vpDisplayPoc":true,"vpPocLineThickness":1,"vpPocLineColor":"#EBD2A0","vpPocOpacity":75,"vpDisplayVa":true,"vpVaPercent":70,"vpVaBarColor":"#8396B1","vpVaBarOpacity":75,"vpVahColor":"#9BB0CC","vpValColor":"#B89DB5","vpVaLineOpacity":75,"vpDisplayVaLines":true,"vpVaLinesThickness":1,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"maBiasMode":"Majority","biasUseMA1":true,"biasUseMA2":true,"biasUseMA3":true,"biasUseMA4":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","londonAutoDST":true,"enableNY":true,"nyName":"New York","nyTime":"0800-1700","nyAutoDST":true,"enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","sydneyAutoDST":true,"enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","tsmTf1":"60","enableVP":true,"vpTf":"15","profLb":120,"profRows":48,"profW":40,"profOff":8,"showPoc":true,"showLvlRows":true,"enableSR":false,"swingLen":4,"srchAtr":0.85,"nodeMin":0.15,"evidMin":0.35,"pullMax":0.6,"scoreMin":45,"maxLvl":8,"mergeAtr":0.25,"breakAtr":0.12,"srLvlStyle":"Dashed","widSR":1,"showRaw":false,"showEdge":true});
+const hadSavedConfigBeforeBaseline = !!localStorage.getItem('dcc_ma_vwap_cfg_v8');
 
 let cfg = loadSavedConfig();
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
@@ -489,11 +525,17 @@ function loadSavedConfig() {
       const parsed = JSON.parse(raw);
       const merged = {
         ...DEFAULT_CFG, ...parsed,
+        symbolInfoSize: parsed.symbolInfoSize || 'tiny',
+        priceScaleSize: parsed.priceScaleSize || 'tiny',
+        dashboardSize: parsed.dashboardSize || (parsed.tblTextInput === 'Normal' ? 'normal' : parsed.tblTextInput === 'Small' ? 'small' : 'tiny'),
         ma1: { ...DEFAULT_CFG.ma1, ...(parsed.ma1 || {}) },
         ma2: { ...DEFAULT_CFG.ma2, ...(parsed.ma2 || {}) },
         ma3: { ...DEFAULT_CFG.ma3, ...(parsed.ma3 || {}) },
         ma4: { ...DEFAULT_CFG.ma4, ...(parsed.ma4 || {}) },
       };
+      // Retire legacy size controls after migrating their values to Appearance.
+      delete merged.tblTextInput;
+      delete merged.cTxtSize;
       // Migrate saved three-timeframe app settings to the JOAT four-frame model.
       if (parsed.tsmTf1 !== undefined && parsed.tsmTf4 === undefined) {
         merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = '1D';
@@ -544,9 +586,36 @@ try {
   fmtTokyo = fmtLondon = fmtNY = fmtSydney = fallback;
 }
 
+// TradingView "trade" theme: apply once to existing installs without touching DCC indicator palettes.
+if (localStorage.getItem('dcc_trade_theme_migration_v1') !== '1') {
+  Object.assign(cfg, {
+    cBg:'#0F0F0F', cText:'#B2B5BE', cLines:'#F0F3FA', cChCol:'#9698A1',
+    cGridOpacity:0, cCrossOpacity:100, cChStyle:'Solid',
+    cUpBody:'#F7F7F7', cDnBody:'#8396B1',
+    cUpBord:'#F7F7F7', cDnBord:'#8396B1',
+    cUpWick:'#F7F7F7', cDnWick:'#8396B1',
+    cUpBodyOpacity:100, cDnBodyOpacity:100,
+    cUpBordOpacity:100, cDnBordOpacity:100,
+    cUpWickOpacity:100, cDnWickOpacity:100
+  });
+  saveConfig();
+  localStorage.setItem('dcc_trade_theme_migration_v1','1');
+}
+
+// Apply the supplied backup baseline only on first launch; never overwrite an existing user's saved settings.
+if (!hadSavedConfigBeforeBaseline) {
+  cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
+  saveConfig();
+}
+
+// Independent rendering surfaces: Lightweight Charts owns candles/scales, #overlay owns
+// historical indicator/session graphics, #live-overlay owns dynamic price annotations,
+// and #draw-canvas owns user drawings.
 const chartEl = document.getElementById('chart');
 const overlay = document.getElementById('overlay');
 const ctx = overlay.getContext('2d');
+const liveOverlay = document.getElementById('live-overlay');
+const liveCtx = liveOverlay.getContext('2d');
 const drawCanvas = document.getElementById('draw-canvas');
 const dctx = drawCanvas.getContext('2d');
 
@@ -554,7 +623,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   layout: {
     background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
     textColor: cfg.cText || '#2f3e46',
-    fontSize: Number(cfg.cTxtSize) || 12,
+    fontSize: ({tiny:10,small:11,normal:12}[cfg.priceScaleSize] || 10),
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
   },
   grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) } },
@@ -565,10 +634,10 @@ const chart = LightweightCharts.createChart(chartEl, {
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
-  rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5', scaleMargins: { top: 0.08, bottom: 0.18 } },
+  rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: cfg.cLines || '#e6e1d5', timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
+    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -684,16 +753,79 @@ chartEl.addEventListener('touchmove', (e) => {
   }
 }, { passive: false });
 
-chartEl.addEventListener('touchend', () => {
+function finishLongPressGesture() {
   setCrosshairPriceLabelVisible(false);
   clearTimeout(lpTimer);
+  lpTimer = null;
   if (lpActive) {
     lpActive = false;
     chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true } });
   }
-}, { passive: true });
+}
+chartEl.addEventListener('touchend', finishLongPressGesture, { passive: true });
+chartEl.addEventListener('touchcancel', finishLongPressGesture, { passive: true });
+chartEl.addEventListener('pointerup', finishLongPressGesture, { passive: true });
+chartEl.addEventListener('pointercancel', finishLongPressGesture, { passive: true });
 
 // ---------------- Interactive Drawing Tools Engine ----------------
+const FIB_DEFAULT_LEVELS = [
+  { value:0, color:'#7C8290', visible:true },
+  { value:0.382, color:'#A47777', visible:true },
+  { value:0.786, color:'#718A80', visible:true },
+  { value:0.5, color:'#8C8174', visible:true },
+  { value:0.618, color:'#788B9A', visible:true },
+  { value:0.705, color:'#A07842', visible:true },
+  { value:1, color:'#7C8290', visible:true }
+];
+const FIB_SETTINGS_KEY = 'dcc_fib_drawing_template_v1';
+function cloneFibLevels(levels) { return levels.map(lv=>({value:Number(lv.value),color:lv.color||'#7C8290',visible:lv.visible!==false})); }
+function loadFibTemplate() {
+  try {
+    const raw=localStorage.getItem(FIB_SETTINGS_KEY);
+    if(!raw) return {levels:cloneFibLevels(FIB_DEFAULT_LEVELS),reverse:false,showTrend:true,trendColor:'#434651',labelMode:'both',lineStyle:'solid',lineWidth:1.5,levelStyle:'solid',levelWidth:1,extendRight:true};
+    const saved=JSON.parse(raw);
+    return {...{levels:cloneFibLevels(FIB_DEFAULT_LEVELS),reverse:false,showTrend:true,trendColor:'#434651',labelMode:'both',lineStyle:'solid',lineWidth:1.5,levelStyle:'solid',levelWidth:1,extendRight:true},...saved,levels:Array.isArray(saved.levels)&&saved.levels.length?cloneFibLevels(saved.levels):cloneFibLevels(FIB_DEFAULT_LEVELS)};
+  } catch(e) { return {levels:cloneFibLevels(FIB_DEFAULT_LEVELS),reverse:false,showTrend:true,trendColor:'#434651',labelMode:'both',lineStyle:'solid',lineWidth:1.5,levelStyle:'solid',levelWidth:1,extendRight:true}; }
+}
+function saveFibTemplate(d) {
+  // Legacy Fibonacci storage is read only for one-time migration; all writes use
+  // the unified per-tool drawing template key.
+  saveDrawingTemplate(d);
+}
+function fibLevels(d) {
+  return Array.isArray(d.levels) && d.levels.length ? d.levels : cloneFibLevels(FIB_DEFAULT_LEVELS);
+}
+function applyFibTemplate(d) {
+  const t=loadFibTemplate();
+  d.levels=cloneFibLevels(t.levels); d.reverse=t.reverse; d.showTrend=t.showTrend;
+  d.trendColor=t.trendColor; d.labelMode=t.labelMode; d.lineStyle=t.lineStyle;
+  d.lineWidth=t.lineWidth; d.levelStyle=t.levelStyle; d.levelWidth=t.levelWidth;
+  d.extendRight=t.extendRight;
+  return applyDrawingTemplate('fib',d);
+}
+
+const DRAWING_TEMPLATE_PREFIX = 'dcc_drawing_template_v1_';
+function drawingTemplateKey(type) { return DRAWING_TEMPLATE_PREFIX + String(type||'default'); }
+function applyDrawingTemplate(type, drawing) {
+  let saved={};
+  try { saved=JSON.parse(localStorage.getItem(drawingTemplateKey(type))||'{}')||{}; } catch(e) {}
+  const base={color:type==='rect'?(cfg.cDrawingBoxColor||'#BFBFBF'):'#654541',opacity:100,fillColor:cfg.cDrawingBoxColor||'#BFBFBF',fillOpacity:clampNum(cfg.cDrawFillOpacity,0,100,12),lineStyle:'solid',lineWidth:1.5,showMidline:false};
+  Object.assign(drawing,base,drawing,saved);
+  return drawing;
+}
+function saveDrawingTemplate(d) {
+  if(!d||!d.type) return;
+  const template={color:d.color,opacity:d.opacity,fillColor:d.fillColor,fillOpacity:d.fillOpacity,lineStyle:d.lineStyle,lineWidth:d.lineWidth};
+  if(d.type==='rect') template.showMidline=!!d.showMidline;
+  if(d.type==='fib') Object.assign(template,{
+    levels:cloneFibLevels(fibLevels(d)),reverse:!!d.reverse,showTrend:d.showTrend!==false,
+    trendColor:d.trendColor||'#434651',labelMode:d.labelMode||'both',levelStyle:d.levelStyle||'solid',
+    levelWidth:Number(d.levelWidth)||1,extendRight:d.extendRight!==false
+  });
+  try { localStorage.setItem(drawingTemplateKey(d.type),JSON.stringify(template)); } catch(e) {}
+}
+function fibRatio(d, value) { return d.reverse ? Number(value) : 1-Number(value); }
+
 let activeDrawTool = null;
 let drawings = [];
 let draftDrawing = null;
@@ -767,14 +899,51 @@ function openDrawingCustomization() {
   if (!d) return;
   document.getElementById('draw-price-row').style.display = d.type === 'hline' ? 'flex' : 'none';
   document.getElementById('draw-price-input').value = d.type === 'hline' ? Number(d.p1.price).toFixed(priceDec) : '';
+  const fibCoords=document.getElementById('fib-coordinate-fields');
+  fibCoords.style.display=d.type==='fib'?'grid':'none';
+  if(d.type==='fib'){
+    document.getElementById('fib-point1-price').value=Number(d.p1.price).toFixed(priceDec);
+    document.getElementById('fib-point2-price').value=Number(d.p2.price).toFixed(priceDec);
+  }
   document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#654541';
   document.getElementById('draw-opacity-input').value = String(clampNum(d.opacity, 0, 100, 100));
   document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : (d.color || '#654541'));
   document.getElementById('draw-fill-opacity-input').value = String(clampNum(d.fillOpacity, 0, 100, 12));
   document.getElementById('draw-style-input').value = d.lineStyle || 'solid';
   document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
+  const generalStyleLabel=document.getElementById('draw-style-input').parentElement;
+  const generalWidthLabel=document.getElementById('draw-width-input').parentElement;
+  if(d.type==='fib'){
+    generalStyleLabel.firstChild.textContent='Trend line style';
+    generalWidthLabel.firstChild.textContent='Trend line width';
+  }else{
+    generalStyleLabel.firstChild.textContent='Line style';
+    generalWidthLabel.firstChild.textContent='Line width';
+  }
   document.getElementById('draw-midline-row').style.display = d.type === 'rect' ? 'flex' : 'none';
   document.getElementById('draw-midline-input').checked = !!d.showMidline;
+  const fibBox = document.getElementById('fib-custom-fields');
+  fibBox.style.display = d.type === 'fib' ? 'grid' : 'none';
+  if (d.type === 'fib') {
+    document.getElementById('fib-reverse').checked = !!d.reverse;
+    document.getElementById('fib-trend-visible').checked = d.showTrend !== false;
+    document.getElementById('fib-trend-color').value = d.trendColor || '#434651';
+    document.getElementById('fib-label-mode').value = d.labelMode || 'both';
+    document.getElementById('fib-line-style').value = d.levelStyle || 'solid';
+    document.getElementById('fib-line-width').value = String(d.levelWidth || 1);
+    document.getElementById('fib-extend-right').checked = d.extendRight !== false;
+    const editor = document.getElementById('fib-level-editor');
+    editor.innerHTML = '';
+    fibLevels(d).forEach((lv,i) => {
+      const row=document.createElement('div');
+      row.style.cssText='display:grid;grid-template-columns:24px minmax(72px,1fr) 48px;gap:7px;align-items:center';
+      row.innerHTML='<input type="checkbox" data-fib-visible="'+i+'" aria-label="Show level"><input type="number" step="0.001" data-fib-value="'+i+'" aria-label="Level value"><input type="color" data-fib-color="'+i+'" aria-label="Level colour">';
+      row.querySelector('[data-fib-visible]').checked=lv.visible!==false;
+      row.querySelector('[data-fib-value]').value=lv.value;
+      row.querySelector('[data-fib-color]').value=lv.color||'#7C8290';
+      editor.appendChild(row);
+    });
+  }
   drawCustomOverlay.classList.add('open');
 }
 function closeDrawingCustomization() { drawCustomOverlay.classList.remove('open'); }
@@ -790,8 +959,25 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
     document.getElementById('draw-price-input').focus();
     return;
   }
+  if(d.type==='fib'){
+    const p1=Number(document.getElementById('fib-point1-price').value);
+    const p2=Number(document.getElementById('fib-point2-price').value);
+    if(!Number.isFinite(p1)||p1<=0||!Number.isFinite(p2)||p2<=0){
+      document.getElementById(!Number.isFinite(p1)||p1<=0?'fib-point1-price':'fib-point2-price').focus();
+      return;
+    }
+  }
   recordDrawingHistory();
   if (d.type === 'hline') d.p1.price = nextPrice;
+  if(d.type==='fib'){
+    const p1=Number(document.getElementById('fib-point1-price').value);
+    const p2=Number(document.getElementById('fib-point2-price').value);
+    if(!Number.isFinite(p1)||p1<=0||!Number.isFinite(p2)||p2<=0){
+      document.getElementById(!Number.isFinite(p1)||p1<=0?'fib-point1-price':'fib-point2-price').focus();
+      return;
+    }
+    d.p1.price=p1; d.p2.price=p2;
+  }
   d.color = document.getElementById('draw-color-input').value || '#654541';
   d.opacity = clampNum(document.getElementById('draw-opacity-input').value, 0, 100, 100);
   d.fillColor = document.getElementById('draw-fill-color-input').value || d.color;
@@ -799,6 +985,22 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
   d.lineStyle = document.getElementById('draw-style-input').value;
   d.lineWidth = Number(document.getElementById('draw-width-input').value) || 1.5;
   if (d.type === 'rect') d.showMidline = document.getElementById('draw-midline-input').checked;
+  if (d.type === 'fib') {
+    d.reverse = document.getElementById('fib-reverse').checked;
+    d.showTrend = document.getElementById('fib-trend-visible').checked;
+    d.trendColor = document.getElementById('fib-trend-color').value;
+    d.labelMode = document.getElementById('fib-label-mode').value;
+    d.levelStyle = document.getElementById('fib-line-style').value;
+    d.levelWidth = Number(document.getElementById('fib-line-width').value)||1;
+    d.extendRight = document.getElementById('fib-extend-right').checked;
+    d.levels = (Array.isArray(d.levels) && d.levels.length ? d.levels : FIB_DEFAULT_LEVELS).map((lv,i)=>({
+      value:Number(document.querySelector('[data-fib-value="'+i+'"]').value),
+      color:document.querySelector('[data-fib-color="'+i+'"]').value,
+      visible:document.querySelector('[data-fib-visible="'+i+'"]').checked
+    })).filter(lv=>Number.isFinite(lv.value));
+    saveFibTemplate(d);
+  }
+  saveDrawingTemplate(d);
   saveDrawingsForSymbol();
   closeDrawingCustomization();
   renderDrawings();
@@ -824,7 +1026,7 @@ function setActiveTool(tool) {
     drawHint.style.display = 'block';
     drawHint.textContent = tool === 'hline'
       ? 'Tap chart to place Horizontal Line'
-      : `Tap start point, then end point for ${tool.toUpperCase()}`;
+      : `Tap start point, then end point for ${tool === 'fib' ? 'Fibonacci Retracement' : tool.toUpperCase()}`;
   } else {
     drawCanvas.classList.remove('drawing-active');
     drawCanvas.classList.toggle('editing-active', selectedDrawIdx >= 0);
@@ -932,14 +1134,14 @@ drawCanvas.addEventListener('pointerdown', (e) => {
     drawCanvas.setPointerCapture(e.pointerId);
     if (activeDrawTool === 'hline') {
       recordDrawingHistory();
-      drawings.push({ type: 'hline', p1: anchor, color: '#654541', lineStyle: 'solid', lineWidth: 1.5 });
+      drawings.push(applyDrawingTemplate('hline',{ type: 'hline', p1: anchor }));
       selectedDrawIdx = drawings.length - 1;
       drawCanvas.classList.add('editing-active');
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
-      draftDrawing = { type: activeDrawTool, p1: anchor, p2: anchor, color: activeDrawTool === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#654541', fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity,0,100,12), opacity: 100, lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
+      draftDrawing = applyDrawingTemplate(activeDrawTool,{ type: activeDrawTool, p1: anchor, p2: anchor, ...(activeDrawTool === 'fib' ? applyFibTemplate({}) : {}) });
       drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
       drawHint.textContent = 'Drag to draw, or tap a second point';
       renderDrawings();
@@ -1170,37 +1372,49 @@ function renderDrawingsNow() {
         dctx.stroke();
       }
     } else if (d.type === 'fib') {
-      const levels = [
-        { r: 0, c: '#787B86' },
-        { r: 0.236, c: '#F44336' },
-        { r: 0.382, c: '#FF9800' },
-        { r: 0.5, c: '#4CAF50' },
-        { r: 0.618, c: '#009688' },
-        { r: 0.786, c: '#2196F3' },
-        { r: 1, c: '#787B86' }
-      ];
-      const left = Math.min(s1.x, s2.x), right = Math.max(s1.x, s2.x, left + 40);
-      dctx.font = '600 9px sans-serif';
-      levels.forEach(lv => {
-        const y = s1.y + (s2.y - s1.y) * lv.r;
-        const p = d.p1.price + (d.p2.price - d.p1.price) * lv.r;
-        dctx.strokeStyle = lv.c;
-        dctx.lineWidth = 1;
-        dctx.setLineDash([]);
-        dctx.beginPath();
-        dctx.moveTo(left, y);
-        dctx.lineTo(right, y);
-        dctx.stroke();
-        dctx.fillStyle = lv.c;
-        dctx.fillText(`${lv.r} (${p.toFixed(priceDec)})`, left + 3, y - 2);
+      const lvls=fibLevels(d).filter(lv=>lv.visible!==false && Number.isFinite(Number(lv.value)));
+      const lineDash=d.levelStyle==='dotted'?[1,3]:d.levelStyle==='dashed'?[6,4]:[];
+      const xStart=Math.max(0,Math.min(s1.x,s2.x));
+      const xEnd=d.extendRight===false?Math.max(s1.x,s2.x):paneW;
+      if(d.showTrend!==false){
+        dctx.strokeStyle=hexToRgba(d.trendColor||'#434651',(clampNum(d.opacity,0,100,100)/100)*(clampNum(cfg.cDrawOpacity,0,100,100)/100));
+        dctx.lineWidth=Number(d.lineWidth)||1;
+        const trendDash=d.lineStyle==='dotted'?[1,3]:d.lineStyle==='solid'?[]:[5,4];
+        dctx.setLineDash(trendDash);
+        dctx.beginPath(); dctx.moveTo(s1.x,s1.y); dctx.lineTo(s2.x,s2.y); dctx.stroke();
+      }
+      const placed=[];
+      lvls.forEach(lv=>{
+        const r=fibRatio(d,lv.value);
+        const price=d.p1.price+(d.p2.price-d.p1.price)*r;
+        const y=candleSeries.priceToCoordinate(price);
+        if(y==null || y < -20 || y > paneH+20) return;
+        const color=lv.color||'#9598A1';
+        dctx.strokeStyle=hexToRgba(color,(clampNum(d.opacity,0,100,100)/100)*(clampNum(cfg.cDrawOpacity,0,100,100)/100));
+        dctx.lineWidth=Number(d.levelWidth)||1;
+        dctx.setLineDash(lineDash);
+        dctx.beginPath(); dctx.moveTo(xStart,y); dctx.lineTo(xEnd,y); dctx.stroke();
+        if(d.labelMode!=='none'){
+          const mode=d.labelMode||'both';
+          const label=(mode==='price'?price.toFixed(priceDec):mode==='level'?String(lv.value):String(lv.value)+'  '+price.toFixed(priceDec));
+          placed.push({y,label,color});
+        }
       });
-      dctx.strokeStyle = '#787B86';
-      dctx.setLineDash([3, 3]);
-      dctx.beginPath();
-      dctx.moveTo(s1.x, s1.y);
-      dctx.lineTo(s2.x, s2.y);
-      dctx.stroke();
+      // Keep labels inside the plot, right-aligned and collision-spaced.
+      placed.sort((a,b)=>a.y-b.y);
+      const gap=13, top=9, bottom=Math.max(top,paneH-8);
+      placed.forEach((p,i)=>{p.ly=Math.max(top,p.y); if(i&&p.ly<placed[i-1].ly+gap)p.ly=placed[i-1].ly+gap;});
+      for(let i=placed.length-1;i>=0;i--) if(placed[i].ly>bottom) placed[i].ly=bottom-(placed.length-1-i)*gap;
       dctx.setLineDash([]);
+      dctx.font='600 9px sans-serif'; dctx.textAlign='right'; dctx.textBaseline='middle';
+      placed.forEach(p=>{
+        const tw=dctx.measureText(p.label).width;
+        const tx=Math.max(4,paneW-7);
+        dctx.fillStyle=hexToRgba(cfg.cBg||'#DDD8CE',0.92);
+        dctx.fillRect(tx-tw-5,p.ly-6,tw+5,12);
+        dctx.fillStyle=p.color; dctx.fillText(p.label,tx-2,p.ly);
+      });
+      dctx.textAlign='start'; dctx.textBaseline='alphabetic'; dctx.setLineDash([]);
     } else if (d.type === 'gann') {
       const ratios = [0.25, 0.5, 1, 2, 4];
       const dx = s2.x - s1.x;
@@ -1247,9 +1461,19 @@ function hexToRgba(hex, alpha) {
 }
 
 function applyCanvasSettings() {
+  const scaleSize = cfg.priceScaleSize || 'tiny';
+  const infoSize = cfg.symbolInfoSize || 'tiny';
+  const dashSize = cfg.dashboardSize || 'tiny';
+  document.documentElement.style.setProperty('--symbol-info-font', ({tiny:'8px',small:'9px',normal:'10.5px'}[infoSize] || '8px'));
+  document.documentElement.style.setProperty('--symbol-name-font', ({tiny:'9px',small:'10px',normal:'11.5px'}[infoSize] || '9px'));
+  document.documentElement.style.setProperty('--symbol-date-font', ({tiny:'7px',small:'8px',normal:'9px'}[infoSize] || '7px'));
+  document.documentElement.style.setProperty('--dashboard-font', ({tiny:'7px',small:'8px',normal:'9.5px'}[dashSize] || '7px'));
+  document.documentElement.style.setProperty('--dashboard-cell-y', ({tiny:'1px',small:'2px',normal:'3px'}[dashSize] || '1px'));
+  document.documentElement.style.setProperty('--dashboard-cell-x', ({tiny:'2px',small:'3px',normal:'5px'}[dashSize] || '2px'));
   document.documentElement.style.setProperty('--bg-color', cfg.cBg || '#ece1cd');
   document.documentElement.style.setProperty('--text-color', cfg.cText || '#2f3e46');
   document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
+  document.documentElement.style.setProperty('--scale-border-color', hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100));
   document.documentElement.style.setProperty('--ch-color', cfg.cChCol || '#9598A1');
   let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);const headText=tb(cfg.tableHeaderText||'#F3F0E9',cfg.tableHeaderTextOpacity||100),bodyText=tb(cfg.tableText||'#434651',cfg.tableTextOpacity||100);ts.textContent='#dcc-table{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td.lbl{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val,#tsm-overlay,#tsm-overlay table,#tsm-overlay td{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.bull,#tsm-overlay .tsm-bull{color:'+tb(cfg.tableBull,cfg.tableBullOpacity)+'!important;font-weight:800!important}#dcc-table td.bear,#tsm-overlay .tsm-bear{color:'+tb(cfg.tableBear,cfg.tableBearOpacity)+'!important;font-weight:800!important}#tsm-overlay .tsm-neutral{color:'+bodyText+'!important;font-weight:700!important}#tsm-overlay td,#tsm-overlay th{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}';
 
@@ -1257,15 +1481,15 @@ function applyCanvasSettings() {
     layout: {
       background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
       textColor: cfg.cText || '#2f3e46',
-      fontSize: Number(cfg.cTxtSize) || 12
+      fontSize: ({tiny:9,small:11,normal:13}[scaleSize] || 9)
     },
     grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
     crosshair: {
       vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
-    rightPriceScale: { borderColor: cfg.cLines || '#e6e1d5' },
-    timeScale: { borderColor: cfg.cLines || '#e6e1d5', rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
+    rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
+    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
   });
 
   candleSeries.applyOptions({
@@ -1277,7 +1501,7 @@ function applyCanvasSettings() {
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
   const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
   const badge = document.getElementById('tz-badge');
-  if (badge) badge.textContent = `${currentSource || 'LIVE'} · ${tzName}`;
+  if (badge) badge.textContent = `${currentSource || 'LIVE'} - ${tzName}`;
 }
 
 let candles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
@@ -1376,16 +1600,36 @@ function computeMA(bars, typ, len, srcName) {
     const k = 1 / L; res[0] = src[0];
     for (let i = 1; i < n; i++) res[i] = src[i] * k + res[i - 1] * (1 - k);
   } else if (typ === 'WMA') {
+    // Rolling weighted sum: O(n) instead of rescanning up to L values per bar.
+    // The recurrence preserves the original oldest-to-newest weights 1..L.
+    let sum = 0, weighted = 0;
+    const fullDen = L * (L + 1) / 2;
     for (let i = 0; i < n; i++) {
-      let num = 0, den = 0, start = Math.max(0, i - L + 1);
-      for (let j = start; j <= i; j++) { const w = j - start + 1; num += src[j] * w; den += w; }
-      res[i] = num / den;
+      if (i < L) {
+        const count = i + 1;
+        sum += src[i];
+        weighted += count * src[i];
+        res[i] = weighted / (count * (count + 1) / 2);
+      } else {
+        const outgoing = src[i - L];
+        weighted = weighted - sum + L * src[i];
+        sum = sum - outgoing + src[i];
+        res[i] = weighted / fullDen;
+      }
     }
   } else if (typ === 'VWMA') {
+    // Maintain rolling price-volume and volume totals for constant work per bar.
+    let sumPV = 0, sumV = 0;
     for (let i = 0; i < n; i++) {
-      let num = 0, den = 0, start = Math.max(0, i - L + 1);
-      for (let j = start; j <= i; j++) { const v = Math.max(bars[j].volume || 1, 1); num += src[j] * v; den += v; }
-      res[i] = num / den;
+      const v = Math.max(bars[i].volume || 1, 1);
+      sumPV += src[i] * v;
+      sumV += v;
+      if (i >= L) {
+        const oldV = Math.max(bars[i - L].volume || 1, 1);
+        sumPV -= src[i - L] * oldV;
+        sumV -= oldV;
+      }
+      res[i] = sumV > 0 ? sumPV / sumV : src[i];
     }
   } else if (typ === 'DEMA') {
     const e1 = computeMA(bars, 'EMA', L, srcName).map(x => x.value);
@@ -1411,11 +1655,18 @@ function computeMA(bars, typ, len, srcName) {
       res[i] = num / den;
     }
   } else if (typ === 'LSMA') {
+    let sumY = 0, sumXY = 0, sumX = 0, sumXX = 0;
     for (let i = 0; i < n; i++) {
-      const start = Math.max(0, i - L + 1), lenW = i - start + 1;
+      const lenW = Math.min(i + 1, L);
+      if (i < L) {
+        const x = i, y = src[i];
+        sumY += y; sumXY += x * y; sumX += x; sumXX += x * x;
+      } else {
+        const oldY = src[i - L], newY = src[i];
+        sumXY = sumXY - (sumY - oldY) + (L - 1) * newY;
+        sumY += newY - oldY;
+      }
       if (lenW < 2) { res[i] = src[i]; continue; }
-      let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
-      for (let k = 0; k < lenW; k++) { const y = src[start + k]; sumX += k; sumY += y; sumXY += k * y; sumXX += k * k; }
       const slope = (lenW * sumXY - sumX * sumY) / (lenW * sumXX - sumX * sumX);
       const intercept = (sumY - slope * sumX) / lenW;
       res[i] = intercept + slope * (lenW - 1);
@@ -1480,21 +1731,70 @@ function calcATR14() {
   return atr;
 }
 
+// AVWAP cache stores only the stable historical prefix. The newest two
+// candles are recalculated each pass because the live candle can still mutate
+// and the preceding candle may have just closed on a new-bar transition.
+const anchoredVwapCache = new Map();
+function resetAnchoredVwapCache() { anchoredVwapCache.clear(); }
+
 function buildAnchoredVWAP(startIdx, isHigh, isLow) {
   if (startIdx < 0 || startIdx >= candles.length) return [];
-  const pts = [];
-  let sumPV = 0, sumV = 0;
-  const smW = cfg.smMethod === 'EMA' ? 2 / (Math.max(1, cfg.smPeriod) + 1) : cfg.smMethod === 'RMA' ? 1 / Math.max(1, cfg.smPeriod) : 0;
+  const smMethod = cfg.smMethod, smPeriod = Math.max(1, Number(cfg.smPeriod) || 1);
+  const smW = smMethod === 'EMA' ? 2 / (smPeriod + 1) : smMethod === 'RMA' ? 1 / smPeriod : 0;
   const srcOption = isHigh ? cfg.srcHiIn : isLow ? cfg.srcLoIn : cfg.srcOpIn;
+  const cacheKey = [startIdx, isHigh ? 1 : 0, isLow ? 1 : 0, srcOption, smMethod, smPeriod].join('|');
+  const stableEnd = Math.max(startIdx, candles.length - 2);
+  let cache = anchoredVwapCache.get(cacheKey);
+  const cacheValid = !!(cache && cache.endIndex <= stableEnd &&
+    (cache.endIndex === startIdx || candles[cache.endIndex - 1]?.time === cache.lastStableTime));
+  if (!cacheValid) {
+    cache = { endIndex: startIdx, points: [], sumPV: 0, sumV: 0, lastStableTime: null };
+  }
 
-  for (let i = startIdx; i < candles.length; i++) {
+  const pts = cache.points.slice();
+  let sumPV = cache.sumPV, sumV = cache.sumV;
+  for (let i = cache.endIndex; i < candles.length; i++) {
     const c = candles[i], price = (i === startIdx) ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
     const vol = Math.max(c.volume || 1, 1), pv = price * vol;
     if (i === startIdx) { sumPV = pv; sumV = vol; }
     else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
     else { sumPV += pv; sumV += vol; }
-    pts.push({ time: c.time, value: sumV > 0 ? sumPV / sumV : price });
+    const point = { time: c.time, value: sumV > 0 ? sumPV / sumV : price };
+    pts.push(point);
+    if (i + 1 === stableEnd) {
+      cache.endIndex = stableEnd;
+      cache.points = pts.slice();
+      cache.sumPV = sumPV;
+      cache.sumV = sumV;
+      cache.lastStableTime = c.time;
+    }
   }
+
+  // Keep cache state aligned when the history is shorter than the mutable tail.
+  if (cache.endIndex !== stableEnd) {
+    const prefixLength = Math.max(0, stableEnd - startIdx);
+    cache.endIndex = stableEnd;
+    cache.points = pts.slice(0, prefixLength);
+    if (prefixLength > 0) {
+      const lastStable = cache.points[prefixLength - 1];
+      cache.lastStableTime = lastStable.time;
+      // Rebuild the prefix accumulator exactly; this path is only used for
+      // very short histories where the stable prefix is empty or tiny.
+      sumPV = 0; sumV = 0;
+      for (let i = startIdx; i < stableEnd; i++) {
+        const c = candles[i], price = i === startIdx ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
+        const vol = Math.max(c.volume || 1, 1), pv = price * vol;
+        if (i === startIdx) { sumPV = pv; sumV = vol; }
+        else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
+        else { sumPV += pv; sumV += vol; }
+      }
+      cache.sumPV = sumPV; cache.sumV = sumV;
+    } else {
+      cache.lastStableTime = null; cache.sumPV = 0; cache.sumV = 0;
+    }
+  }
+  anchoredVwapCache.set(cacheKey, cache);
+  if (anchoredVwapCache.size > 64) anchoredVwapCache.delete(anchoredVwapCache.keys().next().value);
   return pts;
 }
 
@@ -1557,9 +1857,19 @@ function marketDaySpec(symbol) {
   if (sym === 'US30' || sym === 'US30USD' || sym === 'US100' || sym === 'US100USD' || sym === 'NAS100USD' || sym === 'US500' || sym === 'US500USD' || sym === 'SPX500USD' || sym === 'XAUUSD' || sym === 'USOIL' || sym === 'WTICOUSD') return { zone: 'America/New_York', hour: 18 };
   return { zone: 'America/New_York', hour: 17 };
 }
+const zonedFormatterCache = new Map();
 function zonedParts(epochSec, zone) {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(epochSec * 1000));
-  const out = {}; for (const p of parts) if (p.type !== 'literal') out[p.type] = Number(p.value);
+  let formatter = zonedFormatterCache.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    zonedFormatterCache.set(zone, formatter);
+  }
+  const parts = formatter.formatToParts(new Date(epochSec * 1000));
+  const out = {};
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.type !== 'literal') out[p.type] = Number(p.value);
+  }
   return out;
 }
 function localDateEpoch(y, m, d, hour, zone) {
@@ -1583,17 +1893,26 @@ function marketDayStart(epochSec, spec) {
 }
 function buildMarketDailyLevels(bars, symbol) {
   if (!bars || !bars.length) return { today: null, previous: null };
-  const spec = marketDaySpec(symbol), todayStart = marketDayStart(bars[bars.length - 1].time, spec);
-  const p = zonedParts(todayStart, spec.zone), pd = shiftLocalDate(p.year, p.month, p.day, -1);
-  const previousStart = localDateEpoch(pd.year, pd.month, pd.day, spec.hour, spec.zone);
+  const spec = marketDaySpec(symbol), lastParts = zonedParts(bars[bars.length - 1].time, spec.zone);
+  const lastDate = lastParts.hour < spec.hour ? shiftLocalDate(lastParts.year, lastParts.month, lastParts.day, -1) : { year:lastParts.year, month:lastParts.month, day:lastParts.day };
+  const todayKey = lastDate.year * 10000 + lastDate.month * 100 + lastDate.day;
+  const prevDate = shiftLocalDate(lastDate.year, lastDate.month, lastDate.day, -1);
+  const prevKey = prevDate.year * 10000 + prevDate.month * 100 + prevDate.day;
+  const todayStart = localDateEpoch(lastDate.year, lastDate.month, lastDate.day, spec.hour, spec.zone);
   let today = null, previous = null;
-  for (const b of bars) {
-    const start = marketDayStart(b.time, spec);
-    if (start === todayStart) { if (!today && b.time >= todayStart) today = { open: b.open, startT: b.time }; }
-    else if (start === previousStart) {
-      if (!previous) previous = { high: b.high, low: b.low, highT: b.time, lowT: b.time };
-      if (b.high > previous.high) { previous.high = b.high; previous.highT = b.time; }
-      if (b.low < previous.low) { previous.low = b.low; previous.lowT = b.time; }
+  // Derive each candle's market-day key with one cached timezone conversion.
+  // Avoid calling marketDayStart/localDateEpoch (multiple Intl conversions)
+  // for every historical candle on large M1 datasets.
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i], p = zonedParts(b.time, spec.zone);
+    const d = p.hour < spec.hour ? shiftLocalDate(p.year, p.month, p.day, -1) : { year:p.year, month:p.month, day:p.day };
+    const key = d.year * 10000 + d.month * 100 + d.day;
+    if (key === todayKey) {
+      if (!today) today = { open:b.open, startT:todayStart };
+    } else if (key === prevKey) {
+      if (!previous) previous = { high:b.high, low:b.low, highT:b.time, lowT:b.time };
+      if (b.high > previous.high) { previous.high=b.high; previous.highT=b.time; }
+      if (b.low < previous.low) { previous.low=b.low; previous.lowT=b.time; }
     }
   }
   return { today, previous };
@@ -1625,6 +1944,32 @@ function renderTSMOverlay() {
   else {el.style.bottom='28px';el.style.right='62px';}
 }
 
+// Keep a snapshot per line series so live recalculations can patch only the tail.
+// Fall back to setData whenever history, point count, or an earlier value changes.
+const lineSeriesSnapshots = new WeakMap();
+function applyLineSeriesData(series, points) {
+  const next = Array.isArray(points) ? points : [];
+  const prev = lineSeriesSnapshots.get(series);
+  if (!prev || !next.length || !prev.length || next.length < prev.length || next.length > prev.length + 1) {
+    series.setData(next);
+    lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+    return;
+  }
+  const sharedPrefix = next.length === prev.length ? prev.length - 1 : prev.length;
+  for (let i = 0; i < sharedPrefix; i++) {
+    if (next[i].time !== prev[i].time || next[i].value !== prev[i].value) {
+      series.setData(next);
+      lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+      return;
+    }
+  }
+  const tail = next[next.length - 1];
+  const oldTail = prev[prev.length - 1];
+  if (!oldTail || tail.time >= oldTail.time) series.update(tail);
+  else series.setData(next);
+  lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+}
+
 function recalcAllDCC() {
   if (!candles.length) return;
   const lastC = candles[candles.length - 1], close = lastC.close;
@@ -1642,9 +1987,7 @@ function recalcAllDCC() {
     else if (cfg.tablePosInput === 'Middle Right') { tbl.style.top = '50%'; tbl.style.right = '62px'; tbl.style.transform = 'translateY(-50%)'; }
     else if (cfg.tablePosInput === 'Top Center')   { tbl.style.top = '74px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
 
-    const txtSize = cfg.tblTextInput === 'Tiny' ? '9px' : cfg.tblTextInput === 'Small' ? '10px' : '11px';
-    document.querySelectorAll('#dcc-table td').forEach(td => td.style.fontSize = txtSize);
-  }
+      }
 
   tsmResult = cfg.enableTSM ? calcTSM() : null;
   sqzResult = cfg.enableSqz ? calcSQZ() : null;
@@ -1655,7 +1998,7 @@ function recalcAllDCC() {
     const pts = buildMtfMaSeries(mc);
     const lineStyleEnum = mc.sty === 'Solid' ? 0 : mc.sty === 'Dashed' ? 2 : 1;
     maSeriesList[idx].applyOptions({ color: hexToRgba(mc.col,clampNum(mc.opacity,0,100,100)/100), lineWidth: Number(mc.wid) || 1, lineStyle: lineStyleEnum });
-    maSeriesList[idx].setData(pts);
+    applyLineSeriesData(maSeriesList[idx], pts);
     if (pts.length) maVals[idx] = pts[pts.length - 1].value;
   });
 
@@ -1667,26 +2010,49 @@ function recalcAllDCC() {
   ];
 
   sessionBoxes = []; lastSessKey = '';
-  sesDefs.forEach(s => {
-    let active = false, stIdx = -1, hi = -Infinity, lo = Infinity, hiIdx = -1, loIdx = -1;
-    const boxes = [];
-    for (let i = 0; i < candles.length; i++) {
-      const act = inSession(candles[i].time, s.key);
-      if (act && !active) {
-        active = true; stIdx = i; hi = candles[i].high; lo = candles[i].low; hiIdx = i; loIdx = i;
-        if (s.enAv) lastSessKey = s.key;
-      } else if (act && active) {
-        if (candles[i].high > hi) { hi = candles[i].high; hiIdx = i; }
-        if (candles[i].low < lo)  { lo = candles[i].low;  loIdx = i; }
-      } else if (!act && active) {
-        boxes.push({ name: s.name, col: s.col, t1: candles[stIdx].time, t2: candles[i - 1].time, hi, lo });
-        active = false;
+  // Parse each configured session once, then process all four sessions during
+  // a single candle-history pass instead of rescanning the chart four times.
+  const sessionStates = sesDefs.map(s => {
+    let fmt = null, rangeStr = '', enabled = false;
+    if (s.key === 'Sy') { fmt = fmtSydney; rangeStr = cfg.sydneyTime; enabled = cfg.enableSydney; }
+    else if (s.key === 'Tk') { fmt = fmtTokyo; rangeStr = cfg.tokyoTime; enabled = cfg.enableTokyo; }
+    else if (s.key === 'Ln') { fmt = fmtLondon; rangeStr = cfg.londonTime; enabled = cfg.enableLondon; }
+    else if (s.key === 'Ny') { fmt = fmtNY; rangeStr = cfg.nyTime; enabled = cfg.enableNY; }
+    const range = parseSessionRange(rangeStr);
+    return { s, fmt, enabled: !!(cfg.enableSessions && enabled), startM: range[0], endM: range[1],
+      active: false, stIdx: -1, hi: -Infinity, lo: Infinity, hiIdx: -1, loIdx: -1, boxes: [] };
+  });
+  for (let i = 0; i < candles.length; i++) {
+    const bar = candles[i];
+    for (let k = 0; k < sessionStates.length; k++) {
+      const state = sessionStates[k], s = state.s;
+      let act = false;
+      if (state.enabled) {
+        const mins = getMinutesInZone(state.fmt, bar.time);
+        act = state.startM <= state.endM
+          ? (mins >= state.startM && mins < state.endM)
+          : (mins >= state.startM || mins < state.endM);
+      }
+      if (act && !state.active) {
+        state.active = true; state.started = true; state.stIdx = i; state.hi = bar.high; state.lo = bar.low;
+        state.hiIdx = i; state.loIdx = i;
+      } else if (act && state.active) {
+        if (bar.high > state.hi) { state.hi = bar.high; state.hiIdx = i; }
+        if (bar.low < state.lo) { state.lo = bar.low; state.loIdx = i; }
+      } else if (!act && state.active) {
+        state.boxes.push({ name: s.name, col: s.col, t1: candles[state.stIdx].time, t2: candles[i - 1].time, hi: state.hi, lo: state.lo });
+        state.active = false;
       }
     }
-    if (active && stIdx >= 0) boxes.push({ name: s.name, col: s.col, t1: candles[stIdx].time, t2: lastC.time, hi, lo });
-    if (cfg.enableSessions && cfg.enableRangeBoxes) sessionBoxes.push(...boxes.slice(-(Number(cfg.sessHistLimit) || 4)));
-    if (hiIdx >= 0 && s.enAv) s.hiIdx = hiIdx, s.loIdx = loIdx;
-  });
+  }
+  // Match the previous session-order precedence for the session AVWAP bias key.
+  for (let k = 0; k < sessionStates.length; k++) if (sessionStates[k].started && sessionStates[k].s.enAv) lastSessKey = sessionStates[k].s.key;
+  for (let k = 0; k < sessionStates.length; k++) {
+    const state = sessionStates[k], s = state.s;
+    if (state.active && state.stIdx >= 0) state.boxes.push({ name: s.name, col: s.col, t1: candles[state.stIdx].time, t2: lastC.time, hi: state.hi, lo: state.lo });
+    if (cfg.enableSessions && cfg.enableRangeBoxes) sessionBoxes.push(...state.boxes.slice(-(Number(cfg.sessHistLimit) || 4)));
+    if (state.hiIdx >= 0 && s.enAv) s.hiIdx = state.hiIdx, s.loIdx = state.loIdx;
+  }
 
   let swHIdx = -1, swLIdx = -1;
   const L = Math.max(1, Number(cfg.swingLeft) || 12), R = Math.max(1, Number(cfg.swingRight) || 12);
@@ -1703,23 +2069,58 @@ function recalcAllDCC() {
 
   let hhIdx = -1, llIdx = -1;
   const lb = Math.max(2, Number(cfg.lookbackLen) || 50);
-  if (cfg.enableAV && (cfg.showHH || cfg.showLL)) for (let i = lb; i < candles.length; i++) {
-    let prevH = -Infinity, prevL = Infinity;
-    for (let j = i - lb; j < i; j++) {
-      if (candles[j].high > prevH) prevH = candles[j].high;
-      if (candles[j].low < prevL) prevL = candles[j].low;
+  if (cfg.enableAV && (cfg.showHH || cfg.showLL)) {
+    // Maintain the previous lb candles in monotonic index queues.
+    // This preserves the original strict breakout tests while reducing each
+    // rolling high/low lookup from O(lb) to amortized O(1).
+    const needHigh = !!cfg.showHH, needLow = !!cfg.showLL;
+    const maxQ = [], minQ = [];
+    let maxHead = 0, minHead = 0;
+    for (let i = 0; i < candles.length; i++) {
+      const addIdx = i - 1;
+      if (addIdx >= 0) {
+        if (needHigh) {
+          while (maxQ.length > maxHead && candles[maxQ[maxQ.length - 1]].high <= candles[addIdx].high) maxQ.pop();
+          maxQ.push(addIdx);
+        }
+        if (needLow) {
+          while (minQ.length > minHead && candles[minQ[minQ.length - 1]].low >= candles[addIdx].low) minQ.pop();
+          minQ.push(addIdx);
+        }
+      }
+      const firstAllowed = i - lb;
+      if (needHigh) {
+        while (maxHead < maxQ.length && maxQ[maxHead] < firstAllowed) maxHead++;
+        if (i >= lb && maxHead < maxQ.length && candles[i].high > candles[maxQ[maxHead]].high) hhIdx = i;
+      }
+      if (needLow) {
+        while (minHead < minQ.length && minQ[minHead] < firstAllowed) minHead++;
+        if (i >= lb && minHead < minQ.length && candles[i].low < candles[minQ[minHead]].low) llIdx = i;
+      }
+      // Compact occasionally so queue storage remains bounded by the active window.
+      if (maxHead > 1024 && maxHead * 2 > maxQ.length) { maxQ.splice(0, maxHead); maxHead = 0; }
+      if (minHead > 1024 && minHead * 2 > minQ.length) { minQ.splice(0, minHead); minHead = 0; }
     }
-    if (candles[i].high > prevH) hhIdx = i;
-    if (candles[i].low < prevL) llIdx = i;
   }
 
   let dyO = 0, dyH = 0, dyL = 0, dyHiV = -Infinity, dyLoV = Infinity, lastDay = -1;
   let wkO = 0, wkH = 0, wkL = 0, wkHiV = -Infinity, wkLoV = Infinity, lastWk = -1;
   let moO = 0, moH = 0, moL = 0, moHiV = -Infinity, moLoV = Infinity, lastMo = '';
+  let monthDateFormatter;
+  try { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  catch (_) { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
 
   for (let i = 0; i < candles.length; i++) {
-    const t = candles[i].time, istT = t + 19800, d = new Date(istT * 1000);
-    const dayKey = Math.floor(istT / 86400), wkKey = Math.floor((istT + 3 * 86400) / (7 * 86400)), moKey = `${d.getUTCFullYear()}-${d.getUTCMonth()}`;
+    const t = candles[i].time, d = new Date(t * 1000);
+    const parts = monthDateFormatter.formatToParts(d);
+    let localYear = 0, localMonth = 0, localDay = 0;
+    for (let p = 0; p < parts.length; p++) {
+      const part = parts[p];
+      if (part.type === 'year') localYear = Number(part.value);
+      else if (part.type === 'month') localMonth = Number(part.value);
+      else if (part.type === 'day') localDay = Number(part.value);
+    }
+    const dayKey = localYear * 10000 + localMonth * 100 + localDay, wkKey = Math.floor((Date.UTC(localYear, localMonth - 1, localDay) + 3 * 86400000) / (7 * 86400000)), moKey = localYear * 100 + localMonth;
     if (dayKey !== lastDay) { lastDay = dayKey; dyO = i; dyH = i; dyL = i; dyHiV = candles[i].high; dyLoV = candles[i].low; }
     else { if (candles[i].high > dyHiV) { dyHiV = candles[i].high; dyH = i; } if (candles[i].low < dyLoV) { dyLoV = candles[i].low; dyL = i; } }
     if (wkKey !== lastWk) { lastWk = wkKey; wkO = i; wkH = i; wkL = i; wkHiV = candles[i].high; wkLoV = candles[i].low; }
@@ -1753,18 +2154,27 @@ function recalcAllDCC() {
   }
 
   const activeKinds = new Set(vwapDefs.map(v => v.kind));
-  for (const k of Object.keys(vwapSeriesMap)) if (!activeKinds.has(k)) vwapSeriesMap[k].setData([]);
+  for (const k of Object.keys(vwapSeriesMap)) if (!activeKinds.has(k)) applyLineSeriesData(vwapSeriesMap[k], []);
 
   atr14Val = calcATR14();
   const liveVwapVal = {};
   activeVwapEndpoints = [];
   const maxP = Number(cfg.maxPts) || 5000;
+  const vwapRenderLimit = Math.min(maxP, 10000);
   for (const v of vwapDefs) {
-    const pts = buildAnchoredVWAP(v.idx, v.isH, v.isL);
+    let pts = buildAnchoredVWAP(v.idx, v.isH, v.isL);
     if (pts.length > maxP) pts.splice(0, pts.length - maxP);
+    // Calculate AVWAP using every candle, but thin the plotted path on very
+    // dense charts to keep mobile WebView touch/scroll responsive.
+    if (pts.length > vwapRenderLimit && vwapRenderLimit > 1) {
+      const sampled = [];
+      const stride = (pts.length - 1) / (vwapRenderLimit - 1);
+      for (let j = 0; j < vwapRenderLimit; j++) sampled.push(pts[Math.round(j * stride)]);
+      pts = sampled;
+    }
     const vColor = hexToRgba(cfg['vwColor'+v.kind] || v.col, clampNum(cfg['vwOpacity'+v.kind],0,100,100)/100);
     const s = getVwapSeries(v.kind, vColor);
-    s.setData(pts);
+    applyLineSeriesData(s, pts);
     if (pts.length) {
       const val = pts[pts.length - 1].value;
       liveVwapVal[v.kind] = val;
@@ -1865,9 +2275,11 @@ chartEl.addEventListener('pointerup', () => { overlayInteractionUntil = performa
 chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 function renderOverlayFrame() {
   const frameNow = performance.now();
-  // Target up to 60 FPS during chart gestures, while retaining the lighter
-  // 30 FPS cadence during normal live updates to protect WebView responsiveness.
-  const frameInterval = frameNow < overlayInteractionUntil ? 16 : 33;
+  // During direct manipulation, render on every display animation frame.
+  // requestAnimationFrame naturally follows the device/WebView refresh cadence
+  // (including 90/120 Hz where the platform actually delivers it). Keep the
+  // lighter 30 FPS cadence while idle to avoid wasting battery on static charts.
+  const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
   if (frameNow - lastOverlayFrameAt < frameInterval) { requestAnimationFrame(renderOverlayFrame); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1887,9 +2299,12 @@ function renderOverlayFrame() {
     // Lightweight Charts does not emit a dependable public event for every
     // finger-move while the user drags the price scale. Probe two fixed prices
     // every animation frame so vertical scale changes are detected immediately.
-    const scaleProbe = ref > 0 ? ref * 1.01 : ref + 1;
-    const yRef = ref > 0 ? candleSeries.priceToCoordinate(ref) : null;
-    const yProbe = ref > 0 ? candleSeries.priceToCoordinate(scaleProbe) : null;
+    // Probe fixed historical prices: using the moving live close here would
+    // invalidate the historical overlay on every tick even when the scale is fixed.
+    const scaleBase = candles.length ? Number(candles[0].close) : 0;
+    const scaleProbe = scaleBase > 0 ? scaleBase * 1.01 : scaleBase + 1;
+    const yRef = scaleBase > 0 ? candleSeries.priceToCoordinate(scaleBase) : null;
+    const yProbe = scaleBase > 0 ? candleSeries.priceToCoordinate(scaleProbe) : null;
     const scaleKey = [yRef, yProbe].map(v => Number.isFinite(v) ? v.toFixed(2) : 'na').join(':');
     if (scaleKey !== lastPriceScaleKey) {
       lastPriceScaleKey = scaleKey;
@@ -1899,7 +2314,7 @@ function renderOverlayFrame() {
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
     const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', ref, dataVer, vpSig, cfg.livePriceLineStyle, cfg.livePriceLineColor, Math.floor(Date.now() / 1000), currentPriceToRender, selectedDrawIdx, drawings.length, crosshairPriceLabelActive ? cursorPriceLabelY : '', activeLinePrice].join('|');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
@@ -2134,60 +2549,7 @@ function renderOverlayFrame() {
 
       ctx.restore();
 
-      // Shared price-scale labels are painted on this lightweight overlay,
-      // not the drawing canvas, so live ticks never force all drawings to redraw.
-      const axisTagW = Math.max(42, priceAxisW - 2), axisTagH = 18, axisTagX = paneW + 1;
-      const drawAxisTag = (label, y, background, foreground) => {
-        if (!Number.isFinite(y) || y < 0 || y > paneH || !label) return;
-        const top = Math.max(1, Math.min(paneH - axisTagH - 1, y - axisTagH / 2));
-        ctx.fillStyle = background || '#263244';
-        ctx.fillRect(axisTagX, top, axisTagW, axisTagH);
-        ctx.fillStyle = foreground || '#FFFFFF';
-        ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(label), axisTagX + axisTagW / 2, top + axisTagH / 2, axisTagW - 6);
-        ctx.textBaseline = 'alphabetic';
-      };
 
-      const showCursorTag = crosshairPriceLabelActive && Number.isFinite(cursorPriceLabelY);
-      const showHLineTag = !!(activeHLineForLabel && activeHLineForLabel.type === 'hline');
-      const livePrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : ref;
-      const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
-      // TradingView-style live price guide: a one-pixel line aligned with
-      // the default single-row volume-profile column thickness.
-      if (cfg.cLiveLineVisible !== false && !showHLineTag && !showCursorTag && livePrice > 0 && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
-        const liveLineStartX = Math.max(0, Math.min(paneW, rawX + Math.max(1, barPx * 0.5)));
-        const liveStyle = cfg.livePriceLineStyle || 'Dotted';
-        const liveDash = liveStyle === 'Solid' ? [] : liveStyle === 'Dashed' ? [4, 3] : [1, 2];
-        ctx.save();
-        ctx.strokeStyle = cfg.livePriceLineColor || '#6d7a80';
-        ctx.globalAlpha = 0.85;
-        ctx.lineWidth = 1;
-        ctx.lineCap = liveStyle === 'Dotted' ? 'round' : 'butt';
-        ctx.setLineDash(liveDash);
-        ctx.beginPath();
-        ctx.moveTo(liveLineStartX, liveY);
-        ctx.lineTo(paneW, liveY);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (showHLineTag) {
-        const p = Number(activeHLineForLabel.p1.price);
-        drawAxisTag(p.toFixed(priceDec), candleSeries.priceToCoordinate(p), activeHLineForLabel.color || '#654541', '#FFFFFF');
-      } else if (showCursorTag) {
-        const p = candleSeries.coordinateToPrice(cursorPriceLabelY);
-        if (Number.isFinite(p)) drawAxisTag(p.toFixed(priceDec), cursorPriceLabelY, cfg.cText || '#2f3e46', '#FFFFFF');
-      } else if (livePrice > 0) {
-        const liveBg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
-        drawAxisTag(livePrice.toFixed(priceDec), liveY, liveBg, cfg.cBg || '#FFFFFF');
-      }
-
-      if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY)) {
-        const remain = Math.max(0, lastBarTime + tfSeconds - Math.floor(Date.now() / 1000));
-        const timerY = Math.max(axisTagH + 2, Math.min(paneH - axisTagH - 2, liveY + axisTagH + 2));
-        const timerBg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
-        drawAxisTag(fmtCountdown(remain), timerY, timerBg, cfg.cBg || '#FFFFFF');
-      }
     }
   } catch(e) {
     console.error("Overlay Render Error", e);
@@ -2195,6 +2557,84 @@ function renderOverlayFrame() {
   requestAnimationFrame(renderOverlayFrame);
 }
 requestAnimationFrame(renderOverlayFrame);
+
+
+let lastLiveOverlaySig = '';
+let lastLiveOverlayFrameAt = 0;
+function renderLiveOverlayFrame() {
+  const frameNow = performance.now();
+  const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
+  if (frameNow - lastLiveOverlayFrameAt < frameInterval) { requestAnimationFrame(renderLiveOverlayFrame); return; }
+  lastLiveOverlayFrameAt = frameNow;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = chartEl.clientWidth, h = chartEl.clientHeight;
+  const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
+  if (liveOverlay.width !== pxW || liveOverlay.height !== pxH) { liveOverlay.width = pxW; liveOverlay.height = pxH; lastLiveOverlaySig = ''; }
+  const nLast = candles.length - 1;
+  const priceAxisW = chart.priceScale('right').width() || 54;
+  const paneW = Math.max(0, w - priceAxisW);
+  const paneH = Math.max(0, h - (chart.timeScale().height() || 24));
+  const ref = nLast >= 0 ? candles[nLast].close : 0;
+  const livePrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : ref;
+  const liveY = livePrice > 0 ? candleSeries.priceToCoordinate(livePrice) : null;
+  const activeHLine = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
+  const showHLineTag = !!(activeHLine && activeHLine.type === 'hline');
+  const showCursorTag = crosshairPriceLabelActive && Number.isFinite(cursorPriceLabelY);
+  const lastBarTime = nLast >= 0 ? Number(candles[nLast].time) : Math.floor(Date.now() / 1000);
+  const sig = [w,h,dpr,feedReady,priceAxisW,livePrice,liveY,cfg.cLiveLineVisible,cfg.livePriceLineStyle,cfg.livePriceLineColor,cfg.showCountdown,Math.floor(Date.now()/1000),showHLineTag,activeHLine ? activeHLine.p1.price : '',showCursorTag,cursorPriceLabelY,cfg.cUpBody,cfg.cDnBody,cfg.cBg,cfg.cText].join('|');
+  if (sig !== lastLiveOverlaySig) {
+    lastLiveOverlaySig = sig;
+    liveCtx.setTransform(dpr,0,0,dpr,0,0);
+    liveCtx.clearRect(0,0,w,h);
+    if (nLast >= 0 && feedReady) {
+      const axisTagW = Math.max(42,priceAxisW-2), axisTagH = 18, axisTagX = paneW+1;
+      const drawAxisTag = (label,y,background,foreground) => {
+        if (!Number.isFinite(y) || y < 0 || y > paneH || !label) return;
+        const top = Math.max(1,Math.min(paneH-axisTagH-1,y-axisTagH/2));
+        liveCtx.fillStyle = background || '#263244';
+        liveCtx.fillRect(axisTagX,top,axisTagW,axisTagH);
+        liveCtx.fillStyle = foreground || '#FFFFFF';
+        liveCtx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        liveCtx.textAlign = 'center'; liveCtx.textBaseline = 'middle';
+        liveCtx.fillText(String(label),axisTagX+axisTagW/2,top+axisTagH/2,axisTagW-6);
+        liveCtx.textBaseline = 'alphabetic';
+      };
+      if (cfg.cLiveLineVisible !== false && !showHLineTag && !showCursorTag && livePrice > 0 && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
+        const ts = chart.timeScale();
+        const rawX = ts.timeToCoordinate(candles[nLast].time);
+        const prevX = nLast > 0 ? ts.timeToCoordinate(candles[nLast-1].time) : null;
+        const barPx = prevX != null && rawX != null && rawX-prevX > .5 ? rawX-prevX : 7;
+        const lineStartX = Math.max(0,Math.min(paneW,(rawX == null ? paneW : rawX)+Math.max(1,barPx*.5)));
+        const style = cfg.livePriceLineStyle || 'Dotted';
+        liveCtx.save();
+        liveCtx.strokeStyle = cfg.livePriceLineColor || '#6d7a80';
+        liveCtx.globalAlpha = .85; liveCtx.lineWidth = 1;
+        liveCtx.lineCap = style === 'Dotted' ? 'round' : 'butt';
+        liveCtx.setLineDash(style === 'Solid' ? [] : style === 'Dashed' ? [4,3] : [1,2]);
+        liveCtx.beginPath(); liveCtx.moveTo(lineStartX,liveY); liveCtx.lineTo(paneW,liveY); liveCtx.stroke();
+        liveCtx.restore();
+      }
+      if (showHLineTag) {
+        const p = Number(activeHLine.p1.price);
+        drawAxisTag(p.toFixed(priceDec),candleSeries.priceToCoordinate(p),activeHLine.color || '#654541','#FFFFFF');
+      } else if (showCursorTag) {
+        const p = candleSeries.coordinateToPrice(cursorPriceLabelY);
+        if (Number.isFinite(p)) drawAxisTag(p.toFixed(priceDec),cursorPriceLabelY,cfg.cText || '#2f3e46','#FFFFFF');
+      } else if (livePrice > 0) {
+        const bg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
+        drawAxisTag(livePrice.toFixed(priceDec),liveY,bg,cfg.cBg || '#FFFFFF');
+      }
+      if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY)) {
+        const remain = Math.max(0,lastBarTime+tfSeconds-Math.floor(Date.now()/1000));
+        const timerY = Math.max(axisTagH+2,Math.min(paneH-axisTagH-2,liveY+axisTagH+2));
+        const bg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
+        drawAxisTag(fmtCountdown(remain),timerY,bg,cfg.cBg || '#FFFFFF');
+      }
+    }
+  }
+  requestAnimationFrame(renderLiveOverlayFrame);
+}
+requestAnimationFrame(renderLiveOverlayFrame);
 
 function clampNum(v,min,max,def){const n=Number(v);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;}
 function buildSettingsUI() {
@@ -2242,8 +2682,7 @@ function buildSettingsUI() {
       <div class="grp-title">02a • Anchored VWAP General</div>
       <div class="row"><span>Enable Anchored VWAPs</span><input type="checkbox" ${cfg.enableAV ? 'checked' : ''} onchange="upd('enableAV',this.checked)"></div>
       <div class="row"><span>Smoothing Method & Period</span><div class="controls"><select onchange="upd('smMethod',this.value)"><option ${cfg.smMethod === 'Standard' ? 'selected' : ''}>Standard</option><option ${cfg.smMethod === 'EMA' ? 'selected' : ''}>EMA</option><option ${cfg.smMethod === 'RMA' ? 'selected' : ''}>RMA</option></select><input type="number" value="${cfg.smPeriod}" onchange="upd('smPeriod',parseInt(this.value)||20)"></div></div>
-      <div class="row"><span>Max Length / Style / Width</span><div class="controls"><input type="number" style="width:58px" value="${cfg.maxPts}" onchange="upd('maxPts',parseInt(this.value)||5000)"><select onchange="upd('vwStyleIn',this.value)"><option ${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option ${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="${cfg.vwWidth}" onchange="upd('vwWidth',parseInt(this.value)||1)"></div></div>
-      <div class="row"><span>AVWAP Price Source (set all)</span><select onchange="setAllSrc(this.value)"><option value="">Choose...</option>${srcAv.map(s => `<option>${s}</option>`).join('')}</select></div>
+      <div class="row"><span>VWAP Length (Candles) / Style / Width</span><div class="controls"><input type="number" style="width:58px" value="${cfg.maxPts}" onchange="upd('maxPts',parseInt(this.value)||5000)"><select onchange="upd('vwStyleIn',this.value)"><option ${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option ${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="${cfg.vwWidth}" onchange="upd('vwWidth',parseInt(this.value)||1)"></div></div>
       <div class="row"><span>Source: High / Low / Open VWAPs</span><div class="controls"><select class="av-src" onchange="upd('srcHiIn',this.value)">${avOpts(cfg.srcHiIn)}</select><select class="av-src" onchange="upd('srcLoIn',this.value)">${avOpts(cfg.srcLoIn)}</select><select class="av-src" onchange="upd('srcOpIn',this.value)">${avOpts(cfg.srcOpIn)}</select></div></div>
       <div class="grp-title">02b • Session VWAPs</div>
       <div class="row"><span>Sy / Tk / Ln / NY</span><div class="controls"><label><input type="checkbox" ${cfg.showAvSy ? 'checked' : ''} onchange="upd('showAvSy',this.checked)"> Sy</label><label><input type="checkbox" ${cfg.showAvTk ? 'checked' : ''} onchange="upd('showAvTk',this.checked)"> Tk</label><label><input type="checkbox" ${cfg.showAvLn ? 'checked' : ''} onchange="upd('showAvLn',this.checked)"> Ln</label><label><input type="checkbox" ${cfg.showAvNy ? 'checked' : ''} onchange="upd('showAvNy',this.checked)"> NY</label></div></div>
@@ -2333,7 +2772,6 @@ function buildSettingsUI() {
       <div class="row"><span>Length / Smooth / Thresh</span><div class="controls"><input type="number" value="${cfg.adxLen}" onchange="upd('adxLen',parseInt(this.value)||14)"><input type="number" value="${cfg.adxSmooth}" onchange="upd('adxSmooth',parseInt(this.value)||14)"><input type="number" value="${cfg.adxTrendThresh}" onchange="upd('adxTrendThresh',parseFloat(this.value)||25)"></div></div>
       <div class="grp-title">04a • DCC Table Layout</div>
       <div class="row"><span>Show Table / Position</span><div class="controls"><input type="checkbox" ${cfg.showTable ? 'checked' : ''} onchange="upd('showTable',this.checked)"><select onchange="upd('tablePosInput',this.value)">${['Bottom Left', 'Bottom Right', 'Top Left', 'Top Right', 'Bottom Center', 'Middle Left', 'Middle Right', 'Top Center'].map(p => `<option ${cfg.tablePosInput === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div></div>
-      <div class="row"><span>Text Size</span><select onchange="upd('tblTextInput',this.value)"><option ${cfg.tblTextInput === 'Tiny' ? 'selected' : ''}>Tiny</option><option ${cfg.tblTextInput === 'Small' ? 'selected' : ''}>Small</option><option ${cfg.tblTextInput === 'Normal' ? 'selected' : ''}>Normal</option></select></div>
       <div class="grp-title">04b • MA Bias Row</div>
       <div class="row"><span>Show MA Bias / Verdict Mode</span><div class="controls"><input type="checkbox" ${cfg.showTblMaBias ? 'checked' : ''} onchange="upd('showTblMaBias',this.checked)"><select onchange="upd('maBiasMode',this.value)"><option ${cfg.maBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option ${cfg.maBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
       <div class="row"><span>Include MA 1 / 2 / 3 / 4</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseMA1 ? 'checked' : ''} onchange="upd('biasUseMA1',this.checked)"> M1</label><label><input type="checkbox" ${cfg.biasUseMA2 ? 'checked' : ''} onchange="upd('biasUseMA2',this.checked)"> M2</label><label><input type="checkbox" ${cfg.biasUseMA3 ? 'checked' : ''} onchange="upd('biasUseMA3',this.checked)"> M3</label><label><input type="checkbox" ${cfg.biasUseMA4 ? 'checked' : ''} onchange="upd('biasUseMA4',this.checked)"> M4</label></div></div>
@@ -2344,7 +2782,6 @@ function buildSettingsUI() {
       <div class="grp-title">14 • Colors</div>
       <div class="row"><span>SWG / HHLL / DY VWAPs</span><div class="controls"><input type="color" value="${cfg.cSwH}" onchange="upd('cSwH',this.value)"><input type="color" value="${cfg.cSwL}" onchange="upd('cSwL',this.value)"><input type="color" value="${cfg.cHH}" onchange="upd('cHH',this.value)"><input type="color" value="${cfg.cLL}" onchange="upd('cLL',this.value)"><input type="color" value="${cfg.cDyO}" onchange="upd('cDyO',this.value)"><input type="color" value="${cfg.cDyH}" onchange="upd('cDyH',this.value)"><input type="color" value="${cfg.cDyL}" onchange="upd('cDyL',this.value)"></div></div>
       <div class="row"><span>WK / MO VWAPs</span><div class="controls"><input type="color" value="${cfg.cWkO}" onchange="upd('cWkO',this.value)"><input type="color" value="${cfg.cWkH}" onchange="upd('cWkH',this.value)"><input type="color" value="${cfg.cWkL}" onchange="upd('cWkL',this.value)"><input type="color" value="${cfg.cMoO}" onchange="upd('cMoO',this.value)"><input type="color" value="${cfg.cMoH}" onchange="upd('cMoH',this.value)"><input type="color" value="${cfg.cMoL}" onchange="upd('cMoL',this.value)"></div></div>
-      <div class="row"><span>Bull / Bear</span><div class="controls"><input type="color" value="${cfg.cuBull}" onchange="upd('cuBull',this.value)"><input type="color" value="${cfg.cuBear}" onchange="upd('cuBear',this.value)"></div></div>
     </div>
     <div class="tab-pane" id="pane-6">
       <div class="grp-title">05/06 • Trading Sessions & Boxes</div>
@@ -2363,6 +2800,15 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
     </div>
     <div class="tab-pane" id="pane-7">
+      <div class="grp-title">DEVICE</div>
+      <div class="row"><span>Keep screen awake while using the app</span><label><input type="checkbox" ${cfg.keepScreenAwake === true ? 'checked' : ''} onchange="upd('keepScreenAwake',this.checked)"> Keep awake</label></div>
+      <div class="grp-title">PROVIDER & SCALE BORDERS</div>
+      <div class="row"><span>Border Colour</span><input type="color" value="${cfg.scaleBorderColor || cfg.cLines || '#F0F3FA'}" onchange="updCan('scaleBorderColor',this.value)"></div>
+      <div class="row"><span>Border Opacity %</span><input type="number" min="0" max="100" value="${cfg.scaleBorderOpacity ?? 100}" onchange="updCan('scaleBorderOpacity',clampNum(this.value,0,100,100))"></div>
+      <div class="grp-title">CHART DISPLAY SIZES</div>
+      <div class="row"><span>Symbol Information Size</span><select onchange="upd('symbolInfoSize',this.value)"><option value="tiny" ${cfg.symbolInfoSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.symbolInfoSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.symbolInfoSize==='normal'?'selected':''}>Normal</option></select></div>
+      <div class="row"><span>Price Scale Size</span><select onchange="upd('priceScaleSize',this.value)"><option value="tiny" ${cfg.priceScaleSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.priceScaleSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.priceScaleSize==='normal'?'selected':''}>Normal</option></select></div>
+      <div class="row"><span>Dashboard Size</span><select onchange="upd('dashboardSize',this.value)"><option value="tiny" ${cfg.dashboardSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.dashboardSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.dashboardSize==='normal'?'selected':''}>Normal</option></select></div>
       <div class="grp-title">CANDLES</div>
       <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
       <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
@@ -2388,7 +2834,7 @@ function buildSettingsUI() {
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
       <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"><input type="number" min="0" max="100" value="${cfg.cGridOpacity}" onchange="updCan('cGridOpacity',clampNum(this.value,0,100,100))" title="Grid opacity %"></div></div>
-      <div class="row"><span>Text Size & Color</span><div class="controls"><input type="number" value="${cfg.cTxtSize}" onchange="updCan('cTxtSize',parseInt(this.value)||12)"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
+      <div class="row"><span>Text Colour</span><div class="controls"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
       <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="number" min="0" max="100" value="${cfg.cCrossOpacity}" onchange="updCan('cCrossOpacity',clampNum(this.value,0,100,100))" title="Crosshair opacity %"></div></div>
       <div class="row"><span>Crosshair vertical / horizontal</span><div class="controls"><label><input type="checkbox" ${cfg.cCrossVVisible !== false ? 'checked' : ''} onchange="updCan('cCrossVVisible',this.checked)"> Vertical</label><label><input type="checkbox" ${cfg.cCrossHVisible !== false ? 'checked' : ''} onchange="updCan('cCrossHVisible',this.checked)"> Horizontal</label></div></div>
       <div class="row"><span>Live price line</span><label><input type="checkbox" ${cfg.cLiveLineVisible !== false ? 'checked' : ''} onchange="updCan('cLiveLineVisible',this.checked)"> Show</label></div>
@@ -2483,14 +2929,17 @@ window.importChartBackup = function(json) {
     };
     // All data is validated before changing local storage.
     localStorage.setItem('dcc_ma_vwap_cfg_v8', JSON.stringify(nextCfg));
-    const oldDrawingKeys = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith('dcc_drawings_')) oldDrawingKeys.push(key);
-    }
-    oldDrawingKeys.forEach(key => localStorage.removeItem(key));
-    for (const [sym, items] of Object.entries(nextDrawings)) {
-      localStorage.setItem('dcc_drawings_' + sym, JSON.stringify(items));
+    // Colour-only portable backups can preserve the user's existing drawings.
+    if (backup.preserveExistingDrawings !== true) {
+      const oldDrawingKeys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('dcc_drawings_')) oldDrawingKeys.push(key);
+      }
+      oldDrawingKeys.forEach(key => localStorage.removeItem(key));
+      for (const [sym, items] of Object.entries(nextDrawings)) {
+        localStorage.setItem('dcc_drawings_' + sym, JSON.stringify(items));
+      }
     }
     cfg = nextCfg;
     loadDrawingsForSymbol(currentSymbol);
@@ -2498,7 +2947,7 @@ window.importChartBackup = function(json) {
     applyCanvasSettings();
     recalcAllDCC();
     const status = document.getElementById('backup-status');
-    if (status) status.textContent = 'Backup restored successfully. Chart settings and saved drawings have been restored.';
+    if (status) status.textContent = 'Backup restored successfully. Chart settings restored; existing drawings preserved where requested.';
     return true;
   } catch (e) {
     const status = document.getElementById('backup-status');
@@ -2507,8 +2956,8 @@ window.importChartBackup = function(json) {
   }
 };
 
-window.setAllSrc = function(v) { if (!v) return; cfg.srcHiIn = v; cfg.srcLoIn = v; cfg.srcOpIn = v; saveConfig(); document.querySelectorAll('select.av-src').forEach(sel => sel.value = v); scheduleRecalc(40); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key.startsWith('table')) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
@@ -2518,7 +2967,7 @@ const SETTINGS_GUIDES = [
   'Trend Strength: TSM, ADX and Squeeze settings.',
   'Dashboard: choose which status panels and values appear on the chart.',
   'Sessions & Levels: trading hours, session ranges and key price levels.',
-  'Appearance: Emotionless chart, candles, grid, crosshair, drawing and universal DCC/TSM table styling.',
+  'Appearance: chart colours, candles, scales, grid, crosshair, drawings and universal DCC/TSM table styling.',
   'Account & Backup: connection details and portable chart backups.'
 ];
 window.switchTab = function(idx) {
@@ -2646,17 +3095,42 @@ let feedReady = false, loaderTimer = null, recalcTimer = null, recalcDue = 0, da
 
 function showLoader(text) {
   const loader = document.getElementById('loader');
-  loader.classList.remove('error'); loader.classList.add('loading','on');
-  document.getElementById('spin').style.display = '';
+  loader.classList.remove('error','preparing'); loader.classList.add('loading','on');
+  document.getElementById('spin').style.display = 'none';
   document.getElementById('loader-txt').textContent = text || 'Loading market data…';
+  setLoadingProgress(0, 1, 'Downloading candle history…');
+  const pct = document.getElementById('loader-pct');
+  if (pct) pct.textContent = '…';
   clearTimeout(loaderTimer);
-  loaderTimer = setTimeout(() => {
-    document.getElementById('loader-txt').textContent = 'Still waiting for market data. Check your connection or API settings.';
-  }, 15000);
 }
+function setLoadingProgress(done, total, detail) {
+  const safeTotal = Math.max(1, Number(total) || 1);
+  const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
+  const pct = Math.max(0, Math.min(100, safeDone / safeTotal * 100));
+  const pctEl = document.getElementById('loader-pct'), fill = document.getElementById('loader-fill'), detailEl = document.getElementById('loader-detail');
+  if (pctEl) pctEl.textContent = Math.floor(pct) + '%';
+  if (fill) fill.style.width = pct.toFixed(2) + '%';
+  if (detailEl) detailEl.textContent = detail || (Math.round(safeDone).toLocaleString() + ' / ' + Math.round(safeTotal).toLocaleString() + ' candles');
+}
+window.updateLoadingProgress = function(done, total, detail) { setLoadingProgress(done, total, detail); };
+window.prepareChartLoading = function(detail) {
+  const loader = document.getElementById('loader');
+  loader.classList.add('preparing');
+  document.getElementById('loader-txt').textContent = 'Preparing chart…';
+  setLoadingProgress(68, 100, detail || 'Building candles, indicators and chart layout…');
+};
+window.completeChartLoading = function() {
+  const loader = document.getElementById('loader');
+  loader.classList.remove('preparing');
+  document.getElementById('loader-txt').textContent = 'Chart ready';
+  setLoadingProgress(100, 100, 'Finalizing chart display…');
+  setTimeout(hideLoader, 320);
+};
 function hideLoader() {
   clearTimeout(loaderTimer);
-  document.getElementById('loader').classList.remove('on','loading','error');
+  const loader = document.getElementById('loader');
+  loader.classList.remove('on','loading','error','preparing');
+  setLoadingProgress(0, 1, 'Ready');
 }
 window.beginLoading = function(text) {
   currentSource = String(text || '').split('·')[0].trim();
@@ -2668,7 +3142,8 @@ window.feedError = function(message) {
   const loader = document.getElementById('loader');
   loader.classList.remove('loading'); loader.classList.add('error','on');
   document.getElementById('spin').style.display = 'none';
-  document.getElementById('loader-txt').textContent = 'Unable to load candles: ' + String(message || 'Check connection and API settings') + ' · Tap Reload to try again';
+  document.getElementById('loader-txt').textContent = 'Unable to load candles';
+  document.getElementById('loader-detail').textContent = String(message || 'Check connection and API settings') + ' · Tap Reload to try again';
   loaderTimer = setTimeout(hideLoader, 9000);
 };
 
@@ -2689,7 +3164,7 @@ function updateLegend(bar, showTime) {
   const dayLine = dayChange == null ? '' : `<div class="${dayCls}"><span class="lab">DAY</span>${dayChange >= 0 ? '+' : ''}${f(dayChange)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)</div>`;
   let timeStr = '';
   if (showTime) { try { timeStr = `<span class="tm">${formatTz(b.time, 'full')}</span>`; } catch(e) {} }
-  legendEl.innerHTML = `<div><span class="sym">${escHtml(currentSymbol)}</span><span class="lab">${escHtml(currentTf)}</span></div><div><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div>` + dayLine + timeStr;
+  legendEl.innerHTML = `<div><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div>` + dayLine + timeStr;
 }
 
 let crosshairPriceLabelActive = false;
@@ -2725,18 +3200,20 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   currentSource = sourceTag;
   candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
+  resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
-  maSeriesList.forEach(s => s.setData([])); Object.keys(vwapSeriesMap).forEach(k => vwapSeriesMap[k].setData([]));
+  maSeriesList.forEach(s => applyLineSeriesData(s, [])); Object.keys(vwapSeriesMap).forEach(k => applyLineSeriesData(vwapSeriesMap[k], []));
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
   const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
-  document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} · ${tzName}`;
+  document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} - ${tzName}`;
 
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
   candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
   candleSeries.setData(candles);
   // Re-assert configured candle palette after every symbol/timeframe data refresh.
   candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
+  // Fit the new dataset once, then hand vertical scale control back to the user.
   chart.priceScale('right').applyOptions({ autoScale: true });
   const n = candles.length;
   if (n) {
@@ -2748,18 +3225,22 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   }
   loadDrawingsForSymbol(symbol);
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
-  setTimeout(() => {
+  requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-    chart.priceScale('right').applyOptions({ autoScale: true });
-    runRecalc(); renderDrawings(); hideLoader();
-  }, 40);
+    // The initial auto-fit is complete. Disable continuous auto-scale so vertical
+    // touch-drag and manual price-range adjustments remain under user control.
+    chart.priceScale('right').applyOptions({ autoScale: false });
+    runRecalc(); renderDrawings(); window.completeChartLoading();
+  });
 };
 
 window.refreshChartLayout = function() {
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-    chart.priceScale('right').applyOptions({ autoScale: true });
-    if (candles.length) { candleSeries.setData(candles); candleSeries.update(candles[candles.length - 1]); }
+    // Do not re-enable autoScale on layout refresh: preserve manual vertical range.
+    // setData is not repeated here: the candle series already owns the full
+    // history. Updating only the latest bar avoids a second 35k-point rebuild.
+    if (candles.length) candleSeries.update(candles[candles.length - 1]);
     renderDrawings(); scheduleRecalc(40);
   });
 };
@@ -2788,6 +3269,7 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
 
 // Redraw drawings only when their coordinate system changes, not on every
 // overlay animation frame. RAF coalescing prevents bursts during pinch/pan.
+if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
 const scheduleDrawingRender = () => renderDrawings();
 chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDrawingRender);
 try {

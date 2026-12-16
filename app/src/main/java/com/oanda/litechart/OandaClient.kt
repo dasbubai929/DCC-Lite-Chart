@@ -1,6 +1,11 @@
 package com.oanda.litechart
 
+import android.content.Context
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -17,7 +22,7 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-class OandaClient {
+class OandaClient(private val context: Context) {
     private val restClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -30,6 +35,50 @@ class OandaClient {
         .build()
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
+
+    private val diskCacheDir = File(context.filesDir, "dcc_candle_history").apply { mkdirs() }
+
+    private fun diskCacheFile(key: String): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(diskCacheDir, "$digest.json")
+    }
+
+    private fun readDiskCache(key: String): JSONArray? {
+        return try {
+            val file = diskCacheFile(key)
+            if (!file.isFile || file.length() <= 2L) null else JSONArray(file.readText(Charsets.UTF_8))
+        } catch (_: Exception) { null }
+    }
+
+    private fun writeDiskCache(key: String, candles: JSONArray) {
+        try {
+            val file = diskCacheFile(key)
+            val temp = File(diskCacheDir, file.name + ".tmp")
+            temp.writeText(candles.toString(), Charsets.UTF_8)
+            if (!temp.renameTo(file)) {
+                file.writeText(candles.toString(), Charsets.UTF_8)
+                temp.delete()
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun mergeCandles(old: JSONArray?, latest: JSONArray, limit: Int): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        if (old != null) for (i in 0 until old.length()) {
+            val item = old.getJSONObject(i)
+            merged[item.getLong("time")] = item
+        }
+        for (i in 0 until latest.length()) {
+            val item = latest.getJSONObject(i)
+            merged[item.getLong("time")] = item
+        }
+        val out = JSONArray()
+        merged.values.toList().takeLast(limit.coerceAtLeast(1)).forEach { out.put(it) }
+        return out
+    }
+
 
     fun clearCache() {
         synchronized(cache) { cache.clear() }
@@ -84,8 +133,11 @@ class OandaClient {
         return "5m"
     }
 
-    private fun fetchBinanceArray(symbol: String, interval: String, limit: Int): JSONArray {
-        val url = "https://api.binance.com/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
+    private fun fetchBinanceArray(symbol: String, interval: String, limit: Int, startTime: Long? = null, endTime: Long? = null): JSONArray {
+        val params = StringBuilder("symbol=$symbol&interval=$interval&limit=${limit.coerceIn(1, 1000)}")
+        if (startTime != null) params.append("&startTime=").append(startTime)
+        if (endTime != null) params.append("&endTime=").append(endTime)
+        val url = "https://api.binance.com/api/v3/klines?$params"
         val req = Request.Builder().url(url).build()
         executeWithRetry(req).use { resp ->
             val body = resp.body?.string() ?: throw Exception("Empty Binance response")
@@ -107,8 +159,36 @@ class OandaClient {
         }
     }
 
-    private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int): JSONArray {
-        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M"
+    // Binance caps each klines response at 1,000 bars. Walk backwards
+    // by endTime so long histories are complete, chronological and unique.
+    private fun fetchBinanceHistory(symbol: String, interval: String, total: Int): JSONArray {
+        val requested = total.coerceIn(1, 100000)
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var endTime: Long? = null
+        while (merged.size < requested) {
+            val batchSize = minOf(1000, requested - merged.size)
+            val page = fetchBinanceArray(symbol, interval, batchSize, endTime = endTime)
+            if (page.length() == 0) break
+            var oldestMs = Long.MAX_VALUE
+            for (i in 0 until page.length()) {
+                val candle = page.getJSONObject(i)
+                val openMs = candle.getLong("time") * 1000L
+                if (openMs < oldestMs) oldestMs = openMs
+                merged[candle.getLong("time")] = candle
+            }
+            if (page.length() < batchSize || oldestMs == Long.MAX_VALUE) break
+            val nextEnd = oldestMs - 1L
+            if (nextEnd == endTime) break
+            endTime = nextEnd
+        }
+        val out = JSONArray()
+        merged.values.toList().takeLast(requested).forEach { out.put(it) }
+        return out
+    }
+    private fun fetchOandaArray(token: String, host: String, instrument: String, granularity: String, count: Int, to: String? = null, from: String? = null): JSONArray {
+        val toParam = if (to != null) "&to=" + java.net.URLEncoder.encode(to, "UTF-8") else ""
+        val fromParam = if (from != null) "&from=" + java.net.URLEncoder.encode(from, "UTF-8") else ""
+        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M$toParam$fromParam"
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
@@ -136,36 +216,136 @@ class OandaClient {
         }
     }
 
+    // OANDA allows up to 5,000 candles per request. Page backwards to build
+    // a continuous, deduplicated history for the selected chart timeframe.
+    private fun fetchOandaHistory(token: String, host: String, instrument: String, granularity: String, total: Int): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var cursor: String? = null
+        val requestedTotal = total.coerceIn(1, 100000)
+        while (merged.size < requestedTotal) {
+            val requestCount = minOf(5000, requestedTotal - merged.size)
+            val page = fetchOandaArray(token, host, instrument, granularity, requestCount, cursor)
+            if (page.length() == 0) break
+            var oldest = Long.MAX_VALUE
+            for (i in 0 until page.length()) {
+                val candle = page.getJSONObject(i)
+                val time = candle.getLong("time")
+                if (time < oldest) oldest = time
+                merged[time] = candle
+            }
+            if (page.length() < requestCount || oldest == Long.MAX_VALUE) break
+            val nextCursor = Instant.ofEpochSecond(oldest).toString()
+            if (nextCursor == cursor) break
+            cursor = nextCursor
+        }
+        val out = JSONArray()
+        val start = (merged.size - total).coerceAtLeast(0)
+        merged.values.drop(start).forEach { out.put(it) }
+        return out
+    }
+
+    // Fetch every candle newer than the cached tail. This closes gaps after
+    // long disconnects instead of assuming only a few bars have elapsed.
+    private fun fetchNewBinanceCandles(symbol: String, interval: String, lastTimeSec: Long): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var startMs = lastTimeSec * 1000L + 1L
+        while (true) {
+            val page = fetchBinanceArray(symbol, interval, 1000, startTime = startMs)
+            if (page.length() == 0) break
+            var newestMs = 0L
+            for (i in 0 until page.length()) {
+                val item = page.getJSONObject(i)
+                val time = item.getLong("time")
+                merged[time] = item
+                newestMs = maxOf(newestMs, time * 1000L)
+            }
+            if (page.length() < 1000 || newestMs < startMs) break
+            val nextStart = newestMs + 1L
+            if (nextStart <= startMs) break
+            startMs = nextStart
+        }
+        val out = JSONArray()
+        merged.values.forEach { out.put(it) }
+        return out
+    }
+
+    private fun fetchNewOandaCandles(token: String, host: String, instrument: String, granularity: String, lastTimeSec: Long): JSONArray {
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var cursor = Instant.ofEpochSecond(lastTimeSec + 1L).toString()
+        while (true) {
+            val page = fetchOandaArray(token, host, instrument, granularity, 5000, from = cursor)
+            if (page.length() == 0) break
+            var newest = 0L
+            for (i in 0 until page.length()) {
+                val item = page.getJSONObject(i)
+                val time = item.getLong("time")
+                merged[time] = item
+                newest = maxOf(newest, time)
+            }
+            if (page.length() < 5000 || newest < lastTimeSec) break
+            val nextCursor = Instant.ofEpochSecond(newest + 1L).toString()
+            if (nextCursor == cursor) break
+            cursor = nextCursor
+        }
+        val out = JSONArray()
+        merged.values.forEach { out.put(it) }
+        return out
+    }
+
     private fun loadSeries(
         idx: Int,
         crypto: Boolean,
         token: String,
         host: String,
         instrument: String,
-        granularity: String
+        granularity: String,
+        historyCount: Int
     ): JSONArray {
         val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
-        val count = if (idx == 0) 1000 else 300
-        val ttl = if (idx == 0) 20000L else 300000L
+        val count = if (idx == 0) historyCount.coerceIn(1, 100000) else 500
         val prefix = if (crypto) "B:" else "O:" + host + ":"
-        val key = prefix + instrument + ":" + gran + ":" + count
+        val key = prefix + instrument + ":" + gran
+        val memoryKey = key + ":" + count
         val now = System.currentTimeMillis()
 
-        synchronized(cache) {
-            val hit = cache[key]
-            if (hit != null && now - hit.first < ttl) return hit.second
-        }
-
+        // Always reconcile the persisted tail with the provider on a refresh;
+        // the disk cache is the warm-start source, not a 20-second stale shortcut.
+        val stored = readDiskCache(key)
+        val cachedCount = stored?.length() ?: 0
         val fresh: JSONArray
-        if (crypto) {
-            fresh = fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
+        if (cachedCount >= count) {
+            // Warm start: update only the newest three bars, then merge with
+            // the persisted history. A manual refresh never redownloads the month.
+            val lastCachedTime = stored!!.getJSONObject(cachedCount - 1).getLong("time")
+            val newBars = if (crypto) {
+                fetchNewBinanceCandles(toBinanceSymbol(instrument), toBinanceInterval(gran), lastCachedTime)
+            } else {
+                fetchNewOandaCandles(token, host, instrument, gran, lastCachedTime)
+            }
+            // Also refresh the still-forming candle, which may retain the same
+            // timestamp while its OHLCV values change.
+            val tail = if (crypto) fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 2)
+                       else fetchOandaArray(token, host, instrument, gran, 2)
+            val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
+            writeDiskCache(key, mergedHistory)
+            fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else {
-            fresh = fetchOandaArray(token, host, instrument, gran, count)
+            // Cold start or a longer requested history: fetch enough candles,
+            // then persist them for subsequent launches and refreshes.
+            val downloaded = if (crypto) {
+                fetchBinanceHistory(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
+            } else if (idx == 0) {
+                fetchOandaHistory(token, host, instrument, gran, count)
+            } else {
+                fetchOandaArray(token, host, instrument, gran, count)
+            }
+            fresh = mergeCandles(stored, downloaded, maxOf(count, downloaded.length()))
         }
 
+        if (cachedCount < count) writeDiskCache(key, fresh)
         synchronized(cache) {
             if (cache.size > 40) cache.clear()
-            cache[key] = Pair(now, fresh)
+            cache[memoryKey] = Pair(now, fresh)
         }
         return fresh
     }
@@ -174,30 +354,20 @@ class OandaClient {
         token: String,
         isLive: Boolean,
         instrument: String,
-        granularity: String
+        granularity: String,
+        historyCount: Int = 10000
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-            val results = arrayOfNulls<JSONArray>(7)
-            val errors = arrayOfNulls<Exception>(7)
-            val workers = ArrayList<Thread>()
-            for (idx in 0..6) {
-                val worker = Thread {
-                    try {
-                        results[idx] = loadSeries(idx, crypto, token, host, instrument, granularity)
-                    } catch (e: Exception) {
-                        errors[idx] = e
+            // Reuse the shared IO dispatcher instead of creating seven raw
+            // threads and blocking this coroutine while joining them.
+            val results = coroutineScope {
+                (0..6).map { idx ->
+                    async(Dispatchers.IO) {
+                        loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
                     }
-                }
-                workers.add(worker)
-                worker.start()
-            }
-            for (worker in workers) {
-                worker.join()
-            }
-            for (err in errors) {
-                if (err != null) throw err
+                }.awaitAll()
             }
             val payload = JSONObject()
             payload.put("main", results[0])
