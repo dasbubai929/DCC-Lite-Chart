@@ -754,14 +754,19 @@ chartEl.addEventListener('touchmove', (e) => {
   }
 }, { passive: false });
 
-chartEl.addEventListener('touchend', () => {
+function finishLongPressGesture() {
   setCrosshairPriceLabelVisible(false);
   clearTimeout(lpTimer);
+  lpTimer = null;
   if (lpActive) {
     lpActive = false;
     chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true } });
   }
-}, { passive: true });
+}
+chartEl.addEventListener('touchend', finishLongPressGesture, { passive: true });
+chartEl.addEventListener('touchcancel', finishLongPressGesture, { passive: true });
+chartEl.addEventListener('pointerup', finishLongPressGesture, { passive: true });
+chartEl.addEventListener('pointercancel', finishLongPressGesture, { passive: true });
 
 // ---------------- Interactive Drawing Tools Engine ----------------
 const FIB_DEFAULT_LEVELS = [
@@ -784,7 +789,9 @@ function loadFibTemplate() {
   } catch(e) { return {levels:cloneFibLevels(FIB_DEFAULT_LEVELS),reverse:false,showTrend:true,trendColor:'#434651',labelMode:'both',lineStyle:'solid',lineWidth:1.5,levelStyle:'solid',levelWidth:1,extendRight:true}; }
 }
 function saveFibTemplate(d) {
-  try { localStorage.setItem(FIB_SETTINGS_KEY,JSON.stringify({levels:cloneFibLevels(fibLevels(d)),reverse:!!d.reverse,showTrend:d.showTrend!==false,trendColor:d.trendColor||'#434651',labelMode:d.labelMode||'both',lineStyle:d.lineStyle||'dashed',lineWidth:Number(d.lineWidth)||1.5,levelStyle:d.levelStyle||'solid',levelWidth:Number(d.levelWidth)||1,extendRight:d.extendRight!==false})); } catch(e) {}
+  // Legacy Fibonacci storage is read only for one-time migration; all writes use
+  // the unified per-tool drawing template key.
+  saveDrawingTemplate(d);
 }
 function fibLevels(d) {
   return Array.isArray(d.levels) && d.levels.length ? d.levels : cloneFibLevels(FIB_DEFAULT_LEVELS);
@@ -3208,6 +3215,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   candleSeries.setData(candles);
   // Re-assert configured candle palette after every symbol/timeframe data refresh.
   candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
+  // Fit the new dataset once, then hand vertical scale control back to the user.
   chart.priceScale('right').applyOptions({ autoScale: true });
   const n = candles.length;
   if (n) {
@@ -3219,17 +3227,19 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   }
   loadDrawingsForSymbol(symbol);
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
-  setTimeout(() => {
+  requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-    chart.priceScale('right').applyOptions({ autoScale: true });
+    // The initial auto-fit is complete. Disable continuous auto-scale so vertical
+    // touch-drag and manual price-range adjustments remain under user control.
+    chart.priceScale('right').applyOptions({ autoScale: false });
     runRecalc(); renderDrawings(); window.completeChartLoading();
-  }, 40);
+  });
 };
 
 window.refreshChartLayout = function() {
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-    chart.priceScale('right').applyOptions({ autoScale: true });
+    // Do not re-enable autoScale on layout refresh: preserve manual vertical range.
     // setData is not repeated here: the candle series already owns the full
     // history. Updating only the latest bar avoids a second 35k-point rebuild.
     if (candles.length) candleSeries.update(candles[candles.length - 1]);
