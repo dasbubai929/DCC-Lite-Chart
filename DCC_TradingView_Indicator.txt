@@ -1,0 +1,657 @@
+//@version=6
+indicator("DCC Lite Balanced", shorttitle="DCC Balanced", overlay=true, max_bars_back=5000, max_lines_count=500)
+
+// This single indicator ports the Balanced DCC feature set. TradingView does
+// not expose the app's pixel canvas, so the profile uses reusable chart lines.
+
+string GROUP_MA = "1. Moving Averages"
+string GROUP_CLOUDS = "2. MA Clouds"
+string GROUP_VWAP = "3. Market-Day VWAP"
+string GROUP_VP = "4. Volume Profile"
+string GROUP_TSM = "5. Trend Strength Meter"
+string GROUP_SQUEEZE = "6. Squeeze"
+string GROUP_ADX = "7. ADX / Trend Strength"
+string GROUP_TABLE = "8. DCC Table"
+string GROUP_ADVANCED = "9. Advanced"
+
+// Moving averages
+bool ma1Enabled = input.bool(true, "MA1 enabled", group=GROUP_MA, inline="ma1a")
+string ma1Type = input.string("EMA", "Type", options=["EMA", "SMA", "WMA", "VWMA", "HMA", "RMA", "DEMA", "TEMA", "ALMA", "LSMA"], group=GROUP_MA, inline="ma1a")
+int ma1Length = input.int(9, "Length", minval=1, maxval=500, group=GROUP_MA, inline="ma1b")
+string ma1Timeframe = input.timeframe("", "Timeframe (blank = chart)", group=GROUP_MA, inline="ma1b")
+string ma1Source = input.string("Close", "Source", options=["Close", "Open", "High", "Low", "HL2", "HLC3", "OHLC4", "HLCC4"], group=GROUP_MA, inline="ma1c")
+string ma1Calculation = input.string("Actual HTF MA", "Calculation", options=["Actual HTF MA", "Smoothed Approximation"], group=GROUP_MA, inline="ma1c")
+string ma1Update = input.string("Live HTF", "Update", options=["Live HTF", "Confirmed HTF"], group=GROUP_MA, inline="ma1d")
+string ma1Style = input.string("Solid", "Style", options=["Solid", "Dashed", "Dotted"], group=GROUP_MA, inline="ma1d")
+color ma1Color = input.color(#F7F7F7, "Colour", group=GROUP_MA, inline="ma1e")
+int ma1Opacity = input.int(100, "Opacity %", minval=0, maxval=100, group=GROUP_MA, inline="ma1e")
+int ma1Width = input.int(1, "Width", minval=1, maxval=4, group=GROUP_MA, inline="ma1e")
+bool ma1Bias = input.bool(true, "Include MA1 in bias", group=GROUP_MA)
+
+bool ma2Enabled = input.bool(true, "MA2 enabled", group=GROUP_MA, inline="ma2a")
+string ma2Type = input.string("EMA", "Type", options=["EMA", "SMA", "WMA", "VWMA", "HMA", "RMA", "DEMA", "TEMA", "ALMA", "LSMA"], group=GROUP_MA, inline="ma2a")
+int ma2Length = input.int(21, "Length", minval=1, maxval=500, group=GROUP_MA, inline="ma2b")
+string ma2Timeframe = input.timeframe("", "Timeframe (blank = chart)", group=GROUP_MA, inline="ma2b")
+string ma2Source = input.string("Close", "Source", options=["Close", "Open", "High", "Low", "HL2", "HLC3", "OHLC4", "HLCC4"], group=GROUP_MA, inline="ma2c")
+string ma2Calculation = input.string("Actual HTF MA", "Calculation", options=["Actual HTF MA", "Smoothed Approximation"], group=GROUP_MA, inline="ma2c")
+string ma2Update = input.string("Live HTF", "Update", options=["Live HTF", "Confirmed HTF"], group=GROUP_MA, inline="ma2d")
+string ma2Style = input.string("Solid", "Style", options=["Solid", "Dashed", "Dotted"], group=GROUP_MA, inline="ma2d")
+color ma2Color = input.color(#8396B1, "Colour", group=GROUP_MA, inline="ma2e")
+int ma2Opacity = input.int(100, "Opacity %", minval=0, maxval=100, group=GROUP_MA, inline="ma2e")
+int ma2Width = input.int(1, "Width", minval=1, maxval=4, group=GROUP_MA, inline="ma2e")
+bool ma2Bias = input.bool(true, "Include MA2 in bias", group=GROUP_MA)
+
+bool ma3Enabled = input.bool(true, "MA3 enabled", group=GROUP_MA, inline="ma3a")
+string ma3Type = input.string("EMA", "Type", options=["EMA", "SMA", "WMA", "VWMA", "HMA", "RMA", "DEMA", "TEMA", "ALMA", "LSMA"], group=GROUP_MA, inline="ma3a")
+int ma3Length = input.int(9, "Length", minval=1, maxval=500, group=GROUP_MA, inline="ma3b")
+string ma3Timeframe = input.timeframe("60", "Timeframe", group=GROUP_MA, inline="ma3b")
+string ma3Source = input.string("Close", "Source", options=["Close", "Open", "High", "Low", "HL2", "HLC3", "OHLC4", "HLCC4"], group=GROUP_MA, inline="ma3c")
+string ma3Calculation = input.string("Actual HTF MA", "Calculation", options=["Actual HTF MA", "Smoothed Approximation"], group=GROUP_MA, inline="ma3c")
+string ma3Update = input.string("Live HTF", "Update", options=["Live HTF", "Confirmed HTF"], group=GROUP_MA, inline="ma3d")
+string ma3Style = input.string("Dashed", "Style", options=["Solid", "Dashed", "Dotted"], group=GROUP_MA, inline="ma3d")
+color ma3Color = input.color(#F7F7F7, "Colour", group=GROUP_MA, inline="ma3e")
+int ma3Opacity = input.int(100, "Opacity %", minval=0, maxval=100, group=GROUP_MA, inline="ma3e")
+int ma3Width = input.int(1, "Width", minval=1, maxval=4, group=GROUP_MA, inline="ma3e")
+bool ma3Bias = input.bool(true, "Include MA3 in bias", group=GROUP_MA)
+
+bool ma4Enabled = input.bool(true, "MA4 enabled", group=GROUP_MA, inline="ma4a")
+string ma4Type = input.string("EMA", "Type", options=["EMA", "SMA", "WMA", "VWMA", "HMA", "RMA", "DEMA", "TEMA", "ALMA", "LSMA"], group=GROUP_MA, inline="ma4a")
+int ma4Length = input.int(21, "Length", minval=1, maxval=500, group=GROUP_MA, inline="ma4b")
+string ma4Timeframe = input.timeframe("60", "Timeframe", group=GROUP_MA, inline="ma4b")
+string ma4Source = input.string("Close", "Source", options=["Close", "Open", "High", "Low", "HL2", "HLC3", "OHLC4", "HLCC4"], group=GROUP_MA, inline="ma4c")
+string ma4Calculation = input.string("Actual HTF MA", "Calculation", options=["Actual HTF MA", "Smoothed Approximation"], group=GROUP_MA, inline="ma4c")
+string ma4Update = input.string("Live HTF", "Update", options=["Live HTF", "Confirmed HTF"], group=GROUP_MA, inline="ma4d")
+string ma4Style = input.string("Dashed", "Style", options=["Solid", "Dashed", "Dotted"], group=GROUP_MA, inline="ma4d")
+color ma4Color = input.color(#8396B1, "Colour", group=GROUP_MA, inline="ma4e")
+int ma4Opacity = input.int(100, "Opacity %", minval=0, maxval=100, group=GROUP_MA, inline="ma4e")
+int ma4Width = input.int(1, "Width", minval=1, maxval=4, group=GROUP_MA, inline="ma4e")
+bool ma4Bias = input.bool(true, "Include MA4 in bias", group=GROUP_MA)
+
+// Independent fast/slow and higher-timeframe clouds. Pine fills between plots,
+// so the fill remains correct when the two MA values cross.
+bool showCloud12 = input.bool(true, "Show MA1-MA2 cloud", group=GROUP_CLOUDS)
+color cloud12BullColor = input.color(#718A80, "MA1-MA2 bullish", group=GROUP_CLOUDS, inline="cloud12")
+color cloud12BearColor = input.color(#A47777, "Bearish", group=GROUP_CLOUDS, inline="cloud12")
+int cloud12Transparency = input.int(88, "Transparency", minval=0, maxval=100, group=GROUP_CLOUDS, inline="cloud12")
+bool showCloud34 = input.bool(true, "Show MA3-MA4 cloud", group=GROUP_CLOUDS)
+color cloud34BullColor = input.color(#8396B1, "MA3-MA4 bullish", group=GROUP_CLOUDS, inline="cloud34")
+color cloud34BearColor = input.color(#A47777, "Bearish", group=GROUP_CLOUDS, inline="cloud34")
+int cloud34Transparency = input.int(88, "Transparency", minval=0, maxval=100, group=GROUP_CLOUDS, inline="cloud34")
+
+// Exactly one conventional market-day VWAP; the app's AVWAP families are
+// intentionally excluded. New York timezone conversion observes DST.
+string vwapResetMode = input.string("Auto (Beta)", "Market-day reset", options=["Auto (Beta)", "UTC 00:00", "New York 18:00", "New York 17:00", "Custom"], group=GROUP_VWAP, tooltip="Auto follows the Beta market-day mapping. Use Custom when the chart symbol cannot be identified.")
+string vwapCustomTimezone = input.string("America/New_York", "Custom timezone", options=["UTC", "America/New_York"], group=GROUP_VWAP)
+int vwapCustomHour = input.int(17, "Custom reset hour", minval=0, maxval=23, group=GROUP_VWAP)
+string vwapSourceName = input.string("HLC3", "Source", options=["Close", "Open", "High", "Low", "HL2", "HLC3", "OHLC4", "HLCC4"], group=GROUP_VWAP)
+color vwapColor = input.color(#B2B5BE, "Colour", group=GROUP_VWAP, inline="vwapstyle")
+int vwapWidth = input.int(2, "Width", minval=1, maxval=4, group=GROUP_VWAP, inline="vwapstyle")
+
+// Volume profile. "Both" includes all candles; bullish/bearish modes classify
+// a candle by close >= open and add its full volume to each intersected row.
+bool vpUseVisibleRange = input.bool(false, "Use visible range", group=GROUP_VP)
+bool showVolumeProfile = input.bool(true, "Show volume profile", group=GROUP_VP)
+int vpLookback = input.int(288, "Fixed lookback bars", minval=10, maxval=3000, group=GROUP_VP)
+int vpRows = input.int(100, "Number of price rows", minval=10, maxval=490, group=GROUP_VP)
+int vpBarThickness = input.int(1, "Profile bar thickness (px)", minval=1, maxval=30, group=GROUP_VP)
+int vpBarLength = input.int(15, "Bar length multiplier", minval=1, maxval=50, group=GROUP_VP)
+int vpRightOffset = input.int(70, "Right offset (bars)", minval=0, maxval=400, group=GROUP_VP)
+string vpVolumeType = input.string("Both", "Volume type", options=["Both", "Bullish", "Bearish"], group=GROUP_VP)
+color vpBaseColor = input.color(#B2B5BE, "Profile colour", group=GROUP_VP, inline="vpbase")
+int vpBaseOpacity = input.int(80, "Opacity %", minval=0, maxval=100, group=GROUP_VP, inline="vpbase")
+bool vpShowPoc = input.bool(true, "Display POC", group=GROUP_VP)
+color vpPocColor = input.color(#A07842, "POC colour", group=GROUP_VP, inline="vppoc")
+int vpPocOpacity = input.int(80, "Opacity %", minval=0, maxval=100, group=GROUP_VP, inline="vppoc")
+int vpPocWidth = input.int(1, "POC line width", minval=1, maxval=4, group=GROUP_VP)
+bool vpShowValueArea = input.bool(true, "Display Value Area", group=GROUP_VP)
+int vpValueAreaPercent = input.int(70, "Value Area percentage", minval=5, maxval=95, group=GROUP_VP, inline="vpva")
+color vpValueAreaColor = input.color(#B2B5BE, "Value Area colour", group=GROUP_VP, inline="vpva")
+int vpValueAreaOpacity = input.int(80, "Opacity %", minval=0, maxval=100, group=GROUP_VP, inline="vpva")
+bool vpShowVaLines = input.bool(true, "Display VAH / VAL lines", group=GROUP_VP)
+color vpVahColor = input.color(#788B9A, "VAH colour", group=GROUP_VP, inline="vpvah")
+color vpValColor = input.color(#A18D9B, "VAL colour", group=GROUP_VP, inline="vpvah")
+int vpVaLineOpacity = input.int(80, "Line opacity %", minval=0, maxval=100, group=GROUP_VP, inline="vpvah")
+int vpVaLineWidth = input.int(1, "VAH / VAL line width", minval=1, maxval=4, group=GROUP_VP)
+
+// TSM uses the Beta's equal component weights and weighted 15m/1H/4H frames.
+bool enableTsm = input.bool(true, "Enable TSM", group=GROUP_TSM)
+string tsmTf2 = input.timeframe("15", "Timeframe 2", group=GROUP_TSM, inline="tsmtf")
+string tsmTf3 = input.timeframe("60", "Timeframe 3", group=GROUP_TSM, inline="tsmtf")
+string tsmTf4 = input.timeframe("240", "Timeframe 4", group=GROUP_TSM, inline="tsmtf")
+string tsmConfirmation = input.string("Live HTF", "HTF confirmation", options=["Live HTF", "Confirmed HTF"], group=GROUP_TSM, tooltip="Live matches the app but changes while an HTF candle is forming. Confirmed uses the prior closed HTF candle.")
+int tsmMinStrength = input.int(50, "Strong trend threshold (%)", minval=0, maxval=100, group=GROUP_TSM)
+int tsmRsiLength = input.int(14, "RSI length", minval=2, maxval=100, group=GROUP_TSM, inline="tsmlens")
+int tsmMacdFast = input.int(12, "MACD fast", minval=2, maxval=100, group=GROUP_TSM, inline="tsmlens")
+int tsmMacdSlow = input.int(26, "MACD slow", minval=2, maxval=200, group=GROUP_TSM, inline="tsmlens")
+int tsmAdxLength = input.int(14, "ADX length", minval=2, maxval=100, group=GROUP_TSM, inline="tsmlens")
+int tsmMaLength = input.int(50, "MA length", minval=2, maxval=500, group=GROUP_TSM)
+
+// Beta Squeeze Index inputs and table-state thresholds.
+bool enableSqueeze = input.bool(true, "Show Squeeze in DCC table", group=GROUP_SQUEEZE)
+int squeezeConvergence = input.int(40, "Convergence factor", minval=1, maxval=1000, group=GROUP_SQUEEZE)
+int squeezeLength = input.int(20, "Length", minval=2, maxval=1000, group=GROUP_SQUEE)
+string squeezeSourceName = input.string("Close", "Source", options=["Close", "Open", "High", "Low", "HL2", "HLC3", "OHLC4"], group=GROUP_SQUEEZE)
+float squeezeThreshold = input.float(80.0, "Compression threshold", minval=0.0, maxval=100.0, step=0.1, group=GROUP_SQUEEZE)
+
+// ADX / directional strength.
+bool showAdx = input.bool(true, "Show ADX row", group=GROUP_ADX)
+string adxTimeframe = input.timeframe("60", "Timeframe", group=GROUP_ADX)
+int adxLength = input.int(14, "DI length", minval=2, maxval=100, group=GROUP_ADX, inline="adx")
+int adxSmoothing = input.int(14, "ADX smoothing", minval=2, maxval=100, group=GROUP_ADX, inline="adx")
+float adxTrendThreshold = input.float(25.0, "Trend threshold", minval=0.0, maxval=100.0, step=0.5, group=GROUP_ADX)
+
+// Compact DCC table. The VWAP bias is intentionally a single comparison because
+// this indicator contains exactly one VWAP, unlike the app's AVWAP-family bias.
+bool showDccTable = input.bool(true, "Show DCC table", group=GROUP_TABLE)
+string tablePosition = input.string("Bottom Center", "Position", options=["Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right", "Middle Left", "Middle Right"], group=GROUP_TABLE)
+string tableSize = input.string("Tiny", "Size", options=["Tiny", "Small", "Normal"], group=GROUP_TABLE)
+bool showMaBias = input.bool(true, "Show MA bias row", group=GROUP_TABLE, inline="bias")
+string maBiasMode = input.string("Majority", "MA bias mode", options=["Majority", "All agree"], group=GROUP_TABLE, inline="bias")
+bool showVwapBias = input.bool(true, "Show VWAP bias row", group=GROUP_TABLE)
+color tableBackground = input.color(#1A1C20, "Table background", group=GROUP_TABLE, inline="tablebg")
+color tableHeaderBackground = input.color(#2A2E37, "Label background", group=GROUP_TABLE, inline="tablebg")
+color tableTextColor = input.color(#B2B5BE, "Text", group=GROUP_TABLE, inline="tablecolors")
+color tableHeaderTextColor = input.color(#F7F7F7, "Label text", group=GROUP_TABLE, inline="tablecolors")
+color tableBullColor = input.color(#4F7965, "Bullish", group=GROUP_TABLE, inline="tablecolors")
+color tableBearColor = input.color(#A45F63, "Bearish", group=GROUP_TABLE, inline="tablecolors")
+color tableDividerColor = input.color(#2F343E, "Divider", group=GROUP_TABLE)
+
+float almaOffset = input.float(0.85, "ALMA offset", minval=0.0, maxval=1.0, step=0.01, group=GROUP_ADVANCED, tooltip="Matches the app's ALMA default.")
+float almaSigma = input.float(6.0, "ALMA sigma", minval=0.1, maxval=20.0, step=0.1, group=GROUP_ADVANCED)
+
+f_source(string sourceName) =>
+    switch sourceName
+        "Open" => open
+        "High" => high
+        "Low" => low
+        "HL2" => hl2
+        "HLC3" => hlc3
+        "OHLC4" => ohlc4
+        "HLCC4" => hlcc4
+        => close
+
+f_smaPartial(float source, int length) =>
+    int available = math.min(length, bar_index + 1)
+    float total = 0.0
+    for i = 0 to available - 1
+        total += source[i]
+    available > 0 ? total / available : na
+
+f_wmaPartial(float source, int length) =>
+    int available = math.min(length, bar_index + 1)
+    float weighted = 0.0
+    float weightTotal = 0.0
+    for i = 0 to available - 1
+        float weight = available - i
+        weighted += source[i] * weight
+        weightTotal += weight
+    weightTotal > 0 ? weighted / weightTotal : na
+
+f_vwmaPartial(float source, int length) =>
+    int available = math.min(length, bar_index + 1)
+    float sumPv = 0.0
+    float sumVol = 0.0
+    for i = 0 to available - 1
+        float vol = math.max(nz(volume[i], 1.0), 1.0)
+        sumPv += source[i] * vol
+        sumVol += vol
+    sumVol > 0 ? sumPv / sumVol : na
+
+f_rmaFromFirst(float source, int length) =>
+    var float result = na
+    result := na(result[1]) ? source : result[1] + (source - result[1]) / length
+    result
+
+f_almaPartial(float source, int length, float offset, float sigma) =>
+    int available = math.min(length, bar_index + 1)
+    float m = offset * (length - 1)
+    float s = length / sigma
+    float weighted = 0.0
+    float weightTotal = 0.0
+    for i = 0 to available - 1
+        float weight = math.exp(-math.pow(i - m, 2.0) / (2.0 * s * s))
+        weighted += source[available - 1 - i] * weight
+        weightTotal += weight
+    weightTotal > 0 ? weighted / weightTotal : na
+
+f_lsmaPartial(float source, int length) =>
+    int available = math.min(length, bar_index + 1)
+    float sumY = 0.0
+    float sumXY = 0.0
+    float sumX = 0.0
+    float sumXX = 0.0
+    for i = 0 to available - 1
+        float x = i
+        float y = source[available - 1 - i]
+        sumY += y
+        sumXY += x * y
+        sumX += x
+        sumXX += x * x
+    float denominator = available * sumXX - sumX * sumX
+    if available < 2 or denominator == 0
+        source
+    else
+        float slope = (available * sumXY - sumX * sumY) / denominator
+        float intercept = (sumY - slope * sumX) / available
+        intercept + slope * (available - 1)
+
+f_ma(float source, int requestedLength, string kind, float offset, float sigma) =>
+    int length = math.max(2, requestedLength)
+    float ema1 = ta.ema(source, length)
+    float ema2 = ta.ema(ema1, length)
+    float ema3 = ta.ema(ema2, length)
+    float result = switch kind
+        "SMA" => f_smaPartial(source, length)
+        "WMA" => f_wmaPartial(source, length)
+        "VWMA" => f_vwmaPartial(source, length)
+        "HMA" =>
+            int halfLength = math.max(2, int(math.floor(length / 2.0)))
+            int sqrtLength = math.max(2, int(math.round(math.sqrt(length))))
+            float halfWma = f_wmaPartial(source, halfLength)
+            float fullWma = f_wmaPartial(source, length)
+            f_wmaPartial(2.0 * halfWma - fullWma, sqrtLength)
+        "RMA" => f_rmaFromFirst(source, length)
+        "DEMA" => 2.0 * ema1 - ema2
+        "TEMA" => 3.0 * ema1 - 3.0 * ema2 + ema3
+        "ALMA" => f_almaPartial(source, length, offset, sigma)
+        "LSMA" => f_lsmaPartial(source, length)
+        => ema1
+    result
+
+f_maRequested(float source, int length, string kind, float offset, float sigma, bool confirmed) =>
+    float value = f_ma(source, length, kind, offset, sigma)
+    confirmed ? value[1] : value
+
+f_maForTimeframe(string timeframeInput, string calcMode, string updateMode, string sourceName, int length, string kind) =>
+    float source = f_source(sourceName)
+    string resolvedTimeframe = str.length(timeframeInput) == 0 ? timeframe.period : timeframeInput
+    float chartValue = f_ma(source, length, kind, almaOffset, almaSigma)
+    float requestedValue = request.security(syminfo.tickerid, resolvedTimeframe, f_maRequested(f_source(sourceName), length, kind, almaOffset, almaSigma, updateMode == "Confirmed HTF"), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+    float requestedSeconds = timeframe.in_seconds(resolvedTimeframe)
+    float chartSeconds = timeframe.in_seconds()
+    bool higherTimeframe = not na(requestedSeconds) and not na(chartSeconds) and requestedSeconds > chartSeconds
+    int scaledLength = higherTimeframe ? int(math.min(2000, math.max(2, math.round(length * requestedSeconds / chartSeconds)))) : length
+    float approximation = f_ma(source, scaledLength, kind, almaOffset, almaSigma)
+    higherTimeframe ? (calcMode == "Smoothed Approximation" ? approximation : requestedValue) : chartValue
+
+f_styledValue(float value, string style) =>
+    int period = style == "Dashed" ? 6 : style == "Dotted" ? 3 : 1
+    int onBars = style == "Dashed" ? 3 : style == "Dotted" ? 1 : 1
+    period == 1 or bar_index % period < onBars ? value : na
+
+float ma1 = ma1Enabled ? f_maForTimeframe(ma1Timeframe, ma1Calculation, ma1Update, ma1Source, ma1Length, ma1Type) : na
+float ma2 = ma2Enabled ? f_maForTimeframe(ma2Timeframe, ma2Calculation, ma2Update, ma2Source, ma2Length, ma2Type) : na
+float ma3 = ma3Enabled ? f_maForTimeframe(ma3Timeframe, ma3Calculation, ma3Update, ma3Source, ma3Length, ma3Type) : na
+float ma4 = ma4Enabled ? f_maForTimeframe(ma4Timeframe, ma4Calculation, ma4Update, ma4Source, ma4Length, ma4Type) : na
+
+plot(f_styledValue(ma1, ma1Style), "MA1", color=color.new(ma1Color, 100 - ma1Opacity), linewidth=ma1Width, style=plot.style_linebr)
+plot(f_styledValue(ma2, ma2Style), "MA2", color=color.new(ma2Color, 100 - ma2Opacity), linewidth=ma2Width, style=plot.style_linebr)
+plot(f_styledValue(ma3, ma3Style), "MA3", color=color.new(ma3Color, 100 - ma3Opacity), linewidth=ma3Width, style=plot.style_linebr)
+plot(f_styledValue(ma4, ma4Style), "MA4", color=color.new(ma4Color, 100 - ma4Opacity), linewidth=ma4Width, style=plot.style_linebr)
+
+ma1CloudBase = plot(ma1Enabled ? ma1 : na, "MA1 cloud anchor", display=display.none)
+ma2CloudBase = plot(ma2Enabled ? ma2 : na, "MA2 cloud anchor", display=display.none)
+ma3CloudBase = plot(ma3Enabled ? ma3 : na, "MA3 cloud anchor", display=display.none)
+ma4CloudBase = plot(ma4Enabled ? ma4 : na, "MA4 cloud anchor", display=display.none)
+fill(ma1CloudBase, ma2CloudBase, color=showCloud12 and ma1Enabled and ma2Enabled ? color.new(ma1 >= ma2 ? cloud12BullColor : cloud12BearColor, cloud12Transparency) : na, title="MA1-MA2 cloud")
+fill(ma3CloudBase, ma4CloudBase, color=showCloud34 and ma3Enabled and ma4Enabled ? color.new(ma3 >= ma4 ? cloud34BullColor : cloud34BearColor, cloud34Transparency) : na, title="MA3-MA4 cloud")
+
+// Market-day mapping recovered from the Beta source's marketDaySpec().
+string normalizedTicker = str.upper(syminfo.ticker)
+normalizedTicker := str.replace_all(normalizedTicker, ".", "")
+normalizedTicker := str.replace_all(normalizedTicker, "/", "")
+normalizedTicker := str.replace_all(normalizedTicker, "-", "")
+normalizedTicker := str.replace_all(normalizedTicker, "_", "")
+normalizedTicker := str.replace_all(normalizedTicker, ":", "")
+normalizedTicker := str.replace_all(normalizedTicker, " ", "")
+bool isUtcCrypto = normalizedTicker == "BTCUSD" or normalizedTicker == "ETHUSD" or normalizedTicker == "BTCUSDT" or normalizedTicker == "ETHUSDT"
+bool isNy18Instrument = normalizedTicker == "US30" or normalizedTicker == "US30USD" or normalizedTicker == "US100" or normalizedTicker == "US100USD" or normalizedTicker == "NAS100USD" or normalizedTicker == "US500" or normalizedTicker == "US500USD" or normalizedTicker == "SPX500USD" or normalizedTicker == "XAUUSD" or normalizedTicker == "USOIL" or normalizedTicker == "WTICOUSD"
+string autoVwapTimezone = isUtcCrypto ? "UTC" : "America/New_York"
+int autoVwapResetHour = isUtcCrypto ? 0 : isNy18Instrument ? 18 : 17
+string vwapTimezone = switch vwapResetMode
+    "UTC 00:00" => "UTC"
+    "New York 18:00" => "America/New_York"
+    "New York 17:00" => "America/New_York"
+    "Custom" => vwapCustomTimezone
+    => autoVwapTimezone
+int vwapResetHour = switch vwapResetMode
+    "UTC 00:00" => 0
+    "New York 18:00" => 18
+    "New York 17:00" => 17
+    "Custom" => vwapCustomHour
+    => autoVwapResetHour
+
+int localYear = year(time, vwapTimezone)
+int localMonth = month(time, vwapTimezone)
+int localDay = dayofmonth(time, vwapTimezone)
+int todayReset = timestamp(vwapTimezone, localYear, localMonth, localDay, vwapResetHour, 0)
+int marketDayStartTime = time < todayReset ? timestamp(vwapTimezone, localYear, localMonth, localDay - 1, vwapResetHour, 0) : todayReset
+bool newMarketDay = na(marketDayStartTime[1]) or marketDayStartTime != marketDayStartTime[1]
+float vwapSource = f_source(vwapSourceName)
+float safeVwapVolume = na(volume) ? 0.0 : math.max(volume, 0.0)
+var float cumulativePriceVolume = 0.0
+var float cumulativeVolume = 0.0
+if newMarketDay
+    cumulativePriceVolume := 0.0
+    cumulativeVolume := 0.0
+if safeVwapVolume > 0 and not na(vwapSource)
+    cumulativePriceVolume += vwapSource * safeVwapVolume
+    cumulativeVolume += safeVwapVolume
+float marketDayVwap = cumulativeVolume > 0 ? cumulativePriceVolume / cumulativeVolume : na
+plot(newMarketDay ? na : marketDayVwap, "Market-Day VWAP", color=vwapColor, linewidth=vwapWidth, style=plot.style_linebr)
+
+// Beta DMI uses Wilder-smoothed +DM/-DM/TR and Wilder-smoothed DX.
+f_dmi(int diLength, int smoothingLength) =>
+    float upMove = ta.change(high)
+    float downMove = -ta.change(low)
+    float plusDm = na(upMove) or na(downMove) ? na : upMove > downMove and upMove > 0 ? upMove : 0.0
+    float minusDm = na(upMove) or na(downMove) ? na : downMove > upMove and downMove > 0 ? downMove : 0.0
+    float trueRange = na(close[1]) ? na : math.max(high - low, math.max(math.abs(high - close[1]), math.abs(low - close[1])))
+    float trSmoothed = ta.rma(trueRange, diLength)
+    float plusSmoothed = ta.rma(plusDm, diLength)
+    float minusSmoothed = ta.rma(minusDm, diLength)
+    float plusDi = na(trSmoothed) ? na : trSmoothed > 0 ? 100.0 * plusSmoothed / trSmoothed : 0.0
+    float minusDi = na(trSmoothed) ? na : trSmoothed > 0 ? 100.0 * minusSmoothed / trSmoothed : 0.0
+    float diTotal = plusDi + minusDi
+    float dx = na(diTotal) ? na : diTotal > 0 ? 100.0 * math.abs(plusDi - minusDi) / diTotal : 0.0
+    float adx = ta.rma(dx, smoothingLength)
+    [adx, plusDi, minusDi]
+
+// DCC TSM frame score. All four components have equal weight, then the three
+// frame composites are weighted 0.25 / 0.20 / 0.15 and normalized by 0.60.
+f_tsmFrame(int rsiLength, int macdFast, int macdSlow, int diLength, int maLength) =>
+    int minimumBars = math.max(math.max(maLength, diLength * 2 + 2), math.max(macdSlow + 99, math.max(rsiLength + 1, 100)))
+    float change = ta.change(close)
+    float avgGain = ta.rma(math.max(change, 0.0), rsiLength)
+    float avgLoss = ta.rma(math.max(-change, 0.0), rsiLength)
+    float rsi = na(avgGain) or na(avgLoss) ? na : avgLoss == 0 ? (avgGain == 0 ? 50.0 : 100.0) : 100.0 - 100.0 / (1.0 + avgGain / avgLoss)
+    float rsiScore = (rsi - 50.0) / 50.0
+    float macd = ta.ema(close, macdFast) - ta.ema(close, macdSlow)
+    float macdDeviation = ta.stdev(macd, 100)
+    float macdScore = na(macdDeviation) ? na : macdDeviation != 0 ? math.max(-1.0, math.min(1.0, macd / (macdDeviation * 2.0))) : 0.0
+    [dmiAdx, plusDi, minusDi] = f_dmi(diLength, diLength)
+    float adxStrength = na(dmiAdx) ? na : math.min(dmiAdx / 50.0, 1.0)
+    float adxDirection = plusDi > minusDi ? 1.0 : -1.0
+    float adxScore = adxStrength * adxDirection
+    float average = ta.sma(close, maLength)
+    float maSign = close > average ? 1.0 : -1.0
+    float maStrength = na(average) or average == 0 ? na : math.abs(close - average) / average * 10.0
+    float maScore = na(maStrength) ? na : math.max(-1.0, math.min(1.0, maSign * math.min(maStrength, 1.0)))
+    float composite = (rsiScore + macdScore + adxScore + maScore) / 4.0
+    bool ready = bar_index + 1 >= minimumBars
+    [ready ? rsiScore : na, ready ? macdScore : na, ready ? adxScore : na, ready ? maScore : na, ready ? composite : na]
+
+f_tsmFramePrevious(int rsiLength, int macdFast, int macdSlow, int diLength, int maLength) =>
+    [rsiScore, macdScore, adxScore, maScore, composite] = f_tsmFrame(rsiLength, macdFast, macdSlow, diLength, maLength)
+    [rsiScore[1], macdScore[1], adxScore[1], maScore[1], composite[1]]
+
+// Beta's nonlinear Squeeze Index: log of the adaptive high-low range, then
+// inverse Pearson correlation against bar index over the configured period.
+float squeezeSource = f_source(squeezeSourceName)
+var float squeezeMaximum = 0.0
+var float squeezeMinimum = 0.0
+squeezeMaximum := math.max(squeezeSource, squeezeMaximum - (squeezeMaximum - squeezeSource) / squeezeConvergence)
+squeezeMinimum := math.min(squeezeSource, squeezeMinimum + (squeezeSource - squeezeMinimum) / squeezeConvergence)
+float squeezeLogRange = math.log(math.max(squeezeMaximum - squeezeMinimum, 1e-12))
+float squeezeCorrelation = ta.correlation(squeezeLogRange, float(bar_index), squeezeLength)
+float squeezeIndex = bar_index + 1 < squeezeLength + 2 ? na : -50.0 * nz(squeezeCorrelation, 0.0) + 50.0
+bool squeezeCompression = not na(squeezeIndex) and squeezeIndex >= squeezeThreshold
+bool squeezeRelease = not na(squeezeIndex) and squeezeIndex < 50.0
+
+// Higher-timeframe ADX uses actual HTF bars with lookahead disabled.
+[adxValue, adxPlusDi, adxMinusDi] = request.security(syminfo.tickerid, adxTimeframe, f_dmi(adxLength, adxSmoothing), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+bool isAdxTrend = not na(adxValue) and adxValue >= adxTrendThreshold
+bool adxBull = isAdxTrend and adxPlusDi > adxMinusDi
+
+// Three configured TSM frames. Confirmed mode takes the previous completed
+// HTF result; live mode matches the app's updating HTF behavior.
+[tf2RsiLive, tf2MacdLive, tf2AdxLive, tf2MaLive, tf2TotalLive] = request.security(syminfo.tickerid, tsmTf2, f_tsmFrame(tsmRsiLength, tsmMacdFast, tsmMacdSlow, tsmAdxLength, tsmMaLength), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+[tf2RsiClosed, tf2MacdClosed, tf2AdxClosed, tf2MaClosed, tf2TotalClosed] = request.security(syminfo.tickerid, tsmTf2, f_tsmFramePrevious(tsmRsiLength, tsmMacdFast, tsmMacdSlow, tsmAdxLength, tsmMaLength), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+[tf3RsiLive, tf3MacdLive, tf3AdxLive, tf3MaLive, tf3TotalLive] = request.security(syminfo.tickerid, tsmTf3, f_tsmFrame(tsmRsiLength, tsmMacdFast, tsmMacdSlow, tsmAdxLength, tsmMaLength), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+[tf3RsiClosed, tf3MacdClosed, tf3AdxClosed, tf3MaClosed, tf3TotalClosed] = request.security(syminfo.tickerid, tsmTf3, f_tsmFramePrevious(tsmRsiLength, tsmMacdFast, tsmMacdSlow, tsmAdxLength, tsmMaLength), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+[tf4RsiLive, tf4MacdLive, tf4AdxLive, tf4MaLive, tf4TotalLive] = request.security(syminfo.tickerid, tsmTf4, f_tsmFrame(tsmRsiLength, tsmMacdFast, tsmMacdSlow, tsmAdxLength, tsmMaLength), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+[tf4RsiClosed, tf4MacdClosed, tf4AdxClosed, tf4MaClosed, tf4TotalClosed] = request.security(syminfo.tickerid, tsmTf4, f_tsmFramePrevious(tsmRsiLength, tsmMacdFast, tsmMacdSlow, tsmAdxLength, tsmMaLength), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+float tf2Total = tsmConfirmation == "Live HTF" ? tf2TotalLive : tf2TotalClosed
+float tf3Total = tsmConfirmation == "Live HTF" ? tf3TotalLive : tf3TotalClosed
+float tf4Total = tsmConfirmation == "Live HTF" ? tf4TotalLive : tf4TotalClosed
+float tsmWeightTotal = 0.25 + 0.20 + 0.15
+float tsmComposite = not na(tf2Total) and not na(tf3Total) and not na(tf4Total) ? (tf2Total * 0.25 + tf3Total * 0.20 + tf4Total * 0.15) / tsmWeightTotal : na
+bool tsmStrong = not na(tsmComposite) and math.abs(tsmComposite * 100.0) >= tsmMinStrength
+
+f_tfLabel(string timeframeInput) =>
+    timeframeInput == "5" ? "5m" : timeframeInput == "15" ? "15m" : timeframeInput == "30" ? "30m" : timeframeInput == "60" ? "1H" : timeframeInput == "240" ? "4H" : timeframeInput == "D" or timeframeInput == "1D" ? "1D" : timeframeInput
+
+f_direction(float value) =>
+    na(value) ? "--" : value > 0.20 ? "UP" : value < -0.20 ? "DN" : "NEUT"
+
+// Reusable line objects keep the row count bounded and profile anchored to bars.
+var line[] vpProfileLines = array.new_line()
+var array<float> vpProfileBins = array.new_float(vpRows, 0.0)
+if barstate.isfirst
+    for row = 0 to vpRows - 1
+        array.push(vpProfileLines, line.new(bar_index, close, bar_index + 1, close, xloc=xloc.bar_index, color=color.new(vpBaseColor, 100), width=vpBarThickness))
+var line vpPocLine = na
+var line vpVahLine = na
+var line vpValLine = na
+if barstate.isfirst
+    vpPocLine := line.new(bar_index, close, bar_index + 1, close, xloc=xloc.bar_index, color=color.new(vpPocColor, 100), width=vpPocWidth)
+    vpVahLine := line.new(bar_index, close, bar_index + 1, close, xloc=xloc.bar_index, color=color.new(vpVahColor, 100), width=vpVaLineWidth)
+    vpValLine := line.new(bar_index, close, bar_index + 1, close, xloc=xloc.bar_index, color=color.new(vpValColor, 100), width=vpVaLineWidth)
+
+f_tablePosition(string positionName) =>
+    switch positionName
+        "Bottom Left" => position.bottom_left
+        "Bottom Right" => position.bottom_right
+        "Top Left" => position.top_left
+        "Top Center" => position.top_center
+        "Top Right" => position.top_right
+        "Middle Left" => position.middle_left
+        "Middle Right" => position.middle_right
+        => position.bottom_center
+
+f_tableSize(string sizeName) =>
+    sizeName == "Small" ? size.small : sizeName == "Normal" ? size.normal : size.tiny
+
+f_pct(float score) =>
+    na(score) ? "--" : str.tostring(int(math.round(score * 100.0))) + "%"
+
+// MA bias matches the app: compare chart close against each enabled MA, then
+// show LONG/SHORT only when the chosen majority/all-agree rule is satisfied.
+int maBullCount = 0
+int maBearCount = 0
+int maCount = 0
+string maTags = ""
+if ma1Enabled and ma1Bias and not na(ma1)
+    int state = close > ma1 ? 1 : close < ma1 ? -1 : 0
+    maCount += 1
+    maBullCount += state == 1 ? 1 : 0
+    maBearCount += state == -1 ? 1 : 0
+    maTags += "MA1 " + (state == 1 ? "UP" : state == -1 ? "DN" : "--") + " "
+if ma2Enabled and ma2Bias and not na(ma2)
+    int state = close > ma2 ? 1 : close < ma2 ? -1 : 0
+    maCount += 1
+    maBullCount += state == 1 ? 1 : 0
+    maBearCount += state == -1 ? 1 : 0
+    maTags += "MA2 " + (state == 1 ? "UP" : state == -1 ? "DN" : "--") + " "
+if ma3Enabled and ma3Bias and not na(ma3)
+    int state = close > ma3 ? 1 : close < ma3 ? -1 : 0
+    maCount += 1
+    maBullCount += state == 1 ? 1 : 0
+    maBearCount += state == -1 ? 1 : 0
+    maTags += "MA3 " + (state == 1 ? "UP" : state == -1 ? "DN" : "--") + " "
+if ma4Enabled and ma4Bias and not na(ma4)
+    int state = close > ma4 ? 1 : close < ma4 ? -1 : 0
+    maCount += 1
+    maBullCount += state == 1 ? 1 : 0
+    maBearCount += state == -1 ? 1 : 0
+    maTags += "MA4 " + (state == 1 ? "UP" : state == -1 ? "DN" : "--") + " "
+bool maLong = maCount > 0 and (maBiasMode == "All agree" ? maBullCount == maCount : maBullCount > maBearCount)
+bool maShort = maCount > 0 and (maBiasMode == "All agree" ? maBearCount == maCount : maBearCount > maBullCount)
+string maVerdict = maCount == 0 ? "N/A" : maLong ? "LONG " + str.tostring(maBullCount) + "/" + str.tostring(maCount) : maShort ? "SHORT " + str.tostring(maBearCount) + "/" + str.tostring(maCount) : "NEUT"
+string maBiasText = maCount == 0 ? "N/A" : maTags + " " + maVerdict
+color maBiasColor = maLong ? tableBullColor : maShort ? tableBearColor : tableTextColor
+
+int vwapBias = na(marketDayVwap) ? 0 : close > marketDayVwap ? 1 : close < marketDayVwap ? -1 : 0
+string vwapBiasText = na(marketDayVwap) ? "WARMING UP" : vwapBias > 0 ? "VWAP UP" : vwapBias < 0 ? "VWAP DN" : "VWAP NEUT"
+color vwapBiasColor = vwapBias > 0 ? tableBullColor : vwapBias < 0 ? tableBearColor : tableTextColor
+string tsmText = na(tsmComposite) ? "WARMING UP" : f_tfLabel(tsmTf2) + " " + f_direction(tf2Total) + "  " + f_tfLabel(tsmTf3) + " " + f_direction(tf3Total) + "  " + f_tfLabel(tsmTf4) + " " + f_direction(tf4Total) + "  " + f_pct(tsmComposite) + (tsmStrong ? " STRONG" : "")
+color tsmColor = na(tsmComposite) ? tableTextColor : tsmComposite > 0.20 ? tableBullColor : tsmComposite < -0.20 ? tableBearColor : tableTextColor
+string squeezeState = na(squeezeIndex) ? "WARMING UP" : squeezeCompression ? "COMP" : squeezeRelease ? "REL" : "IDLE"
+string squeezeText = na(squeezeIndex) ? squeezeState : str.tostring(squeezeIndex, "#.0") + "  " + squeezeState
+color squeezeColor = squeezeCompression ? tableBearColor : squeezeRelease ? tableBullColor : tableTextColor
+string adxText = na(adxValue) ? "WARMING UP" : str.tostring(adxValue, "#.0") + "  +DI " + str.tostring(adxPlusDi, "#.0") + " / -DI " + str.tostring(adxMinusDi, "#.0") + "  " + (isAdxTrend ? "TREND" : "RANGE")
+color adxTextColor = not isAdxTrend ? tableTextColor : adxBull ? tableBullColor : tableBearColor
+
+int dccRowCount = (showAdx ? 1 : 0) + (showMaBias ? 1 : 0) + (showVwapBias ? 1 : 0) + (enableTsm ? 1 : 0) + (enableSqueeze ? 1 : 0)
+var table dccTable = na
+if barstate.islast
+    if showDccTable and dccRowCount > 0
+        if na(dccTable)
+            dccTable := table.new(f_tablePosition(tablePosition), 2, dccRowCount, bgcolor=tableBackground, frame_color=tableDividerColor, frame_width=1, border_color=tableDividerColor, border_width=1)
+        table.clear(dccTable, 0, 0, 1, dccRowCount - 1)
+        int row = 0
+        if showAdx
+            table.cell(dccTable, 0, row, "ADX (" + f_tfLabel(adxTimeframe) + ")", text_color=tableHeaderTextColor, bgcolor=tableHeaderBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            table.cell(dccTable, 1, row, adxText, text_color=adxTextColor, bgcolor=tableBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            row += 1
+        if showMaBias
+            table.cell(dccTable, 0, row, "MA BIAS", text_color=tableHeaderTextColor, bgcolor=tableHeaderBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            table.cell(dccTable, 1, row, maBiasText, text_color=maBiasColor, bgcolor=tableBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            row += 1
+        if showVwapBias
+            table.cell(dccTable, 0, row, "VWAP BIAS", text_color=tableHeaderTextColor, bgcolor=tableHeaderBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            table.cell(dccTable, 1, row, vwapBiasText, text_color=vwapBiasColor, bgcolor=tableBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            row += 1
+        if enableTsm
+            table.cell(dccTable, 0, row, "TSM", text_color=tableHeaderTextColor, bgcolor=tableHeaderBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            table.cell(dccTable, 1, row, tsmText, text_color=tsmColor, bgcolor=tableBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            row += 1
+        if enableSqueeze
+            table.cell(dccTable, 0, row, "SQZ", text_color=tableHeaderTextColor, bgcolor=tableHeaderBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+            table.cell(dccTable, 1, row, squeezeText, text_color=squeezeColor, bgcolor=tableBackground, text_size=f_tableSize(tableSize), border_color=tableDividerColor, border_width=1)
+    else if not na(dccTable)
+        table.delete(dccTable)
+        dccTable := na
+
+// VP display uses visible chart times where available. To keep execution
+// bounded, visible ranges are capped at 3000 bars, matching the app's maximum
+// fixed lookback. If chart-visible times are unavailable, fixed lookback wins.
+if barstate.islast
+    int scanLimit = math.min(bar_index, 5000)
+    int visibleStartOffset = na
+    int visibleEndOffset = na
+    int todayStartOffset = na
+    bool leftCurrentMarketDay = false
+    for offset = 0 to scanLimit
+        if not leftCurrentMarketDay and marketDayStartTime[offset] == marketDayStartTime
+            todayStartOffset := offset
+        else
+            leftCurrentMarketDay := true
+    int currentDayLineStart = na(todayStartOffset) ? bar_index - math.min(vpLookback - 1, bar_index) : bar_index - todayStartOffset
+    if vpUseVisibleRange and not na(chart.left_visible_bar_time) and not na(chart.right_visible_bar_time)
+        for offset = 0 to scanLimit
+            if na(visibleStartOffset) and time[offset] <= chart.left_visible_bar_time
+                visibleStartOffset := offset
+            if na(visibleEndOffset) and time[offset] <= chart.right_visible_bar_time
+                visibleEndOffset := offset
+            if not na(visibleStartOffset) and not na(visibleEndOffset)
+                break
+    bool visibleRangeReady = vpUseVisibleRange and not na(visibleStartOffset) and not na(visibleEndOffset) and visibleStartOffset >= visibleEndOffset
+    int rangeStartOffset = visibleRangeReady ? visibleStartOffset : math.min(vpLookback - 1, bar_index)
+    int rangeEndOffset = visibleRangeReady ? visibleEndOffset : 0
+    if rangeStartOffset - rangeEndOffset + 1 > 3000
+        rangeStartOffset := rangeEndOffset + 2999
+    int sampleCount = rangeStartOffset - rangeEndOffset + 1
+    float profileHigh = na
+    float profileLow = na
+    if sampleCount > 0 and showVolumeProfile
+        for stepIndex = 0 to sampleCount - 1
+            int offset = rangeStartOffset - stepIndex
+            profileHigh := na(profileHigh) ? high[offset] : math.max(profileHigh, high[offset])
+            profileLow := na(profileLow) ? low[offset] : math.min(profileLow, low[offset])
+    bool validProfileRange = showVolumeProfile and not na(profileHigh) and not na(profileLow) and profileHigh > profileLow
+    array.fill(vpProfileBins, 0.0)
+    float priceStep = validProfileRange ? (profileHigh - profileLow) / vpRows : na
+    if validProfileRange
+        for stepIndex = 0 to sampleCount - 1
+            int offset = rangeStartOffset - stepIndex
+            float candleHigh = high[offset]
+            float candleLow = low[offset]
+            float candleVolume = math.max(nz(volume[offset], 0.0), 0.0)
+            bool bullishCandle = close[offset] >= open[offset]
+            bool volumeTypeMatches = vpVolumeType == "Both" or (vpVolumeType == "Bullish" and bullishCandle) or (vpVolumeType == "Bearish" and not bullishCandle)
+            if candleHigh > candleLow and candleVolume > 0 and volumeTypeMatches
+                int firstRow = int(math.max(0, math.min(vpRows - 1, math.floor((candleLow - profileLow) / priceStep))))
+                int lastRow = int(math.max(0, math.min(vpRows - 1, math.ceil((candleHigh - profileLow) / priceStep) - 1)))
+                if lastRow >= firstRow
+                    for rowIndex = firstRow to lastRow
+                        float rowPrice = profileLow + rowIndex * priceStep
+                        if rowPrice >= candleLow and rowPrice < candleHigh
+                            array.set(vpProfileBins, rowIndex, array.get(vpProfileBins, rowIndex) + candleVolume)
+    float maximumVolume = 0.0
+    float totalProfileVolume = 0.0
+    int pocIndex = 0
+    for rowIndex = 0 to vpRows - 1
+        float rowVolume = array.get(vpProfileBins, rowIndex)
+        totalProfileVolume += rowVolume
+        if rowVolume > maximumVolume
+            maximumVolume := rowVolume
+            pocIndex := rowIndex
+    int valueAreaLow = pocIndex
+    int valueAreaHigh = pocIndex
+    float valueAreaVolume = maximumVolume
+    float targetValueArea = totalProfileVolume * vpValueAreaPercent / 100.0
+    int expansionCount = 0
+    while maximumVolume > 0 and valueAreaVolume < targetValueArea and (valueAreaLow > 0 or valueAreaHigh < vpRows - 1) and expansionCount < vpRows
+        float downVolume = valueAreaLow > 0 ? array.get(vpProfileBins, valueAreaLow - 1) : -1.0
+        float upVolume = valueAreaHigh < vpRows - 1 ? array.get(vpProfileBins, valueAreaHigh + 1) : -1.0
+        if upVolume > downVolume
+            valueAreaHigh += 1
+            valueAreaVolume += math.max(0.0, upVolume)
+        else
+            valueAreaLow -= 1
+            valueAreaVolume += math.max(0.0, downVolume)
+        expansionCount += 1
+    int profileRightX = bar_index - rangeEndOffset + vpRightOffset
+    int profileLeftX = profileRightX - vpBarLength
+    for rowIndex = 0 to vpRows - 1
+        line rowLine = array.get(vpProfileLines, rowIndex)
+        float rowVolume = array.get(vpProfileBins, rowIndex)
+        bool isPocRow = rowIndex == pocIndex and maximumVolume > 0
+        bool isValueAreaRow = vpShowValueArea and rowIndex >= valueAreaLow and rowIndex <= valueAreaHigh and maximumVolume > 0
+        if validProfileRange and rowVolume > 0 and maximumVolume > 0
+            int rowWidth = math.max(1, int(math.round(vpBarLength * rowVolume / maximumVolume)))
+            int rowLeftX = profileRightX - rowWidth
+            float rowCenter = profileLow + (rowIndex + 0.5) * priceStep
+            color rowColor = isPocRow ? vpPocColor : isValueAreaRow ? vpValueAreaColor : vpBaseColor
+            int rowOpacity = isPocRow ? int(math.round(vpBaseOpacity * vpPocOpacity / 100.0)) : isValueAreaRow ? int(math.round(vpBaseOpacity * vpValueAreaOpacity / 100.0)) : vpBaseOpacity
+            line.set_xy1(rowLine, rowLeftX, rowCenter)
+            line.set_xy2(rowLine, profileRightX, rowCenter)
+            line.set_color(rowLine, color.new(rowColor, 100 - rowOpacity))
+            line.set_width(rowLine, vpBarThickness)
+        else
+            line.set_color(rowLine, color.new(vpBaseColor, 100))
+    if validProfileRange and maximumVolume > 0
+        int vaStartX = currentDayLineStart
+        float pocPrice = profileLow + (pocIndex + 0.5) * priceStep
+        float vahPrice = profileLow + (valueAreaHigh + 1) * priceStep
+        float valPrice = profileLow + valueAreaLow * priceStep
+        int pocLineEndX = profileRightX - math.max(1, int(math.round(vpBarLength * array.get(vpProfileBins, pocIndex) / maximumVolume))) - 5
+        int vahLineEndX = profileRightX - math.max(1, int(math.round(vpBarLength * array.get(vpProfileBins, valueAreaHigh) / maximumVolume))) - 5
+        int valLineEndX = profileRightX - math.max(1, int(math.round(vpBarLength * array.get(vpProfileBins, valueAreaLow) / maximumVolume))) - 5
+        line.set_xy1(vpPocLine, vaStartX, pocPrice)
+        line.set_xy2(vpPocLine, pocLineEndX, pocPrice)
+        line.set_color(vpPocLine, vpShowPoc ? color.new(vpPocColor, 100 - vpPocOpacity) : color.new(vpPocColor, 100))
+        line.set_width(vpPocLine, vpPocWidth)
+        line.set_xy1(vpVahLine, vaStartX, vahPrice)
+        line.set_xy2(vpVahLine, vahLineEndX, vahPrice)
+        line.set_color(vpVahLine, vpShowVaLines and vpShowValueArea ? color.new(vpVahColor, 100 - vpVaLineOpacity) : color.new(vpVahColor, 100))
+        line.set_width(vpVahLine, vpVaLineWidth)
+        line.set_xy1(vpValLine, vaStartX, valPrice)
+        line.set_xy2(vpValLine, valLineEndX, valPrice)
+        line.set_color(vpValLine, vpShowVaLines and vpShowValueArea ? color.new(vpValColor, 100 - vpVaLineOpacity) : color.new(vpValColor, 100))
+        line.set_width(vpValLine, vpVaLineWidth)
+    else
+        line.set_color(vpPocLine, color.new(vpPocColor, 100))
+        line.set_color(vpVahLine, color.new(vpVahColor, 100))
+        line.set_color(vpValLine, color.new(vpValColor, 100))
