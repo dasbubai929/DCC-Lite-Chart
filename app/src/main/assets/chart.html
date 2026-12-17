@@ -3442,12 +3442,13 @@ window.refreshChartLayout = function() {
     renderDrawings(); scheduleRecalc(40);
   });
 };
-window.onLiveTick = function(price, epochSec, hi, lo) {
+window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
+  const volume = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 0;
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
   let newChartBar = false;
-  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
-  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
+  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (Number(last.volume) || 0) + volume; candleSeries.update(last); }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: volume }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
   else return;
 
   currentLivePrice = price;
@@ -3455,8 +3456,8 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
   // synchronous JavaScript-to-Android bridge call on the chart thread.
 
   // Keep every independently loaded MTF candle series live. The supplied
-  // Pine script assigns the current source candle's volume on every tick, so
-  // update OHLC and tick-count volume for each VP timeframe, not H1 alone.
+  // Keep provider volume semantics intact across VP timeframes: Binance sends
+  // aggregate-trade quantity; OANDA contributes one PRICE-update activity unit.
   const updateMtf = (series, seconds) => {
     if (!Array.isArray(series) || !series.length) return;
     const bucket = Math.floor(epochSec / seconds) * seconds;
@@ -3465,9 +3466,9 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
       tail.high = Math.max(Number(tail.high), h);
       tail.low = Math.min(Number(tail.low), l);
       tail.close = price;
-      tail.volume = (Number(tail.volume) || 0) + 1;
+      tail.volume = (Number(tail.volume) || 0) + volume;
     } else if (bucket > tail.time) {
-      series.push({ time: bucket, open: price, high: h, low: l, close: price, volume: 1 });
+      series.push({ time: bucket, open: price, high: h, low: l, close: price, volume: volume });
       if (series.length > 2000) series.splice(0, series.length - 2000);
     }
   };
