@@ -209,7 +209,7 @@ class OandaClient(private val context: Context) {
                 item.put("high", mid.getString("h").toDouble())
                 item.put("low", mid.getString("l").toDouble())
                 item.put("close", mid.getString("c").toDouble())
-                item.put("volume", c.optLong("volume", 1L))
+                item.put("volume", c.optLong("volume", 0L))
                 out.put(item)
             }
             return out
