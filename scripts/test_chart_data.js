@@ -168,6 +168,24 @@ const rolloverJob = { ...baseJob, id: 4, mode: "init", sample: fixture.concat(ro
 const rolloverResult = runWorker(workerSource, [baseJob, rolloverJob])[1];
 assert(rolloverResult.mode === "rebuild", "new candle time must force a VP rebuild");
 
+// Settings/history identity changes must use a fresh full sample and agree
+// with the synchronous reference implementation (rows, source, and lookback).
+const reconfiguredSample = fixture.slice(1).map(b => ({ ...b }));
+const reconfiguredJob = { ...baseJob, id: 6, mode: "init", identity: "EUR_USD|15|4|Close",
+  rows: 16, srcMode: "Close", sample: reconfiguredSample, sourceTailTime: 500 };
+const reconfiguredWorker = runWorker(workerSource, [baseJob, reconfiguredJob])[1];
+const reconfiguredFallback = runFallback(reconfiguredJob);
+eqProfile(reconfiguredWorker.profile, reconfiguredFallback,
+  "VP identity/row/source/lookback change must match a fresh fallback rebuild");
+assert(reconfiguredWorker.mode === "rebuild", "VP input identity change must rebuild");
+
+// Explicit identity mismatch on an incremental request must not silently reuse
+// the old profile. The production scheduler should submit a full init sample.
+const identityChangedInit = { ...reconfiguredJob, id: 7, identity: "GBP_USD|15|4|Close" };
+const identityChanged = runWorker(workerSource, [baseJob, identityChangedInit])[1];
+eqProfile(identityChanged.profile, runFallback(identityChangedInit),
+  "VP symbol/identity change must rebuild from the new symbol's sample");
+
 // Empty/zero-volume profiles remain null in both implementations.
 const zeroJob = { ...baseJob, id: 5, sample: fixture.map(b => ({ ...b, volume: 0 })) };
 const zeroWorker = runWorker(workerSource, [zeroJob])[0].profile;
