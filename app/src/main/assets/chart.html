@@ -400,7 +400,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpCandleGapBars: 2, vpLabelGapBars: 2, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2313,7 +2313,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
+    const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpCandleGapBars, cfg.vpLabelGapBars, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2382,7 +2382,11 @@ function renderOverlayFrame() {
       const items = [];
       let prevP = null, run = 0;
       const tolVw = Math.max(atr * (Number(cfg.avLblTolAtr) || 0.35), tick);
-      const vwLane = Math.max((Number(cfg.avLabelOffset) || 3) * barPx, 8);
+      const profileMaxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
+      const profileCandleGapPx = clampNum(cfg.vpCandleGapBars, 0, 20, 2) * barPx;
+      const profileRight = rawX + profileCandleGapPx + profileMaxWidth;
+      const profileLabelStartRel = profileRight - rawX + clampNum(cfg.vpLabelGapBars, 0, 20, 2) * barPx;
+      const vwLane = Math.max(profileLabelStartRel + Math.max(0, (Number(cfg.avLabelOffset) || 3) - 3) * barPx, 8);
       const vwGap = (Number(cfg.avLblGap) || 4) * barPx;
 
       for (const g of groups) {
@@ -2395,7 +2399,7 @@ function renderOverlayFrame() {
 
       const kls = [...keyLevels].sort((a, b) => a.price - b.price);
       const tolKl = Math.max(atr * (Number(cfg.labTolATR) || 0.5), tick);
-      const klLane = Math.max((Number(cfg.labOffset) || 9) * barPx, vwLane + 30);
+      const klLane = Math.max(profileLabelStartRel + Math.max(0, (Number(cfg.labOffset) || 9) - 9) * barPx + Math.max(30, barPx * 2), vwLane + 30);
       const klGap = (Number(cfg.labSpacing) || 10) * barPx;
       prevP = null; run = 0;
 
@@ -2456,9 +2460,8 @@ function renderOverlayFrame() {
             // in its calculation range. This makes it behave like chart drawings:
             // it pans with its anchor candle and scales with the chart's bar spacing,
             // rather than being pinned to the pane/price-scale edge.
-            const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
-            const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
             if (Number.isFinite(profileRight)) {
+            const maxWidth = profileMaxWidth;
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
             const baseColor = cfg.vpBarColor || '#B7AA98';
@@ -2750,7 +2753,9 @@ function buildSettingsUI() {
       <div class="row"><span>Number of Volume Bars [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
       <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
       <div class="row"><span>Bar Length Multiplier [1–50]</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
-      <div class="row"><span>Right Offset [0–400]</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
+       <div class="row"><span>Chart Right Padding (bars)</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
+       <div class="row"><span>Profile Gap After Candles (bars)</span><input type="number" min="0" max="20" step="1" value="${cfg.vpCandleGapBars ?? 2}" onchange="upd('vpCandleGapBars',clampNum(this.value,0,20,2))"></div>
+       <div class="row"><span>Label Gap After Profile (bars)</span><input type="number" min="0" max="20" step="1" value="${cfg.vpLabelGapBars ?? 2}" onchange="upd('vpLabelGapBars',clampNum(this.value,0,20,2))"></div>
       <div class="row"><span>Volume Type</span><select onchange="upd('vpVolumeType',this.value)"><option ${cfg.vpVolumeType==='Both'?'selected':''}>Both</option><option ${cfg.vpVolumeType==='Bullish'?'selected':''}>Bullish</option><option ${cfg.vpVolumeType==='Bearish'?'selected':''}>Bearish</option></select></div>
       <div class="grp-title">PROFILE COLOURS & OPACITY</div><div class="row"><span>Volume Profile Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpBarColor}" onchange="upd('vpBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpBarOpacity}" onchange="upd('vpBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>Value Area Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpVaBarColor}" onchange="upd('vpVaBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaBarOpacity}" onchange="upd('vpVaBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>POC Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpPocLineColor}" onchange="upd('vpPocLineColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpPocOpacity}" onchange="upd('vpPocOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>VAH Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpVahColor}" onchange="upd('vpVahColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>VAL Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpValColor}" onchange="upd('vpValColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div>
       <div class="grp-title">POINT OF CONTROL</div>
