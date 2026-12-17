@@ -2278,6 +2278,75 @@ function fmtCountdown(sec) {
 }
 
 let vpProfileCache = null;
+let vpWorker = null, vpWorkerBusy = false, vpWorkerPending = null, vpBuildRequestId = 0;
+let vpBuildTimer = null;
+function ensureVpWorker() {
+  if (vpWorker || typeof Worker === 'undefined' || typeof Blob === 'undefined') return vpWorker;
+  const workerCode = `
+    self.onmessage = function(event) {
+      const d = event.data, sample = d.sample, rows = d.rows, srcMode = d.srcMode;
+      let hi = -Infinity, lo = Infinity;
+      for (let i=0;i<sample.length;i++) { const b=sample[i]; hi=Math.max(hi,Number(b.high)); lo=Math.min(lo,Number(b.low)); }
+      let profile = null;
+      if (sample.length && Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
+        const step=(hi-lo)/rows, bull=new Array(rows).fill(0), bear=new Array(rows).fill(0);
+        const firstIntersectByRow=new Array(rows).fill(-1);
+        for(let sampleIndex=0;sampleIndex<sample.length;sampleIndex++) {
+          const b=sample[sampleIndex], o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
+          const price=srcMode==='Close'?c:srcMode==='Open'?o:srcMode==='High'?h:srcMode==='Low'?l:(h+l+c)/3;
+          if(Number.isFinite(l)&&Number.isFinite(h)) {
+            const firstRow=Math.max(0,Math.min(rows-1,Math.floor((l-lo)/step)));
+            const lastRow=Math.max(0,Math.min(rows-1,Math.ceil((h-lo)/step)-1));
+            for(let row=firstRow;row<=lastRow;row++) if(firstIntersectByRow[row]<0) firstIntersectByRow[row]=sampleIndex;
+          }
+          if(!Number.isFinite(price)||!v||!(price>lo&&price<=hi)) continue;
+          const idx=Math.max(0,Math.min(rows-1,Math.ceil((price-lo)/step)-1));
+          if(c>o) bull[idx]+=v; else bear[idx]+=v;
+        }
+        const totals=bull.map((v,i)=>v+bear[i]), maxVol=Math.max(0,...totals), totalVol=totals.reduce((a,v)=>a+v,0);
+        if(maxVol>0&&totalVol>0) {
+          const gapZones=[];
+          for(let i=0;i<rows;) {
+            if(totals[i]!==0){i++;continue;}
+            const first=i; while(i+1<rows&&totals[i+1]===0)i++; const last=i;
+            let firstIndex=-1;
+            for(let row=first;row<=last;row++){const hit=firstIntersectByRow[row];if(hit>=0&&(firstIndex<0||hit<firstIndex))firstIndex=hit;}
+            if(firstIndex>=0)gapZones.push({first,last,time:sample[firstIndex].time});
+            i++;
+          }
+          profile={lo,hi,step,rows,bull,bear,totals,maxVol,totalVol,gapZones};
+        }
+      }
+      self.postMessage({id:d.id,identity:d.identity,sourceTailTime:d.sourceTailTime,profile:profile});
+    };
+  `;
+  const url=URL.createObjectURL(new Blob([workerCode],{type:'application/javascript'}));
+  vpWorker=new Worker(url);
+  vpWorker.onmessage=function(event) {
+    const result=event.data||{};
+    if(result.id===vpBuildRequestId) {
+      vpProfileCache={identity:result.identity,sourceTailTime:result.sourceTailTime,profile:result.profile};
+      lastSig='';
+    }
+    vpWorkerBusy=false;
+    if(vpWorkerPending) { const next=vpWorkerPending; vpWorkerPending=null; postVpBuild(next); }
+  };
+  vpWorker.onerror=function(error) { console.warn('VP worker failed; profile will retry on next update',error); vpWorkerBusy=false; };
+  return vpWorker;
+}
+function postVpBuild(job) {
+  const worker=ensureVpWorker();
+  if(!worker) return;
+  if(vpWorkerBusy) { vpWorkerPending=job; return; }
+  vpWorkerBusy=true; vpBuildRequestId=job.id;
+  worker.postMessage(job);
+}
+function scheduleVpBuild(sample, identity, sourceTailTime, rows, srcMode) {
+  const job={id:++vpBuildRequestId,identity,sourceTailTime,rows,srcMode,sample};
+  if(vpBuildTimer) clearTimeout(vpBuildTimer);
+  // Coalesce rapid broker ticks; the worker performs all history scans off the UI thread.
+  vpBuildTimer=setTimeout(()=>{vpBuildTimer=null;postVpBuild(job);},120);
+}
 let lastSig = '';
 let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
@@ -2446,51 +2515,23 @@ function renderOverlayFrame() {
           const vpNeedsBuild = !vpProfileCache ||
             vpProfileCache.identity !== vpIdentity ||
             vpProfileCache.sourceTailTime !== tail.time;
-          if (vpNeedsBuild) {
+          // Recalculate on every live source-candle change, but do the expensive
+          // histogram and gap-zone work in a dedicated worker, never on the chart thread.
+          const vpLiveChanged = !vpProfileCache || vpProfileCache.identity !== vpIdentity ||
+            vpProfileCache.sourceTailTime !== tail.time ||
+            vpProfileCache.tailClose !== Number(tail.close) ||
+            vpProfileCache.tailHigh !== Number(tail.high) ||
+            vpProfileCache.tailLow !== Number(tail.low) ||
+            vpProfileCache.tailVolume !== Number(tail.volume);
+          if (vpNeedsBuild || vpLiveChanged) {
             const sample = vpBars.slice(sampleStart);
-            let hi = -Infinity, lo = Infinity;
-            for (const b of sample) { hi = Math.max(hi, Number(b.high)); lo = Math.min(lo, Number(b.low)); }
-            let profile = null;
-            if (sample.length && Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
-              const step = (hi - lo) / rows;
-              const bull = new Array(rows).fill(0), bear = new Array(rows).fill(0);
-              const firstIntersectByRow = new Array(rows).fill(-1);
-              for (let sampleIndex=0; sampleIndex<sample.length; sampleIndex++) {
-                const b=sample[sampleIndex];
-                const o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
-                const price = srcMode === 'Close' ? c : srcMode === 'Open' ? o : srcMode === 'High' ? h : srcMode === 'Low' ? l : (h+l+c)/3;
-                if (Number.isFinite(l) && Number.isFinite(h)) {
-                  const firstRow=Math.max(0,Math.min(rows-1,Math.floor((l-lo)/step)));
-                  const lastRow=Math.max(0,Math.min(rows-1,Math.ceil((h-lo)/step)-1));
-                  for(let row=firstRow;row<=lastRow;row++) if(firstIntersectByRow[row]<0) firstIntersectByRow[row]=sampleIndex;
-                }
-                if (!Number.isFinite(price) || !v || !(price > lo && price <= hi)) continue;
-                const idx = Math.max(0, Math.min(rows-1, Math.ceil((price-lo)/step)-1));
-                if (c > o) bull[idx] += v; else bear[idx] += v;
-              }
-              const totals = bull.map((v,i)=>v+bear[i]);
-              const maxVol = Math.max(0,...totals);
-              const totalVol = totals.reduce((a,v)=>a+v,0);
-              if (maxVol > 0 && totalVol > 0) {
-                // Build gap zones once per source-data change, not per frame.
-                const gapZones = [];
-                for(let i=0;i<rows;) {
-                  if(totals[i]!==0){i++;continue;}
-                  const first=i;
-                  while(i+1<rows && totals[i+1]===0) i++;
-                  const last=i;
-                  let firstIndex=-1;
-                  for(let row=first;row<=last;row++) {
-                    const hit=firstIntersectByRow[row];
-                    if(hit>=0 && (firstIndex<0 || hit<firstIndex)) firstIndex=hit;
-                  }
-                  if(firstIndex>=0) gapZones.push({first,last,time:sample[firstIndex].time});
-                  i++;
-                }
-                profile = {sample,hi,lo,step,rows,bull,bear,totals,maxVol,totalVol,gapZones};
-              }
+            scheduleVpBuild(sample, vpIdentity, tail.time, rows, srcMode);
+            if (vpProfileCache && vpProfileCache.identity === vpIdentity) {
+              vpProfileCache.tailClose=Number(tail.close);
+              vpProfileCache.tailHigh=Number(tail.high);
+              vpProfileCache.tailLow=Number(tail.low);
+              vpProfileCache.tailVolume=Number(tail.volume);
             }
-            vpProfileCache = {key:vpKey,identity:vpIdentity,sourceTailTime:tail.time,profile};
           }
           const profile = vpProfileCache.profile;
           if (profile) {
