@@ -293,6 +293,59 @@ eqProfile(maWorkerOutput[1], mappedH1,
 assert(maWorkerOutput[2].length === 0, "disabled MA worker slots must remain empty");
 assert(maWorkerOutput[3].length === context.candles.length, "worker must return full MA history");
 
+// Anchored VWAP stable-prefix cache parity for active-candle replacement
+// and candle rollover, using the exact production AVWAP implementation.
+vm.runInContext(
+  "const anchoredVwapCache = new Map();\\n" +
+  extractFunction("resetAnchoredVwapCache") + "\\n" +
+  extractFunction("buildAnchoredVWAP"),
+  context
+);
+context.cfg = { smMethod:"EMA", smPeriod:5, srcOpIn:"OHLC4", srcHiIn:"High", srcLoIn:"Low" };
+context.candles = Array.from({ length: 1200 }, (_, i) => {
+  const close = 200 + Math.sin(i / 13) * 2 + i * 0.002;
+  return { time: 1700000000 + i * 300, open: close - 0.1, high: close + 0.6,
+    low: close - 0.5, close, volume: 50 + (i % 23) };
+});
+const avwapInitial = context.buildAnchoredVWAP(0, false, false);
+context.candles[1199].high += 0.25;
+context.candles[1199].close += 0.2;
+const avwapTailUpdate = context.buildAnchoredVWAP(0, false, false);
+context.resetAnchoredVwapCache();
+const avwapTailCold = context.buildAnchoredVWAP(0, false, false);
+eqProfile(avwapTailUpdate, avwapTailCold, "AVWAP active-candle update must match a cold full rebuild");
+const avwapNext = { ...context.candles[1199], time: context.candles[1199].time + 300,
+  open: context.candles[1199].close, close: context.candles[1199].close + 0.1,
+  high: context.candles[1199].high + 0.2, low: context.candles[1199].low - 0.1 };
+context.candles.push(avwapNext);
+const avwapRolled = context.buildAnchoredVWAP(0, false, false);
+context.resetAnchoredVwapCache();
+const avwapRolledCold = context.buildAnchoredVWAP(0, false, false);
+eqProfile(avwapRolled, avwapRolledCold, "AVWAP candle rollover must match a cold full rebuild");
+assert(avwapInitial.length + 1 === avwapRolled.length, "AVWAP must append exactly one point after rollover");
+
+// Long-history/multi-timeframe stress: 10k chart bars, 1H aggregation, and
+// all common MA kernels must remain finite and correctly aligned.
+const stressBars = Array.from({ length: 10000 }, (_, i) => {
+  const close = 1.05 + Math.sin(i / 17) * 0.01 + i * 0.000001;
+  return { time: 1600000000 + i * 300, open: close - 0.0003,
+    high: close + 0.0008, low: close - 0.0008, close, volume: 80 + i % 29 };
+});
+for (const type of ["SMA", "EMA", "RMA", "WMA", "VWMA"]) {
+  const values = context.computeMA(stressBars, type, 50, "ohlc4");
+  assert(values.length === 10000, type + " must retain all 10k historical values");
+  assert(Number.isFinite(values[9999].value), type + " must remain finite on long histories");
+}
+context.candles = stressBars;
+context.h1Candles = context.resampleBars(stressBars, 3600);
+context.tfSeconds = 300;
+context.pineTfSec = { "60":3600 };
+const stressHtf = context.buildMtfMaSeries({ en:true, tf:"60", dsp:"Actual HTF MA",
+  typ:"EMA", len:21, src:"close" });
+assert(stressHtf.length === 10000, "10k-bar HTF MA must map every chart candle");
+const stressHtfLast = context.computeMA(context.h1Candles, "EMA", 21, "close").at(-1).value;
+assert(stressHtf.at(-1).value === stressHtfLast, "10k-bar HTF MA tail must match its source timeframe");
+
 // TSM frame integrity and timeframe-source selection.
 vm.runInContext(
   extractFunction("calcRSI") + "\n" +
