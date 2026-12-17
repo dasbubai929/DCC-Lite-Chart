@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -374,7 +375,9 @@ class OandaClient(private val context: Context) {
                 (0..6).map { idx ->
                     async(Dispatchers.IO) {
                         historyRequestSlots.withPermit {
-                            loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
+                            runInterruptible {
+                                loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
+                            }
                         }
                     }
                 }.awaitAll()
@@ -499,39 +502,53 @@ class OandaClient(private val context: Context) {
             .url(url)
             .header("Authorization", "Bearer $token")
             .build()
-        try {
-            streamClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val call = streamClient.newCall(req)
+            cont.invokeOnCancellation {
+                call.cancel()
+                onStatus(false)
+            }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: IOException) {
                     onStatus(false)
-                    return
+                    if (cont.isActive) cont.resume(Unit)
                 }
-                onStatus(true)
-                val source = resp.body?.source() ?: return
-                while (currentCoroutineContext().isActive && !source.exhausted()) {
-                    val line = source.readUtf8Line() ?: break
-                    if (line.isBlank()) continue
-                    val json = JSONObject(line)
-                    if (json.optString("type") == "PRICE") {
-                        val bids = json.getJSONArray("bids")
-                        val asks = json.getJSONArray("asks")
-                        if (bids.length() > 0 && asks.length() > 0) {
-                            val bid = bids.getJSONObject(0).getString("price").toDouble()
-                            val ask = asks.getJSONObject(0).getString("price").toDouble()
-                            val mid = (bid + ask) / 2.0
-                            val epochSec = Instant.parse(json.getString("time")).epochSecond
-                            // OANDA pricing stream has no centralized traded-volume field; count each PRICE update as tick activity.
-                            onTick(mid, epochSec, 1.0)
+
+                override fun onResponse(call: okhttp3.Call, response: Response) {
+                    try {
+                        response.use { resp ->
+                            if (!resp.isSuccessful) {
+                                onStatus(false)
+                                return@use
+                            }
+                            onStatus(true)
+                            val source = resp.body?.source() ?: return@use
+                            while (cont.isActive && !source.exhausted()) {
+                                val line = source.readUtf8Line() ?: break
+                                if (line.isBlank()) continue
+                                val json = JSONObject(line)
+                                if (json.optString("type") == "PRICE") {
+                                    val bids = json.getJSONArray("bids")
+                                    val asks = json.getJSONArray("asks")
+                                    if (bids.length() > 0 && asks.length() > 0) {
+                                        val bid = bids.getJSONObject(0).getString("price").toDouble()
+                                        val ask = asks.getJSONObject(0).getString("price").toDouble()
+                                        val mid = (bid + ask) / 2.0
+                                        val epochSec = Instant.parse(json.getString("time")).epochSecond
+                                        // OANDA pricing stream has no centralized traded-volume field; count each PRICE update as tick activity.
+                                        onTick(mid, epochSec, 1.0)
+                                    }
+                                }
+                            }
                         }
+                    } catch (_: Exception) {
+                        // A dropped stream is reported as a normal end; the caller reconnects.
+                    } finally {
+                        onStatus(false)
+                        if (cont.isActive) cont.resume(Unit)
                     }
                 }
-            }
-        } catch (e: CancellationException) {
-            // Do not turn a requested stream shutdown into a normal reconnect cycle.
-            throw e
-        } catch (e: Exception) {
-            // Network disconnects are handled by the outer reconnect loop.
-        } finally {
-            onStatus(false)
+            })
         }
     }
 }
