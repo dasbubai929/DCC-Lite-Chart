@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private var currentHistoryCount: Int = 10000
     private var streamKey = ""
     private var streamGen = 0
+    private var dataGen = 0
     private var loadedKey = ""
     private var pageReady = false
     private var pendingBackupJson: String? = null
@@ -1146,10 +1147,14 @@ class MainActivity : AppCompatActivity() {
         val label = "${market.name} \u00B7 $tf"
         js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Downloading main and six auxiliary timeframes…');")
 
+        // Each history request owns a generation. Cancellation is best-effort for
+        // blocking network reads, so generation checks are the final stale-result guard.
+        val requestGen = ++dataGen
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
             delay(40)
             val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+            if (requestGen != dataGen || !isActive) return@launch
             res.onSuccess { json ->
                 try {
                     val rootObj = JSONObject(json)
@@ -1163,13 +1168,16 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
-                loadedKey = ""
-                runOnUiThread {
-                    (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
-                    statusDot.contentDescription = "Market data offline"
+                if (requestGen == dataGen && isActive) {
+                    loadedKey = ""
+                    runOnUiThread {
+                        if (requestGen != dataGen || isFinishing || isDestroyed) return@runOnUiThread
+                        (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
+                        statusDot.contentDescription = "Market data offline"
+                    }
+                    webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
+                    Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
                 }
-                webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
-                Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -1329,6 +1337,8 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onDestroy() {
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
+        streamGen += 1
+        dataGen += 1
         streamJob?.cancel()
         dataJob?.cancel()
         super.onDestroy()
