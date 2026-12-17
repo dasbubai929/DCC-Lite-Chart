@@ -198,6 +198,7 @@ assert(html.includes("state.identity!==d.identity"), "VP worker must reject incr
 // Moving-average incremental cache parity. Exercise the production function,
 // then mutate the active candle and append a new candle on the same array.
 vm.runInContext(
+  "const maIncrementalCache = new WeakMap();\n" +
   extractFunction("getPriceSrc") + "\n" +
   extractFunction("computeMA") + "\n" +
   extractFunction("maBarSignature") + "\n" +
