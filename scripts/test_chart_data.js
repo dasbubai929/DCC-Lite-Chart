@@ -452,6 +452,41 @@ for(const [tf,count,step,seed] of [["15",300,900,1.25],["60",240,3600,1.3],["240
 
 
 
+// Incremental squeeze calculation must preserve the full-history envelope
+// and regression score through active-candle edits and candle rollover.
+vm.runInContext([
+ "const sqzFrameCache = new WeakMap();",
+ extractFunction("getPriceSrc"),
+ extractFunction("createSqzState"),
+ extractFunction("cloneSqzState"),
+ extractFunction("addSqzBar"),
+ extractFunction("sameSqzBar"),
+ extractFunction("calcSQZ")
+].join(String.fromCharCode(10)),context);
+context.cfg={enableSqz:true,sqzLen:20,sqzSrc:"close",sqzConv:20};
+context.candles=Array.from({length:1200},(_,i)=>{
+ const close=1.15+i*0.00001+Math.sin(i/12)*0.001;
+ return {time:1730000000+i*300,open:close-0.0001,high:close+0.0005,
+  low:close-0.0004,close,volume:100+i%13};
+});
+const referenceSqz=bars=>{
+ let mx=0,mn=0,values=[];
+ for(const b of bars){const v=b.close;mx=Math.max(v,mx-(mx-v)/context.cfg.sqzConv);mn=Math.min(v,mn+(v-mn)/context.cfg.sqzConv);values.push(Math.log(Math.max(mx-mn,1e-12)));}
+ const n=context.cfg.sqzLen,ys=values.slice(-n),xs=Array.from({length:n},(_,i)=>bars.length-n+i);
+ const ax=xs.reduce((a,b)=>a+b,0)/n,ay=ys.reduce((a,b)=>a+b,0)/n;
+ let cov=0,vx=0,vy=0;for(let i=0;i<n;i++){cov+=(xs[i]-ax)*(ys[i]-ay);vx+=(xs[i]-ax)**2;vy+=(ys[i]-ay)**2;}
+ const corr=vy>0&&vx>0?cov/Math.sqrt(vx*vy):0,psi=-50*corr+50;
+ return {psi,previous:values.length>n?psi:50};
+};
+eqProfile(context.calcSQZ(),referenceSqz(context.candles),"incremental SQZ cold-start must match reference");
+context.candles[1199].close+=0.0003;
+eqProfile(context.calcSQZ(),referenceSqz(context.candles),"incremental SQZ active-tail update must match reference");
+const sqzOldTail={...context.candles.at(-1)};
+context.candles.push({...sqzOldTail,time:sqzOldTail.time+300,open:sqzOldTail.close,
+ high:sqzOldTail.close+0.0004,low:sqzOldTail.close-0.0004,close:sqzOldTail.close-0.0001});
+eqProfile(context.calcSQZ(),referenceSqz(context.candles),"incremental SQZ rollover must match reference");
+assert(html.includes("function addSqzBar"),"incremental squeeze kernel must remain enabled");
+
 // Session boundary and overnight-window semantics remain unchanged.
 vm.runInContext(
   "const zoneMinCache = new Map();" + String.fromCharCode(10) +
