@@ -347,6 +347,8 @@ assert(stressHtf.at(-1).value === stressHtfLast, "10k-bar HTF MA tail must match
 
 // TSM frame integrity and timeframe-source selection.
 vm.runInContext(
+  extractFunction("calcEMAValues") + "\n" +
+  extractFunction("computeDMI") + "\n" +
   extractFunction("createTSMState") + "\n" +
   extractFunction("cloneTSMState") + "\n" +
   extractFunction("addTSMBar") + "\n" +
@@ -403,6 +405,17 @@ tsmBars[tsmBars.length - 1].close += 0.001;
 const tsmUpdated = context.calcTSMFrame(tsmBars);
 assert(tsmUpdated && Number.isFinite(tsmUpdated.composite), "TSM must recalculate after a live-tail mutation");
 assert(JSON.stringify(tsmUpdated) !== JSON.stringify(tsmCold), "TSM cache must invalidate when the active candle changes");
+const stressTsmBars = Array.from({ length:10000 }, (_, i) => {
+ const close=1.1+i*0.000003+Math.sin(i/11)*0.0012;
+ return {time:1710000000+i*300,open:close-0.0001,high:close+0.0007,
+  low:close-0.0006,close,volume:80+i%31};
+});
+const stressTsm = context.calcTSMFrame(stressTsmBars);
+assert(stressTsm && Number.isFinite(stressTsm.composite),
+ "10k-bar incremental TSM must produce a finite composite");
+eqProfile(stressTsm, referenceTSM(stressTsmBars),
+ "10k-bar incremental TSM must match the full-history reference");
+
 context.candles = [{ time: 1, close: 1 }];
 context.m5Candles = [{ time: 5, close: 5 }];
 context.m15Candles = [{ time: 15, close: 15 }];
