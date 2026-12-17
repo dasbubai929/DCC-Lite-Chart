@@ -1206,6 +1206,7 @@ class MainActivity : AppCompatActivity() {
                     onStatus = { connected ->
                         if (gen == streamGen) {
                             runOnUiThread {
+                                if (gen != streamGen || isFinishing || isDestroyed || !::statusDot.isInitialized) return@runOnUiThread
                                 (statusDot.background as GradientDrawable).setColor(
                                     Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
                                 )
@@ -1234,7 +1235,8 @@ class MainActivity : AppCompatActivity() {
                                 tkVolumeDelta = 0.0
                                 tkHas = false
                                 runOnUiThread {
-                                    if (gen == streamGen) {
+                                    if (gen == streamGen && !isFinishing && !isDestroyed &&
+                                        pageReady && ::webView.isInitialized) {
                                         webView.evaluateJavascript(
                                             "window.onLiveTick($price, $epochSec, $hi, $lo, $volume);", null
                                         )
