@@ -486,6 +486,21 @@ context.candles.push({...sqzOldTail,time:sqzOldTail.time+300,open:sqzOldTail.clo
  high:sqzOldTail.close+0.0004,low:sqzOldTail.close-0.0004,close:sqzOldTail.close-0.0001});
 eqProfile(context.calcSQZ(),referenceSqz(context.candles),"incremental SQZ rollover must match reference");
 assert(html.includes("function addSqzBar"),"incremental squeeze kernel must remain enabled");
+context.candles=Array.from({length:10000},(_,i)=>{
+ const close=1.2+i*0.000002+Math.sin(i/13)*0.0011;
+ return {time:1740000000+i*300,open:close-0.0001,high:close+0.0006,
+  low:close-0.0005,close,volume:70+i%23};
+});
+const sqzLong=context.calcSQZ();
+assert(sqzLong&&Number.isFinite(sqzLong.psi),
+ "10k-bar incremental squeeze must produce a finite score");
+eqProfile(sqzLong,referenceSqz(context.candles),
+ "10k-bar incremental squeeze must match full-history reference");
+context.cfg.sqzConv=18;
+const sqzChangedConfig=context.calcSQZ();
+eqProfile(sqzChangedConfig,referenceSqz(context.candles),
+ "squeeze cache must invalidate when calculation settings change");
+
 
 // Session boundary and overnight-window semantics remain unchanged.
 vm.runInContext(
