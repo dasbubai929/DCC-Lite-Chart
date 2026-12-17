@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private var lastFlush = 0L
     private var tkHi = 0.0
     private var tkLo = 0.0
+    private var tkVolumeDelta = 0.0
     private var tkHas = false
 
     private val alertReceiver = object : BroadcastReceiver() {
@@ -1183,6 +1184,8 @@ class MainActivity : AppCompatActivity() {
         streamGen += 1
         val gen = streamGen
         tkHas = false
+        tkVolumeDelta = 0.0
+        lastFlush = 0L
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
             while (isActive) {
@@ -1200,9 +1203,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     },
-                    onTick = { price, epochSec ->
+                    onTick = { price, epochSec, volumeDelta ->
                         if (gen == streamGen) {
                             latestKnownPrice = price
+                            if (volumeDelta.isFinite() && volumeDelta > 0.0) tkVolumeDelta += volumeDelta
                             if (!tkHas) {
                                 tkHi = price
                                 tkLo = price
@@ -1216,11 +1220,13 @@ class MainActivity : AppCompatActivity() {
                                 lastFlush = now
                                 val hi = tkHi
                                 val lo = tkLo
+                                val volume = tkVolumeDelta
+                                tkVolumeDelta = 0.0
                                 tkHas = false
                                 runOnUiThread {
                                     if (gen == streamGen) {
                                         webView.evaluateJavascript(
-                                            "window.onLiveTick($price, $epochSec, $hi, $lo);", null
+                                            "window.onLiveTick($price, $epochSec, $hi, $lo, $volume);", null
                                         )
                                     }
                                 }
