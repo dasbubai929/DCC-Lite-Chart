@@ -2459,34 +2459,61 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const bins = new Array(rowCount).fill(0);
-          for (const b of sample) {
-            const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
-            if (!(hi > lo) || !vol) continue;
-            const bullish = Number(b.close) >= Number(b.open);
-            if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
-            if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
-            const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
-            const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
-            for (let j = first; j <= last; j++) {
-              const price = vpLow + j * step;
-              if (price >= lo && price < hi) bins[j] += vol;
+          // Cache the expensive histogram/POC/VA calculation independently of
+          // pan, zoom and price-scale changes. dataVer changes when source candles change.
+          const sampleFirstTime = sample[0]?.time ?? 0;
+          const sampleLastTime = sample[sample.length - 1]?.time ?? 0;
+          const vpCalcKey = [dataVer, vpType, cfg.timezone || 'Asia/Kolkata', cfg.vpLookbackMode,
+            cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpVolumeType,
+            cfg.vpVaPercent, sample.length, sampleFirstTime, sampleLastTime, vpLow, vpHigh].join('|');
+          if (!window.__dccVpCalcCache || window.__dccVpCalcCache.key !== vpCalcKey) {
+            const bins = new Array(rowCount).fill(0);
+            for (const b of sample) {
+              const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
+              if (!(hi >= lo) || !vol) continue;
+              const bullish = Number(b.close) >= Number(b.open);
+              if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
+              if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
+              // Flat candles belong to one row. Otherwise allocate volume by the
+              // fraction of the candle range overlapping each row, so a candle's
+              // total contribution is conserved instead of duplicated per row.
+              if (hi === lo) {
+                const idx = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
+                bins[idx] += vol;
+                continue;
+              }
+              const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
+              const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
+              const range = hi - lo;
+              for (let j = first; j <= last; j++) {
+                const rowLo = vpLow + j * step, rowHi = rowLo + step;
+                const overlap = Math.max(0, Math.min(hi, rowHi) - Math.max(lo, rowLo));
+                if (overlap > 0) bins[j] += vol * (overlap / range);
+              }
             }
+            let maxVol = 0, pocIdx = 0, totalVol = 0;
+            for (let j = 0; j < rowCount; j++) {
+              totalVol += bins[j];
+              if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
+            }
+            let vaLow = pocIdx, vaHigh = pocIdx, vaVol = maxVol;
+            if (maxVol > 0 && totalVol > 0) {
+              const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
+              while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
+                const down = vaLow > 0 ? bins[vaLow - 1] : -1;
+                const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
+                if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
+                else { vaLow--; vaVol += Math.max(0, down); }
+              }
+            }
+            window.__dccVpCalcCache = { key: vpCalcKey, bins, maxVol, pocIdx, totalVol, vaLow, vaHigh, step, vpLow };
           }
-          let maxVol = 0, pocIdx = 0, totalVol = 0;
+          const { bins, maxVol, pocIdx, totalVol, vaLow, vaHigh } = window.__dccVpCalcCache;
           for (let j = 0; j < rowCount; j++) {
             totalVol += bins[j];
             if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
           }
           if (maxVol > 0 && totalVol > 0) {
-            let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
-            const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
-            while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
-              const down = vaLow > 0 ? bins[vaLow - 1] : -1;
-              const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
-              if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
-              else { vaLow--; vaVol += Math.max(0, down); }
-            }
             // Anchor the profile to the time coordinate of the final candle
             // in its calculation range. This makes it behave like chart drawings:
             // it pans with its anchor candle and scales with the chart's bar spacing,
