@@ -145,7 +145,7 @@ assert(workerInit.mode === "rebuild", "VP init must report rebuild mode");
 
 // Same active candle, contained in existing range: incremental worker update
 // must match a full fallback rebuild of the updated sample.
-const changedTail = { ...fixture[fixture.length - 1], high: 15.8, low: 13.2, close: 15.4, volume: 9 };
+const changedTail = { ...fixture[fixture.length - 1], high: 16, low: 13, close: 15.4, volume: 9 };
 const updatedSample = fixture.slice(0, -1).concat(changedTail);
 const updateJob = { ...baseJob, id: 2, mode: "update", sourceTailTime: 500,
   tailClose: changedTail.close, tailHigh: changedTail.high, tailLow: changedTail.low,
