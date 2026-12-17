@@ -104,7 +104,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun js(code: String) {
-        if (pageReady) webView.evaluateJavascript(code, null)
+        if (pageReady && ::webView.isInitialized && !isFinishing && !isDestroyed) {
+            webView.evaluateJavascript(code, null)
+        }
     }
 
     // ---------------- Markets ----------------
@@ -1307,6 +1309,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // Stop network work while the Activity is backgrounded. A fresh,
+        // generation-guarded history load and stream are started on resume.
+        streamGen += 1
+        dataGen += 1
+        streamJob?.cancel()
+        streamJob = null
+        streamKey = ""
+        dataJob?.cancel()
+        dataJob = null
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
@@ -1341,6 +1352,15 @@ class MainActivity : AppCompatActivity() {
         dataGen += 1
         streamJob?.cancel()
         dataJob?.cancel()
+        if (::webView.isInitialized) {
+            try {
+                webView.stopLoading()
+                webView.onPause()
+                webView.removeAllViews()
+                webView.destroy()
+            } catch (_: Exception) { }
+        }
+        pageReady = false
         super.onDestroy()
     }
 }
