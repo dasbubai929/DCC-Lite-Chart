@@ -347,9 +347,11 @@ assert(stressHtf.at(-1).value === stressHtfLast, "10k-bar HTF MA tail must match
 
 // TSM frame integrity and timeframe-source selection.
 vm.runInContext(
-  extractFunction("calcRSI") + "\n" +
-  extractFunction("calcEMAValues") + "\n" +
-  extractFunction("computeDMI") + "\n" +
+  extractFunction("createTSMState") + "\n" +
+  extractFunction("cloneTSMState") + "\n" +
+  extractFunction("addTSMBar") + "\n" +
+  extractFunction("tsmStateFrame") + "\n" +
+  extractFunction("sameTSMBar") + "\n" +
   "const tsmFrameCache = new WeakMap();\n" +
   extractFunction("calcTSMFrame") + "\n" +
   extractFunction("tsmBarsForTf"),
@@ -362,9 +364,39 @@ const tsmBars = Array.from({ length: 360 }, (_, i) => {
   return { time: 1700000000 + i * 300, open: close - 0.0002,
     high: close + 0.0008, low: close - 0.0008, close, volume: 100 + i % 17 };
 });
+const referenceTSM = bars => {
+ const closes=bars.map(b=>b.close),rsiLen=context.cfg.tsmRsiLength;
+ let gain=0,loss=0;
+ for(let i=1;i<=rsiLen;i++){const d=closes[i]-closes[i-1];if(d>0)gain+=d;else loss-=d;}
+ let ag=gain/rsiLen,al=loss/rsiLen;
+ for(let i=rsiLen+1;i<bars.length;i++){const d=closes[i]-closes[i-1];ag=(ag*(rsiLen-1)+Math.max(d,0))/rsiLen;al=(al*(rsiLen-1)+Math.max(-d,0))/rsiLen;}
+ const rsi=al===0?(ag===0?50:100):100-100/(1+ag/al);
+ const fast=context.calcEMAValues(closes,context.cfg.tsmMacdFast),slow=context.calcEMAValues(closes,context.cfg.tsmMacdSlow);
+ const macd=fast.map((v,i)=>v-slow[i]),tail=macd.slice(-100),mean=tail.reduce((a,b)=>a+b,0)/tail.length;
+ const sd=Math.sqrt(tail.reduce((a,b)=>a+(b-mean)**2,0)/tail.length);
+ const macdScore=sd!==0?Math.max(-1,Math.min(1,macd.at(-1)/(sd*2))):0;
+ const dmi=context.computeDMI(bars,context.cfg.tsmAdxLength,context.cfg.tsmAdxLength);
+ const adxScore=Math.min(dmi.adx/50,1)*(dmi.pDI>dmi.mDI?1:-1);
+ const ma=closes.slice(-context.cfg.tsmMaLength).reduce((a,b)=>a+b,0)/context.cfg.tsmMaLength;
+ const maScore=Math.max(-1,Math.min(1,(closes.at(-1)>ma?1:-1)*Math.min(Math.abs(closes.at(-1)-ma)/ma*10,1)));
+ const rsiScore=(rsi-50)/50;
+ return {rsi,adx:dmi.adx,rsiScore,macdScore,adxScore,maScore,composite:(rsiScore+macdScore+adxScore+maScore)*.25};
+};
 const tsmCold = context.calcTSMFrame(tsmBars);
 assert(tsmCold && Number.isFinite(tsmCold.composite), "TSM must produce a finite frame after warmup");
 assert(tsmCold.composite >= -1 && tsmCold.composite <= 1, "TSM composite must remain normalized");
+eqProfile(tsmCold, referenceTSM(tsmBars), "incremental TSM cold-start must match reference formulas");
+const beforeAppend = tsmBars[tsmBars.length - 1];
+const appended = { ...beforeAppend, time:beforeAppend.time+300, open:beforeAppend.close,
+ high:beforeAppend.close+0.0009, low:beforeAppend.close-0.0007, close:beforeAppend.close+0.0003 };
+tsmBars.push(appended);
+const tsmRolled = context.calcTSMFrame(tsmBars);
+eqProfile(tsmRolled, referenceTSM(tsmBars), "incremental TSM candle rollover must match reference formulas");
+tsmBars[tsmBars.length-1].high += 0.0004;
+tsmBars[tsmBars.length-1].close -= 0.0002;
+const tsmActiveTail = context.calcTSMFrame(tsmBars);
+eqProfile(tsmActiveTail, referenceTSM(tsmBars), "incremental TSM active-tail update must match reference formulas");
+
 const tsmCached = context.calcTSMFrame(tsmBars);
 eqProfile(tsmCached, tsmCold, "TSM repeated calculation must return the identical cached frame");
 tsmBars[tsmBars.length - 1].close += 0.001;
