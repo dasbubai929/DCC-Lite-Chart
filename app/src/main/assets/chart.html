@@ -3268,15 +3268,33 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
   // Kotlin already receives every stream tick directly; avoid a redundant
   // synchronous JavaScript-to-Android bridge call on the chart thread.
 
-  if (h1Candles.length) {
-    const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
-    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
-    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
-  }
+  // Keep every independently loaded MTF candle series live. The supplied
+  // Pine script assigns the current source candle's volume on every tick, so
+  // update OHLC and tick-count volume for each VP timeframe, not H1 alone.
+  const updateMtf = (series, seconds) => {
+    if (!Array.isArray(series) || !series.length) return;
+    const bucket = Math.floor(epochSec / seconds) * seconds;
+    const tail = series[series.length - 1];
+    if (bucket === tail.time) {
+      tail.high = Math.max(Number(tail.high), h);
+      tail.low = Math.min(Number(tail.low), l);
+      tail.close = price;
+      tail.volume = (Number(tail.volume) || 0) + 1;
+    } else if (bucket > tail.time) {
+      series.push({ time: bucket, open: price, high: h, low: l, close: price, volume: 1 });
+      if (series.length > 2000) series.splice(0, series.length - 2000);
+    }
+  };
+  updateMtf(m5Candles, 300);
+  updateMtf(m15Candles, 900);
+  updateMtf(m30Candles, 1800);
+  updateMtf(h1Candles, 3600);
+  updateMtf(h4Candles, 14400);
+  updateMtf(d1Candles, 86400);
   if (!crosshairActive) updateLegend(null, false);
-  // Keep price/candle updates immediate, but do expensive historical indicator
-  // work only when a new chart-timeframe candle starts (and on settings changes).
-  if (newChartBar) { dataVer++; scheduleRecalc(80); }
+  // Refresh the profile while its selected MTF candle is accumulating volume;
+  // scheduleRecalc coalesces rapid ticks to avoid unbounded redraw work.
+  scheduleRecalc(180);
 };
 
 // Redraw drawings only when their coordinate system changes, not on every
