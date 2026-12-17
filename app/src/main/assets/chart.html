@@ -2400,7 +2400,7 @@ function scheduleVpBuild(sample, identity, tail, rows, srcMode) {
     vpBuildTimer=null;
     const latest=vpDebouncedJob; vpDebouncedJob=null;
     if(latest) postVpBuild(latest);
-  },120);
+  },350);
 }
 let lastSig = '';
 let lastPriceScaleKey = '';
@@ -2579,8 +2579,14 @@ function renderOverlayFrame() {
             vpProfileCache.tailLow !== Number(tail.low) ||
             vpProfileCache.tailVolume !== Number(tail.volume);
           if (vpNeedsBuild || vpLiveChanged) {
-            const sample = vpBars.slice(sampleStart);
-            scheduleVpBuild(sample, vpIdentity, tail, rows, srcMode);
+            // Avoid allocating/copying the full lookback on every overlay frame.
+            // Only snapshot the candles when the selected source candle's data
+            // actually differs from the last scheduled VP job.
+            const vpScheduleSignature = [vpIdentity,tail.time,tail.close,tail.high,tail.low,tail.volume].join('|');
+            if (vpScheduleSignature !== vpLastScheduledSignature) {
+              const sample = vpBars.slice(sampleStart);
+              scheduleVpBuild(sample, vpIdentity, tail, rows, srcMode);
+            }
           }
           const profile = vpProfileCache && vpProfileCache.identity === vpIdentity ? vpProfileCache.profile : null;
           if (profile) {
