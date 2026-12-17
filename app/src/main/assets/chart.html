@@ -1993,16 +1993,42 @@ function calcTSM(){
  const score=frames.reduce((sum,x)=>sum+x.result.composite*x.weight,0)/weightTotal;
  return {frames:frames.map(x=>({...x.result,tf:x.tf})),score,allBull:frames.every(x=>x.result.composite>0),allBear:frames.every(x=>x.result.composite<0)};
 }
+// Incremental squeeze cache: preserve the exact recursive range envelope,
+// updating only the live candle (or committing the prior tail on rollover).
+const sqzFrameCache = new WeakMap();
+function createSqzState(){return {mx:0,mn:0,count:0,values:[]};}
+function cloneSqzState(s){return {mx:s.mx,mn:s.mn,count:s.count,values:s.values.slice()};}
+function addSqzBar(state,bar,src,conv,len){
+ const v=getPriceSrc(bar,src);
+ state.mx=Math.max(v,state.mx-(state.mx-v)/conv);
+ state.mn=Math.min(v,state.mn+(v-state.mn)/conv);
+ state.values.push(Math.log(Math.max(state.mx-state.mn,1e-12)));
+ if(state.values.length>len)state.values.shift();
+ state.count++;
+}
 function calcSQZ(){
  if(!cfg.enableSqz||candles.length<cfg.sqzLen+2)return null;
- let mx=0,mn=0,values=[];
- for(const b of candles){const v=getPriceSrc(b,cfg.sqzSrc);mx=Math.max(v,mx-(mx-v)/cfg.sqzConv);mn=Math.min(v,mn+(v-mn)/cfg.sqzConv);values.push(Math.log(Math.max(mx-mn,1e-12)));}
- const n=cfg.sqzLen,ys=values.slice(-n),xs=Array.from({length:n},(_,i)=>candles.length-n+i);
- const ax=xs.reduce((a,b)=>a+b,0)/n,ay=ys.reduce((a,b)=>a+b,0)/n;
- let cov=0,vx=0,vy=0;for(let i=0;i<n;i++){cov+=(xs[i]-ax)*(ys[i]-ay);vx+=(xs[i]-ax)**2;vy+=(ys[i]-ay)**2;}
+ const n=candles.length,len=cfg.sqzLen,src=cfg.sqzSrc,conv=cfg.sqzConv,last=candles[n-1];
+ const settings=[src,conv,len].join('|'),cached=sqzFrameCache.get(candles);
+ let prefix=null;
+ if(cached&&cached.settings===settings){
+  if(n===cached.length&&sameSqzBar(candles[n-2],cached.prefixTail))prefix=cloneSqzState(cached.prefix);
+  else if(n===cached.length+1&&sameSqzBar(candles[n-2],cached.tail)){
+   prefix=cloneSqzState(cached.prefix);addSqzBar(prefix,cached.tail,src,conv,len);
+  }
+ }
+ if(!prefix){prefix=createSqzState();for(let i=0;i<n-1;i++)addSqzBar(prefix,candles[i],src,conv,len);}
+ const active=cloneSqzState(prefix);addSqzBar(active,last,src,conv,len);
+ sqzFrameCache.set(candles,{settings,length:n,prefix,tail:{...last},prefixTail:n>1?{...candles[n-2]}:null});
+ const ys=active.values;if(ys.length<len)return null;
+ const ax=(len-1)/2,ay=ys.reduce((a,b)=>a+b,0)/len;
+ let cov=0,vx=0,vy=0;
+ for(let i=0;i<len;i++){const dx=i-ax,dy=ys[i]-ay;cov+=dx*dy;vx+=dx*dx;vy+=dy*dy;}
  const corr=vy>0&&vx>0?cov/Math.sqrt(vx*vy):0,psi=-50*corr+50;
- return {psi,previous:values.length>n?psi:50};
+ return {psi,previous:active.count>len?psi:50};
 }
+function sameSqzBar(a,b){return !!(a&&b&&a.time===b.time&&a.open===b.open&&a.high===b.high&&a.low===b.low&&a.close===b.close&&a.volume===b.volume);}
+
 
 function marketDaySpec(symbol) {
   const sym = String(symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
