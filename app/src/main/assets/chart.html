@@ -2460,6 +2460,8 @@ function renderOverlayFrame() {
             // it pans with its anchor candle and scales with the chart's bar spacing,
             // rather than being pinned to the pane/price-scale edge.
             const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
+            // Anchor to the latest chart candle's logical index; VP source bars may use a different timeframe.
+            const rangeEnd = Math.max(0, candles.length - 1);
             const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
             if (Number.isFinite(profileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
