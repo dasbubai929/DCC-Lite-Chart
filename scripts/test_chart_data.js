@@ -373,11 +373,22 @@ const referenceTSM = bars => {
  let ag=gain/rsiLen,al=loss/rsiLen;
  for(let i=rsiLen+1;i<bars.length;i++){const d=closes[i]-closes[i-1];ag=(ag*(rsiLen-1)+Math.max(d,0))/rsiLen;al=(al*(rsiLen-1)+Math.max(-d,0))/rsiLen;}
  const rsi=al===0?(ag===0?50:100):100-100/(1+ag/al);
- const fast=context.calcEMAValues(closes,context.cfg.tsmMacdFast),slow=context.calcEMAValues(closes,context.cfg.tsmMacdSlow);
+ const ema=(values,len)=>{const k=2/(len+1),out=[];let v=values[0]||0;for(let i=0;i<values.length;i++){v=i===0?values[i]:values[i]*k+v*(1-k);out.push(v);}return out;};
+ const fast=ema(closes,context.cfg.tsmMacdFast),slow=ema(closes,context.cfg.tsmMacdSlow);
  const macd=fast.map((v,i)=>v-slow[i]),tail=macd.slice(-100),mean=tail.reduce((a,b)=>a+b,0)/tail.length;
  const sd=Math.sqrt(tail.reduce((a,b)=>a+(b-mean)**2,0)/tail.length);
  const macdScore=sd!==0?Math.max(-1,Math.min(1,macd.at(-1)/(sd*2))):0;
- const dmi=context.computeDMI(bars,context.cfg.tsmAdxLength,context.cfg.tsmAdxLength);
+ const len=context.cfg.tsmAdxLength;let trS=0,plusS=0,minusS=0;const dxList=[];
+ for(let i=1;i<bars.length;i++){
+  const up=bars[i].high-bars[i-1].high,dn=bars[i-1].low-bars[i].low;
+  const pdm=up>dn&&up>0?up:0,mdm=dn>up&&dn>0?dn:0;
+  const tr=Math.max(bars[i].high-bars[i].low,Math.abs(bars[i].high-bars[i-1].close),Math.abs(bars[i].low-bars[i-1].close));
+  if(i<=len){trS+=tr;plusS+=pdm;minusS+=mdm;}else{trS-=trS/len;trS+=tr;plusS-=plusS/len;plusS+=pdm;minusS-=minusS/len;minusS+=mdm;}
+  if(i>=len&&trS>0){const pDI=100*plusS/trS,mDI=100*minusS/trS,sum=pDI+mDI;dxList.push({dx:sum>0?100*Math.abs(pDI-mDI)/sum:0,pDI,mDI});}
+ }
+ let adx=dxList.slice(0,len).reduce((a,b)=>a+b.dx,0)/len;
+ for(let i=len;i<dxList.length;i++)adx=(adx*(len-1)+dxList[i].dx)/len;
+ const dmi={adx,pDI:dxList.at(-1).pDI,mDI:dxList.at(-1).mDI};
  const adxScore=Math.min(dmi.adx/50,1)*(dmi.pDI>dmi.mDI?1:-1);
  const ma=closes.slice(-context.cfg.tsmMaLength).reduce((a,b)=>a+b,0)/context.cfg.tsmMaLength;
  const maScore=Math.max(-1,Math.min(1,(closes.at(-1)>ma?1:-1)*Math.min(Math.abs(closes.at(-1)-ma)/ma*10,1)));
