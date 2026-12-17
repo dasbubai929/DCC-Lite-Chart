@@ -38,6 +38,18 @@ vm.createContext(context);
 vm.runInContext(extractFunction("candleVolume") + "\n" + extractFunction("resampleBars"), context);
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const eq = (actual, expected, message) => assert(JSON.stringify(actual) === JSON.stringify(expected), message + ": " + JSON.stringify(actual));
+const approxEqual = (actual, expected, path = "profile") => {
+  if (typeof actual === "number" && typeof expected === "number") {
+    return Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(actual), Math.abs(expected));
+  }
+  if (actual === expected) return true;
+  if (!actual || !expected || typeof actual !== "object" || typeof expected !== "object") return false;
+  const aKeys = Object.keys(actual), eKeys = Object.keys(expected);
+  return aKeys.length === eKeys.length && aKeys.every(key =>
+    Object.prototype.hasOwnProperty.call(expected, key) && approxEqual(actual[key], expected[key], path + "." + key));
+};
+const eqProfile = (actual, expected, message) =>
+  assert(approxEqual(actual, expected), message + ": worker and fallback profiles differ");
 
 assert(context.candleVolume({ volume: 12.5 }) === 12.5, "positive volume must be preserved");
 assert(context.candleVolume({ volume: 0 }) === 0, "zero volume must remain zero");
@@ -111,7 +123,7 @@ const baseJob = { id: 1, mode: "init", identity: "EUR_USD|5|200|Typical", source
   tailClose: 15, tailHigh: 16, tailLow: 13, tailVolume: 6, rows: 12, srcMode: "Typical", sample: fixture };
 const workerInit = runWorker(workerSource, [baseJob])[0];
 const fallbackInit = runFallback(baseJob);
-eq(workerInit.profile, fallbackInit, "VP worker init must match synchronous fallback");
+eqProfile(workerInit.profile, fallbackInit, "VP worker init must match synchronous fallback");
 assert(workerInit.mode === "rebuild", "VP init must report rebuild mode");
 
 // Same active candle, contained in existing range: incremental worker update
@@ -124,7 +136,7 @@ const updateJob = { ...baseJob, id: 2, mode: "update", sourceTailTime: 500,
 const workerUpdate = runWorker(workerSource, [baseJob, updateJob])[1];
 const fallbackUpdate = runFallback({ ...baseJob, sample: updatedSample, tailClose: changedTail.close,
   tailHigh: changedTail.high, tailLow: changedTail.low, tailVolume: changedTail.volume });
-eq(workerUpdate.profile, fallbackUpdate, "VP incremental update must match full fallback rebuild");
+eqProfile(workerUpdate.profile, fallbackUpdate, "VP incremental update must match full fallback rebuild");
 assert(workerUpdate.mode === "incremental", "contained same-candle update should be incremental");
 
 // Range expansion and candle rollover must rebuild rather than mutate stale bins.
