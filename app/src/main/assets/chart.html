@@ -2293,7 +2293,10 @@ function renderOverlayFrame() {
   // requestAnimationFrame naturally follows the device/WebView refresh cadence
   // (including 90/120 Hz where the platform actually delivers it). Keep the
   // lighter 30 FPS cadence while idle to avoid wasting battery on static charts.
-  const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
+  // Keep overlays below the native chart's gesture frame rate. A 24 ms
+  // interaction cadence is ~40 FPS; idle overlays only need 20 FPS.
+  // This prevents two full-screen canvas passes from competing with chart pan/zoom.
+  const frameInterval = frameNow < overlayInteractionUntil ? 24 : 50;
   if (frameNow - lastOverlayFrameAt < frameInterval) { requestAnimationFrame(renderOverlayFrame); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2486,7 +2489,17 @@ function renderOverlayFrame() {
           if (profile) {
             const {lo,step,bull,bear,totals,maxVol,gapZones}=profile;
             const offset=clampNum(cfg.vpRightOffset,0,400,70);
-            const profileRight=typeof ts.logicalToCoordinate==='function'?ts.logicalToCoordinate(Math.max(0,candles.length-1)+offset):null;
+            // Anchor the MTF profile to its own final source candle, converted into
+            // the chart's logical coordinate space. This keeps the profile attached
+            // to the same time-axis layer as candles while panning/zooming, even
+            // when the selected VP timeframe differs from the chart timeframe.
+            const profileAnchorTime = Number(tail.time);
+            const profileAnchorX = Number.isFinite(profileAnchorTime) ? ts.timeToCoordinate(profileAnchorTime) : null;
+            const profileAnchorLogical = Number.isFinite(profileAnchorX) && typeof ts.coordinateToLogical === 'function'
+              ? ts.coordinateToLogical(profileAnchorX) : null;
+            const profileRight=typeof ts.logicalToCoordinate==='function'
+              ? ts.logicalToCoordinate((Number.isFinite(profileAnchorLogical) ? profileAnchorLogical : Math.max(0,candles.length-1))+offset)
+              : null;
             if(Number.isFinite(profileRight)) {
               const profileWidth=clampNum(cfg.vpProfileWidth,1,500,100)*Math.max(1,barPx);
               const maxWidth=Math.min(paneW*0.48,profileWidth);
@@ -2600,7 +2613,10 @@ let lastLiveOverlaySig = '';
 let lastLiveOverlayFrameAt = 0;
 function renderLiveOverlayFrame() {
   const frameNow = performance.now();
-  const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
+  // Keep overlays below the native chart's gesture frame rate. A 24 ms
+  // interaction cadence is ~40 FPS; idle overlays only need 20 FPS.
+  // This prevents two full-screen canvas passes from competing with chart pan/zoom.
+  const frameInterval = frameNow < overlayInteractionUntil ? 24 : 50;
   if (frameNow - lastLiveOverlayFrameAt < frameInterval) { requestAnimationFrame(renderLiveOverlayFrame); return; }
   lastLiveOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
