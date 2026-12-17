@@ -1596,7 +1596,65 @@ function getPriceSrc(c, src) {
   }
 }
 
+// Incremental cache for the common MA kernels. Only the mutable tail is
+// recalculated on live updates; a changed stable candle or new array forces a
+// safe full rebuild. Complex composite MAs retain the reference implementation.
+const maIncrementalCache = new WeakMap();
+function maBarSignature(b) {
+  return [b.time,b.open,b.high,b.low,b.close,candleVolume(b)].join('|');
+}
+function tryIncrementalMA(bars, typ, len, srcName) {
+  if (!['SMA','EMA','RMA','WMA','VWMA'].includes(typ) || !bars.length) return null;
+  const L = Math.max(2, Math.round(len)), n = bars.length;
+  let byConfig = maIncrementalCache.get(bars);
+  if (!byConfig) { byConfig = new Map(); maIncrementalCache.set(bars, byConfig); }
+  const key = typ + '|' + L + '|' + srcName;
+  const cache = byConfig.get(key);
+  const tail = bars[n - 1], tailSig = maBarSignature(tail);
+  const stableSig = n > 1 ? maBarSignature(bars[n - 2]) : '';
+  if (cache && cache.stableSig === stableSig &&
+      (n === cache.length || n === cache.length + 1) &&
+      (n !== cache.length || tail.time === cache.tailTime)) {
+    if (n === cache.length && tailSig === cache.tailSig) return cache.points;
+    const src = getPriceSrc(tail, srcName);
+    let value = src;
+    if (typ === 'EMA' || typ === 'RMA') {
+      const prev = n > 1 ? cache.points[n - 2].value : src;
+      const k = typ === 'EMA' ? 2 / (L + 1) : 1 / L;
+      value = n === 1 ? src : src * k + prev * (1 - k);
+    } else {
+      const start = Math.max(0, n - L);
+      let sum = 0, weighted = 0, sumPV = 0, sumV = 0, count = 0;
+      for (let i = start; i < n; i++) {
+        const p = getPriceSrc(bars[i], srcName), weight = i - start + 1;
+        count++; sum += p; weighted += p * weight;
+        const v = candleVolume(bars[i]); sumPV += p * v; sumV += v;
+      }
+      if (typ === 'SMA') value = sum / count;
+      else if (typ === 'WMA') value = weighted / (count * (count + 1) / 2);
+      else value = sumV > 0 ? sumPV / sumV : src;
+    }
+    if (n === cache.length + 1) cache.points.push({ time: tail.time, value });
+    else cache.points[n - 1] = { time: tail.time, value };
+    cache.length = n; cache.tailTime = tail.time; cache.tailSig = tailSig;
+    cache.stableSig = stableSig;
+    return cache.points;
+  }
+  return null;
+}
+function storeIncrementalMA(bars, typ, len, srcName, points) {
+  if (!['SMA','EMA','RMA','WMA','VWMA'].includes(typ) || !bars.length) return;
+  let byConfig = maIncrementalCache.get(bars);
+  if (!byConfig) { byConfig = new Map(); maIncrementalCache.set(bars, byConfig); }
+  const key = typ + '|' + Math.max(2, Math.round(len)) + '|' + srcName;
+  const n = bars.length;
+  byConfig.set(key, { points, length:n, tailTime:bars[n-1].time,
+    tailSig:maBarSignature(bars[n-1]), stableSig:n>1?maBarSignature(bars[n-2]):'' });
+}
+
 function computeMA(bars, typ, len, srcName) {
+  const incremental = tryIncrementalMA(bars, typ, len, srcName);
+  if (incremental) return incremental;
   const L = Math.max(2, Math.round(len)), n = bars.length;
   if (!n) return [];
   const src = bars.map(b => getPriceSrc(b, srcName)), res = new Array(n).fill(0);
@@ -1684,7 +1742,9 @@ function computeMA(bars, typ, len, srcName) {
       res[i] = intercept + slope * (lenW - 1);
     }
   }
-  return bars.map((b, i) => ({ time: b.time, value: res[i] }));
+  const result = bars.map((b, i) => ({ time: b.time, value: res[i] }));
+  storeIncrementalMA(bars, typ, len, srcName, result);
+  return result;
 }
 
 function buildMtfMaSeries(maCfg) {
