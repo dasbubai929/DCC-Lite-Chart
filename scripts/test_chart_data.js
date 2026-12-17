@@ -48,8 +48,25 @@ const approxEqual = (actual, expected, path = "profile") => {
   return aKeys.length === eKeys.length && aKeys.every(key =>
     Object.prototype.hasOwnProperty.call(expected, key) && approxEqual(actual[key], expected[key], path + "." + key));
 };
-const eqProfile = (actual, expected, message) =>
-  assert(approxEqual(actual, expected), message + ": worker and fallback profiles differ");
+function profileDiff(actual, expected, path = "profile") {
+  if (typeof actual === "number" && typeof expected === "number") {
+    return Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(actual), Math.abs(expected))
+      ? null : path + " worker=" + actual + " fallback=" + expected;
+  }
+  if (actual === expected) return null;
+  if (!actual || !expected || typeof actual !== "object" || typeof expected !== "object") return path + " worker=" + String(actual) + " fallback=" + String(expected);
+  const keys = new Set([...Object.keys(actual), ...Object.keys(expected)]);
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(actual, key) || !Object.prototype.hasOwnProperty.call(expected, key)) return path + "." + key + " missing on one side";
+    const diff = profileDiff(actual[key], expected[key], path + "." + key);
+    if (diff) return diff;
+  }
+  return null;
+}
+const eqProfile = (actual, expected, message) => {
+  const diff = profileDiff(actual, expected);
+  assert(!diff, message + ": " + (diff || "profiles differ"));
+};
 
 assert(context.candleVolume({ volume: 12.5 }) === 12.5, "positive volume must be preserved");
 assert(context.candleVolume({ volume: 0 }) === 0, "zero volume must remain zero");
