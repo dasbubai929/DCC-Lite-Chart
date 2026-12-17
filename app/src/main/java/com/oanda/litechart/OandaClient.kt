@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -475,10 +476,14 @@ class OandaClient(private val context: Context) {
     ) {
         val accountId = try {
             resolveAccountId(token, isLive)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             onStatus(false)
             return
         }
+        // Account lookup is blocking; observe cancellation before opening the stream.
+        currentCoroutineContext().ensureActive()
 
         val host = if (isLive) "stream-fxtrade.oanda.com" else "stream-fxpractice.oanda.com"
         val url = "https://$host/v3/accounts/$accountId/pricing/stream?instruments=$instrument"
@@ -512,7 +517,11 @@ class OandaClient(private val context: Context) {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            // Do not turn a requested stream shutdown into a normal reconnect cycle.
+            throw e
         } catch (e: Exception) {
+            // Network disconnects are handled by the outer reconnect loop.
         } finally {
             onStatus(false)
         }
