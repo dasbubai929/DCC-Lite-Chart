@@ -2,6 +2,7 @@ package com.oanda.litechart
 
 import android.content.Context
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -378,6 +379,11 @@ class OandaClient(private val context: Context) {
             payload.put("h4", results[5])
             payload.put("d1", results[6])
             Result.success(payload.toString())
+        } catch (e: CancellationException) {
+            // Cancellation is control flow, not a market-data failure. Propagate it
+            // so a superseded symbol/timeframe request cannot report an offline error
+            // or deliver a stale bundle to the WebView.
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
