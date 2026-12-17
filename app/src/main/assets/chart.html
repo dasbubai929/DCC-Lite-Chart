@@ -2279,7 +2279,7 @@ function fmtCountdown(sec) {
 
 let vpProfileCache = null;
 let vpWorker = null, vpWorkerBusy = false, vpWorkerPending = null, vpBuildRequestId = 0, vpLastScheduledSignature = '';
-let vpBuildTimer = null;
+let vpBuildTimer = null, vpDebouncedJob = null;
 function ensureVpWorker() {
   if (vpWorker || typeof Worker === 'undefined' || typeof Blob === 'undefined') return vpWorker;
   const workerCode = `
@@ -2346,9 +2346,14 @@ function scheduleVpBuild(sample, identity, tail, rows, srcMode) {
   if(signature===vpLastScheduledSignature) return;
   vpLastScheduledSignature=signature;
   const job={id:++vpBuildRequestId,identity,sourceTailTime:tail.time,tailClose:Number(tail.close),tailHigh:Number(tail.high),tailLow:Number(tail.low),tailVolume:Number(tail.volume),rows,srcMode,sample};
-  if(vpBuildTimer) clearTimeout(vpBuildTimer);
-  // Coalesce rapid broker ticks; the worker performs all history scans off the UI thread.
-  vpBuildTimer=setTimeout(()=>{vpBuildTimer=null;postVpBuild(job);},120);
+  // Throttle rather than debounce: continuous ticks must not postpone VP updates forever.
+  // Keep only the newest snapshot for the next worker slot.
+  vpDebouncedJob=job;
+  if(!vpBuildTimer) vpBuildTimer=setTimeout(()=>{
+    vpBuildTimer=null;
+    const latest=vpDebouncedJob; vpDebouncedJob=null;
+    if(latest) postVpBuild(latest);
+  },120);
 }
 let lastSig = '';
 let lastPriceScaleKey = '';
