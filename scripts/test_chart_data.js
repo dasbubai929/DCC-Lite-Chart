@@ -385,6 +385,32 @@ eq(context.tsmBarsForTf("60").map(x => x.time), [60], "TSM 1H source must use 1H
 eq(context.tsmBarsForTf("240").map(x => x.time), [240], "TSM 4H source must use 4H candles");
 
 
+// Session boundary and overnight-window semantics remain unchanged.
+vm.runInContext(
+  "const zoneMinCache = new Map();" + String.fromCharCode(10) +
+  extractFunction("parseSessionRange") + String.fromCharCode(10) +
+  extractFunction("getMinutesInZone") + String.fromCharCode(10) +
+  extractFunction("inSession"),
+  context
+);
+context.fmtTokyo = new Intl.DateTimeFormat("en-US", {
+  timeZone:"UTC", hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+});
+context.fmtLondon = context.fmtTokyo;
+context.fmtNY = context.fmtTokyo;
+context.fmtSydney = context.fmtTokyo;
+context.cfg = { enableSessions:true, enableTokyo:true, enableLondon:false,
+  enableNY:false, enableSydney:false, tokyoTime:"0900-1800",
+  londonTime:"0800-1700", nyTime:"0800-1700", sydneyTime:"0900-1800" };
+const sessionDay = Date.UTC(2026,0,1) / 1000;
+assert(context.inSession(sessionDay + 9*3600, "Tk"), "session start must be inclusive");
+assert(!context.inSession(sessionDay + 18*3600, "Tk"), "session end must be exclusive");
+context.cfg.tokyoTime = "2200-0200";
+assert(context.inSession(sessionDay + 23*3600, "Tk"), "overnight session must include late-evening bars");
+assert(context.inSession(sessionDay + 25*3600, "Tk"), "overnight session must include post-midnight bars");
+assert(!context.inSession(sessionDay + 26*3600, "Tk"), "overnight session end must be exclusive");
+eq(context.parseSessionRange("bad"), [480,1020], "invalid session settings must retain default range");
+
 // Performance architecture guardrails: keep worker, incremental cache and
 // shared overlay scheduling wired into the production chart bundle.
 assert(html.includes("function ensureDccMaWorker()"), "dedicated DCC MA worker must remain available");
