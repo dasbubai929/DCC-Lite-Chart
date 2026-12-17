@@ -296,8 +296,8 @@ assert(maWorkerOutput[3].length === context.candles.length, "worker must return 
 // Anchored VWAP stable-prefix cache parity for active-candle replacement
 // and candle rollover, using the exact production AVWAP implementation.
 vm.runInContext(
-  "const anchoredVwapCache = new Map();\\n" +
-  extractFunction("resetAnchoredVwapCache") + "\\n" +
+  "const anchoredVwapCache = new Map();\n" +
+  extractFunction("resetAnchoredVwapCache") + "\n" +
   extractFunction("buildAnchoredVWAP"),
   context
 );
