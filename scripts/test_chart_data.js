@@ -95,7 +95,7 @@ function runFallback(job) {
   const source = html.slice(start, end);
   const sandbox = { Number, Math, Array, String, lastSig: "", vpProfileCache: null };
   vm.createContext(sandbox);
-  vm.runInContext(source + "\\nthis.run = buildVpProfileFallback;", sandbox);
+  vm.runInContext(source + "\nthis.run = buildVpProfileFallback;", sandbox);
   sandbox.run(job);
   return sandbox.vpProfileCache.profile;
 }
