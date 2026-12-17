@@ -198,10 +198,10 @@ assert(html.includes("state.identity!==d.identity"), "VP worker must reject incr
 // Moving-average incremental cache parity. Exercise the production function,
 // then mutate the active candle and append a new candle on the same array.
 vm.runInContext(
-  extractFunction("getPriceSrc") + "\\n" +
-  extractFunction("computeMA") + "\\n" +
-  extractFunction("maBarSignature") + "\\n" +
-  extractFunction("tryIncrementalMA") + "\\n" +
+  extractFunction("getPriceSrc") + "\n" +
+  extractFunction("computeMA") + "\n" +
+  extractFunction("maBarSignature") + "\n" +
+  extractFunction("tryIncrementalMA") + "\n" +
   extractFunction("storeIncrementalMA"),
   context
 );
@@ -229,7 +229,7 @@ for (const type of ["SMA", "EMA", "RMA", "WMA", "VWMA"]) {
 
 // Higher-timeframe MA mapping must use only the latest HTF candle whose open
 // time is at or before each chart candle (no future HTF leakage).
-vm.runInContext(extractFunction("resampleBars") + "\\n" + extractFunction("buildMtfMaSeries"), context);
+vm.runInContext(extractFunction("resampleBars") + "\n" + extractFunction("buildMtfMaSeries"), context);
 context.candles = Array.from({ length: 36 }, (_, i) => {
   const close = 100 + i;
   return { time: 1800000000 + i * 300, open: close - 0.2, high: close + 0.5,
@@ -255,11 +255,11 @@ for (let i = 0; i < mappedH1.length; i++) {
 
 // TSM frame integrity and timeframe-source selection.
 vm.runInContext(
-  extractFunction("calcRSI") + "\\n" +
-  extractFunction("calcEMAValues") + "\\n" +
-  extractFunction("computeDMI") + "\\n" +
+  extractFunction("calcRSI") + "\n" +
+  extractFunction("calcEMAValues") + "\n" +
+  extractFunction("computeDMI") + "\n" +
   "const tsmFrameCache = new WeakMap();\\n" +
-  extractFunction("calcTSMFrame") + "\\n" +
+  extractFunction("calcTSMFrame") + "\n" +
   extractFunction("tsmBarsForTf"),
   context
 );
