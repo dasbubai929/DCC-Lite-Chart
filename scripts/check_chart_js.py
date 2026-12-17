@@ -7,7 +7,7 @@ import sys
 
 html_path = Path("app/src/main/assets/chart.html")
 html = html_path.read_text(encoding="utf-8")
-blocks = re.findall(r"<script\\b(?![^>]*\\bsrc=)[^>]*>(.*?)</script\\s*>", html, flags=re.I | re.S)
+blocks = re.findall(r"<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script\s*>", html, flags=re.I | re.S)
 if not blocks:
     print("No inline JavaScript blocks found", file=sys.stderr)
     sys.exit(1)
