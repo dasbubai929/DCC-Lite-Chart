@@ -1612,9 +1612,11 @@ function tryIncrementalMA(bars, typ, len, srcName) {
   const cache = byConfig.get(key);
   const tail = bars[n - 1], tailSig = maBarSignature(tail);
   const stableSig = n > 1 ? maBarSignature(bars[n - 2]) : '';
-  if (cache && cache.stableSig === stableSig &&
-      (n === cache.length || n === cache.length + 1) &&
-      (n !== cache.length || tail.time === cache.tailTime)) {
+  const sameTailSlot = !!(cache && n === cache.length &&
+    cache.stableSig === stableSig && tail.time === cache.tailTime);
+  const appendedTail = !!(cache && n === cache.length + 1 &&
+    stableSig === cache.tailSig);
+  if (cache && (sameTailSlot || appendedTail)) {
     if (n === cache.length && tailSig === cache.tailSig) return cache.points;
     const src = getPriceSrc(tail, srcName);
     let value = src;
