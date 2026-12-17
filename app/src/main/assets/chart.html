@@ -400,7 +400,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpProfileType: 'Hourly', vpLookbackMode: 'Auto', vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vpTimeframe: '60', vpLookbackBars: 72, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2313,7 +2313,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [currentTf, cfg.vpProfileType, cfg.vpLookbackMode, cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
+    const vpSig = [cfg.vpTimeframe, cfg.vpLookbackBars, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2410,46 +2410,11 @@ function renderOverlayFrame() {
       // Native Volume Profile: distribute each candle's volume across every
       // price row intersected by its high-low range, then derive POC and VA.
       if (candles.length && cfg.vpNumBars > 0) {
-        // Profile type is user-selected; it never changes when the chart timeframe changes.
-        const vpType = ['Hourly','Session','Daily'].includes(cfg.vpProfileType) ? cfg.vpProfileType : 'Hourly';
-        const vpSourceTf = vpType === 'Hourly' ? 3600 : 86400;
-        // Hide profiles when the chart timeframe is equal to or higher than their source period.
-        const vpTimeframeAllowed = tfSeconds < vpSourceTf;
-        const vpSourceBars = vpType === 'Hourly'
-          ? (h1Candles.length ? h1Candles : resampleBars(candles, 3600))
-          : vpType === 'Daily'
-            ? (d1Candles.length ? d1Candles : resampleBars(candles, 86400))
-            : candles;
-        const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
-        const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
-        const visibleStartTime = candles[Math.min(nLast, visibleFrom)]?.time ?? candles[0]?.time;
-        const visibleEndTime = candles[Math.min(nLast, visibleTo)]?.time ?? candles[nLast]?.time;
-        let sourceVisibleFrom = 0, sourceVisibleTo = Math.max(0, vpSourceBars.length - 1);
-        if (cfg.vpUseVisibleRange && vpSourceBars.length) {
-          while (sourceVisibleFrom < vpSourceBars.length - 1 && vpSourceBars[sourceVisibleFrom + 1].time <= visibleStartTime) sourceVisibleFrom++;
-          sourceVisibleTo = sourceVisibleFrom;
-          while (sourceVisibleTo + 1 < vpSourceBars.length && vpSourceBars[sourceVisibleTo + 1].time <= visibleEndTime) sourceVisibleTo++;
-        }
-        const latestSourceBar = vpSourceBars[vpSourceBars.length - 1];
-        const dayKey = time => {
-          try {
-            const parts = new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone || 'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(new Date(Number(time) * 1000));
-            const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
-            return p.year + '-' + p.month + '-' + p.day;
-          } catch (_) { return new Date(Number(time) * 1000).toISOString().slice(0,10); }
-        };
-        const autoLookback = vpType === 'Hourly' ? (currentTf === 'M15' ? 120 : 72) : vpType === 'Daily' ? 20 : vpSourceBars.length;
-        let sample;
-        if (vpType === 'Session' && cfg.vpLookbackMode !== 'Manual' && latestSourceBar) {
-          const activeDay = dayKey(latestSourceBar.time);
-          sample = vpSourceBars.filter(b => dayKey(b.time) === activeDay);
-        } else if (cfg.vpUseVisibleRange) {
-          sample = vpSourceBars.slice(sourceVisibleFrom, Math.max(sourceVisibleFrom, sourceVisibleTo) + 1);
-        } else {
-          const lookback = cfg.vpLookbackMode === 'Manual' ? clampNum(cfg.vpLookbackDepth, 10, 3000, 288) : autoLookback;
-          sample = vpSourceBars.slice(Math.max(0, vpSourceBars.length - lookback));
-        }
-        if (!vpTimeframeAllowed) sample = [];
+        // Use only the selected MTF dataset; never calculate from chart candles.
+        const vpTf = String(cfg.vpTimeframe || '60');
+        const vpSourceBars = vpTf === '5' ? m5Candles : vpTf === '15' ? m15Candles : vpTf === '30' ? m30Candles : vpTf === '60' ? h1Candles : vpTf === '240' ? h4Candles : d1Candles;
+        const lookbackBars = clampNum(cfg.vpLookbackBars, 1, 3000, 72);
+        const sample = vpSourceBars.slice(Math.max(0, vpSourceBars.length - lookbackBars));
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
           const hi = Number(b.high), lo = Number(b.low);
@@ -2459,68 +2424,40 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          // Cache the expensive histogram/POC/VA calculation independently of
-          // pan, zoom and price-scale changes. dataVer changes when source candles change.
-          const sampleFirstTime = sample[0]?.time ?? 0;
-          const sampleLastBar = sample[sample.length - 1] || {};
-          const vpCalcKey = [dataVer, vpType, cfg.timezone || 'Asia/Kolkata', cfg.vpLookbackMode,
-            cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpVolumeType,
-            cfg.vpVaPercent, sample.length, sampleFirstTime, sampleLastBar.time,
-            sampleLastBar.high, sampleLastBar.low, sampleLastBar.close, sampleLastBar.volume, vpLow, vpHigh].join('|');
-          if (!window.__dccVpCalcCache || window.__dccVpCalcCache.key !== vpCalcKey) {
-            const bins = new Array(rowCount).fill(0);
-            for (const b of sample) {
-              const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
-              if (!(hi >= lo) || !vol) continue;
-              const bullish = Number(b.close) >= Number(b.open);
-              if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
-              if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
-              // Flat candles belong to one row. Otherwise allocate volume by the
-              // fraction of the candle range overlapping each row, so a candle's
-              // total contribution is conserved instead of duplicated per row.
-              if (hi === lo) {
-                const idx = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
-                bins[idx] += vol;
-                continue;
-              }
-              const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
-              const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
-              const range = hi - lo;
-              for (let j = first; j <= last; j++) {
-                const rowLo = vpLow + j * step, rowHi = rowLo + step;
-                const overlap = Math.max(0, Math.min(hi, rowHi) - Math.max(lo, rowLo));
-                if (overlap > 0) bins[j] += vol * (overlap / range);
-              }
+          const bins = new Array(rowCount).fill(0);
+          for (const b of sample) {
+            const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
+            if (!(hi > lo) || !vol) continue;
+            const bullish = Number(b.close) >= Number(b.open);
+            if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
+            if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
+            const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
+            const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
+            for (let j = first; j <= last; j++) {
+              const price = vpLow + j * step;
+              if (price >= lo && price < hi) bins[j] += vol;
             }
-            let maxVol = 0, pocIdx = 0, totalVol = 0;
-            for (let j = 0; j < rowCount; j++) {
-              totalVol += bins[j];
-              if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
-            }
-            let vaLow = pocIdx, vaHigh = pocIdx, vaVol = maxVol;
-            if (maxVol > 0 && totalVol > 0) {
-              const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
-              while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
-                const down = vaLow > 0 ? bins[vaLow - 1] : -1;
-                const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
-                if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
-                else { vaLow--; vaVol += Math.max(0, down); }
-              }
-            }
-            window.__dccVpCalcCache = { key: vpCalcKey, bins, maxVol, pocIdx, totalVol, vaLow, vaHigh, step, vpLow };
           }
-          const { bins, maxVol, pocIdx, totalVol, vaLow, vaHigh } = window.__dccVpCalcCache;
+          let maxVol = 0, pocIdx = 0, totalVol = 0;
           for (let j = 0; j < rowCount; j++) {
             totalVol += bins[j];
             if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
           }
           if (maxVol > 0 && totalVol > 0) {
+            let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
+            const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
+            while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
+              const down = vaLow > 0 ? bins[vaLow - 1] : -1;
+              const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
+              if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
+              else { vaLow--; vaVol += Math.max(0, down); }
+            }
             // Anchor the profile to the time coordinate of the final candle
             // in its calculation range. This makes it behave like chart drawings:
             // it pans with its anchor candle and scales with the chart's bar spacing,
             // rather than being pinned to the pane/price-scale edge.
             const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
-            const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(nLast + offsetBars) : null;
+            const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
             if (Number.isFinite(profileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
@@ -2806,12 +2743,9 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
     <div class="tab-pane" id="pane-2">
-      <div class="grp-title">LOOKBACK PERIOD</div>
-      <div class="row"><span>Use Visible Range</span><input type="checkbox" ${cfg.vpUseVisibleRange ? 'checked' : ''} onchange="upd('vpUseVisibleRange',this.checked)"></div>
-      <div class="row"><span>Profile Type</span><select onchange="upd('vpProfileType',this.value)"><option value="Hourly" ${(cfg.vpProfileType || 'Hourly')==='Hourly'?'selected':''}>Hourly VP</option><option value="Session" ${cfg.vpProfileType==='Session'?'selected':''}>Session VP</option><option value="Daily" ${cfg.vpProfileType==='Daily'?'selected':''}>Daily VP</option></select></div>
-      <div class="row"><span>Lookback Mode</span><select onchange="upd('vpLookbackMode',this.value);document.getElementById('vp-manual-lookback').style.display=this.value==='Manual'?'flex':'none'"><option value="Auto" ${(cfg.vpLookbackMode || 'Auto')==='Auto'?'selected':''}>Auto</option><option value="Manual" ${cfg.vpLookbackMode==='Manual'?'selected':''}>Manual</option></select></div>
-      <div class="row" id="vp-manual-lookback" style="${cfg.vpLookbackMode==='Manual'?'':'display:none'}"><span>Manual Lookback (source bars)</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
-      <div class="row"><span>Auto lookback</span><span style="color:#A5AFBE">${cfg.vpProfileType==='Hourly' ? (currentTf==='M15'?'120 hourly bars': '72 hourly bars') : cfg.vpProfileType==='Daily' ? '20 daily bars' : 'Current trading day'}</span></div>
+      <div class="grp-title">MULTI-TIMEFRAME SOURCE</div>
+      <div class="row"><span>VP Timeframe</span><select onchange="upd('vpTimeframe',this.value)"><option value="5" ${String(cfg.vpTimeframe||'60')==='5'?'selected':''}>5 Minutes</option><option value="15" ${String(cfg.vpTimeframe||'60')==='15'?'selected':''}>15 Minutes</option><option value="30" ${String(cfg.vpTimeframe||'60')==='30'?'selected':''}>30 Minutes</option><option value="60" ${String(cfg.vpTimeframe||'60')==='60'?'selected':''}>1 Hour</option><option value="240" ${String(cfg.vpTimeframe||'60')==='240'?'selected':''}>4 Hours</option><option value="D" ${String(cfg.vpTimeframe||'60')==='D'?'selected':''}>1 Day</option></select></div>
+      <div class="row"><span>Lookback Bars (selected timeframe)</span><input type="number" min="1" max="3000" value="${cfg.vpLookbackBars || 72}" onchange="upd('vpLookbackBars',clampNum(this.value,1,3000,72))"></div>
       <div class="grp-title">VOLUME BARS</div>
       <div class="row"><span>Number of Volume Bars [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
       <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
