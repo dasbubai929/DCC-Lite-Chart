@@ -2462,10 +2462,11 @@ function renderOverlayFrame() {
           // Cache the expensive histogram/POC/VA calculation independently of
           // pan, zoom and price-scale changes. dataVer changes when source candles change.
           const sampleFirstTime = sample[0]?.time ?? 0;
-          const sampleLastTime = sample[sample.length - 1]?.time ?? 0;
+          const sampleLastBar = sample[sample.length - 1] || {};
           const vpCalcKey = [dataVer, vpType, cfg.timezone || 'Asia/Kolkata', cfg.vpLookbackMode,
             cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpVolumeType,
-            cfg.vpVaPercent, sample.length, sampleFirstTime, sampleLastTime, vpLow, vpHigh].join('|');
+            cfg.vpVaPercent, sample.length, sampleFirstTime, sampleLastBar.time,
+            sampleLastBar.high, sampleLastBar.low, sampleLastBar.close, sampleLastBar.volume, vpLow, vpHigh].join('|');
           if (!window.__dccVpCalcCache || window.__dccVpCalcCache.key !== vpCalcKey) {
             const bins = new Array(rowCount).fill(0);
             for (const b of sample) {
