@@ -2057,6 +2057,89 @@ function applyLineSeriesData(series, points) {
   lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
 }
 
+// Dedicated Web Worker for the expensive first-pass multi-timeframe MA
+// calculations. Live tail updates use the incremental main-thread cache after
+// the worker has established the active history/configuration identity.
+let dccMaWorker = null, dccMaWorkerFailed = false;
+let dccMaWorkerRequestId = 0, dccMaPendingSignature = '';
+let dccMaResultCache = null, dccMaWorkerHistoryRef = null, dccMaWorkerConfigKey = '';
+function dccMaConfigKey(configs) {
+  return JSON.stringify(configs.map(x => [x.en,x.tf,x.dsp,x.typ,x.len,x.src]));
+}
+function dccMaSignature(configs) {
+  const last = candles[candles.length - 1] || {};
+  const first = candles[0] || {};
+  const hLast = h1Candles[h1Candles.length - 1] || {};
+  return JSON.stringify([currentSymbol,tfSeconds,candles.length,first.time,first.close,
+    last.time,last.open,last.high,last.low,last.close,last.volume,
+    h1Candles.length,hLast.time,hLast.close,dccMaConfigKey(configs),cfg.almaOffset,cfg.almaSigma]);
+}
+function ensureDccMaWorker() {
+  if (dccMaWorker || dccMaWorkerFailed) return dccMaWorker;
+  try {
+    const workerSource = [
+      'let cfg = {};',
+      'const maIncrementalCache = new WeakMap();',
+      'const candleVolume = (' + candleVolume.toString() + ');',
+      'const getPriceSrc = (' + getPriceSrc.toString() + ');',
+      'const resampleBars = (' + resampleBars.toString() + ');',
+      'const maBarSignature = (' + maBarSignature.toString() + ');',
+      'const tryIncrementalMA = (' + tryIncrementalMA.toString() + ');',
+      'const storeIncrementalMA = (' + storeIncrementalMA.toString() + ');',
+      computeMA.toString(),
+      'self.onmessage = function(event) {',
+      ' const d=event.data; cfg={almaOffset:d.almaOffset,almaSigma:d.almaSigma};',
+      ' const outputs=d.configs.map(mc=>{',
+      '  if(!mc.en || !d.candles.length) return [];',
+      '  const reqSec=d.pineTfSec[mc.tf]||0;',
+      '  if(reqSec<=d.tfSeconds) return computeMA(d.candles,mc.typ,mc.len,mc.src);',
+      "  if(mc.dsp==='Smoothed Approximation'){const scaledLen=Math.min(2000,Math.max(2,Math.round(mc.len*(reqSec/d.tfSeconds))));return computeMA(d.candles,mc.typ,scaledLen,mc.src);}",
+      '  const sourceBars=(reqSec===3600&&d.h1Candles.length)?d.h1Candles:resampleBars(d.candles,reqSec);',
+      '  const htfPts=computeMA(sourceBars,mc.typ,mc.len,mc.src);let hIdx=0;const mapped=[];',
+      '  for(let i=0;i<d.candles.length;i++){const t=d.candles[i].time;while(hIdx+1<htfPts.length&&htfPts[hIdx+1].time<=t)hIdx++;if(htfPts[hIdx])mapped.push({time:t,value:htfPts[hIdx].value});}',
+      '  return mapped;',
+      ' });',
+      ' self.postMessage({id:d.id,signature:d.signature,outputs});',
+      '};'
+    ].join('\n');
+    const blob = new Blob([workerSource], { type: 'text/javascript' });
+    const url = URL.createObjectURL(blob);
+    dccMaWorker = new Worker(url);
+    URL.revokeObjectURL(url);
+    dccMaWorker.onmessage = function(event) {
+      const data = event.data || {};
+      if (data.id !== dccMaWorkerRequestId || data.signature !== dccMaPendingSignature) return;
+      const configs = [cfg.ma1,cfg.ma2,cfg.ma3,cfg.ma4];
+      if (data.signature !== dccMaSignature(configs)) return;
+      dccMaResultCache = { signature:data.signature, outputs:data.outputs };
+      dccMaWorkerHistoryRef = candles;
+      dccMaWorkerConfigKey = dccMaConfigKey(configs);
+      dccMaPendingSignature = '';
+      scheduleRecalc(0);
+    };
+    dccMaWorker.onerror = function() {
+      dccMaWorkerFailed = true;
+      dccMaWorker = null;
+      dccMaPendingSignature = '';
+      dccMaResultCache = null;
+      scheduleRecalc(0);
+    };
+  } catch (e) {
+    dccMaWorkerFailed = true;
+    dccMaWorker = null;
+  }
+  return dccMaWorker;
+}
+function requestDccMaWorker(configs, signature) {
+  if (!ensureDccMaWorker()) return false;
+  if (dccMaPendingSignature === signature) return true;
+  dccMaPendingSignature = signature;
+  const id = ++dccMaWorkerRequestId;
+  dccMaWorker.postMessage({ id, signature, candles, h1Candles, tfSeconds, pineTfSec,
+    configs, almaOffset:cfg.almaOffset, almaSigma:cfg.almaSigma });
+  return true;
+}
+
 function recalcAllDCC() {
   if (!candles.length) return;
   const lastC = candles[candles.length - 1], close = lastC.close;
@@ -2081,8 +2164,25 @@ function recalcAllDCC() {
   renderTSMOverlay();
   const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
   const maVals = [null, null, null, null];
-  maConfigs.forEach((mc, idx) => {
-    const pts = buildMtfMaSeries(mc);
+  const maConfigIdentity = dccMaConfigKey(maConfigs);
+  const maSignature = dccMaSignature(maConfigs);
+  let maOutputs = null;
+  if (dccMaResultCache && dccMaResultCache.signature === maSignature) {
+    maOutputs = dccMaResultCache.outputs;
+  } else if (candles.length >= 2500 && dccMaWorkerHistoryRef !== candles) {
+    if (!requestDccMaWorker(maConfigs, maSignature)) {
+      maOutputs = maConfigs.map(mc => buildMtfMaSeries(mc));
+    } else {
+      // A new symbol/history must not briefly display the previous symbol's MAs.
+      maSeriesList.forEach(series => applyLineSeriesData(series, []));
+    }
+  } else {
+    // After the initial worker pass, the common live-tail path uses incremental
+    // kernels and avoids re-posting the complete history on every price tick.
+    maOutputs = maConfigs.map(mc => buildMtfMaSeries(mc));
+  }
+  if (maOutputs) maConfigs.forEach((mc, idx) => {
+    const pts = maOutputs[idx] || [];
     const lineStyleEnum = mc.sty === 'Solid' ? 0 : mc.sty === 'Dashed' ? 2 : 1;
     maSeriesList[idx].applyOptions({ color: hexToRgba(mc.col,clampNum(mc.opacity,0,100,100)/100), lineWidth: Number(mc.wid) || 1, lineStyle: lineStyleEnum });
     applyLineSeriesData(maSeriesList[idx], pts);
