@@ -412,7 +412,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) = withContext(Dispatchers.IO) {
         if (isCryptoSymbol(instrument)) {
             streamBinanceWs(toBinanceSymbol(instrument), onStatus, onTick)
@@ -424,7 +424,7 @@ class OandaClient(private val context: Context) {
     private suspend fun streamBinanceWs(
         symbol: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) {
         suspendCancellableCoroutine<Unit> { cont ->
             val lower = symbol.lowercase()
@@ -440,7 +440,8 @@ class OandaClient(private val context: Context) {
                         val json = JSONObject(text)
                         val price = json.getString("p").toDouble()
                         val epochSec = json.getLong("T") / 1000L
-                        onTick(price, epochSec)
+                        val volumeDelta = json.optString("q", "0").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+                        onTick(price, epochSec, volumeDelta)
                     } catch (e: Exception) {}
                 }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -464,7 +465,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) {
         val accountId = try {
             resolveAccountId(token, isLive)
@@ -499,7 +500,8 @@ class OandaClient(private val context: Context) {
                             val ask = asks.getJSONObject(0).getString("price").toDouble()
                             val mid = (bid + ask) / 2.0
                             val epochSec = Instant.parse(json.getString("time")).epochSecond
-                            onTick(mid, epochSec)
+                            // OANDA pricing stream has no centralized traded-volume field; count each PRICE update as tick activity.
+                            onTick(mid, epochSec, 1.0)
                         }
                     }
                 }
