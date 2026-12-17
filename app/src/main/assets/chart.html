@@ -2428,7 +2428,11 @@ function renderOverlayFrame() {
               const o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
               const price = srcMode === 'Close' ? c : srcMode === 'Open' ? o : srcMode === 'High' ? h : srcMode === 'Low' ? l : (h+l+c)/3;
               if (!Number.isFinite(price) || !v) continue;
-              const idx = Math.max(0, Math.min(rows-1, Math.floor((price-lo)/step)));
+              // Match Pine's interval test exactly: (levelLow, levelHigh].
+              // A source price on a row boundary belongs to the lower row;
+              // a price exactly at the profile low is intentionally unassigned.
+              if (!(price > lo && price <= hi)) continue;
+              const idx = Math.max(0, Math.min(rows-1, Math.ceil((price-lo)/step)-1));
               if (c > o) bull[idx] += v; else bear[idx] += v;
             }
             const totals = bull.map((v,i)=>v+bear[i]);
@@ -2484,7 +2488,12 @@ function renderOverlayFrame() {
                 const panelLeft=profileRight+gapX, panelRight=panelLeft+panelW;
                 const minFrac=clampNum(cfg.vpDeltaMinSize,0,1,0.2);
                 for(let sec=0;sec<sections;sec++){
-                  const a=Math.floor(sec*rows/sections), z=Math.max(a,Math.floor((sec+1)*rows/sections)-1);
+                  // Match Pine's fixed floor(rows / sections) grouping;
+                  // the final section absorbs all remaining rows.
+                  const secRows=Math.max(1,Math.floor(rows/sections));
+                  const a=sec*secRows;
+                  const z=sec===sections-1?rows-1:Math.min(rows-1,(sec+1)*secRows-1);
+                  if(a>z || a>=rows) continue;
                   let bv=0,sv=0;for(let j=a;j<=z;j++){bv+=bull[j];sv+=bear[j];}
                   const yA=rowTop(z),yB=rowBottom(a);if(!Number.isFinite(yA)||!Number.isFinite(yB))continue;
                   const top=Math.min(yA,yB),height=Math.max(1,Math.abs(yB-yA));
