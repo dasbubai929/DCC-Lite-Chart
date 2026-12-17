@@ -68,4 +68,82 @@ assert(activity.includes("tkVolumeDelta += volumeDelta"), "Android batching must
 assert(activity.includes("$hi, $lo, $volume"), "Android bridge must pass the accumulated volume");
 assert(html.includes("window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta)"),
   "chart live tick must accept provider volume delta");
-console.log("Chart data integrity tests passed.");
+
+
+// Volume Profile worker/fallback parity: execute the worker source embedded in
+// production chart.html and compare its output with the production sync fallback.
+function extractWorkerSource() {
+  const start = html.indexOf("const workerCode = `");
+  if (start < 0) throw new Error("Missing production VP worker source");
+  const contentStart = start + "const workerCode = `".length;
+  const end = html.indexOf("\n  `;", contentStart);
+  if (end < 0) throw new Error("Unterminated production VP worker source");
+  return html.slice(contentStart, end);
+}
+function runWorker(source, messages) {
+  const output = [];
+  const sandbox = { self: { postMessage: value => output.push(value) }, Number, Math, Array };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox);
+  for (const data of messages) sandbox.self.onmessage({ data });
+  return output;
+}
+function runFallback(job) {
+  const start = html.indexOf("function buildVpProfileFallback(job)");
+  const end = html.indexOf("\nfunction vpFullSampleForJob", start);
+  if (start < 0 || end < 0) throw new Error("Missing production VP fallback function");
+  const source = html.slice(start, end);
+  const sandbox = { Number, Math, Array, String, lastSig: "", vpProfileCache: null };
+  vm.createContext(sandbox);
+  vm.runInContext(source + "\\nthis.run = buildVpProfileFallback;", sandbox);
+  sandbox.run(job);
+  return sandbox.vpProfileCache.profile;
+}
+const workerSource = extractWorkerSource();
+const fixture = [
+  { time: 100, open: 10, high: 12, low: 9, close: 11, volume: 5 },
+  { time: 200, open: 11, high: 13, low: 10, close: 12, volume: 7 },
+  { time: 300, open: 12, high: 14, low: 11, close: 13, volume: 0 },
+  { time: 400, open: 13, high: 15, low: 12, close: 14, volume: 4 },
+  { time: 500, open: 14, high: 16, low: 13, close: 15, volume: 6 }
+];
+const baseJob = { id: 1, mode: "init", identity: "EUR_USD|5|200|Typical", sourceTailTime: 500,
+  tailClose: 15, tailHigh: 16, tailLow: 13, tailVolume: 6, rows: 12, srcMode: "Typical", sample: fixture };
+const workerInit = runWorker(workerSource, [baseJob])[0];
+const fallbackInit = runFallback(baseJob);
+eq(workerInit.profile, fallbackInit, "VP worker init must match synchronous fallback");
+assert(workerInit.mode === "rebuild", "VP init must report rebuild mode");
+
+// Same active candle, contained in existing range: incremental worker update
+// must match a full fallback rebuild of the updated sample.
+const changedTail = { ...fixture[fixture.length - 1], high: 15.8, low: 13.2, close: 15.4, volume: 9 };
+const updatedSample = fixture.slice(0, -1).concat(changedTail);
+const updateJob = { ...baseJob, id: 2, mode: "update", sourceTailTime: 500,
+  tailClose: changedTail.close, tailHigh: changedTail.high, tailLow: changedTail.low,
+  tailVolume: changedTail.volume, tail: changedTail, sample: undefined };
+const workerUpdate = runWorker(workerSource, [baseJob, updateJob])[1];
+const fallbackUpdate = runFallback({ ...baseJob, sample: updatedSample, tailClose: changedTail.close,
+  tailHigh: changedTail.high, tailLow: changedTail.low, tailVolume: changedTail.volume });
+eq(workerUpdate.profile, fallbackUpdate, "VP incremental update must match full fallback rebuild");
+assert(workerUpdate.mode === "incremental", "contained same-candle update should be incremental");
+
+// Range expansion and candle rollover must rebuild rather than mutate stale bins.
+const expandedTail = { ...changedTail, high: 18, volume: 10 };
+const expandedJob = { ...updateJob, id: 3, tail: expandedTail, tailHigh: 18, tailVolume: 10 };
+const expandedResult = runWorker(workerSource, [baseJob, expandedJob])[1];
+assert(expandedResult.mode === "rebuild", "price-range expansion must force a VP rebuild");
+const rolloverTail = { time: 600, open: 15, high: 17, low: 14, close: 16, volume: 3 };
+const rolloverJob = { ...baseJob, id: 4, mode: "update", sourceTailTime: 600, tail: rolloverTail,
+  tailClose: 16, tailHigh: 17, tailLow: 14, tailVolume: 3 };
+const rolloverResult = runWorker(workerSource, [baseJob, rolloverJob])[1];
+assert(rolloverResult.mode === "rebuild", "new candle time must force a VP rebuild");
+
+// Empty/zero-volume profiles remain null in both implementations.
+const zeroJob = { ...baseJob, id: 5, sample: fixture.map(b => ({ ...b, volume: 0 })) };
+const zeroWorker = runWorker(workerSource, [zeroJob])[0].profile;
+const zeroFallback = runFallback(zeroJob);
+assert(zeroWorker === null && zeroFallback === null, "zero-volume VP must be empty in worker and fallback");
+assert(html.includes("function buildVpProfileFallback(job)"), "production VP fallback must remain available");
+assert(html.includes("state.identity!==d.identity"), "VP worker must reject incremental updates across identities");
+
+console.log("Chart data integrity and VP parity tests passed.");
