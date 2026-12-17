@@ -252,4 +252,43 @@ for (let i = 0; i < mappedH1.length; i++) {
     "HTF MA must not expose a future hourly value at chart index " + i);
 }
 
+
+// TSM frame integrity and timeframe-source selection.
+vm.runInContext(
+  extractFunction("calcRSI") + "\\n" +
+  extractFunction("calcEMAValues") + "\\n" +
+  extractFunction("computeDMI") + "\\n" +
+  "const tsmFrameCache = new WeakMap();\\n" +
+  extractFunction("calcTSMFrame") + "\\n" +
+  extractFunction("tsmBarsForTf"),
+  context
+);
+context.cfg = { tsmMaLength:50, tsmAdxLength:14, tsmMacdFast:12,
+  tsmMacdSlow:26, tsmRsiLength:14 };
+const tsmBars = Array.from({ length: 360 }, (_, i) => {
+  const close = 1.2 + i * 0.00004 + Math.sin(i / 8) * 0.0015;
+  return { time: 1700000000 + i * 300, open: close - 0.0002,
+    high: close + 0.0008, low: close - 0.0008, close, volume: 100 + i % 17 };
+});
+const tsmCold = context.calcTSMFrame(tsmBars);
+assert(tsmCold && Number.isFinite(tsmCold.composite), "TSM must produce a finite frame after warmup");
+assert(tsmCold.composite >= -1 && tsmCold.composite <= 1, "TSM composite must remain normalized");
+const tsmCached = context.calcTSMFrame(tsmBars);
+eqProfile(tsmCached, tsmCold, "TSM repeated calculation must return the identical cached frame");
+tsmBars[tsmBars.length - 1].close += 0.001;
+const tsmUpdated = context.calcTSMFrame(tsmBars);
+assert(tsmUpdated && Number.isFinite(tsmUpdated.composite), "TSM must recalculate after a live-tail mutation");
+assert(JSON.stringify(tsmUpdated) !== JSON.stringify(tsmCold), "TSM cache must invalidate when the active candle changes");
+context.candles = [{ time: 1, close: 1 }];
+context.m5Candles = [{ time: 5, close: 5 }];
+context.m15Candles = [{ time: 15, close: 15 }];
+context.m30Candles = [{ time: 30, close: 30 }];
+context.h1Candles = [{ time: 60, close: 60 }];
+context.h4Candles = [{ time: 240, close: 240 }];
+context.d1Candles = [{ time: 1440, close: 1440 }];
+context.currentTf = "M5";
+eq(context.tsmBarsForTf("15").map(x => x.time), [15], "TSM 15m source must use 15m candles");
+eq(context.tsmBarsForTf("60").map(x => x.time), [60], "TSM 1H source must use 1H candles");
+eq(context.tsmBarsForTf("240").map(x => x.time), [240], "TSM 4H source must use 4H candles");
+
 console.log("Chart data integrity and VP parity tests passed.");
