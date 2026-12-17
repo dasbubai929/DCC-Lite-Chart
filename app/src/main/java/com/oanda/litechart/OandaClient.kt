@@ -11,6 +11,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -35,6 +37,10 @@ class OandaClient(private val context: Context) {
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
+
+    // Shared across overlapping symbol/timeframe loads so cancelled requests
+    // cannot cause an unbounded burst of concurrent history downloads.
+    private val historyRequestSlots = Semaphore(4)
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
 
@@ -367,7 +373,9 @@ class OandaClient(private val context: Context) {
             val results = coroutineScope {
                 (0..6).map { idx ->
                     async(Dispatchers.IO) {
-                        loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
+                        historyRequestSlots.withPermit {
+                            loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
+                        }
                     }
                 }.awaitAll()
             }
