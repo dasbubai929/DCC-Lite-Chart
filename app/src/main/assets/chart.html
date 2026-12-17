@@ -1507,6 +1507,7 @@ function applyCanvasSettings() {
 let candles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
 let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
+let sessionCalcCache = null;
 let tsmResult = null, sqzResult = null;
 let currentLivePrice = null;
 
@@ -2196,48 +2197,69 @@ function recalcAllDCC() {
   ];
 
   sessionBoxes = []; lastSessKey = '';
-  // Parse each configured session once, then process all four sessions during
-  // a single candle-history pass instead of rescanning the chart four times.
-  const sessionStates = sesDefs.map(s => {
+  // Parse session definitions once. Cache the completed historical prefix and
+  // revisit only the latest two candles, which may still be forming/closing.
+  const sessionDefs = sesDefs.map(s => {
     let fmt = null, rangeStr = '', enabled = false;
     if (s.key === 'Sy') { fmt = fmtSydney; rangeStr = cfg.sydneyTime; enabled = cfg.enableSydney; }
     else if (s.key === 'Tk') { fmt = fmtTokyo; rangeStr = cfg.tokyoTime; enabled = cfg.enableTokyo; }
     else if (s.key === 'Ln') { fmt = fmtLondon; rangeStr = cfg.londonTime; enabled = cfg.enableLondon; }
     else if (s.key === 'Ny') { fmt = fmtNY; rangeStr = cfg.nyTime; enabled = cfg.enableNY; }
     const range = parseSessionRange(rangeStr);
-    return { s, fmt, enabled: !!(cfg.enableSessions && enabled), startM: range[0], endM: range[1],
-      active: false, stIdx: -1, hi: -Infinity, lo: Infinity, hiIdx: -1, loIdx: -1, boxes: [] };
+    return { s, fmt, enabled: !!(cfg.enableSessions && enabled), startM: range[0], endM: range[1] };
   });
-  for (let i = 0; i < candles.length; i++) {
-    const bar = candles[i];
-    for (let k = 0; k < sessionStates.length; k++) {
-      const state = sessionStates[k], s = state.s;
-      let act = false;
-      if (state.enabled) {
-        const mins = getMinutesInZone(state.fmt, bar.time);
-        act = state.startM <= state.endM
-          ? (mins >= state.startM && mins < state.endM)
-          : (mins >= state.startM || mins < state.endM);
-      }
-      if (act && !state.active) {
-        state.active = true; state.started = true; state.stIdx = i; state.hi = bar.high; state.lo = bar.low;
-        state.hiIdx = i; state.loIdx = i;
-      } else if (act && state.active) {
-        if (bar.high > state.hi) { state.hi = bar.high; state.hiIdx = i; }
-        if (bar.low < state.lo) { state.lo = bar.low; state.loIdx = i; }
-      } else if (!act && state.active) {
-        state.boxes.push({ name: s.name, col: s.col, t1: candles[state.stIdx].time, t2: candles[i - 1].time, hi: state.hi, lo: state.lo });
-        state.active = false;
+  const sessionKey = JSON.stringify([cfg.enableSessions,cfg.enableRangeBoxes,cfg.sessHistLimit,
+    sessionDefs.map(x=>[x.s.key,x.s.name,x.s.col,x.s.enAv,x.enabled,x.startM,x.endM])]);
+  const stableEnd = Math.max(0, candles.length - 2);
+  const sessionPrefixSig = end => {
+    const indexes = [0,Math.floor((end-1)*0.25),Math.floor((end-1)*0.5),
+      Math.floor((end-1)*0.75),end-1].filter((v,i,a)=>v>=0&&a.indexOf(v)===i);
+    return JSON.stringify(indexes.map(i=>{const b=candles[i];return [b.time,b.high,b.low];}));
+  };
+  const cacheValid = !!(sessionCalcCache && sessionCalcCache.barsRef === candles &&
+    sessionCalcCache.key === sessionKey && sessionCalcCache.endIndex <= stableEnd &&
+    sessionCalcCache.prefixSig === sessionPrefixSig(sessionCalcCache.endIndex));
+  const cloneSessionStates = states => states.map(x=>({...x,boxes:x.boxes.slice()}));
+  let sessionStates = cacheValid ? cloneSessionStates(sessionCalcCache.states) :
+    sessionDefs.map(x=>({ ...x, active:false, stIdx:-1, hi:-Infinity, lo:Infinity,
+      hiIdx:-1, loIdx:-1, boxes:[], started:false }));
+  let processFrom = cacheValid ? sessionCalcCache.endIndex : 0;
+  const processSessionRange = (from,to) => {
+    for (let i=from;i<to;i++) {
+      const bar=candles[i];
+      for (let k=0;k<sessionStates.length;k++) {
+        const state=sessionStates[k],s=state.s;
+        let act=false;
+        if(state.enabled){
+          const mins=getMinutesInZone(state.fmt,bar.time);
+          act=state.startM<=state.endM?(mins>=state.startM&&mins<state.endM):(mins>=state.startM||mins<state.endM);
+        }
+        if(act&&!state.active){
+          state.active=true;state.started=true;state.stIdx=i;state.hi=bar.high;state.lo=bar.low;
+          state.hiIdx=i;state.loIdx=i;
+        }else if(act&&state.active){
+          if(bar.high>state.hi){state.hi=bar.high;state.hiIdx=i;}
+          if(bar.low<state.lo){state.lo=bar.low;state.loIdx=i;}
+        }else if(!act&&state.active){
+          state.boxes.push({name:s.name,col:s.col,t1:candles[state.stIdx].time,t2:candles[i-1].time,hi:state.hi,lo:state.lo});
+          state.active=false;
+        }
       }
     }
-  }
-  // Match the previous session-order precedence for the session AVWAP bias key.
-  for (let k = 0; k < sessionStates.length; k++) if (sessionStates[k].started && sessionStates[k].s.enAv) lastSessKey = sessionStates[k].s.key;
-  for (let k = 0; k < sessionStates.length; k++) {
-    const state = sessionStates[k], s = state.s;
-    if (state.active && state.stIdx >= 0) state.boxes.push({ name: s.name, col: s.col, t1: candles[state.stIdx].time, t2: lastC.time, hi: state.hi, lo: state.lo });
-    if (cfg.enableSessions && cfg.enableRangeBoxes) sessionBoxes.push(...state.boxes.slice(-(Number(cfg.sessHistLimit) || 4)));
-    if (state.hiIdx >= 0 && s.enAv) s.hiIdx = state.hiIdx, s.loIdx = state.loIdx;
+  };
+  processSessionRange(processFrom,stableEnd);
+  // Snapshot only the immutable prefix; the final two candles are replayed
+  // on every pass so live highs/lows and a newly closed session stay accurate.
+  sessionCalcCache={barsRef:candles,key:sessionKey,endIndex:stableEnd,
+    prefixSig:sessionPrefixSig(stableEnd),states:cloneSessionStates(sessionStates)};
+  processSessionRange(stableEnd,candles.length);
+  // Preserve the previous session-order precedence for the AVWAP bias key.
+  for(let k=0;k<sessionStates.length;k++)if(sessionStates[k].started&&sessionStates[k].s.enAv)lastSessKey=sessionStates[k].s.key;
+  for(let k=0;k<sessionStates.length;k++){
+    const state=sessionStates[k],s=state.s;
+    if(state.active&&state.stIdx>=0)state.boxes.push({name:s.name,col:s.col,t1:candles[state.stIdx].time,t2:lastC.time,hi:state.hi,lo:state.lo});
+    if(cfg.enableSessions&&cfg.enableRangeBoxes)sessionBoxes.push(...state.boxes.slice(-(Number(cfg.sessHistLimit)||4)));
+    if(state.hiIdx>=0&&s.enAv)s.hiIdx=state.hiIdx,s.loIdx=state.loIdx;
   }
 
   let swHIdx = -1, swLIdx = -1;
