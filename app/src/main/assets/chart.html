@@ -400,7 +400,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpTimeframe: '60', vpLookbackBars: 200, vpRows: 50, vpPriceSource: 'HLC3', vpProfileWidth: 100, vpRightOffset: 70, vpRowThickness: 10, vpOpacity: 75, vpBullColor: '#6F9D91', vpBearColor: '#C18A69', vpGapColor: '#526B8A', vpGapOpacity: 35, vpPocColor: '#A07842', vpPocThickness: 2, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpDeltaSections: 20, vpDeltaWidth: 40, vpDeltaGap: 4, vpDeltaLabels: true, vpDeltaBuyColor: '#789B82', vpDeltaSellColor: '#B87979', vpDeltaBg: 'rgba(120,120,120,0.10)', vpDeltaTextColor: '#FFFFFF', vpDeltaMinSize: 0.2,
+  vpTimeframe: '60', vpLookbackBars: 200, vpRows: 50, vpPriceSource: 'HLC3', vpProfileWidth: 100, vpRightOffset: 70, vpRowThickness: 10, vpOpacity: 75, vpBullColor: '#6F9D91', vpBearColor: '#C18A69', vpGapColor: '#526B8A', vpGapOpacity: 35, vpDeltaSections: 20, vpDeltaWidth: 40, vpDeltaGap: 4, vpDeltaLabels: true, vpDeltaBuyColor: '#789B82', vpDeltaSellColor: '#B87979', vpDeltaBg: 'rgba(120,120,120,0.10)', vpDeltaTextColor: '#FFFFFF', vpDeltaMinSize: 0.2,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2313,7 +2313,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpTimeframe,cfg.vpLookbackBars,cfg.vpRows,cfg.vpPriceSource,cfg.vpProfileWidth,cfg.vpRightOffset,cfg.vpRowThickness,cfg.vpOpacity,cfg.vpBullColor,cfg.vpBearColor,cfg.vpGapColor,cfg.vpGapOpacity,cfg.vpPocColor,cfg.vpPocThickness,cfg.vpVahColor,cfg.vpValColor,cfg.vpDeltaSections,cfg.vpDeltaWidth,cfg.vpDeltaGap,cfg.vpDeltaLabels,cfg.vpDeltaBuyColor,cfg.vpDeltaSellColor,cfg.vpDeltaBg,cfg.vpDeltaTextColor,cfg.vpDeltaMinSize].join(':');
+    const vpSig = [cfg.vpTimeframe,cfg.vpLookbackBars,cfg.vpRows,cfg.vpPriceSource,cfg.vpProfileWidth,cfg.vpRightOffset,cfg.vpRowThickness,cfg.vpOpacity,cfg.vpBullColor,cfg.vpBearColor,cfg.vpGapColor,cfg.vpGapOpacity,cfg.vpDeltaSections,cfg.vpDeltaWidth,cfg.vpDeltaGap,cfg.vpDeltaLabels,cfg.vpDeltaBuyColor,cfg.vpDeltaSellColor,cfg.vpDeltaBg,cfg.vpDeltaTextColor,cfg.vpDeltaMinSize].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2460,9 +2460,25 @@ function renderOverlayFrame() {
                 ctx.save();
                 // Consecutive zero-volume rows naturally form continuous gap zones.
                 ctx.globalAlpha=clampNum(cfg.vpGapOpacity,0,100,35)/100;
-                for(let i=0;i<rows;i++) if(totals[i]===0) {
-                  const y1=rowTop(i), y2=rowBottom(i);
-                  if(Number.isFinite(y1)&&Number.isFinite(y2)) ctx.fillStyle=gapCol,ctx.fillRect(Math.max(0,ts.timeToCoordinate(sample[0].time)||0),Math.min(y1,y2),Math.max(0,profileRight-(ts.timeToCoordinate(sample[0].time)||0)),Math.max(1,Math.abs(y2-y1)));
+                const chartRight=typeof ts.logicalToCoordinate==='function'?ts.logicalToCoordinate(Math.max(0,candles.length-1)):profileRight;
+                for(let i=0;i<rows;) {
+                  if(totals[i]!==0){i++;continue;}
+                  const first=i;
+                  while(i+1<rows && totals[i+1]===0) i++;
+                  const last=i;
+                  // Match Pine's zone-left adjustment: begin at the first
+                  // selected-timeframe candle whose range intersects this gap.
+                  let firstIntersect=sample[0];
+                  for(const b of sample){
+                    if(Number(b.low)<=lo+(last+1)*step+1e-10 && Number(b.high)>=lo+first*step-1e-10){firstIntersect=b;break;}
+                  }
+                  const x0=ts.timeToCoordinate(firstIntersect.time);
+                  const y1=rowTop(last),y2=rowBottom(first);
+                  if(Number.isFinite(x0)&&Number.isFinite(y1)&&Number.isFinite(y2)&&Number.isFinite(chartRight)){
+                    ctx.fillStyle=gapCol;
+                    ctx.fillRect(x0,Math.min(y1,y2),Math.max(0,chartRight-x0),Math.max(1,Math.abs(y2-y1)));
+                  }
+                  i++;
                 }
                 // Stacked bullish/bearish horizontal volume bars.
                 for(let i=0;i<rows;i++) {
@@ -2476,11 +2492,6 @@ function renderOverlayFrame() {
                   if(bw>0){ctx.fillStyle=bullCol;ctx.fillRect(bx,y,bw,h);}
                   if(bh>0){ctx.fillStyle=bearCol;ctx.fillRect(bx+bw,y,bh,h);}
                 }
-                // POC and value-area boundary guides.
-                const drawGuide=(price,color,widthPx)=>{const y=candleSeries.priceToCoordinate(price);if(Number.isFinite(y)&&y>=0&&y<=paneH){ctx.globalAlpha=0.9;ctx.fillStyle=color;ctx.fillRect(0,y-widthPx/2,Math.max(0,xLeft-5*barPx),widthPx);}};
-                drawGuide(lo+(poc+0.5)*step,cfg.vpPocColor||'#A07842',clampNum(cfg.vpPocThickness,1,5,2));
-                drawGuide(lo+(vaHi+1)*step,cfg.vpVahColor||'#788B9A',1);
-                drawGuide(lo+vaLo*step,cfg.vpValColor||'#A18D9B',1);
                 // Delta summary: aggregate contiguous price rows into sections.
                 const sections=clampNum(cfg.vpDeltaSections,1,100,20);
                 const panelW=clampNum(cfg.vpDeltaWidth,10,200,40)*Math.max(1,barPx);
