@@ -1807,9 +1807,20 @@ function calcRSI(bars,len){
  if(avgLoss===0)return avgGain===0?50:100;const rs=avgGain/avgLoss;return 100-100/(1+rs);
 }
 function calcEMAValues(values,len){const k=2/(len+1),out=[];let v=values[0]||0;for(let i=0;i<values.length;i++){v=i===0?values[i]:values[i]*k+v*(1-k);out.push(v);}return out;}
+// TSM frames are commonly reused on every chart tick (especially M15/1H/4H).
+// Cache their completed calculation by source-array identity, last-bar values,
+// length and settings. A live mutation of the source tail invalidates only that
+// frame; a symbol/history replacement naturally gets a fresh WeakMap entry.
+const tsmFrameCache = new WeakMap();
 function calcTSMFrame(bars){
  const minBars=Math.max(cfg.tsmMaLength,cfg.tsmAdxLength*2+2,cfg.tsmMacdSlow+99,cfg.tsmRsiLength+1,100);
- if(!bars||bars.length<minBars)return null;const c=bars.map(b=>b.close),rsi=calcRSI(bars,cfg.tsmRsiLength);if(rsi==null)return null;
+ if(!bars||bars.length<minBars)return null;
+ const last=bars[bars.length-1];
+ const settings=[cfg.tsmMaLength,cfg.tsmAdxLength,cfg.tsmMacdFast,cfg.tsmMacdSlow,cfg.tsmRsiLength].join(':');
+ const key=[settings,bars.length,last.time,last.open,last.high,last.low,last.close,last.volume].join('|');
+ const cached=tsmFrameCache.get(bars);
+ if(cached&&cached.key===key)return cached.value;
+ const c=bars.map(b=>b.close),rsi=calcRSI(bars,cfg.tsmRsiLength);if(rsi==null)return null;
  const fast=calcEMAValues(c,cfg.tsmMacdFast),slow=calcEMAValues(c,cfg.tsmMacdSlow),macd=fast.map((v,i)=>v-slow[i]);
  const tail=macd.slice(-100),mean=tail.reduce((a,b)=>a+b,0)/tail.length,sd=Math.sqrt(tail.reduce((a,b)=>a+(b-mean)**2,0)/tail.length);
  const macdScore=sd!==0?Math.max(-1,Math.min(1,macd[macd.length-1]/(sd*2))):0;
@@ -1819,7 +1830,9 @@ function calcTSMFrame(bars){
  const maSign=c[c.length-1]>ma?1:-1,maStrength=Math.abs(c[c.length-1]-ma)/ma*10;
  const maScore=Math.max(-1,Math.min(1,maSign*Math.min(maStrength,1)));
  const rsiScore=(rsi-50)/50,composite=(rsiScore*.25+macdScore*.25+adxScore*.25+maScore*.25);
- return {rsi,adx:dmi.adx,rsiScore,macdScore,adxScore,maScore,composite};
+ const value={rsi,adx:dmi.adx,rsiScore,macdScore,adxScore,maScore,composite};
+ tsmFrameCache.set(bars,{key,value});
+ return value;
 }
 function tsmBarsForTf(tf){
  if(tf==='CHART'||tf==='')return candles;
