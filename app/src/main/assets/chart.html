@@ -2264,7 +2264,8 @@ function fmtCountdown(sec) {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-let vpProfileCache = null;\nlet lastSig = '';
+let vpProfileCache = null;
+let lastSig = '';
 let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
 let overlayInteractionUntil = 0;
@@ -3219,7 +3220,8 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
   const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
   currentSource = sourceTag;
-  vpProfileCache = null;\n  candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
+  vpProfileCache = null;
+  candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
