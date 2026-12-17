@@ -486,7 +486,7 @@ class OandaClient(private val context: Context) {
         onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) {
         val accountId = try {
-            resolveAccountId(token, isLive)
+            runInterruptible { resolveAccountId(token, isLive) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
