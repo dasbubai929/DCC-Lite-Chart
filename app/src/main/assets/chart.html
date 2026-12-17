@@ -2504,6 +2504,17 @@ chartEl.addEventListener('pointerdown', () => { overlayInteractionUntil = perfor
 chartEl.addEventListener('pointermove', e => { if (e.buttons || e.pressure > 0) overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 chartEl.addEventListener('pointerup', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
+// One display-frame scheduler owns both overlay layers. Each layer can
+// request another frame independently, but only one RAF callback is queued.
+let renderSchedulerFrame = 0;
+function scheduleRenderFrame() {
+  if (renderSchedulerFrame) return;
+  renderSchedulerFrame = requestAnimationFrame(() => {
+    renderSchedulerFrame = 0;
+    renderOverlayFrame();
+    renderLiveOverlayFrame();
+  });
+}
 function renderOverlayFrame() {
   const frameNow = performance.now();
   // During direct manipulation, render on every display animation frame.
@@ -2514,7 +2525,7 @@ function renderOverlayFrame() {
   // interaction cadence is ~40 FPS; idle overlays only need 20 FPS.
   // This prevents two full-screen canvas passes from competing with chart pan/zoom.
   const frameInterval = frameNow < overlayInteractionUntil ? 24 : 50;
-  if (frameNow - lastOverlayFrameAt < frameInterval) { requestAnimationFrame(renderOverlayFrame); return; }
+  if (frameNow - lastOverlayFrameAt < frameInterval) { scheduleRenderFrame(); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -2549,7 +2560,7 @@ function renderOverlayFrame() {
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
     const vpSig = [cfg.vpTimeframe,cfg.vpLookbackBars,cfg.vpRows,cfg.vpPriceSource,cfg.vpProfileWidth,cfg.vpRightOffset,cfg.vpRowThickness,cfg.vpOpacity,cfg.vpBullColor,cfg.vpBearColor,cfg.vpGapColor,cfg.vpGapOpacity,cfg.vpDeltaSections,cfg.vpDeltaWidth,cfg.vpDeltaGap,cfg.vpDeltaLabels,cfg.vpDeltaBuyColor,cfg.vpDeltaSellColor,cfg.vpDeltaBg,cfg.vpDeltaTextColor,cfg.vpDeltaMinSize].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
-    if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
+    if (sig === lastSig) { scheduleRenderFrame(); return; }
     lastSig = sig;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2803,9 +2814,9 @@ function renderOverlayFrame() {
   } catch(e) {
     console.error("Overlay Render Error", e);
   }
-  requestAnimationFrame(renderOverlayFrame);
+  scheduleRenderFrame();
 }
-requestAnimationFrame(renderOverlayFrame);
+scheduleRenderFrame();
 
 
 let lastLiveOverlaySig = '';
@@ -2816,7 +2827,7 @@ function renderLiveOverlayFrame() {
   // interaction cadence is ~40 FPS; idle overlays only need 20 FPS.
   // This prevents two full-screen canvas passes from competing with chart pan/zoom.
   const frameInterval = frameNow < overlayInteractionUntil ? 24 : 50;
-  if (frameNow - lastLiveOverlayFrameAt < frameInterval) { requestAnimationFrame(renderLiveOverlayFrame); return; }
+  if (frameNow - lastLiveOverlayFrameAt < frameInterval) { scheduleRenderFrame(); return; }
   lastLiveOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -2884,9 +2895,9 @@ function renderLiveOverlayFrame() {
       }
     }
   }
-  requestAnimationFrame(renderLiveOverlayFrame);
+  scheduleRenderFrame();
 }
-requestAnimationFrame(renderLiveOverlayFrame);
+scheduleRenderFrame();
 
 function clampNum(v,min,max,def){const n=Number(v);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;}
 function buildSettingsUI() {
