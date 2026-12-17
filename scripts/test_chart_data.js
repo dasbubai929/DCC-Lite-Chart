@@ -258,7 +258,7 @@ vm.runInContext(
   extractFunction("calcRSI") + "\n" +
   extractFunction("calcEMAValues") + "\n" +
   extractFunction("computeDMI") + "\n" +
-  "const tsmFrameCache = new WeakMap();\\n" +
+  "const tsmFrameCache = new WeakMap();\n" +
   extractFunction("calcTSMFrame") + "\n" +
   extractFunction("tsmBarsForTf"),
   context
