@@ -213,6 +213,7 @@ const maBars = Array.from({ length: 320 }, (_, i) => {
 });
 for (const type of ["SMA", "EMA", "RMA", "WMA", "VWMA"]) {
   const first = context.computeMA(maBars, type, 21, "close");
+  const firstLength = first.length;
   maBars[maBars.length - 1].close += 0.0007;
   maBars[maBars.length - 1].high += 0.0007;
   const replaced = context.computeMA(maBars, type, 21, "close");
@@ -225,7 +226,7 @@ for (const type of ["SMA", "EMA", "RMA", "WMA", "VWMA"]) {
   const appended = context.computeMA(maBars, type, 21, "close");
   const appendedFull = context.computeMA(maBars.slice(), type, 21, "close");
   eqProfile(appended, appendedFull, type + " appended-candle incremental result must match full calculation");
-  assert(first.length + 1 === appended.length, type + " must preserve complete MA history");
+  assert(firstLength + 1 === appended.length, type + " must preserve complete MA history");
 }
 
 // Higher-timeframe MA mapping must use only the latest HTF candle whose open
