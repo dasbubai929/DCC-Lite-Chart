@@ -343,6 +343,6 @@ assert(!html.includes("requestAnimationFrame(renderOverlayFrame)"),
   "overlay renderer must not own an independent animation-frame loop");
 assert(!html.includes("requestAnimationFrame(renderLiveOverlayFrame)"),
   "live overlay renderer must not own an independent animation-frame loop");
-assert(html.includes("const sessionStates = sesDefs.map"), "combined session pass must remain present");
+assert(html.includes("const sessionDefs = sesDefs.map"), "combined incremental session pass must remain present");
 
 console.log("Chart data integrity and VP parity tests passed.");
