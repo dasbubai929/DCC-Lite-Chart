@@ -2419,7 +2419,7 @@ function renderOverlayFrame() {
           const srcMode = cfg.vpPriceSource || 'HLC3';
           const sampleStart = Math.max(0, vpBars.length - lb);
           const tail = vpBars[vpBars.length - 1];
-          const vpKey = [vpTf,lb,rows,srcMode,vpBars.length,
+          const vpKey = [currentSymbol,vpTf,lb,rows,srcMode,vpBars.length,
             vpBars[sampleStart] && vpBars[sampleStart].time,tail.time,tail.open,tail.high,tail.low,tail.close,tail.volume].join('|');
           if (!vpProfileCache || vpProfileCache.key !== vpKey) {
             const sample = vpBars.slice(sampleStart);
@@ -3219,7 +3219,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
   const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
   currentSource = sourceTag;
-  candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
+  vpProfileCache = null;\n  candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
