@@ -194,4 +194,62 @@ assert(zeroWorker === null && zeroFallback === null, "zero-volume VP must be emp
 assert(html.includes("function buildVpProfileFallback(job)"), "production VP fallback must remain available");
 assert(html.includes("state.identity!==d.identity"), "VP worker must reject incremental updates across identities");
 
+
+// Moving-average incremental cache parity. Exercise the production function,
+// then mutate the active candle and append a new candle on the same array.
+vm.runInContext(
+  extractFunction("getPriceSrc") + "\\n" +
+  extractFunction("computeMA") + "\\n" +
+  extractFunction("maBarSignature") + "\\n" +
+  extractFunction("tryIncrementalMA") + "\\n" +
+  extractFunction("storeIncrementalMA"),
+  context
+);
+const maBars = Array.from({ length: 320 }, (_, i) => {
+  const close = 1.08 + Math.sin(i / 9) * 0.012 + i * 0.00003;
+  return { time: 1700000000 + i * 300, open: close - 0.0004, high: close + 0.001,
+    low: close - 0.001, close, volume: (i % 11) * 3.5 };
+});
+for (const type of ["SMA", "EMA", "RMA", "WMA", "VWMA"]) {
+  const first = context.computeMA(maBars, type, 21, "close");
+  maBars[maBars.length - 1].close += 0.0007;
+  maBars[maBars.length - 1].high += 0.0007;
+  const replaced = context.computeMA(maBars, type, 21, "close");
+  const replacedFull = context.computeMA(maBars.slice(), type, 21, "close");
+  eqProfile(replaced, replacedFull, type + " same-candle incremental result must match full calculation");
+  const next = { ...maBars[maBars.length - 1], time: maBars[maBars.length - 1].time + 300,
+    open: maBars[maBars.length - 1].close, close: maBars[maBars.length - 1].close + 0.0002,
+    high: maBars[maBars.length - 1].close + 0.001, low: maBars[maBars.length - 1].close - 0.001 };
+  maBars.push(next);
+  const appended = context.computeMA(maBars, type, 21, "close");
+  const appendedFull = context.computeMA(maBars.slice(), type, 21, "close");
+  eqProfile(appended, appendedFull, type + " appended-candle incremental result must match full calculation");
+  assert(first.length + 1 === appended.length, type + " must preserve complete MA history");
+}
+
+// Higher-timeframe MA mapping must use only the latest HTF candle whose open
+// time is at or before each chart candle (no future HTF leakage).
+vm.runInContext(extractFunction("resampleBars") + "\\n" + extractFunction("buildMtfMaSeries"), context);
+context.candles = Array.from({ length: 36 }, (_, i) => {
+  const close = 100 + i;
+  return { time: 1800000000 + i * 300, open: close - 0.2, high: close + 0.5,
+    low: close - 0.5, close, volume: 10 };
+});
+context.h1Candles = [
+  { time: 1800000000, open: 100, high: 106, low: 99, close: 105, volume: 120 },
+  { time: 1800003600, open: 106, high: 118, low: 105, close: 117, volume: 120 },
+  { time: 1800007200, open: 118, high: 130, low: 117, close: 129, volume: 120 }
+];
+context.tfSeconds = 300;
+context.pineTfSec = { "60": 3600 };
+const mappedH1 = context.buildMtfMaSeries({ en: true, tf: "60", dsp: "Actual HTF MA",
+  typ: "EMA", len: 3, src: "close" });
+assert(mappedH1.length === context.candles.length, "HTF MA must map to every chart candle");
+const h1Expected = context.computeMA(context.h1Candles, "EMA", 3, "close");
+for (let i = 0; i < mappedH1.length; i++) {
+  const expectedIndex = Math.min(2, Math.floor(i / 12));
+  assert(mappedH1[i].value === h1Expected[expectedIndex].value,
+    "HTF MA must not expose a future hourly value at chart index " + i);
+}
+
 console.log("Chart data integrity and VP parity tests passed.");
