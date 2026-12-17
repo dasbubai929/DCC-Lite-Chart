@@ -255,6 +255,44 @@ for (let i = 0; i < mappedH1.length; i++) {
 }
 
 
+// Execute the same pure MA kernels in a worker-like VM and verify parity
+// with the main-thread implementation for chart and actual-HTF calculations.
+const dccMaWorkerSource = [
+  "let cfg = {};",
+  "const maIncrementalCache = new WeakMap();",
+  "const candleVolume = (" + extractFunction("candleVolume") + ");",
+  "const getPriceSrc = (" + extractFunction("getPriceSrc") + ");",
+  "const resampleBars = (" + extractFunction("resampleBars") + ");",
+  "const maBarSignature = (" + extractFunction("maBarSignature") + ");",
+  "const tryIncrementalMA = (" + extractFunction("tryIncrementalMA") + ");",
+  "const storeIncrementalMA = (" + extractFunction("storeIncrementalMA") + ");",
+  extractFunction("computeMA"),
+  "self.onmessage=function(event){const d=event.data;cfg={almaOffset:d.almaOffset,almaSigma:d.almaSigma};",
+  "const outputs=d.configs.map(mc=>{if(!mc.en||!d.candles.length)return[];const reqSec=d.pineTfSec[mc.tf]||0;",
+  "if(reqSec<=d.tfSeconds)return computeMA(d.candles,mc.typ,mc.len,mc.src);",
+  "if(mc.dsp==='Smoothed Approximation'){const n=Math.min(2000,Math.max(2,Math.round(mc.len*(reqSec/d.tfSeconds))));return computeMA(d.candles,mc.typ,n,mc.src);}",
+  "const source=(reqSec===3600&&d.h1Candles.length)?d.h1Candles:resampleBars(d.candles,reqSec);",
+  "const points=computeMA(source,mc.typ,mc.len,mc.src);let j=0,out=[];for(let i=0;i<d.candles.length;i++){while(j+1<points.length&&points[j+1].time<=d.candles[i].time)j++;if(points[j])out.push({time:d.candles[i].time,value:points[j].value});}return out;});",
+  "self.postMessage({outputs});};"
+].join("\n");
+const maWorkerOutput = runWorker(dccMaWorkerSource, [{
+  id: 1, candles: context.candles, h1Candles: context.h1Candles,
+  tfSeconds: context.tfSeconds, pineTfSec: context.pineTfSec,
+  almaOffset: 0.85, almaSigma: 6,
+  configs: [
+    { en:true, tf:"", typ:"EMA", len:9, src:"close" },
+    { en:true, tf:"60", dsp:"Actual HTF MA", typ:"EMA", len:3, src:"close" },
+    { en:false, tf:"", typ:"SMA", len:20, src:"close" },
+    { en:true, tf:"", typ:"WMA", len:21, src:"ohlc4" }
+  ]
+}])[0].outputs;
+eqProfile(maWorkerOutput[0], context.computeMA(context.candles,"EMA",9,"close"),
+  "DCC worker chart-timeframe MA must match main-thread calculation");
+eqProfile(maWorkerOutput[1], mappedH1,
+  "DCC worker actual-HTF MA mapping must match main-thread mapping");
+assert(maWorkerOutput[2].length === 0, "disabled MA worker slots must remain empty");
+assert(maWorkerOutput[3].length === context.candles.length, "worker must return full MA history");
+
 // TSM frame integrity and timeframe-source selection.
 vm.runInContext(
   extractFunction("calcRSI") + "\n" +
@@ -300,6 +338,7 @@ assert(html.includes("function ensureDccMaWorker()"), "dedicated DCC MA worker m
 assert(html.includes("new Worker(url)"), "large-history MA work must be offloaded to a Web Worker");
 assert(html.includes("function tryIncrementalMA"), "incremental MA kernel must remain enabled");
 assert(html.includes("function scheduleRenderFrame()"), "overlay layers must share one frame scheduler");
+assert(html.includes("sessionCalcCache"), "session calculations must reuse the stable historical prefix");
 assert(!html.includes("requestAnimationFrame(renderOverlayFrame)"),
   "overlay renderer must not own an independent animation-frame loop");
 assert(!html.includes("requestAnimationFrame(renderLiveOverlayFrame)"),
