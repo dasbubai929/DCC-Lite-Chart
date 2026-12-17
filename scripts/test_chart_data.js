@@ -438,6 +438,18 @@ context.currentTf = "M5";
 eq(context.tsmBarsForTf("15").map(x => x.time), [15], "TSM 15m source must use 15m candles");
 eq(context.tsmBarsForTf("60").map(x => x.time), [60], "TSM 1H source must use 1H candles");
 eq(context.tsmBarsForTf("240").map(x => x.time), [240], "TSM 4H source must use 4H candles");
+const makeTfBars=(count,step,seed)=>Array.from({length:count},(_,i)=>{
+ const close=seed+i*0.00002+Math.sin(i/7)*0.0009;
+ return {time:1720000000+i*step,open:close-0.0001,high:close+0.0006,
+  low:close-0.0005,close,volume:90+i%19};
+});
+for(const [tf,count,step,seed] of [["15",300,900,1.25],["60",240,3600,1.3],["240",180,14400,1.4]]){
+ const bars=makeTfBars(count,step,seed);
+ const frame=context.calcTSMFrame(bars);
+ assert(frame&&Number.isFinite(frame.composite),tf+" timeframe TSM must warm up");
+ eqProfile(frame,referenceTSM(bars),tf+" timeframe TSM must match reference formulas");
+}
+
 
 
 // Session boundary and overnight-window semantics remain unchanged.
@@ -471,6 +483,8 @@ eq(context.parseSessionRange("bad"), [480,1020], "invalid session settings must 
 assert(html.includes("function ensureDccMaWorker()"), "dedicated DCC MA worker must remain available");
 assert(html.includes("new Worker(url)"), "large-history MA work must be offloaded to a Web Worker");
 assert(html.includes("function tryIncrementalMA"), "incremental MA kernel must remain enabled");
+assert(html.includes("function addTSMBar"), "incremental TSM state kernel must remain enabled");
+assert(html.includes("function tsmStateFrame"), "TSM must produce frames from cached incremental state");
 assert(html.includes("function scheduleRenderFrame()"), "overlay layers must share one frame scheduler");
 assert(html.includes("sessionCalcCache"), "session calculations must reuse the stable historical prefix");
 assert(!html.includes("requestAnimationFrame(renderOverlayFrame)"),
