@@ -2420,9 +2420,18 @@ function renderOverlayFrame() {
           const srcMode = cfg.vpPriceSource || 'HLC3';
           const sampleStart = Math.max(0, vpBars.length - lb);
           const tail = vpBars[vpBars.length - 1];
-          const vpKey = [currentSymbol,vpTf,lb,rows,srcMode,vpBars.length,
-            vpBars[sampleStart] && vpBars[sampleStart].time,tail.time,tail.open,tail.high,tail.low,tail.close,tail.volume].join('|');
-          if (!vpProfileCache || vpProfileCache.key !== vpKey) {
+          const vpIdentity = [currentSymbol,vpTf,lb,rows,srcMode,vpBars.length,
+            vpBars[sampleStart] && vpBars[sampleStart].time].join('|');
+          const vpKey = [vpIdentity,tail.time,tail.open,tail.high,tail.low,tail.close,tail.volume].join('|');
+          // Live ticks mutate the source candle continuously. Rebuilding the
+          // entire histogram on every tick starves chart gestures on mobile.
+          // Keep the last complete profile for at most 900 ms, while forcing
+          // an immediate rebuild when symbol/timeframe/settings/history change.
+          const vpNow = performance.now();
+          const vpNeedsBuild = !vpProfileCache ||
+            vpProfileCache.identity !== vpIdentity ||
+            vpNow - (vpProfileCache.builtAt || 0) >= 900;
+          if (vpNeedsBuild) {
             const sample = vpBars.slice(sampleStart);
             let hi = -Infinity, lo = Infinity;
             for (const b of sample) { hi = Math.max(hi, Number(b.high)); lo = Math.min(lo, Number(b.low)); }
@@ -2458,7 +2467,7 @@ function renderOverlayFrame() {
                 profile = {sample,hi,lo,step,rows,bull,bear,totals,maxVol,totalVol,gapZones};
               }
             }
-            vpProfileCache = {key:vpKey,profile};
+            vpProfileCache = {key:vpKey,identity:vpIdentity,builtAt:vpNow,profile};
           }
           const profile = vpProfileCache.profile;
           if (profile) {
@@ -3303,9 +3312,10 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
   updateMtf(h4Candles, 14400);
   updateMtf(d1Candles, 86400);
   if (!crosshairActive) updateLegend(null, false);
-  // Refresh the profile while its selected MTF candle is accumulating volume;
-  // scheduleRecalc coalesces rapid ticks to avoid unbounded redraw work.
-  scheduleRecalc(180);
+  // Price/candles update immediately above. Expensive whole-history indicator
+  // work is coalesced to a lower cadence so frequent broker ticks cannot block
+  // touch, pan and zoom on the WebView's main thread.
+  scheduleRecalc(750);
 };
 
 // Redraw drawings only when their coordinate system changes, not on every
