@@ -197,15 +197,14 @@ assert(html.includes("state.identity!==d.identity"), "VP worker must reject incr
 
 // Moving-average incremental cache parity. Exercise the production function,
 // then mutate the active candle and append a new candle on the same array.
-vm.runInContext(
-  "const maIncrementalCache = new WeakMap();\n" +
-  extractFunction("getPriceSrc") + "\n" +
-  extractFunction("computeMA") + "\n" +
-  extractFunction("maBarSignature") + "\n" +
-  extractFunction("tryIncrementalMA") + "\n" +
-  extractFunction("storeIncrementalMA"),
-  context
-);
+vm.runInContext([
+  "const maIncrementalCache = new WeakMap();",
+  extractFunction("getPriceSrc"),
+  extractFunction("computeMA"),
+  extractFunction("maBarSignature"),
+  extractFunction("tryIncrementalMA"),
+  extractFunction("storeIncrementalMA")
+].join(String.fromCharCode(10)), context);
 const maBars = Array.from({ length: 320 }, (_, i) => {
   const close = 1.08 + Math.sin(i / 9) * 0.012 + i * 0.00003;
   return { time: 1700000000 + i * 300, open: close - 0.0004, high: close + 0.001,
