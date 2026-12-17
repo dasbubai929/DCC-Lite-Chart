@@ -26,6 +26,9 @@ jobs:
       - name: Validate WebView JavaScript syntax
         run: python3 scripts/check_chart_js.py
 
+      - name: Run chart data integrity regression tests
+        run: node scripts/test_chart_data.js
+
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
