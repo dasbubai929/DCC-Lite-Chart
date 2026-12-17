@@ -2383,16 +2383,26 @@ function buildVpProfileFallback(job) {
   vpProfileCache={identity:job.identity,sourceTailTime:job.sourceTailTime,tailClose:job.tailClose,tailHigh:job.tailHigh,tailLow:job.tailLow,tailVolume:job.tailVolume,profile};
   lastSig='';
 }
+function vpFullSampleForJob(job) {
+  const parts=String(job.identity).split('|'),tf=parts[1];
+  const bars=tf==='5'?m5Candles:tf==='15'?m15Candles:tf==='30'?m30Candles:tf==='60'?h1Candles:tf==='240'?h4Candles:d1Candles;
+  const lb=Math.max(50,Math.min(2000,Number(parts[2])||200));
+  return Array.isArray(bars)?bars.slice(Math.max(0,bars.length-lb)):[];
+}
 function postVpBuild(job) {
   const worker=ensureVpWorker();
   if(!worker) {
-    const fallbackJob=job.mode==='update' && vpProfileCache ? {...job,mode:'init',sample:vpBarsForVpFallback(job.identity)} : job;
+    const fallbackJob={...job,mode:'init',sample:job.sample||vpFullSampleForJob(job)};
     setTimeout(()=>buildVpProfileFallback(fallbackJob),0); return;
   }
   if(vpWorkerBusy) { vpWorkerPending=job; return; }
   vpWorkerBusy=true; vpBuildRequestId=job.id;
   try { worker.postMessage(job); }
-  catch(error) { vpWorkerBusy=false; console.warn('VP worker post failed; using fallback',error); }
+  catch(error) {
+    vpWorkerBusy=false; console.warn('VP worker post failed; using fallback',error);
+    const fallbackJob={...job,mode:'init',sample:job.sample||vpFullSampleForJob(job)};
+    setTimeout(()=>buildVpProfileFallback(fallbackJob),0);
+  }
 }
 function scheduleVpBuild(sample, identity, tail, rows, srcMode) {
   const signature=[identity,tail.time,tail.close,tail.high,tail.low,tail.volume].join('|');
