@@ -2219,7 +2219,7 @@ function recalcAllDCC() {
   const cacheValid = !!(sessionCalcCache && sessionCalcCache.barsRef === candles &&
     sessionCalcCache.key === sessionKey && sessionCalcCache.endIndex <= stableEnd &&
     sessionCalcCache.prefixSig === sessionPrefixSig(sessionCalcCache.endIndex));
-  const cloneSessionStates = states => states.map(x=>({...x,boxes:x.boxes.slice()}));
+  const cloneSessionStates = states => states.map((x,i)=>({...x,...sessionDefs[i],s:sessionDefs[i].s,boxes:x.boxes.slice()}));
   let sessionStates = cacheValid ? cloneSessionStates(sessionCalcCache.states) :
     sessionDefs.map(x=>({ ...x, active:false, stIdx:-1, hi:-Infinity, lo:Infinity,
       hiIdx:-1, loIdx:-1, boxes:[], started:false }));
@@ -2242,6 +2242,8 @@ function recalcAllDCC() {
           if(bar.low<state.lo){state.lo=bar.low;state.loIdx=i;}
         }else if(!act&&state.active){
           state.boxes.push({name:s.name,col:s.col,t1:candles[state.stIdx].time,t2:candles[i-1].time,hi:state.hi,lo:state.lo});
+          const keepBoxes=Math.max(1,Number(cfg.sessHistLimit)||4);
+          if(state.boxes.length>keepBoxes)state.boxes.splice(0,state.boxes.length-keepBoxes);
           state.active=false;
         }
       }
