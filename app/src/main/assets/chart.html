@@ -1556,16 +1556,28 @@ function inSession(epochSec, sess) {
   return startM <= endM ? (mins >= startM && mins < endM) : (mins >= startM || mins < endM);
 }
 
+// Missing or zero provider volume is valid data. Never synthesize volume for
+// historical candles: OANDA volume is broker activity/tick volume and exchange
+// feeds may provide traded volume. Volume-based indicators must handle zero.
+function candleVolume(bar) {
+  const value = Number(bar && bar.volume);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 function resampleBars(bars, bucketSec) {
   if (!bars.length || bucketSec <= 0) return bars;
   const out = [];
   for (const b of bars) {
     const bt = Math.floor(b.time / bucketSec) * bucketSec;
+    const volume = candleVolume(b);
     const last = out[out.length - 1];
     if (last && last.time === bt) {
-      last.high = Math.max(last.high, b.high); last.low = Math.min(last.low, b.low); last.close = b.close; last.volume += (b.volume || 1);
+      last.high = Math.max(last.high, b.high);
+      last.low = Math.min(last.low, b.low);
+      last.close = b.close;
+      last.volume += volume;
     } else {
-      out.push({ time: bt, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 1 });
+      out.push({ time: bt, open: b.open, high: b.high, low: b.low, close: b.close, volume });
     }
   }
   return out;
@@ -1621,11 +1633,11 @@ function computeMA(bars, typ, len, srcName) {
     // Maintain rolling price-volume and volume totals for constant work per bar.
     let sumPV = 0, sumV = 0;
     for (let i = 0; i < n; i++) {
-      const v = Math.max(bars[i].volume || 1, 1);
+      const v = candleVolume(bars[i]);
       sumPV += src[i] * v;
       sumV += v;
       if (i >= L) {
-        const oldV = Math.max(bars[i - L].volume || 1, 1);
+        const oldV = candleVolume(bars[i - L]);
         sumPV -= src[i - L] * oldV;
         sumV -= oldV;
       }
@@ -1755,10 +1767,10 @@ function buildAnchoredVWAP(startIdx, isHigh, isLow) {
   let sumPV = cache.sumPV, sumV = cache.sumV;
   for (let i = cache.endIndex; i < candles.length; i++) {
     const c = candles[i], price = (i === startIdx) ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
-    const vol = Math.max(c.volume || 1, 1), pv = price * vol;
+    const vol = candleVolume(c), pv = price * vol;
     if (i === startIdx) { sumPV = pv; sumV = vol; }
-    else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
-    else { sumPV += pv; sumV += vol; }
+    else if (vol > 0 && smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
+    else if (vol > 0) { sumPV += pv; sumV += vol; }
     const point = { time: c.time, value: sumV > 0 ? sumPV / sumV : price };
     pts.push(point);
     if (i + 1 === stableEnd) {
@@ -1783,10 +1795,10 @@ function buildAnchoredVWAP(startIdx, isHigh, isLow) {
       sumPV = 0; sumV = 0;
       for (let i = startIdx; i < stableEnd; i++) {
         const c = candles[i], price = i === startIdx ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
-        const vol = Math.max(c.volume || 1, 1), pv = price * vol;
+        const vol = candleVolume(c), pv = price * vol;
         if (i === startIdx) { sumPV = pv; sumV = vol; }
-        else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
-        else { sumPV += pv; sumV += vol; }
+        else if (vol > 0 && smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
+        else if (vol > 0) { sumPV += pv; sumV += vol; }
       }
       cache.sumPV = sumPV; cache.sumV = sumV;
     } else {
