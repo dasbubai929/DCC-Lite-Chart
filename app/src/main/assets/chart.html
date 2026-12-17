@@ -2278,7 +2278,7 @@ function fmtCountdown(sec) {
 }
 
 let vpProfileCache = null;
-let vpWorker = null, vpWorkerBusy = false, vpWorkerPending = null, vpBuildRequestId = 0;
+let vpWorker = null, vpWorkerBusy = false, vpWorkerPending = null, vpBuildRequestId = 0, vpLastScheduledSignature = '';
 let vpBuildTimer = null;
 function ensureVpWorker() {
   if (vpWorker || typeof Worker === 'undefined' || typeof Blob === 'undefined') return vpWorker;
@@ -2317,7 +2317,7 @@ function ensureVpWorker() {
           profile={lo,hi,step,rows,bull,bear,totals,maxVol,totalVol,gapZones};
         }
       }
-      self.postMessage({id:d.id,identity:d.identity,sourceTailTime:d.sourceTailTime,profile:profile});
+      self.postMessage({id:d.id,identity:d.identity,sourceTailTime:d.sourceTailTime,tailClose:d.tailClose,tailHigh:d.tailHigh,tailLow:d.tailLow,tailVolume:d.tailVolume,profile:profile});
     };
   `;
   const url=URL.createObjectURL(new Blob([workerCode],{type:'application/javascript'}));
@@ -2325,7 +2325,7 @@ function ensureVpWorker() {
   vpWorker.onmessage=function(event) {
     const result=event.data||{};
     if(result.id===vpBuildRequestId) {
-      vpProfileCache={identity:result.identity,sourceTailTime:result.sourceTailTime,profile:result.profile};
+      vpProfileCache={identity:result.identity,sourceTailTime:result.sourceTailTime,tailClose:result.tailClose,tailHigh:result.tailHigh,tailLow:result.tailLow,tailVolume:result.tailVolume,profile:result.profile};
       lastSig='';
     }
     vpWorkerBusy=false;
@@ -2341,8 +2341,11 @@ function postVpBuild(job) {
   vpWorkerBusy=true; vpBuildRequestId=job.id;
   worker.postMessage(job);
 }
-function scheduleVpBuild(sample, identity, sourceTailTime, rows, srcMode) {
-  const job={id:++vpBuildRequestId,identity,sourceTailTime,rows,srcMode,sample};
+function scheduleVpBuild(sample, identity, tail, rows, srcMode) {
+  const signature=[identity,tail.time,tail.close,tail.high,tail.low,tail.volume].join('|');
+  if(signature===vpLastScheduledSignature) return;
+  vpLastScheduledSignature=signature;
+  const job={id:++vpBuildRequestId,identity,sourceTailTime:tail.time,tailClose:Number(tail.close),tailHigh:Number(tail.high),tailLow:Number(tail.low),tailVolume:Number(tail.volume),rows,srcMode,sample};
   if(vpBuildTimer) clearTimeout(vpBuildTimer);
   // Coalesce rapid broker ticks; the worker performs all history scans off the UI thread.
   vpBuildTimer=setTimeout(()=>{vpBuildTimer=null;postVpBuild(job);},120);
@@ -2525,13 +2528,7 @@ function renderOverlayFrame() {
             vpProfileCache.tailVolume !== Number(tail.volume);
           if (vpNeedsBuild || vpLiveChanged) {
             const sample = vpBars.slice(sampleStart);
-            scheduleVpBuild(sample, vpIdentity, tail.time, rows, srcMode);
-            if (vpProfileCache && vpProfileCache.identity === vpIdentity) {
-              vpProfileCache.tailClose=Number(tail.close);
-              vpProfileCache.tailHigh=Number(tail.high);
-              vpProfileCache.tailLow=Number(tail.low);
-              vpProfileCache.tailVolume=Number(tail.volume);
-            }
+            scheduleVpBuild(sample, vpIdentity, tail, rows, srcMode);
           }
           const profile = vpProfileCache.profile;
           if (profile) {
