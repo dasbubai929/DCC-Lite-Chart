@@ -2283,41 +2283,44 @@ let vpBuildTimer = null, vpDebouncedJob = null;
 function ensureVpWorker() {
   if (vpWorker || typeof Worker === 'undefined' || typeof Blob === 'undefined') return vpWorker;
   const workerCode = `
-    self.onmessage = function(event) {
-      const d = event.data, sample = d.sample, rows = d.rows, srcMode = d.srcMode;
-      let hi = -Infinity, lo = Infinity;
-      for (let i=0;i<sample.length;i++) { const b=sample[i]; hi=Math.max(hi,Number(b.high)); lo=Math.min(lo,Number(b.low)); }
-      let profile = null;
-      if (sample.length && Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
-        const step=(hi-lo)/rows, bull=new Array(rows).fill(0), bear=new Array(rows).fill(0);
-        const firstIntersectByRow=new Array(rows).fill(-1);
-        for(let sampleIndex=0;sampleIndex<sample.length;sampleIndex++) {
-          const b=sample[sampleIndex], o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
-          const price=srcMode==='Close'?c:srcMode==='Open'?o:srcMode==='High'?h:srcMode==='Low'?l:(h+l+c)/3;
-          if(Number.isFinite(l)&&Number.isFinite(h)) {
-            const firstRow=Math.max(0,Math.min(rows-1,Math.floor((l-lo)/step)));
-            const lastRow=Math.max(0,Math.min(rows-1,Math.ceil((h-lo)/step)-1));
-            for(let row=firstRow;row<=lastRow;row++) if(firstIntersectByRow[row]<0) firstIntersectByRow[row]=sampleIndex;
-          }
-          if(!Number.isFinite(price)||!v||!(price>lo&&price<=hi)) continue;
-          const idx=Math.max(0,Math.min(rows-1,Math.ceil((price-lo)/step)-1));
-          if(c>o) bull[idx]+=v; else bear[idx]+=v;
-        }
-        const totals=bull.map((v,i)=>v+bear[i]), maxVol=Math.max(0,...totals), totalVol=totals.reduce((a,v)=>a+v,0);
-        if(maxVol>0&&totalVol>0) {
-          const gapZones=[];
-          for(let i=0;i<rows;) {
-            if(totals[i]!==0){i++;continue;}
-            const first=i; while(i+1<rows&&totals[i+1]===0)i++; const last=i;
-            let firstIndex=-1;
-            for(let row=first;row<=last;row++){const hit=firstIntersectByRow[row];if(hit>=0&&(firstIndex<0||hit<firstIndex))firstIndex=hit;}
-            if(firstIndex>=0)gapZones.push({first,last,time:sample[firstIndex].time});
-            i++;
-          }
-          profile={lo,hi,step,rows,bull,bear,totals,maxVol,totalVol,gapZones};
-        }
+    let state = null;
+    function priceOf(b,mode) { const o=Number(b.open),c=Number(b.close),h=Number(b.high),l=Number(b.low); return mode==='Close'?c:mode==='Open'?o:mode==='High'?h:mode==='Low'?l:(h+l+c)/3; }
+    function binOf(price,lo,step,rows) { return Number.isFinite(price)&&price>lo&&price<=lo+step*rows ? Math.max(0,Math.min(rows-1,Math.ceil((price-lo)/step)-1)) : -1; }
+    function addCandle(b,sign,s) {
+      const price=priceOf(b,s.srcMode),v=Math.max(0,Number(b.volume)||0),idx=binOf(price,s.lo,s.step,s.rows),bull=Number(b.close)>Number(b.open);
+      if(idx>=0&&v){if(bull)s.bull[idx]+=sign*v;else s.bear[idx]+=sign*v;}
+    }
+    function rebuildGapZones(s) {
+      const totals=s.bull.map((v,i)=>v+s.bear[i]), first=new Array(s.rows).fill(-1);
+      for(let n=0;n<s.sample.length;n++){const b=s.sample[n],h=Number(b.high),l=Number(b.low);if(!Number.isFinite(h)||!Number.isFinite(l))continue;
+        const a=Math.max(0,Math.min(s.rows-1,Math.floor((l-s.lo)/s.step))),z=Math.max(0,Math.min(s.rows-1,Math.ceil((h-s.lo)/s.step)-1));
+        for(let r=a;r<=z;r++)if(first[r]<0)first[r]=n;
       }
-      self.postMessage({id:d.id,identity:d.identity,sourceTailTime:d.sourceTailTime,tailClose:d.tailClose,tailHigh:d.tailHigh,tailLow:d.tailLow,tailVolume:d.tailVolume,profile:profile});
+      const gapZones=[];
+      for(let r=0;r<s.rows;){if(totals[r]!==0){r++;continue;}const a=r;while(r+1<s.rows&&totals[r+1]===0)r++;const z=r;let n=-1;for(let k=a;k<=z;k++)if(first[k]>=0&&(n<0||first[k]<n))n=first[k];if(n>=0)gapZones.push({first:a,last:z,time:s.sample[n].time});r++;}
+      const maxVol=Math.max(0,...totals),totalVol=totals.reduce((a,v)=>a+v,0);
+      return maxVol>0&&totalVol>0?{lo:s.lo,hi:s.hi,step:s.step,rows:s.rows,bull:s.bull.slice(),bear:s.bear.slice(),totals,maxVol,totalVol,gapZones}:null;
+    }
+    function init(d) {
+      const sample=d.sample||[],rows=d.rows,hi=Math.max(...sample.map(b=>Number(b.high)).filter(Number.isFinite)),lo=Math.min(...sample.map(b=>Number(b.low)).filter(Number.isFinite));
+      if(!sample.length||!Number.isFinite(hi)||!Number.isFinite(lo)||hi<=lo)return null;
+      const s={identity:d.identity,rows,srcMode:d.srcMode,sample:sample.slice(),lo,hi,step:(hi-lo)/rows,bull:new Array(rows).fill(0),bear:new Array(rows).fill(0)};
+      for(const b of sample)addCandle(b,1,s);
+      state=s;return rebuildGapZones(s);
+    }
+    function update(d) {
+      if(!state||state.identity!==d.identity||state.sample[state.sample.length-1]?.time!==d.tail.time)return null;
+      const old=state.sample[state.sample.length-1],tail=d.tail;
+      if(Number(tail.high)>state.hi||Number(tail.low)<state.lo)return null;
+      addCandle(old,-1,state);state.sample[state.sample.length-1]=tail;addCandle(tail,1,state);
+      state.hi=Math.max(state.hi,Number(tail.high));state.lo=Math.min(state.lo,Number(tail.low));
+      return rebuildGapZones(state);
+    }
+    self.onmessage=function(event){
+      const d=event.data;let profile=null,mode=d.mode||'init';
+      if(mode==='update')profile=update(d);
+      if(mode==='init'||!profile)profile=init(d);
+      self.postMessage({id:d.id,identity:d.identity,sourceTailTime:d.sourceTailTime,tailClose:d.tailClose,tailHigh:d.tailHigh,tailLow:d.tailLow,tailVolume:d.tailVolume,profile,mode:mode==='update'&&profile?'incremental':'rebuild'});
     };
   `;
   try {
@@ -2382,25 +2385,31 @@ function buildVpProfileFallback(job) {
 }
 function postVpBuild(job) {
   const worker=ensureVpWorker();
-  if(!worker) { setTimeout(()=>buildVpProfileFallback(job),0); return; }
+  if(!worker) {
+    const fallbackJob=job.mode==='update' && vpProfileCache ? {...job,mode:'init',sample:vpBarsForVpFallback(job.identity)} : job;
+    setTimeout(()=>buildVpProfileFallback(fallbackJob),0); return;
+  }
   if(vpWorkerBusy) { vpWorkerPending=job; return; }
   vpWorkerBusy=true; vpBuildRequestId=job.id;
   try { worker.postMessage(job); }
-  catch(error) { vpWorkerBusy=false; console.warn('VP worker post failed; using fallback',error); setTimeout(()=>buildVpProfileFallback(job),0); }
+  catch(error) { vpWorkerBusy=false; console.warn('VP worker post failed; using fallback',error); }
 }
 function scheduleVpBuild(sample, identity, tail, rows, srcMode) {
   const signature=[identity,tail.time,tail.close,tail.high,tail.low,tail.volume].join('|');
   if(signature===vpLastScheduledSignature) return;
   vpLastScheduledSignature=signature;
-  const job={id:++vpBuildRequestId,identity,sourceTailTime:tail.time,tailClose:Number(tail.close),tailHigh:Number(tail.high),tailLow:Number(tail.low),tailVolume:Number(tail.volume),rows,srcMode,sample};
-  // Throttle rather than debounce: continuous ticks must not postpone VP updates forever.
-  // Keep only the newest snapshot for the next worker slot.
+  const sameActiveCandle=vpProfileCache && vpProfileCache.identity===identity && vpProfileCache.sourceTailTime===tail.time;
+  const canIncrement= sameActiveCandle && vpProfileCache.profile &&
+    Number(tail.high)<=vpProfileCache.profile.hi && Number(tail.low)>=vpProfileCache.profile.lo;
+  const job={id:++vpBuildRequestId,mode:canIncrement?'update':'init',identity,sourceTailTime:tail.time,
+    tailClose:Number(tail.close),tailHigh:Number(tail.high),tailLow:Number(tail.low),tailVolume:Number(tail.volume),
+    rows,srcMode,tail:{...tail},sample:canIncrement?undefined:sample};
   vpDebouncedJob=job;
   if(!vpBuildTimer) vpBuildTimer=setTimeout(()=>{
     vpBuildTimer=null;
     const latest=vpDebouncedJob; vpDebouncedJob=null;
     if(latest) postVpBuild(latest);
-  },350);
+  },120);
 }
 let lastSig = '';
 let lastPriceScaleKey = '';
@@ -2584,7 +2593,10 @@ function renderOverlayFrame() {
             // actually differs from the last scheduled VP job.
             const vpScheduleSignature = [vpIdentity,tail.time,tail.close,tail.high,tail.low,tail.volume].join('|');
             if (vpScheduleSignature !== vpLastScheduledSignature) {
-              const sample = vpBars.slice(sampleStart);
+              const sameActiveCandle = vpProfileCache && vpProfileCache.identity === vpIdentity &&
+                vpProfileCache.sourceTailTime === tail.time && vpProfileCache.profile &&
+                Number(tail.high) <= vpProfileCache.profile.hi && Number(tail.low) >= vpProfileCache.profile.lo;
+              const sample = sameActiveCandle ? null : vpBars.slice(sampleStart);
               scheduleVpBuild(sample, vpIdentity, tail, rows, srcMode);
             }
           }
