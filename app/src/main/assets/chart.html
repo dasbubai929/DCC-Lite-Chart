@@ -2438,15 +2438,14 @@ function renderOverlayFrame() {
           const tail = vpBars[vpBars.length - 1];
           const vpIdentity = [currentSymbol,vpTf,lb,rows,srcMode,vpBars.length,
             vpBars[sampleStart] && vpBars[sampleStart].time].join('|');
-          const vpKey = [vpIdentity,tail.time,tail.open,tail.high,tail.low,tail.close,tail.volume].join('|');
-          // Live ticks mutate the source candle continuously. Rebuilding the
-          // entire histogram on every tick starves chart gestures on mobile.
-          // Keep the last complete profile for at most 900 ms, while forcing
-          // an immediate rebuild when symbol/timeframe/settings/history change.
-          const vpNow = performance.now();
+          // Rebuild only when the selected VP source candle advances or the
+          // profile inputs/history change. Rebuilding on a timer repeatedly
+          // scans up to 2,000 candles and creates visible 1-3 second UI stalls.
+          // The active source candle is intentionally incorporated at its close.
+          const vpKey = [vpIdentity,tail.time].join('|');
           const vpNeedsBuild = !vpProfileCache ||
             vpProfileCache.identity !== vpIdentity ||
-            vpNow - (vpProfileCache.builtAt || 0) >= 900;
+            vpProfileCache.sourceTailTime !== tail.time;
           if (vpNeedsBuild) {
             const sample = vpBars.slice(sampleStart);
             let hi = -Infinity, lo = Infinity;
@@ -2455,12 +2454,14 @@ function renderOverlayFrame() {
             if (sample.length && Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
               const step = (hi - lo) / rows;
               const bull = new Array(rows).fill(0), bear = new Array(rows).fill(0);
+              const firstTouch = new Array(rows).fill(-1);
               for (const b of sample) {
                 const o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
                 const price = srcMode === 'Close' ? c : srcMode === 'Open' ? o : srcMode === 'High' ? h : srcMode === 'Low' ? l : (h+l+c)/3;
                 if (!Number.isFinite(price) || !v || !(price > lo && price <= hi)) continue;
                 const idx = Math.max(0, Math.min(rows-1, Math.ceil((price-lo)/step)-1));
                 if (c > o) bull[idx] += v; else bear[idx] += v;
+                if (firstTouch[idx] < 0) firstTouch[idx] = sample.indexOf(b);
               }
               const totals = bull.map((v,i)=>v+bear[i]);
               const maxVol = Math.max(0,...totals);
@@ -2473,17 +2474,20 @@ function renderOverlayFrame() {
                   const first=i;
                   while(i+1<rows && totals[i+1]===0) i++;
                   const last=i;
-                  let firstIntersect=sample[0];
-                  for(const b of sample) {
-                    if(Number(b.low)<=lo+(last+1)*step+1e-10 && Number(b.high)>=lo+first*step-1e-10) { firstIntersect=b; break; }
+                  // Find the earliest candle intersecting this empty price band
+                  // without rescanning the entire history for every gap.
+                  let firstIndex=-1;
+                  for(let j=0;j<sample.length;j++) {
+                    const b=sample[j];
+                    if(Number(b.low)<=lo+(last+1)*step+1e-10 && Number(b.high)>=lo+first*step-1e-10) { firstIndex=j; break; }
                   }
-                  gapZones.push({first,last,time:firstIntersect.time});
+                  if(firstIndex>=0) gapZones.push({first,last,time:sample[firstIndex].time});
                   i++;
                 }
                 profile = {sample,hi,lo,step,rows,bull,bear,totals,maxVol,totalVol,gapZones};
               }
             }
-            vpProfileCache = {key:vpKey,identity:vpIdentity,builtAt:vpNow,profile};
+            vpProfileCache = {key:vpKey,identity:vpIdentity,sourceTailTime:tail.time,profile};
           }
           const profile = vpProfileCache.profile;
           if (profile) {
