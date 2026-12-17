@@ -2264,7 +2264,7 @@ function fmtCountdown(sec) {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-let lastSig = '';
+let vpProfileCache = null;\nlet lastSig = '';
 let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
 let overlayInteractionUntil = 0;
@@ -2407,119 +2407,128 @@ function renderOverlayFrame() {
         items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col });
       }
 
-      // Advanced MTF Volume Profile with bullish/bearish volume, zero-volume
-      // gaps and vertically aggregated buy/sell delta summary.
+      // Advanced MTF Volume Profile. Expensive histogram work is cached;
+      // only canvas projection/drawing runs during overlay frames.
       if (candles.length) {
         const vpTf = String(cfg.vpTimeframe || '60');
         const vpSeconds = vpTf === '5' ? 300 : vpTf === '15' ? 900 : vpTf === '30' ? 1800 : vpTf === '60' ? 3600 : vpTf === '240' ? 14400 : 86400;
         const vpBars = vpTf === '5' ? m5Candles : vpTf === '15' ? m15Candles : vpTf === '30' ? m30Candles : vpTf === '60' ? h1Candles : vpTf === '240' ? h4Candles : d1Candles;
-        // Preserve the MTF visibility rule: lower/equal chart TF only.
         if (tfSeconds <= vpSeconds && Array.isArray(vpBars) && vpBars.length) {
           const lb = clampNum(cfg.vpLookbackBars, 50, 2000, 200);
-          const sample = vpBars.slice(Math.max(0, vpBars.length - lb));
-          let hi = -Infinity, lo = Infinity;
-          for (const b of sample) { hi = Math.max(hi, Number(b.high)); lo = Math.min(lo, Number(b.low)); }
           const rows = clampNum(cfg.vpRows, 10, 100, 50);
-          if (sample.length && Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
-            const step = (hi - lo) / rows;
-            const bull = new Array(rows).fill(0), bear = new Array(rows).fill(0);
-            const srcMode = cfg.vpPriceSource || 'HLC3';
-            for (const b of sample) {
-              const o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
-              const price = srcMode === 'Close' ? c : srcMode === 'Open' ? o : srcMode === 'High' ? h : srcMode === 'Low' ? l : (h+l+c)/3;
-              if (!Number.isFinite(price) || !v) continue;
-              // Match Pine's interval test exactly: (levelLow, levelHigh].
-              // A source price on a row boundary belongs to the lower row;
-              // a price exactly at the profile low is intentionally unassigned.
-              if (!(price > lo && price <= hi)) continue;
-              const idx = Math.max(0, Math.min(rows-1, Math.ceil((price-lo)/step)-1));
-              if (c > o) bull[idx] += v; else bear[idx] += v;
-            }
-            const totals = bull.map((v,i)=>v+bear[i]);
-            const maxVol = Math.max(0,...totals);
-            const totalVol = totals.reduce((a,v)=>a+v,0);
-            if (maxVol > 0 && totalVol > 0) {
-              let poc=0; for(let i=1;i<rows;i++) if(totals[i]>totals[poc]) poc=i;
-              let vaLo=poc, vaHi=poc, vaVol=totals[poc];
-              const target=totalVol*0.70;
-              while(vaVol<target && (vaLo>0 || vaHi<rows-1)) {
-                const down=vaLo>0?totals[vaLo-1]:-1, up=vaHi<rows-1?totals[vaHi+1]:-1;
-                if(up>down){vaHi++;vaVol+=Math.max(0,up);}else{vaLo--;vaVol+=Math.max(0,down);}
+          const srcMode = cfg.vpPriceSource || 'HLC3';
+          const sampleStart = Math.max(0, vpBars.length - lb);
+          const tail = vpBars[vpBars.length - 1];
+          const vpKey = [vpTf,lb,rows,srcMode,vpBars.length,
+            vpBars[sampleStart] && vpBars[sampleStart].time,tail.time,tail.open,tail.high,tail.low,tail.close,tail.volume].join('|');
+          if (!vpProfileCache || vpProfileCache.key !== vpKey) {
+            const sample = vpBars.slice(sampleStart);
+            let hi = -Infinity, lo = Infinity;
+            for (const b of sample) { hi = Math.max(hi, Number(b.high)); lo = Math.min(lo, Number(b.low)); }
+            let profile = null;
+            if (sample.length && Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
+              const step = (hi - lo) / rows;
+              const bull = new Array(rows).fill(0), bear = new Array(rows).fill(0);
+              for (const b of sample) {
+                const o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
+                const price = srcMode === 'Close' ? c : srcMode === 'Open' ? o : srcMode === 'High' ? h : srcMode === 'Low' ? l : (h+l+c)/3;
+                if (!Number.isFinite(price) || !v || !(price > lo && price <= hi)) continue;
+                const idx = Math.max(0, Math.min(rows-1, Math.ceil((price-lo)/step)-1));
+                if (c > o) bull[idx] += v; else bear[idx] += v;
               }
-              const offset=clampNum(cfg.vpRightOffset,0,400,70);
-              const profileRight=typeof ts.logicalToCoordinate==='function'?ts.logicalToCoordinate(Math.max(0,candles.length-1)+offset):null;
-              if(Number.isFinite(profileRight)) {
-                const profileWidth=clampNum(cfg.vpProfileWidth,1,500,100)*Math.max(1,barPx);
-                const maxWidth=Math.min(paneW*0.48,profileWidth);
-                const xLeft=profileRight-maxWidth;
-                const rowTop=i=>candleSeries.priceToCoordinate(lo+(i+1)*step);
-                const rowBottom=i=>candleSeries.priceToCoordinate(lo+i*step);
-                const bullCol=cfg.vpBullColor||'#6F9D91', bearCol=cfg.vpBearColor||'#C18A69';
-                const gapCol=cfg.vpGapColor||'#526B8A';
-                const alpha=clampNum(cfg.vpOpacity,0,100,70)/100;
-                ctx.save();
-                // Consecutive zero-volume rows naturally form continuous gap zones.
-                ctx.globalAlpha=clampNum(cfg.vpGapOpacity,0,100,35)/100;
-                const chartRight=typeof ts.logicalToCoordinate==='function'?ts.logicalToCoordinate(Math.max(0,candles.length-1)):profileRight;
+              const totals = bull.map((v,i)=>v+bear[i]);
+              const maxVol = Math.max(0,...totals);
+              const totalVol = totals.reduce((a,v)=>a+v,0);
+              if (maxVol > 0 && totalVol > 0) {
+                // Build gap zones once per source-data change, not per frame.
+                const gapZones = [];
                 for(let i=0;i<rows;) {
                   if(totals[i]!==0){i++;continue;}
                   const first=i;
                   while(i+1<rows && totals[i+1]===0) i++;
                   const last=i;
-                  // Match Pine's zone-left adjustment: begin at the first
-                  // selected-timeframe candle whose range intersects this gap.
                   let firstIntersect=sample[0];
-                  for(const b of sample){
-                    if(Number(b.low)<=lo+(last+1)*step+1e-10 && Number(b.high)>=lo+first*step-1e-10){firstIntersect=b;break;}
+                  for(const b of sample) {
+                    if(Number(b.low)<=lo+(last+1)*step+1e-10 && Number(b.high)>=lo+first*step-1e-10) { firstIntersect=b; break; }
                   }
-                  const x0=ts.timeToCoordinate(firstIntersect.time);
-                  const y1=rowTop(last),y2=rowBottom(first);
-                  if(Number.isFinite(x0)&&Number.isFinite(y1)&&Number.isFinite(y2)&&Number.isFinite(chartRight)){
-                    ctx.fillStyle=gapCol;
-                    ctx.fillRect(x0,Math.min(y1,y2),Math.max(0,chartRight-x0),Math.max(1,Math.abs(y2-y1)));
-                  }
+                  gapZones.push({first,last,time:firstIntersect.time});
                   i++;
                 }
-                // Stacked bullish/bearish horizontal volume bars.
-                for(let i=0;i<rows;i++) {
-                  const vol=totals[i]; if(!vol) continue;
-                  const y1=rowTop(i),y2=rowBottom(i); if(!Number.isFinite(y1)||!Number.isFinite(y2)) continue;
-                  const rh=Math.max(1,Math.abs(y2-y1));
-                  const w=maxWidth*vol/maxVol, bw=w*(bull[i]/vol), bh=w-bw;
-                  const y=Math.min(y1,y2), h=Math.max(1,Math.min(rh,clampNum(cfg.vpRowThickness,1,30,10)));
-                  const bx=profileRight-w;
-                  ctx.globalAlpha=alpha;
-                  if(bw>0){ctx.fillStyle=bullCol;ctx.fillRect(bx,y,bw,h);}
-                  if(bh>0){ctx.fillStyle=bearCol;ctx.fillRect(bx+bw,y,bh,h);}
-                }
-                // Delta summary: aggregate contiguous price rows into sections.
-                const sections=clampNum(cfg.vpDeltaSections,1,100,20);
-                const panelW=clampNum(cfg.vpDeltaWidth,10,200,40)*Math.max(1,barPx);
-                const gapX=clampNum(cfg.vpDeltaGap,1,50,4)*Math.max(1,barPx);
-                const panelLeft=profileRight+gapX, panelRight=panelLeft+panelW;
-                const minFrac=clampNum(cfg.vpDeltaMinSize,0,1,0.2);
-                for(let sec=0;sec<sections;sec++){
-                  // Match Pine's fixed floor(rows / sections) grouping;
-                  // the final section absorbs all remaining rows.
-                  const secRows=Math.max(1,Math.floor(rows/sections));
-                  const a=sec*secRows;
-                  const z=sec===sections-1?rows-1:Math.min(rows-1,(sec+1)*secRows-1);
-                  if(a>z || a>=rows) continue;
-                  let bv=0,sv=0;for(let j=a;j<=z;j++){bv+=bull[j];sv+=bear[j];}
-                  const yA=rowTop(z),yB=rowBottom(a);if(!Number.isFinite(yA)||!Number.isFinite(yB))continue;
-                  const top=Math.min(yA,yB),height=Math.max(1,Math.abs(yB-yA));
-                  ctx.globalAlpha=1;ctx.fillStyle=cfg.vpDeltaBg||'rgba(120,120,120,0.10)';ctx.fillRect(panelLeft,top,panelW,height);
-                  const sum=bv+sv;if(sum<=0)continue;
-                  const pct=(bv-sv)/sum*100, frac=Math.max(minFrac,Math.abs(pct)/100), barW=panelW*Math.min(1,frac);
-                  ctx.fillStyle=pct>0?(cfg.vpDeltaBuyColor||'#789B82'):pct<0?(cfg.vpDeltaSellColor||'#B87979'):(cfg.vpDeltaBg||'#999999');
-                  ctx.fillRect(panelLeft,top,Math.max(1,barW),height);
-                  if(cfg.vpDeltaLabels!==false && height>=10 && barW>=22){
-                    ctx.fillStyle=cfg.vpDeltaTextColor||'#FFFFFF';ctx.font='600 9px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-                    ctx.fillText('Δ '+pct.toFixed(1)+'%',panelLeft+barW/2,top+height/2);
-                  }
-                }
-                ctx.restore();
+                profile = {sample,hi,lo,step,rows,bull,bear,totals,maxVol,totalVol,gapZones};
               }
+            }
+            vpProfileCache = {key:vpKey,profile};
+          }
+          const profile = vpProfileCache.profile;
+          if (profile) {
+            const {lo,step,bull,bear,totals,maxVol,gapZones}=profile;
+            const offset=clampNum(cfg.vpRightOffset,0,400,70);
+            const profileRight=typeof ts.logicalToCoordinate==='function'?ts.logicalToCoordinate(Math.max(0,candles.length-1)+offset):null;
+            if(Number.isFinite(profileRight)) {
+              const profileWidth=clampNum(cfg.vpProfileWidth,1,500,100)*Math.max(1,barPx);
+              const maxWidth=Math.min(paneW*0.48,profileWidth);
+              const xLeft=profileRight-maxWidth;
+              const rowTop=i=>candleSeries.priceToCoordinate(lo+(i+1)*step);
+              const rowBottom=i=>candleSeries.priceToCoordinate(lo+i*step);
+              const bullCol=cfg.vpBullColor||'#6F9D91', bearCol=cfg.vpBearColor||'#C18A69';
+              const gapCol=cfg.vpGapColor||'#526B8A';
+              const alpha=clampNum(cfg.vpOpacity,0,100,70)/100;
+              ctx.save();
+              ctx.globalAlpha=clampNum(cfg.vpGapOpacity,0,100,35)/100;
+              const chartRight=typeof ts.logicalToCoordinate==='function'?ts.logicalToCoordinate(Math.max(0,candles.length-1)):profileRight;
+              for(const zone of gapZones) {
+                const x0=ts.timeToCoordinate(zone.time);
+                const y1=rowTop(zone.last),y2=rowBottom(zone.first);
+                if(Number.isFinite(x0)&&Number.isFinite(y1)&&Number.isFinite(y2)&&Number.isFinite(chartRight)) {
+                  ctx.fillStyle=gapCol;
+                  ctx.fillRect(x0,Math.min(y1,y2),Math.max(0,chartRight-x0),Math.max(1,Math.abs(y2-y1)));
+                }
+              }
+              for(let i=0;i<profile.rows;i++) {
+                const vol=totals[i]; if(!vol) continue;
+                const y1=rowTop(i),y2=rowBottom(i); if(!Number.isFinite(y1)||!Number.isFinite(y2)) continue;
+                const rh=Math.max(1,Math.abs(y2-y1));
+                const w=maxWidth*vol/maxVol, bw=w*(bull[i]/vol), bh=w-bw;
+                const bx=profileRight-w;
+                const y=Math.min(y1,y2), h=Math.max(1,Math.min(rh,clampNum(cfg.vpRowThickness,1,30,10)));
+                ctx.globalAlpha=alpha;
+                if(bw>0){ctx.fillStyle=bullCol;ctx.fillRect(bx,y,bw,h);}
+                if(bh>0){ctx.fillStyle=bearCol;ctx.fillRect(bx+bw,y,bh,h);}
+              }
+              const sections=clampNum(cfg.vpDeltaSections,1,100,20);
+              const panelW=clampNum(cfg.vpDeltaWidth,10,200,40)*Math.max(1,barPx);
+              const gapX=clampNum(cfg.vpDeltaGap,1,50,4)*Math.max(1,barPx);
+              const panelLeft=profileRight+gapX;
+              const minFrac=clampNum(cfg.vpDeltaMinSize,0,1,0.2);
+              for(let sec=0;sec<sections;sec++){
+                const secRows=Math.max(1,Math.floor(profile.rows/sections));
+                const a=sec*secRows;
+                const z=sec===sections-1?profile.rows-1:Math.min(profile.rows-1,(sec+1)*secRows-1);
+                if(a>z || a>=profile.rows) continue;
+                let bv=0,sv=0;for(let j=a;j<=z;j++){bv+=bull[j];sv+=bear[j];}
+                const yA=rowTop(z),yB=rowBottom(a);if(!Number.isFinite(yA)||!Number.isFinite(yB))continue;
+                const top=Math.min(yA,yB),height=Math.max(1,Math.abs(yB-yA));
+                ctx.globalAlpha=1;ctx.fillStyle=cfg.vpDeltaBg||'rgba(120,120,120,0.10)';
+                ctx.fillRect(panelLeft,top,panelW,height);
+                const sum=bv+sv;if(sum<=0)continue;
+                const pct=(bv-sv)/sum*100,frac=Math.max(minFrac,Math.abs(pct)/100),barW=panelW*Math.min(1,frac);
+                ctx.fillStyle=pct>0?(cfg.vpDeltaBuyColor||'#789B82'):pct<0?(cfg.vpDeltaSellColor||'#B87979'):(cfg.vpDeltaBg||'#999999');
+                ctx.fillRect(panelLeft,top,Math.max(1,barW),height);
+                if(cfg.vpDeltaLabels!==false && height>=8 && barW>=18) {
+                  const label='Δ '+pct.toFixed(1)+'%';
+                  const availableW=Math.max(0,Math.min(panelW,barW)-6);
+                  const availableH=Math.max(0,height-2);
+                  let fontSize=Math.min(9,availableH,availableW/Math.max(1,label.length*0.58));
+                  fontSize=Math.max(5,Math.floor(fontSize*10)/10);
+                  ctx.save();
+                  ctx.beginPath();ctx.rect(panelLeft+1,top+1,Math.max(0,Math.min(panelW,barW)-2),Math.max(0,height-2));ctx.clip();
+                  ctx.fillStyle=cfg.vpDeltaTextColor||'#FFFFFF';
+                  ctx.font='600 '+fontSize+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+                  ctx.fillText(label,panelLeft+Math.min(panelW,barW)/2,top+height/2,availableW);
+                  ctx.restore();
+                }
+              }
+              ctx.restore();
             }
           }
         }
