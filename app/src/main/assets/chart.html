@@ -2412,9 +2412,12 @@ function renderOverlayFrame() {
       if (candles.length && cfg.vpNumBars > 0) {
         // Use only the selected MTF dataset; never calculate from chart candles.
         const vpTf = String(cfg.vpTimeframe || '60');
+        const vpSourceSeconds = vpTf === '5' ? 300 : vpTf === '15' ? 900 : vpTf === '30' ? 1800 : vpTf === '60' ? 3600 : vpTf === '240' ? 14400 : 86400;
         const vpSourceBars = vpTf === '5' ? m5Candles : vpTf === '15' ? m15Candles : vpTf === '30' ? m30Candles : vpTf === '60' ? h1Candles : vpTf === '240' ? h4Candles : d1Candles;
         const lookbackBars = clampNum(cfg.vpLookbackBars, 1, 3000, 72);
-        const sample = vpSourceBars.slice(Math.max(0, vpSourceBars.length - lookbackBars));
+        // Hide the profile only when the chart timeframe is higher than its source timeframe.
+        const vpTimeframeAllowed = tfSeconds <= vpSourceSeconds;
+        const sample = vpTimeframeAllowed ? vpSourceBars.slice(Math.max(0, vpSourceBars.length - lookbackBars)) : [];
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
           const hi = Number(b.high), lo = Number(b.low);
