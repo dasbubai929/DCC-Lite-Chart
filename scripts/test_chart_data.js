@@ -411,11 +411,11 @@ const tsmActiveTail = context.calcTSMFrame(tsmBars);
 eqProfile(tsmActiveTail, referenceTSM(tsmBars), "incremental TSM active-tail update must match reference formulas");
 
 const tsmCached = context.calcTSMFrame(tsmBars);
-eqProfile(tsmCached, tsmCold, "TSM repeated calculation must return the identical cached frame");
+eqProfile(tsmCached, tsmActiveTail, "TSM repeated calculation must return the identical cached frame");
 tsmBars[tsmBars.length - 1].close += 0.001;
 const tsmUpdated = context.calcTSMFrame(tsmBars);
 assert(tsmUpdated && Number.isFinite(tsmUpdated.composite), "TSM must recalculate after a live-tail mutation");
-assert(JSON.stringify(tsmUpdated) !== JSON.stringify(tsmCold), "TSM cache must invalidate when the active candle changes");
+assert(JSON.stringify(tsmUpdated) !== JSON.stringify(tsmActiveTail), "TSM cache must invalidate when the active candle changes");
 const stressTsmBars = Array.from({ length:10000 }, (_, i) => {
  const close=1.1+i*0.000003+Math.sin(i/11)*0.0012;
  return {time:1710000000+i*300,open:close-0.0001,high:close+0.0007,
