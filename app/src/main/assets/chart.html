@@ -2440,9 +2440,12 @@ function renderOverlayFrame() {
         };
         const autoLookback = vpType === 'Hourly' ? (currentTf === 'M15' ? 120 : 72) : vpType === 'Daily' ? 20 : vpSourceBars.length;
         let sample;
-        if (cfg.vpUseVisibleRange) {
+        if (vpType === 'Session' && cfg.vpLookbackMode !== 'Manual' && latestSourceBar) {
+          const activeDay = dayKey(latestSourceBar.time);
+          sample = vpSourceBars.filter(b => dayKey(b.time) === activeDay);
+        } else if (cfg.vpUseVisibleRange) {
           sample = vpSourceBars.slice(sourceVisibleFrom, Math.max(sourceVisibleFrom, sourceVisibleTo) + 1);
-        } else if (cfg.vpLookbackMode !== 'Manual' && vpType === 'Session' && latestSourceBar) {
+        } else if (false && vpType === 'Session' && latestSourceBar) {
           const activeDay = dayKey(latestSourceBar.time);
           sample = vpSourceBars.filter(b => dayKey(b.time) === activeDay);
         } else {
@@ -2781,8 +2784,8 @@ function buildSettingsUI() {
       <div class="grp-title">LOOKBACK PERIOD</div>
       <div class="row"><span>Use Visible Range</span><input type="checkbox" ${cfg.vpUseVisibleRange ? 'checked' : ''} onchange="upd('vpUseVisibleRange',this.checked)"></div>
       <div class="row"><span>Profile Type</span><select onchange="upd('vpProfileType',this.value)"><option value="Hourly" ${(cfg.vpProfileType || 'Hourly')==='Hourly'?'selected':''}>Hourly VP</option><option value="Session" ${cfg.vpProfileType==='Session'?'selected':''}>Session VP</option><option value="Daily" ${cfg.vpProfileType==='Daily'?'selected':''}>Daily VP</option></select></div>
-      <div class="row"><span>Lookback Mode</span><select onchange="upd('vpLookbackMode',this.value)"><option value="Auto" ${(cfg.vpLookbackMode || 'Auto')==='Auto'?'selected':''}>Auto</option><option value="Manual" ${cfg.vpLookbackMode==='Manual'?'selected':''}>Manual</option></select></div>
-      <div class="row" style="${cfg.vpLookbackMode==='Manual'?'':'display:none'}"><span>Manual Lookback (source bars)</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
+      <div class="row"><span>Lookback Mode</span><select onchange="upd('vpLookbackMode',this.value);document.getElementById('vp-manual-lookback').style.display=this.value==='Manual'?'flex':'none'"><option value="Auto" ${(cfg.vpLookbackMode || 'Auto')==='Auto'?'selected':''}>Auto</option><option value="Manual" ${cfg.vpLookbackMode==='Manual'?'selected':''}>Manual</option></select></div>
+      <div class="row" id="vp-manual-lookback" style="${cfg.vpLookbackMode==='Manual'?'':'display:none'}"><span>Manual Lookback (source bars)</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
       <div class="row"><span>Auto lookback</span><span style="color:#A5AFBE">${cfg.vpProfileType==='Hourly' ? (currentTf==='M15'?'120 hourly bars': '72 hourly bars') : cfg.vpProfileType==='Daily' ? '20 daily bars' : 'Current trading day'}</span></div>
       <div class="grp-title">VOLUME BARS</div>
       <div class="row"><span>Number of Volume Bars [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
