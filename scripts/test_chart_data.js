@@ -129,11 +129,11 @@ assert(workerUpdate.mode === "incremental", "contained same-candle update should
 
 // Range expansion and candle rollover must rebuild rather than mutate stale bins.
 const expandedTail = { ...changedTail, high: 18, volume: 10 };
-const expandedJob = { ...updateJob, id: 3, tail: expandedTail, tailHigh: 18, tailVolume: 10 };
+const expandedSampleForJob = fixture.slice(0, -1).concat(expandedTail);\nconst expandedJob = { ...baseJob, id: 3, mode: "init", sample: expandedSampleForJob, tail: expandedTail, tailHigh: 18, tailVolume: 10 };
 const expandedResult = runWorker(workerSource, [baseJob, expandedJob])[1];
 assert(expandedResult.mode === "rebuild", "price-range expansion must force a VP rebuild");
 const rolloverTail = { time: 600, open: 15, high: 17, low: 14, close: 16, volume: 3 };
-const rolloverJob = { ...baseJob, id: 4, mode: "update", sourceTailTime: 600, tail: rolloverTail,
+const rolloverJob = { ...baseJob, id: 4, mode: "init", sample: fixture.concat(rolloverTail), sourceTailTime: 600, tail: rolloverTail,
   tailClose: 16, tailHigh: 17, tailLow: 14, tailVolume: 3 };
 const rolloverResult = runWorker(workerSource, [baseJob, rolloverJob])[1];
 assert(rolloverResult.mode === "rebuild", "new candle time must force a VP rebuild");
