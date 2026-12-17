@@ -2454,14 +2454,19 @@ function renderOverlayFrame() {
             if (sample.length && Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
               const step = (hi - lo) / rows;
               const bull = new Array(rows).fill(0), bear = new Array(rows).fill(0);
-              const firstTouch = new Array(rows).fill(-1);
-              for (const b of sample) {
+              const firstIntersectByRow = new Array(rows).fill(-1);
+              for (let sampleIndex=0; sampleIndex<sample.length; sampleIndex++) {
+                const b=sample[sampleIndex];
                 const o=Number(b.open), c=Number(b.close), h=Number(b.high), l=Number(b.low), v=Math.max(0,Number(b.volume)||0);
                 const price = srcMode === 'Close' ? c : srcMode === 'Open' ? o : srcMode === 'High' ? h : srcMode === 'Low' ? l : (h+l+c)/3;
+                if (Number.isFinite(l) && Number.isFinite(h)) {
+                  const firstRow=Math.max(0,Math.min(rows-1,Math.floor((l-lo)/step)));
+                  const lastRow=Math.max(0,Math.min(rows-1,Math.ceil((h-lo)/step)-1));
+                  for(let row=firstRow;row<=lastRow;row++) if(firstIntersectByRow[row]<0) firstIntersectByRow[row]=sampleIndex;
+                }
                 if (!Number.isFinite(price) || !v || !(price > lo && price <= hi)) continue;
                 const idx = Math.max(0, Math.min(rows-1, Math.ceil((price-lo)/step)-1));
                 if (c > o) bull[idx] += v; else bear[idx] += v;
-                if (firstTouch[idx] < 0) firstTouch[idx] = sample.indexOf(b);
               }
               const totals = bull.map((v,i)=>v+bear[i]);
               const maxVol = Math.max(0,...totals);
@@ -2474,12 +2479,10 @@ function renderOverlayFrame() {
                   const first=i;
                   while(i+1<rows && totals[i+1]===0) i++;
                   const last=i;
-                  // Find the earliest candle intersecting this empty price band
-                  // without rescanning the entire history for every gap.
                   let firstIndex=-1;
-                  for(let j=0;j<sample.length;j++) {
-                    const b=sample[j];
-                    if(Number(b.low)<=lo+(last+1)*step+1e-10 && Number(b.high)>=lo+first*step-1e-10) { firstIndex=j; break; }
+                  for(let row=first;row<=last;row++) {
+                    const hit=firstIntersectByRow[row];
+                    if(hit>=0 && (firstIndex<0 || hit<firstIndex)) firstIndex=hit;
                   }
                   if(firstIndex>=0) gapZones.push({first,last,time:sample[firstIndex].time});
                   i++;
