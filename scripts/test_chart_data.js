@@ -291,4 +291,17 @@ eq(context.tsmBarsForTf("15").map(x => x.time), [15], "TSM 15m source must use 1
 eq(context.tsmBarsForTf("60").map(x => x.time), [60], "TSM 1H source must use 1H candles");
 eq(context.tsmBarsForTf("240").map(x => x.time), [240], "TSM 4H source must use 4H candles");
 
+
+// Performance architecture guardrails: keep worker, incremental cache and
+// shared overlay scheduling wired into the production chart bundle.
+assert(html.includes("function ensureDccMaWorker()"), "dedicated DCC MA worker must remain available");
+assert(html.includes("new Worker(url)"), "large-history MA work must be offloaded to a Web Worker");
+assert(html.includes("function tryIncrementalMA"), "incremental MA kernel must remain enabled");
+assert(html.includes("function scheduleRenderFrame()"), "overlay layers must share one frame scheduler");
+assert(!html.includes("requestAnimationFrame(renderOverlayFrame)"),
+  "overlay renderer must not own an independent animation-frame loop");
+assert(!html.includes("requestAnimationFrame(renderLiveOverlayFrame)"),
+  "live overlay renderer must not own an independent animation-frame loop");
+assert(html.includes("const sessionStates = sesDefs.map"), "combined session pass must remain present");
+
 console.log("Chart data integrity and VP parity tests passed.");
