@@ -40,13 +40,13 @@ jobs:
         with:
           name: DCC-LiteChart-beta-debug
           path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 90
+          retention-days: 1
 
       - name: Publish beta pre-release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: beta-build-${{ github.run_number }}
-          name: DCC Lite Chart - Beta Build #${{ github.run_number }}
+          name: "DCC Lite Chart - Beta Build #${{ github.run_number }}"
           body: |
             Automated beta APK build from the beta branch.
 
