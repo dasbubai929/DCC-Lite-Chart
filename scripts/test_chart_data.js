@@ -505,6 +505,7 @@ eqProfile(sqzChangedConfig,referenceSqz(context.candles),
 // Session boundary and overnight-window semantics remain unchanged.
 vm.runInContext(
   "const zoneMinCache = new Map();" + String.fromCharCode(10) +
+  "const zoneMinuteSeriesCache = new Map();" + String.fromCharCode(10) +
   extractFunction("parseSessionRange") + String.fromCharCode(10) +
   extractFunction("getMinutesInZone") + String.fromCharCode(10) +
   extractFunction("inSession"),
@@ -527,6 +528,89 @@ assert(context.inSession(sessionDay + 23*3600, "Tk"), "overnight session must in
 assert(context.inSession(sessionDay + 25*3600, "Tk"), "overnight session must include post-midnight bars");
 assert(!context.inSession(sessionDay + 26*3600, "Tk"), "overnight session end must be exclusive");
 eq(context.parseSessionRange("bad"), [480,1020], "invalid session settings must retain default range");
+let sessionFormatCalls = 0;
+const sessionFmt = { formatToParts(date) {
+  sessionFormatCalls++;
+  const minute = Math.floor(date.getTime() / 60000) % 1440;
+  return [{type:"hour",value:String(Math.floor(minute / 60))},{type:"minute",value:String(minute % 60)}];
+} };
+for (let i=0;i<4096;i++) context.getMinutesInZone(sessionFmt,sessionDay+i*60,i);
+for (let i=0;i<4096;i++) context.getMinutesInZone(sessionFmt,sessionDay+i*60,i);
+context.getMinutesInZone(sessionFmt,sessionDay+4096*60,4096);
+assert(sessionFormatCalls===4097,"repeated session-history passes must reuse formatted candle times");
+
+vm.runInContext(
+  "const zonedFormatterCache = new Map();" + String.fromCharCode(10) +
+  "const marketDayKeyCache = new Map();" + String.fromCharCode(10) +
+  "let cachedPeriodKeys = null;" + String.fromCharCode(10) +
+  extractFunction("marketDaySpec") + String.fromCharCode(10) +
+  extractFunction("zonedParts") + String.fromCharCode(10) +
+  extractFunction("localDateEpoch") + String.fromCharCode(10) +
+  extractFunction("shiftLocalDate") + String.fromCharCode(10) +
+  extractFunction("getMarketDayKey") + String.fromCharCode(10) +
+  extractFunction("buildMarketDailyLevels") + String.fromCharCode(10) +
+  extractFunction("getCachedPeriodKeys"),
+  context
+);
+const marketBars = Array.from({length:3000},(_,i)=>{
+  const close=1.05+Math.sin(i/17)/100;
+  return {time:Date.UTC(2026,2,7)/1000+i*60,open:close-0.0001,
+    high:close+0.0005,low:close-0.0005,close};
+});
+function referenceMarketLevels(bars,symbol) {
+  const spec=context.marketDaySpec(symbol),lastParts=context.zonedParts(bars.at(-1).time,spec.zone);
+  const lastDate=lastParts.hour<spec.hour
+    ?context.shiftLocalDate(lastParts.year,lastParts.month,lastParts.day,-1)
+    :{year:lastParts.year,month:lastParts.month,day:lastParts.day};
+  const todayKey=lastDate.year*10000+lastDate.month*100+lastDate.day;
+  const prevDate=context.shiftLocalDate(lastDate.year,lastDate.month,lastDate.day,-1);
+  const prevKey=prevDate.year*10000+prevDate.month*100+prevDate.day;
+  const todayStart=context.localDateEpoch(lastDate.year,lastDate.month,lastDate.day,spec.hour,spec.zone);
+  let today=null,previous=null;
+  for(const bar of bars){
+    const p=context.zonedParts(bar.time,spec.zone);
+    const d=p.hour<spec.hour?context.shiftLocalDate(p.year,p.month,p.day,-1):p;
+    const key=d.year*10000+d.month*100+d.day;
+    if(key===todayKey){if(!today)today={open:bar.open,startT:todayStart};}
+    else if(key===prevKey){
+      if(!previous)previous={high:bar.high,low:bar.low,highT:bar.time,lowT:bar.time};
+      if(bar.high>previous.high){previous.high=bar.high;previous.highT=bar.time;}
+      if(bar.low<previous.low){previous.low=bar.low;previous.lowT=bar.time;}
+    }
+  }
+  return {today,previous};
+}
+eqProfile(context.buildMarketDailyLevels(marketBars,"EURUSD"),
+  referenceMarketLevels(marketBars,"EURUSD"),"cached FX daily levels must preserve timezone boundaries");
+let marketFormatCalls=0;
+const originalZonedParts=context.zonedParts;
+context.zonedParts=(...args)=>{marketFormatCalls++;return originalZonedParts(...args);};
+context.buildMarketDailyLevels(marketBars,"EURUSD");
+assert(marketFormatCalls<20,"repeat market-level passes must not reformat the candle history");
+const nextBar=marketBars.at(-1);
+marketBars.push({...nextBar,time:nextBar.time+60,open:nextBar.close,close:nextBar.close+0.0001});
+const nextExpected=referenceMarketLevels(marketBars,"EURUSD");
+marketFormatCalls=0;
+eqProfile(context.buildMarketDailyLevels(marketBars,"EURUSD"),nextExpected,
+  "appending a candle must preserve market daily levels");
+assert(marketFormatCalls<20,"market-level cache must format only the appended candle");
+eqProfile(context.buildMarketDailyLevels(marketBars,"US30"),
+  referenceMarketLevels(marketBars,"US30"),"market-day cache must distinguish session cutover hours");
+context.zonedParts=originalZonedParts;
+
+const periodZone="Asia/Kolkata";
+const periodFormatter=new Intl.DateTimeFormat("en-US",{timeZone:periodZone,
+  year:"numeric",month:"2-digit",day:"2-digit"});
+let periodFormatCalls=0;
+const countedPeriodFormatter={formatToParts(date){periodFormatCalls++;return periodFormatter.formatToParts(date);}};
+for(let i=0;i<4096;i++)context.getCachedPeriodKeys(i,marketBars[0].time+i*60,periodZone,countedPeriodFormatter);
+for(let i=0;i<4096;i++)context.getCachedPeriodKeys(i,marketBars[0].time+i*60,periodZone,countedPeriodFormatter);
+context.getCachedPeriodKeys(4096,marketBars[0].time+4096*60,periodZone,countedPeriodFormatter);
+assert(periodFormatCalls===4097,"period-key cache must reuse formatted candle dates after rollover");
+const periodUtcFormatter=new Intl.DateTimeFormat("en-US",{timeZone:"UTC",
+  year:"numeric",month:"2-digit",day:"2-digit"});
+context.getCachedPeriodKeys(0,marketBars[0].time,"UTC",periodUtcFormatter);
+assert(periodFormatCalls===4097,"timezone changes must invalidate the cached period keys");
 
 // Performance architecture guardrails: keep worker, incremental cache and
 // shared overlay scheduling wired into the production chart bundle.

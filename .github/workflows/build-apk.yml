@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,6 +36,24 @@ jobs:
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: DCC-LiteChart-beta-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 90
+
+      - name: Publish beta pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: beta-build-${{ github.run_number }}
+          name: DCC Lite Chart - Beta Build #${{ github.run_number }}
+          body: |
+            Automated beta APK build from the beta branch.
+
+            Commit: ${{ github.sha }}
+
+            This is a pre-release build for testing before promotion to main.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          draft: false
+          prerelease: true
+          make_latest: false

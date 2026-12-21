@@ -1529,7 +1529,33 @@ function parseSessionRange(str) {
 }
 
 const zoneMinCache = new Map();
-function getMinutesInZone(fmt, epochSec) {
+const zoneMinuteSeriesCache = new Map();
+function getMinutesInZone(fmt, epochSec, index = -1) {
+  if (index >= 0) {
+    let series = zoneMinuteSeriesCache.get(fmt);
+    if (!series) {
+      series = { times: [], values: [] };
+      zoneMinuteSeriesCache.set(fmt, series);
+    }
+    if (series.times[index] === epochSec) return series.values[index];
+    if (index < series.times.length) {
+      series.times.length = index;
+      series.values.length = index;
+    }
+    try {
+      const parts = fmt.formatToParts(new Date(epochSec * 1000));
+      const hour = parseInt(parts.find(p => p.type === 'hour').value, 10) % 24;
+      const minute = parseInt(parts.find(p => p.type === 'minute').value, 10);
+      series.times[index] = epochSec;
+      series.values[index] = hour * 60 + minute;
+      return series.values[index];
+    } catch (e) {
+      series.times[index] = epochSec;
+      series.values[index] = 0;
+      return 0;
+    }
+  }
+
   let cache = zoneMinCache.get(fmt);
   if (!cache) { cache = new Map(); zoneMinCache.set(fmt, cache); }
   let v = cache.get(epochSec);
@@ -1538,7 +1564,7 @@ function getMinutesInZone(fmt, epochSec) {
       const parts = fmt.formatToParts(new Date(epochSec * 1000));
       v = (parseInt(parts.find(p => p.type === 'hour').value, 10) % 24) * 60 + parseInt(parts.find(p => p.type === 'minute').value, 10);
     } catch(e) { v = 0; }
-    if (cache.size > 30000) cache.clear();
+    if (cache.size >= 30000) cache.delete(cache.keys().next().value);
     cache.set(epochSec, v);
   }
   return v;
@@ -2070,22 +2096,41 @@ function marketDayStart(epochSec, spec) {
   if (epochSec < start) { const prev = shiftLocalDate(p.year, p.month, p.day, -1); start = localDateEpoch(prev.year, prev.month, prev.day, spec.hour, spec.zone); }
   return start;
 }
+const marketDayKeyCache = new Map();
+function getMarketDayKey(index, epochSec, spec) {
+  const cacheKey = `${spec.zone}|${spec.hour}`;
+  let cache = marketDayKeyCache.get(cacheKey);
+  if (!cache) {
+    cache = { times: [], keys: [] };
+    marketDayKeyCache.set(cacheKey, cache);
+  }
+  if (cache.times[index] === epochSec) return cache.keys[index];
+  if (index < cache.times.length) {
+    cache.times.length = index;
+    cache.keys.length = index;
+  }
+  const p = zonedParts(epochSec, spec.zone);
+  const d = p.hour < spec.hour ? shiftLocalDate(p.year, p.month, p.day, -1) : p;
+  const key = d.year * 10000 + d.month * 100 + d.day;
+  cache.times[index] = epochSec;
+  cache.keys[index] = key;
+  return key;
+}
 function buildMarketDailyLevels(bars, symbol) {
   if (!bars || !bars.length) return { today: null, previous: null };
-  const spec = marketDaySpec(symbol), lastParts = zonedParts(bars[bars.length - 1].time, spec.zone);
-  const lastDate = lastParts.hour < spec.hour ? shiftLocalDate(lastParts.year, lastParts.month, lastParts.day, -1) : { year:lastParts.year, month:lastParts.month, day:lastParts.day };
-  const todayKey = lastDate.year * 10000 + lastDate.month * 100 + lastDate.day;
+  const spec = marketDaySpec(symbol);
+  const todayKey = getMarketDayKey(bars.length - 1, bars[bars.length - 1].time, spec);
+  const lastDate = {
+    year: Math.floor(todayKey / 10000),
+    month: Math.floor((todayKey % 10000) / 100),
+    day: todayKey % 100
+  };
   const prevDate = shiftLocalDate(lastDate.year, lastDate.month, lastDate.day, -1);
   const prevKey = prevDate.year * 10000 + prevDate.month * 100 + prevDate.day;
   const todayStart = localDateEpoch(lastDate.year, lastDate.month, lastDate.day, spec.hour, spec.zone);
   let today = null, previous = null;
-  // Derive each candle's market-day key with one cached timezone conversion.
-  // Avoid calling marketDayStart/localDateEpoch (multiple Intl conversions)
-  // for every historical candle on large M1 datasets.
   for (let i = 0; i < bars.length; i++) {
-    const b = bars[i], p = zonedParts(b.time, spec.zone);
-    const d = p.hour < spec.hour ? shiftLocalDate(p.year, p.month, p.day, -1) : { year:p.year, month:p.month, day:p.day };
-    const key = d.year * 10000 + d.month * 100 + d.day;
+    const b = bars[i], key = getMarketDayKey(i, b.time, spec);
     if (key === todayKey) {
       if (!today) today = { open:b.open, startT:todayStart };
     } else if (key === prevKey) {
@@ -2126,6 +2171,33 @@ function renderTSMOverlay() {
 // Keep a snapshot per line series so live recalculations can patch only the tail.
 // Fall back to setData whenever history, point count, or an earlier value changes.
 const lineSeriesSnapshots = new WeakMap();
+let cachedPeriodKeys = null;
+function getCachedPeriodKeys(index, time, timezone, formatter) {
+  if (!cachedPeriodKeys || cachedPeriodKeys.timezone !== timezone) {
+    cachedPeriodKeys = { timezone, times: [], days: [], weeks: [], months: [] };
+  }
+  if (cachedPeriodKeys.times[index] !== time) {
+    if (index < cachedPeriodKeys.times.length) {
+      cachedPeriodKeys.times.length = index;
+      cachedPeriodKeys.days.length = index;
+      cachedPeriodKeys.weeks.length = index;
+      cachedPeriodKeys.months.length = index;
+    }
+    const parts = formatter.formatToParts(new Date(time * 1000));
+    let year = 0, month = 0, day = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part.type === 'year') year = Number(part.value);
+      else if (part.type === 'month') month = Number(part.value);
+      else if (part.type === 'day') day = Number(part.value);
+    }
+    cachedPeriodKeys.times[index] = time;
+    cachedPeriodKeys.days[index] = year * 10000 + month * 100 + day;
+    cachedPeriodKeys.weeks[index] = Math.floor((Date.UTC(year, month - 1, day) + 3 * 86400000) / (7 * 86400000));
+    cachedPeriodKeys.months[index] = year * 100 + month;
+  }
+  return cachedPeriodKeys;
+}
 function applyLineSeriesData(series, points) {
   const next = Array.isArray(points) ? points : [];
   const prev = lineSeriesSnapshots.get(series);
@@ -2322,7 +2394,7 @@ function recalcAllDCC() {
         const state=sessionStates[k],s=state.s;
         let act=false;
         if(state.enabled){
-          const mins=getMinutesInZone(state.fmt,bar.time);
+          const mins=getMinutesInZone(state.fmt,bar.time,i);
           act=state.startM<=state.endM?(mins>=state.startM&&mins<state.endM):(mins>=state.startM||mins<state.endM);
         }
         if(act&&!state.active){
@@ -2407,21 +2479,17 @@ function recalcAllDCC() {
   let dyO = 0, dyH = 0, dyL = 0, dyHiV = -Infinity, dyLoV = Infinity, lastDay = -1;
   let wkO = 0, wkH = 0, wkL = 0, wkHiV = -Infinity, wkLoV = Infinity, lastWk = -1;
   let moO = 0, moH = 0, moL = 0, moHiV = -Infinity, moLoV = Infinity, lastMo = '';
-  let monthDateFormatter;
-  try { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
-  catch (_) { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  let calendarTimezone = cfg.timezone || 'Asia/Kolkata', monthDateFormatter;
+  try { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: calendarTimezone, year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  catch (_) {
+    calendarTimezone = 'Asia/Kolkata';
+    monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: calendarTimezone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  }
 
   for (let i = 0; i < candles.length; i++) {
-    const t = candles[i].time, d = new Date(t * 1000);
-    const parts = monthDateFormatter.formatToParts(d);
-    let localYear = 0, localMonth = 0, localDay = 0;
-    for (let p = 0; p < parts.length; p++) {
-      const part = parts[p];
-      if (part.type === 'year') localYear = Number(part.value);
-      else if (part.type === 'month') localMonth = Number(part.value);
-      else if (part.type === 'day') localDay = Number(part.value);
-    }
-    const dayKey = localYear * 10000 + localMonth * 100 + localDay, wkKey = Math.floor((Date.UTC(localYear, localMonth - 1, localDay) + 3 * 86400000) / (7 * 86400000)), moKey = localYear * 100 + localMonth;
+    const t = candles[i].time;
+    const periodKeyCache = getCachedPeriodKeys(i, t, calendarTimezone, monthDateFormatter);
+    const dayKey = periodKeyCache.days[i], wkKey = periodKeyCache.weeks[i], moKey = periodKeyCache.months[i];
     if (dayKey !== lastDay) { lastDay = dayKey; dyO = i; dyH = i; dyL = i; dyHiV = candles[i].high; dyLoV = candles[i].low; }
     else { if (candles[i].high > dyHiV) { dyHiV = candles[i].high; dyH = i; } if (candles[i].low < dyLoV) { dyLoV = candles[i].low; dyL = i; } }
     if (wkKey !== lastWk) { lastWk = wkKey; wkO = i; wkH = i; wkL = i; wkHiV = candles[i].high; wkLoV = candles[i].low; }
