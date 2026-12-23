@@ -1,0 +1,104 @@
+const fs = require('fs');
+const vm = require('vm');
+const html = fs.readFileSync('app/src/main/assets/chart.html', 'utf8');
+const inlineChartScript = html.split('<script>')[1]?.split('</script>')[0];
+assert(inlineChartScript, 'inline chart script exists');
+new vm.Script(inlineChartScript, { filename: 'chart.html:inline-script' });
+assert(inlineChartScript.indexOf('window.onLiveTick = function') < inlineChartScript.indexOf('const tzList'), 'live tick bridge is registered before chart initialization');
+const savedConfigGuard = "const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;";
+assert(inlineChartScript.includes(savedConfigGuard), 'first-launch baseline guard is declared from saved config before migrations');
+assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('let cfg = loadSavedConfig()'), 'saved-config existence is captured before config migrations');
+
+const match = html.match(/function buildVolumeProfileBins\([\s\S]*?\n}\n/);
+if (!match) throw new Error('Volume Profile core function not found in chart.html');
+
+const clampNum = (value, min, max, fallback) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+};
+const build = vm.runInNewContext('(' + match[0] + ')', { clampNum });
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function near(actual, expected, tolerance, message) {
+  assert(Math.abs(actual - expected) <= tolerance, message + ': expected ' + expected + ', got ' + actual);
+}
+
+const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
+near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
+for (const row of uniform.bins) near(row, 10, 1e-8, 'uniform row allocation');
+
+const flat = build([{open:5,high:5,low:5,close:5,volume:25}], 0, 10, 10, 'Both', 70);
+near(flat.totalVol, 25, 1e-8, 'flat candle volume conservation');
+near(flat.bins[5], 25, 1e-8, 'flat candle correct price row');
+
+const directional = [
+  {open:1,high:4,low:0,close:3,volume:30},
+  {open:3,high:5,low:1,close:2,volume:70}
+];
+near(build(directional,0,5,5,'Bullish',70).totalVol,30,1e-8,'bullish filter');
+near(build(directional,0,5,5,'Bearish',70).totalVol,70,1e-8,'bearish filter');
+
+const mixed = build([
+  {open:1,high:9,low:1,close:8,volume:80},
+  {open:4,high:5,low:4,close:4.5,volume:20}
+], 1, 9, 8, 'Both', 70);
+near(mixed.totalVol,100,1e-8,'mixed candle volume conservation');
+assert(mixed.pocIdx >= 0 && mixed.pocIdx < 8,'POC index bounds');
+assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area contains POC');
+console.log('Volume Profile regression checks passed.');
+
+
+
+const boundsMatch = html.match(/function getDailyVolumeProfileSessionBounds\([\s\S]*?\n}\n/);
+const startMatch = html.match(/function getDailyVolumeProfileStartIndex\([\s\S]*?\n}\n/);
+const sampleMatch = html.match(/function selectVolumeProfileCandles\([\s\S]*?\n}\n/);
+const liveMatch = html.match(/function updateLiveVolumeProfileCandle\([\s\S]*?\n}\n/);
+const oandaMatch = html.match(/function getOandaDailySessionStart\([\s\S]*?\n}\n/);
+if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch || !liveMatch) throw new Error('Daily VP helpers not found');
+const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', { Intl, Date });
+const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
+const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
+const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, Array });
+const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number });
+function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
+assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
+assert(getOandaDailySessionStart(epoch('2026-01-15T22:00:00Z')) === epoch('2026-01-15T22:00:00Z'), 'OANDA winter session at boundary');
+assert(getOandaDailySessionStart(epoch('2026-07-15T20:59:00Z')) === epoch('2026-07-14T21:00:00Z'), 'OANDA summer session before boundary');
+assert(getOandaDailySessionStart(epoch('2026-07-15T21:00:00Z')) === epoch('2026-07-15T21:00:00Z'), 'OANDA summer session at boundary');
+const winter = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00:00Z'), 'OANDA LIVE');
+assert(winter.start === epoch('2026-01-14T22:00:00Z') && winter.end === epoch('2026-01-15T22:00:00Z'), 'OANDA winter daily line spans exact session');
+const summer = getDailyVolumeProfileSessionBounds(epoch('2026-07-15T12:00:00Z'), 'OANDA LIVE');
+assert(summer.start === epoch('2026-07-14T21:00:00Z') && summer.end === epoch('2026-07-15T21:00:00Z'), 'OANDA summer daily line spans exact DST session');
+const oandaBars = [
+  {time:epoch('2026-01-14T21:55:00Z')},
+  {time:epoch('2026-01-14T22:00:00Z')},
+  {time:epoch('2026-01-15T12:00:00Z')},
+  {time:epoch('2026-01-15T21:55:00Z')}
+];
+assert(getDailyVolumeProfileStartIndex(oandaBars,'OANDA LIVE') === 1, 'OANDA Daily VP starts at broker session boundary');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE').length === 3, 'OANDA Daily VP selects only current session bars');
+const binanceBars = [
+  {time:epoch('2026-01-14T23:55:00Z')},
+  {time:epoch('2026-01-15T00:00:00Z')},
+  {time:epoch('2026-01-15T00:05:00Z')}
+];
+const binanceBounds = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00:00Z'),'BINANCE');
+assert(binanceBounds.start === epoch('2026-01-15T00:00:00Z') && binanceBounds.end === epoch('2026-01-16T00:00:00Z'), 'Binance daily line spans UTC day');
+assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance Daily VP resets at UTC midnight');
+assert(selectVolumeProfileCandles(binanceBars,'BINANCE').length === 2, 'Binance Daily VP selects only current UTC day');
+assert(!html.includes('vpLookbackRow') && !html.includes('vpPeriod ==='), 'obsolete rolling/visible VP controls removed');
+assert(html.includes('Sources from M1 bars'), 'concise Daily VP source note is present');
+const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
+updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1.103,1.098);
+assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.098 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
+updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25,1.104,1.102);
+assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
+assert(html.includes('logicalToCoordinate(nLast + 1)'), 'developing VP levels extend with the latest chart candle');
+assert(html.includes('const dailyVpStartX = ts.timeToCoordinate(sample[0].time);'), 'POC/VAH/VAL lines begin at the first M1 candle of the active daily VP');
+assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each VP level line targets the left edge of its own profile column');
+assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the daily VP start to their matching profile columns');
+assert(!html.includes('const vpLineEndX = ts.logicalToCoordinate(nLast + 1);'), 'VP level lines do not terminate at the latest chart candle before the offset profile');
+assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
+console.log('Daily Volume Profile regression checks passed.');
