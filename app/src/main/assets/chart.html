@@ -2512,7 +2512,7 @@ function renderOverlayFrame() {
       if (candles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
-        const profilePeriod = cfg.vpPeriod || (cfg.vpUseVisibleRange ? 'Visible Range' : 'Rolling Lookback');
+        const profilePeriod = cfg.vpPeriod || 'Daily Session';
         const dailyStart = profilePeriod === 'Daily Session' ? getDailyVolumeProfileStartIndex(candles, currentSource) : -1;
         const rangeStart = profilePeriod === 'Daily Session'
           ? dailyStart
