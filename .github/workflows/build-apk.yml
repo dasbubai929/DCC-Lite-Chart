@@ -76,7 +76,7 @@ jobs:
               [ -z "$artifact_id" ] || gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
             done <<< "$artifact_ids"
           fi
-          old_tags="$(gh release list --limit 100 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease == true and (.tagName | startswith("beta-build-")) and .tagName != env.CURRENT_TAG) | .tagName')"
+          old_tags="$(gh release list --limit 1000 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease == true and (.tagName | startswith("beta-build-")) and .tagName != env.CURRENT_TAG) | .tagName')"
           if [ -n "$old_tags" ]; then
             while IFS= read -r old_tag; do
               [ -z "$old_tag" ] || gh release delete "$old_tag" --yes
