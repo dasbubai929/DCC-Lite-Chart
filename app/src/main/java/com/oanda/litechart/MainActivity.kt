@@ -1183,7 +1183,7 @@ class MainActivity : AppCompatActivity() {
                 syncAlertsToChart()
             }.onFailure { err ->
                 if (requestGen == dataGen && isActive) {
-                    if (!hasCachedBundle) loadedKey = ""
+                    loadedKey = ""
                     runOnUiThread {
                         if (requestGen != dataGen || isFinishing || isDestroyed) return@runOnUiThread
                         (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
