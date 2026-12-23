@@ -1323,6 +1323,14 @@ class MainActivity : AppCompatActivity() {
         hasResumedOnce = true
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            // Drop only volatile caches under memory pressure; persisted candles remain intact.
+            oanda.trimMemoryCache()
+        }
+    }
+
     override fun onPause() {
         // Stop network work while the Activity is backgrounded. A fresh,
         // generation-guarded history load and stream are started on resume.
