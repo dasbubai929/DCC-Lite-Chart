@@ -102,4 +102,33 @@ assert(html.includes('const vpRangeStartX = getChartTimeCoordinate(Number(sample
 assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each VP level line targets the left edge of its own profile column');
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
+
+const incrementalMatch = html.match(/function getIncrementalVolumeProfile\\([\\s\\S]*?\\n}\\n/);
+const applyMatch = html.match(/function addVolumeProfileCandleToBins\\([\\s\\S]*?\\n}\\n/);
+const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\\([\\s\\S]*?\\n}\\n/);
+assert(incrementalMatch && applyMatch && snapshotMatch, 'incremental VP cache helpers exist');
+const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number});
+const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
+let incrementalCache = null;
+const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
+  Math,Number,clampNum,
+  get incrementalVpCache(){return incrementalCache;},
+  set incrementalVpCache(v){incrementalCache=v;},
+  addVolumeProfileCandleToBins:addToBins,
+  snapshotVolumeProfileCandle:snapshot
+});
+const incrementalBars = [
+  {time:1,open:2,high:4,low:1,close:3,volume:10},
+  {time:2,open:3,high:5,low:2,close:4,volume:20}
+];
+const firstIncremental = getIncremental(incrementalBars,0,10,10,'Both',70,'M5:Daily');
+const initialBins = firstIncremental.bins.slice();
+incrementalBars[1] = {...incrementalBars[1],high:6,close:5,volume:25};
+const updatedIncremental = getIncremental(incrementalBars,0,10,10,'Both',70,'M5:Daily');
+const fullAfterTick = build(incrementalBars,0,10,10,'Both',70);
+for (let i=0;i<10;i++) near(updatedIncremental.bins[i],fullAfterTick.bins[i],1e-8,'incremental live-bin update matches full rebuild');
+assert(initialBins.some((v,i)=>Math.abs(v-updatedIncremental.bins[i])>1e-8),'live candle update changes only cached profile contribution');
+assert(html.includes('getIncrementalVolumeProfile(sample,'), 'render path uses cached incremental VP calculation');
+assert(html.includes('performance.now() - window.__dccVpInvalidateAt >= 100'), 'live overlay invalidation is throttled to at most 10 updates per second');
+
 console.log('Daily Volume Profile regression checks passed.');
