@@ -3227,7 +3227,6 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
     currentSource = sourceTag;
     feedReady = true;
     window.completeChartLoading();
-    scheduleRenderFrame();
     return;
   }
   const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
