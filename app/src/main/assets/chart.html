@@ -438,7 +438,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 500, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpDisplayPoc: true, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpVaPercent: 68, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -491,6 +491,11 @@ const DEFAULT_CFG = {
 Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":1,"vpBarLenMult":15,"vpRightOffset":50,"vpVolumeType":"Both","vpBarColor":"#8396B1","vpBarOpacity":100,"vpDisplayPoc":true,"vpPocLineThickness":1,"vpPocLineColor":"#EBD2A0","vpPocOpacity":75,"vpDisplayVa":true,"vpVaPercent":70,"vpVaBarColor":"#8396B1","vpVaBarOpacity":75,"vpVahColor":"#9BB0CC","vpValColor":"#B89DB5","vpVaLineOpacity":75,"vpDisplayVaLines":true,"vpVaLinesThickness":1,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"maBiasMode":"Majority","biasUseMA1":true,"biasUseMA2":true,"biasUseMA3":true,"biasUseMA4":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","londonAutoDST":true,"enableNY":true,"nyName":"New York","nyTime":"0800-1700","nyAutoDST":true,"enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","sydneyAutoDST":true,"enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","tsmTf1":"60","showPoc":true,"showLvlRows":true,"enableSR":false,"swingLen":4,"srchAtr":0.85,"nodeMin":0.15,"evidMin":0.35,"pullMax":0.6,"scoreMin":45,"maxLvl":8,"mergeAtr":0.25,"breakAtr":0.12,"srLvlStyle":"Dashed","widSR":1,"showRaw":false,"showEdge":true});
 const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;
 let cfg = loadSavedConfig();
+if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
+ ['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
+ Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpSourceTf:cfg.vpSourceTf||'M1',vpLookbackBars:360,vpNumBars:72,vpRightOffset:70,vpVaPercent:68,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B'});
+ saveConfig();localStorage.setItem('dcc_vp_cleanup_v1','1');
+}
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
   Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', vpPocLineColor:'#A07842', vpVahColor:'#8C9B83', vpValColor:'#B77C70', vpBarColor:'#B7AA98', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
   ['ma1','ma3'].forEach(k => cfg[k].col='#A66B45');
@@ -2376,107 +2381,18 @@ chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = perf
 // row. This conserves each candle's total volume/tick count.
 // Incremental VP cache: keep historical rows intact and replace only the live
 // source candle's contribution while its price range remains unchanged.
-let incrementalVpCache = null;
-function addVolumeProfileCandleToBins(bins, b, low, high, rowCount, volumeType, sign = 1) {
-  const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0) * sign;
-  if (!Number.isFinite(hi) || !Number.isFinite(lo) || !vol || hi < lo || !(high > low)) return;
-  const bullish = Number(b.close) >= Number(b.open);
-  if ((volumeType === 'Bullish' && !bullish) || (volumeType === 'Bearish' && bullish)) return;
-  const step = (high - low) / rowCount;
-  if (hi === lo) {
-    const index = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
-    bins[index] += vol;
-    return;
-  }
-  const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
-  const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - low) / step) - 1));
-  const candleRange = hi - lo;
-  for (let j = first; j <= last; j++) {
-    const rowLow = low + j * step, rowHigh = rowLow + step;
-    const overlap = Math.max(0, Math.min(hi, rowHigh) - Math.max(lo, rowLow));
-    if (overlap > 0) bins[j] += vol * (overlap / candleRange);
-  }
+let incrementalVpCache=null;
+function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,volumeType,sign=1){
+ const hi=Number(b.high),lo=Number(b.low),vol=Math.max(0,Number(b.volume)||0)*sign;if(!Number.isFinite(hi)||!Number.isFinite(lo)||!vol||hi<lo||!(high>low))return;
+ const bull=Number(b.close)>=Number(b.open);if((volumeType==='Bullish'&&!bull)||(volumeType==='Bearish'&&bull))return;const dest=bull?upBins:downBins,step=(high-low)/rowCount;
+ if(hi===lo){const i=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step)));bins[i]+=vol;dest[i]+=vol;return;}
+ const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1)),range=hi-lo;
+ for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;dest[j]+=part;}}
 }
-function snapshotVolumeProfileCandle(b) {
-  return b ? {time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0} : null;
-}
-function getIncrementalVolumeProfile(sample, low, high, rowCount, volumeType, valueAreaPercent, cacheKey) {
-  if (!sample.length || !(high > low)) return {bins:new Array(rowCount).fill(0),totalVol:0,pocIdx:0,vaLow:0,vaHigh:0};
-  const firstTime = Number(sample[0].time), last = sample[sample.length - 1];
-  const baseKey = [cacheKey,firstTime,sample.length,low,high,rowCount,volumeType].join('|');
-  const old = incrementalVpCache;
-  const lastSnapshot = snapshotVolumeProfileCandle(last);
-  if (old && old.baseKey === baseKey && old.lastSnapshot && old.lastSnapshot.time === lastSnapshot.time) {
-    const changed = Object.keys(lastSnapshot).some(k => lastSnapshot[k] !== old.lastSnapshot[k]);
-    if (changed) {
-      addVolumeProfileCandleToBins(old.bins, old.lastSnapshot, low, high, rowCount, volumeType, -1);
-      addVolumeProfileCandleToBins(old.bins, lastSnapshot, low, high, rowCount, volumeType, 1);
-      old.lastSnapshot = lastSnapshot;
-    }
-  } else {
-    const bins = new Array(rowCount).fill(0);
-    for (const bar of sample) addVolumeProfileCandleToBins(bins, bar, low, high, rowCount, volumeType, 1);
-    incrementalVpCache = {baseKey,bins,lastSnapshot};
-  }
-  const bins = incrementalVpCache.bins;
-  let totalVol = 0, maxVol = 0, pocIdx = 0;
-  for (let j=0;j<rowCount;j++) { totalVol += bins[j]; if (bins[j] > maxVol) {maxVol=bins[j];pocIdx=j;} }
-  let vaLow=pocIdx, vaHigh=pocIdx, vaVol=bins[pocIdx];
-  const targetVol=totalVol*clampNum(valueAreaPercent,5,95,70)/100;
-  while (totalVol>0 && vaVol<targetVol && (vaLow>0 || vaHigh<rowCount-1)) {
-    const down=vaLow>0?bins[vaLow-1]:-1, up=vaHigh<rowCount-1?bins[vaHigh+1]:-1;
-    if (up>=down) {vaHigh++;vaVol+=Math.max(0,up);} else {vaLow--;vaVol+=Math.max(0,down);}
-  }
-  return {bins,totalVol,pocIdx,vaLow,vaHigh};
-}
-
-function buildVolumeProfileBins(sample, low, high, rowCount, volumeType, valueAreaPercent) {
-  const bins = new Array(rowCount).fill(0);
-  if (!(high > low) || rowCount < 1) return { bins, totalVol: 0, pocIdx: 0, vaLow: 0, vaHigh: 0 };
-  const step = (high - low) / rowCount;
-  for (const b of sample) {
-    const hi = Number(b.high), lo = Number(b.low);
-    const vol = Math.max(0, Number(b.volume) || 0);
-    if (!Number.isFinite(hi) || !Number.isFinite(lo) || !vol || hi < lo) continue;
-    const bullish = Number(b.close) >= Number(b.open);
-    if (volumeType === 'Bullish' && !bullish) continue;
-    if (volumeType === 'Bearish' && bullish) continue;
-
-    // A zero-range candle still contributes to the row containing its price.
-    if (hi === lo) {
-      const index = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
-      bins[index] += vol;
-      continue;
-    }
-
-    const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
-    const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - low) / step) - 1));
-    const candleRange = hi - lo;
-    for (let j = first; j <= last; j++) {
-      const rowLow = low + j * step;
-      const rowHigh = rowLow + step;
-      const overlap = Math.max(0, Math.min(hi, rowHigh) - Math.max(lo, rowLow));
-      if (overlap > 0) bins[j] += vol * (overlap / candleRange);
-    }
-  }
-
-  let maxVol = 0, pocIdx = 0, totalVol = 0;
-  for (let j = 0; j < rowCount; j++) {
-    totalVol += bins[j];
-    if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
-  }
-  let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
-  const targetVol = totalVol * clampNum(valueAreaPercent, 5, 95, 70) / 100;
-  while (totalVol > 0 && vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
-    const down = vaLow > 0 ? bins[vaLow - 1] : -1;
-    const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
-    // On equal adjacent rows, prefer the upper row consistently.
-    if (up >= down) { vaHigh++; vaVol += Math.max(0, up); }
-    else { vaLow--; vaVol += Math.max(0, down); }
-  }
-  return { bins, totalVol, pocIdx, vaLow, vaHigh };
-}
-
+function snapshotVolumeProfileCandle(b){return b?{time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0}:null;}
+function finishVolumeProfile(bins,upBins,downBins,pct){const n=bins.length;let totalVol=0,maxVol=0,pocIdx=0;for(let j=0;j<n;j++){totalVol+=bins[j];if(bins[j]>maxVol){maxVol=bins[j];pocIdx=j;}}let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,5,95,68)/100;while(totalVol>0&&vaVol<target&&(vaLow>0||vaHigh<n-1)){const dn=vaLow>0?bins[vaLow-1]:-1,up=vaHigh<n-1?bins[vaHigh+1]:-1;if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}}return{bins,upBins,downBins,totalVol,pocIdx,vaLow,vaHigh};}
+function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct);}
+function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct);}
 
 // OANDA's default daily candle boundary is 17:00 America/New_York.
 // Resolve the local wall-clock boundary to UTC on each date so DST is handled.
@@ -2626,8 +2542,8 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpBarOpacity, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpPocOpacity, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpVaBarOpacity, cfg.vpVahColor, cfg.vpValColor, cfg.vpVaLineOpacity, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity].join('|');
+    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocLineColor,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVahColor,cfg.vpValColor,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.tableBull,cfg.tableBear].join(':');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
@@ -2760,28 +2676,12 @@ function renderOverlayFrame() {
             if (Number.isFinite(profileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
-            const baseColor = cfg.vpBarColor || '#B7AA98';
-            const vaColor = cfg.vpVaBarColor || '#8C9B83';
+            const upBins = profile.upBins, downBins = profile.downBins;
+            const upColor = cfg.tableBull || '#718A80', downColor = cfg.tableBear || '#A47777';
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             ctx.save();
-            ctx.globalAlpha = clampNum(cfg.vpBarOpacity,0,100,50)/100;
-            for (let j = 0; j < rowCount; j++) {
-              if (!bins[j]) continue;
-              const y1 = rowTop(j), y2 = rowBottom(j);
-              if (!Number.isFinite(y1) || !Number.isFinite(y2)) continue;
-              const rowH = Math.max(1, Math.abs(y2 - y1));
-              const width = Math.max(1, maxWidth * bins[j] / maxVol);
-              const isPoc = j === pocIdx, inVa = cfg.vpDisplayVa && j >= vaLow && j <= vaHigh;
-              ctx.globalAlpha = (clampNum(cfg.vpBarOpacity,0,100,50)/100) * (isPoc ? clampNum(cfg.vpPocOpacity,0,100,100)/100 : (inVa ? clampNum(cfg.vpVaBarOpacity,0,100,50)/100 : 1));
-              ctx.fillStyle = isPoc ? (cfg.vpPocLineColor || '#A07842') : (inVa ? vaColor : baseColor);
-              const barH = Math.max(1, Math.min(rowH, thickness));
-              const dpr = window.devicePixelRatio || 1;
-              const rawBarY = Math.min(y1, y2) + (rowH - barH) / 2;
-              const barY = Math.round(rawBarY * dpr) / dpr;
-              const pixelBarH = Math.max(1 / dpr, Math.round(barH * dpr) / dpr);
-              ctx.fillRect(profileRight - width, barY, width, pixelBarH);
-            }
+            for(let j=0;j<rowCount;j++){if(!bins[j])continue;const y1=rowTop(j),y2=rowBottom(j);if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;const rowH=Math.max(1,Math.abs(y2-y1)),upW=maxWidth*upBins[j]/maxVol,dnW=maxWidth*downBins[j]/maxVol,barH=Math.max(1,Math.min(rowH,thickness)),dpr=window.devicePixelRatio||1,barY=Math.round((Math.min(y1,y2)+(rowH-barH)/2)*dpr)/dpr,pixelBarH=Math.max(1/dpr,Math.round(barH*dpr)/dpr);ctx.globalAlpha=0.78;if(dnW>0){ctx.fillStyle=downColor;ctx.fillRect(profileRight-upW-dnW,barY,dnW,pixelBarH);}if(upW>0){ctx.fillStyle=upColor;ctx.fillRect(profileRight-upW,barY,upW,pixelBarH);}}
             ctx.globalAlpha = 1;
             // POC/VAH/VAL lines span from the selected profile window start
             // to the left edge of their corresponding profile columns.
@@ -3040,25 +2940,22 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
     <div class="tab-pane" id="pane-2">
-      <div class="grp-title">VOLUME PROFILE SOURCE</div>
-       <div class="row"><span>VP Type</span><select onchange="upd('vpMode',this.value)"><option value="Anchored Daily" ${cfg.vpMode==='Anchored Daily'?'selected':''}>Anchored Daily</option><option value="Look Back" ${cfg.vpMode==='Look Back'?'selected':''}>Look Back</option><option value="Visible Range" ${cfg.vpMode==='Visible Range'?'selected':''}>Visible Range</option></select></div>
-       <div class="row"><span>Source Timeframe</span><select onchange="upd('vpSourceTf',this.value)"><option value="M1" ${cfg.vpSourceTf==='M1'?'selected':''}>M1</option><option value="M5" ${cfg.vpSourceTf==='M5'?'selected':''}>M5</option><option value="M15" ${cfg.vpSourceTf==='M15'?'selected':''}>M15</option><option value="M30" ${cfg.vpSourceTf==='M30'?'selected':''}>M30</option><option value="H1" ${cfg.vpSourceTf==='H1'?'selected':''}>1H</option><option value="H4" ${cfg.vpSourceTf==='H4'?'selected':''}>4H</option><option value="D" ${cfg.vpSourceTf==='D'?'selected':''}>1D</option></select></div>
-       <div class="row" ><span>Look Back Bars</span><input type="number" min="1" max="100000" value="${cfg.vpLookbackBars}" onchange="upd('vpLookbackBars',clampNum(this.value,1,100000,500))"></div>
-       <div class="grp-title">PROFILE DISPLAY</div>
-      <div class="row"><span>Price Rows [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
-      <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
-      <div class="row"><span>Bar Length Multiplier [1–50]</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
-      <div class="row"><span>Right Offset [0–400]</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
-      <div class="row"><span>Volume Type</span><select onchange="upd('vpVolumeType',this.value)"><option ${cfg.vpVolumeType==='Both'?'selected':''}>Both</option><option ${cfg.vpVolumeType==='Bullish'?'selected':''}>Bullish</option><option ${cfg.vpVolumeType==='Bearish'?'selected':''}>Bearish</option></select></div>
-      <div class="grp-title">PROFILE COLOURS & OPACITY</div><div class="row"><span>Volume Profile Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpBarColor}" onchange="upd('vpBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpBarOpacity}" onchange="upd('vpBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>Value Area Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpVaBarColor}" onchange="upd('vpVaBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaBarOpacity}" onchange="upd('vpVaBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>POC Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpPocLineColor}" onchange="upd('vpPocLineColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpPocOpacity}" onchange="upd('vpPocOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>VAH Colour</span><input type="color" value="${cfg.vpVahColor}" onchange="upd('vpVahColor',this.value)"></div><div class="row"><span>VAL Colour</span><input type="color" value="${cfg.vpValColor}" onchange="upd('vpValColor',this.value)"></div><div class="row"><span>VAH / VAL Line Opacity %</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
-      <div class="grp-title">POINT OF CONTROL</div>
-      <div class="row"><span>Display Point of Control (PoC)</span><input type="checkbox" ${cfg.vpDisplayPoc?'checked':''} onchange="upd('vpDisplayPoc',this.checked)"></div>
-      <div class="row"><span>PoC Line Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpPocLineThickness}" onchange="upd('vpPocLineThickness',clampNum(this.value,1,30,1))"></div>
-      <div class="grp-title">VALUE AREA</div>
-      <div class="row"><span>Display Value Area</span><input type="checkbox" ${cfg.vpDisplayVa?'checked':''} onchange="upd('vpDisplayVa',this.checked)"></div>
-      <div class="row"><span>Value Area Percentage [5–95]</span><input type="number" min="5" max="95" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,5,95,70))"></div>
-      <div class="row"><span>Display Value Area Lines</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
-      <div class="row"><span>Value Area Lines Thickness [1–20]</span><input type="number" min="1" max="20" value="${cfg.vpVaLinesThickness}" onchange="upd('vpVaLinesThickness',clampNum(this.value,1,20,1))"></div>
+      <div class="grp-title">PROFILE RANGE</div>
+      <div class="row"><span>VP Type</span><select onchange="upd('vpMode',this.value)"><option value="Anchored Daily" ${cfg.vpMode==='Anchored Daily'?'selected':''}>Anchored Daily</option><option value="Look Back" ${cfg.vpMode==='Look Back'?'selected':''}>Lookback</option><option value="Visible Range" ${cfg.vpMode==='Visible Range'?'selected':''}>Visible Range</option></select></div>
+      <div class="row"><span>Source Timeframe</span><select onchange="upd('vpSourceTf',this.value)"><option value="M1" ${cfg.vpSourceTf==='M1'?'selected':''}>M1</option><option value="M5" ${cfg.vpSourceTf==='M5'?'selected':''}>M5</option><option value="M15" ${cfg.vpSourceTf==='M15'?'selected':''}>M15</option><option value="M30" ${cfg.vpSourceTf==='M30'?'selected':''}>M30</option><option value="H1" ${cfg.vpSourceTf==='H1'?'selected':''}>1H</option><option value="H4" ${cfg.vpSourceTf==='H4'?'selected':''}>4H</option><option value="D" ${cfg.vpSourceTf==='D'?'selected':''}>1D</option></select></div>
+      <div class="row"><span>Lookback Bars</span><input type="number" min="1" max="100000" value="${cfg.vpLookbackBars}" onchange="upd('vpLookbackBars',clampNum(this.value,1,100000,360))"></div>
+      <div class="grp-title">PROFILE DISPLAY</div>
+      <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,72))"></div>
+      <div class="row"><span>Bar Thickness</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
+      <div class="row"><span>Profile Width</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
+      <div class="row"><span>Right Offset</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
+      <div class="row"><span>Show POC</span><input type="checkbox" ${cfg.vpDisplayPoc?'checked':''} onchange="upd('vpDisplayPoc',this.checked)"></div>
+      <div class="row"><span>Value Area (%)</span><input type="number" min="5" max="95" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,5,95,68))"></div>
+      <div class="row"><span>Show VAH / VAL</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
+      <div class="row"><span>Level Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
+      <div class="grp-title">DCC PALETTE</div>
+      <div class="row"><span>Up / Down Volume</span><span style="color:var(--text-color)">Bull / Bear chart colours</span></div>
+      <div class="row"><span>POC / VAH / VAL</span><span style="color:var(--text-color)">DCC level colours</span></div>
     </div>
     <div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div>
 <div class="row"><span>Timeframe 2</span><select onchange="upd('tsmTf2',this.value)">${tfOpts.map(([v,l]) => `<option value="${v}" ${String(cfg.tsmTf2)===v?'selected':''}>${l}</option>`).join('')}</select></div>
