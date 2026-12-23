@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,7 +33,7 @@ jobs:
         run: node scripts/test_chart_data.js
 
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle clean assembleDebug --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -57,3 +58,23 @@ jobs:
           draft: false
           prerelease: true
           make_latest: false
+
+      - name: Remove previous beta APK artifacts and pre-releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          CURRENT_TAG: beta-build-${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          artifact_ids="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "DCC-LiteChart-beta-debug" and ((.workflow_run.id // 0) | tostring) != env.CURRENT_RUN_ID) | .id')"
+          if [ -n "$artifact_ids" ]; then
+            while IFS= read -r artifact_id; do
+              [ -z "$artifact_id" ] || gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
+            done <<< "$artifact_ids"
+          fi
+          old_tags="$(gh release list --limit 100 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease == true and (.tagName | startswith("beta-build-")) and .tagName != env.CURRENT_TAG) | .tagName')"
+          if [ -n "$old_tags" ]; then
+            while IFS= read -r old_tag; do
+              [ -z "$old_tag" ] || gh release delete "$old_tag" --yes
+            done <<< "$old_tags"
+          fi
