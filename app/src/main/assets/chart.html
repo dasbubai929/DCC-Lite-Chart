@@ -1385,12 +1385,6 @@ function drawHandle(c, x, y) {
   c.fill();
   c.stroke();
 }
-function drawTouchPointer(c, x, y) {
-  // The touch position is rendered by relocating the existing anchor handle.
-  // No secondary touch marker is drawn.
-  drawHandle(c, x, y);
-}
-
 let drawingRenderRaf = 0;
 function renderDrawings() {
   if (drawingRenderRaf) return;
