@@ -1,7 +1,7 @@
 const fs = require('fs');
 const vm = require('vm');
 const html = fs.readFileSync('app/src/main/assets/chart.html', 'utf8');
-const match = html.match(/function buildVolumeProfileBins\\([\\s\\S]*?\\n      }\\n/);
+const match = html.match(/function buildVolumeProfileBins\\([\\s\\S]*?\\n}\\n/);
 if (!match) throw new Error('Volume Profile core function not found in chart.html');
 
 const clampNum = (value, min, max, fallback) => {
