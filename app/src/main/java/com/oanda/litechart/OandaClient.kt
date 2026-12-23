@@ -434,7 +434,17 @@ class OandaClient(private val context: Context) {
                 if (idx > 0 && tf == granularity) mergeCandles(series, JSONArray(), 500) else series
             }
             val payload = JSONObject()
+            // Dedicated fixed M1 source for Volume Profile. Keep this independent
+            // of the selected chart timeframe so H1/H4/D1 charts retain M1 VP detail.
+            // A 2,000-bar cache window comfortably covers a full OANDA daily session.
+            val vpM1 = try {
+                if (granularity == "M1" && historyCount >= 2000) results[0]
+                else loadSeries(0, crypto, token, host, instrument, "M1", 2000)
+            } catch (_: Exception) {
+                JSONArray()
+            }
             payload.put("main", results[0])
+            payload.put("vpM1", vpM1)
             payload.put("m5", results[1])
             payload.put("m15", results[2])
             payload.put("m30", results[3])
