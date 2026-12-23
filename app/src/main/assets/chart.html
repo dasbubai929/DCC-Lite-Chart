@@ -2362,38 +2362,28 @@ function getOandaDailySessionStart(epochSec) {
   return Math.floor(guess / 1000);
 }
 
+function getDailyVolumeProfileSessionBounds(epochSec, sourceTag) {
+  const isBinance = String(sourceTag || '').toUpperCase().includes('BINANCE');
+  const start = isBinance ? Math.floor(Number(epochSec) / 86400) * 86400 : getOandaDailySessionStart(epochSec);
+  const end = isBinance ? start + 86400 : getOandaDailySessionStart(start + 36 * 3600);
+  return { start, end };
+}
+
 function getDailyVolumeProfileStartIndex(bars, sourceTag) {
   if (!bars || !bars.length) return 0;
-  const isBinance = String(sourceTag || '').toUpperCase().includes('BINANCE');
-  const latestTime = Number(bars[bars.length - 1].time);
-  const sessionStart = isBinance
-    ? Math.floor(latestTime / 86400) * 86400
-    : getOandaDailySessionStart(latestTime);
+  const sessionStart = getDailyVolumeProfileSessionBounds(Number(bars[bars.length - 1].time), sourceTag).start;
   let start = bars.length - 1;
   while (start > 0) {
-    const time = Number(bars[start - 1].time);
-    const previousSession = isBinance
-      ? Math.floor(time / 86400) * 86400
-      : getOandaDailySessionStart(time);
-    if (previousSession !== sessionStart) break;
+    if (getDailyVolumeProfileSessionBounds(Number(bars[start - 1].time), sourceTag).start !== sessionStart) break;
     start--;
   }
   return start;
 }
 
-// VP calculations always use the dedicated M1 provider series, never chart candles.
-function selectVolumeProfileCandles(bars, period, sourceTag, lookbackDepth, visibleFromTime, visibleToTime) {
+// Daily VP uses the current provider session from the dedicated M1 series.
+function selectVolumeProfileCandles(bars, sourceTag) {
   if (!Array.isArray(bars) || !bars.length) return [];
-  if (period === 'Daily Session') {
-    return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
-  }
-  if (period === 'Visible Range') {
-    const from = Number(visibleFromTime), to = Number(visibleToTime);
-    if (!Number.isFinite(from) || !Number.isFinite(to)) return [];
-    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) <= to);
-  }
-  const depth = clampNum(lookbackDepth, 10, 2000, 1440);
-  return bars.slice(Math.max(0, bars.length - depth));
+  return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
 }
 
 function renderOverlayFrame() {
@@ -2535,11 +2525,8 @@ function renderOverlayFrame() {
       if (candles.length && vpCandles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
-        const profilePeriod = cfg.vpPeriod || 'Daily Session';
-        const visibleFromTime = candles[visibleFrom] ? Number(candles[visibleFrom].time) : NaN;
-        const visibleToTime = candles[visibleTo] ? Number(candles[visibleTo].time) : NaN;
-        const sample = selectVolumeProfileCandles(vpCandles, profilePeriod, currentSource, cfg.vpLookbackDepth, visibleFromTime, visibleToTime);
-        const profileAnchor = profilePeriod === 'Visible Range' ? visibleTo : nLast;
+        const sample = selectVolumeProfileCandles(vpCandles, currentSource);
+        const profileAnchor = nLast;
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
           const hi = Number(b.high), lo = Number(b.low);
@@ -2586,12 +2573,17 @@ function renderOverlayFrame() {
               ctx.fillRect(profileRight - width, barY, width, pixelBarH);
             }
             ctx.globalAlpha = 1;
-            // Match the horizontal span of the Daily Open level: start at
-            // today's DO anchor and extend through the latest candle.
-            const dailyOpenLevel = keyLevels.find(level => String(level.name || '').startsWith('DO '));
-            const vpLineStartX = dailyOpenLevel ? (ts.timeToCoordinate(dailyOpenLevel.startT) ?? 0) : 0;
-            // Match the Daily Open span and the actual rendered profile-row thickness.
-            const drawVpLine = (rowIndex, price, color) => {
+            // Span today's levels from its first chart candle through the next
+            // provider-session reset boundary.
+            const latestVpTime = Number(vpCandles[vpCandles.length - 1].time);
+            const sessionBounds = getDailyVolumeProfileSessionBounds(latestVpTime, currentSource);
+            const firstSessionBar = candles.findIndex(bar => Number(bar.time) >= sessionBounds.start);
+            const sessionStartLogical = firstSessionBar >= 0 ? firstSessionBar : nLast;
+            const sessionBars = Math.max(1, Math.ceil((sessionBounds.end - sessionBounds.start) / Math.max(1, tfSeconds)));
+            const sessionEndLogical = sessionStartLogical + sessionBars;
+            const vpLineStartX = ts.logicalToCoordinate(sessionStartLogical);
+            const vpLineEndX = ts.logicalToCoordinate(sessionEndLogical);
+            const drawVpLine = (rowIndex, price, color) => {}
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
               const rowTopY = rowTop(rowIndex), rowBottomY = rowBottom(rowIndex);
@@ -2601,14 +2593,9 @@ function renderOverlayFrame() {
               const dpr = window.devicePixelRatio || 1;
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              const rowVolume = bins[rowIndex] || 0;
-              const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
-              const vpColumnStartX = profileRight - Math.max(1, rowWidth);
-              const fiveBarGap = 5 * Math.max(2, barPx);
-              const levelEndX = vpColumnStartX - fiveBarGap;
-              if (levelEndX <= vpLineStartX) return;
+              if (!Number.isFinite(vpLineStartX) || !Number.isFinite(vpLineEndX) || vpLineEndX <= vpLineStartX) return;
               ctx.fillStyle = color;
-              ctx.fillRect(vpLineStartX, lineY, levelEndX - vpLineStartX, pixelLineH);
+              ctx.fillRect(vpLineStartX, lineY, vpLineEndX - vpLineStartX, pixelLineH);
             };
             if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A07842'); }
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
@@ -2845,16 +2832,9 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
     <div class="tab-pane" id="pane-2">
-      <div class="grp-title">PROFILE PERIOD</div>
-      <div class="row"><span>Profile Window</span><select onchange="upd('vpPeriod',this.value); document.getElementById('vpLookbackRow').style.display=this.value==='Rolling Lookback'?'flex':'none'">
-        <option value="Daily Session" ${(cfg.vpPeriod || 'Daily Session') === 'Daily Session' ? 'selected' : ''}>Daily Session (Provider)</option>
-        <option value="Rolling Lookback" ${cfg.vpPeriod === 'Rolling Lookback' ? 'selected' : ''}>Rolling Lookback</option>
-        <option value="Visible Range" ${cfg.vpPeriod === 'Visible Range' ? 'selected' : ''}>Visible Range</option>
-      </select></div>
-      <div class="row" id="vpLookbackRow" style="display:${cfg.vpPeriod === 'Rolling Lookback' ? 'flex' : 'none'}"><span>Lookback (M1 bars)</span><input type="number" min="10" max="2000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,2000,1440))"></div>
-      <div class="row"><span>Source</span><span style="color:#D9C49B;font-weight:700">M1 · independent of chart timeframe</span></div>
-      <div class="row"><span>Data basis</span><span style="color:#A5AFBE">OANDA tick count · Binance base volume</span></div>
-      <div class="grp-title">PROFILE DISPLAY</div>
+      <div class="grp-title">DAILY PROFILE</div>
+       <div class="row"><span>Daily VP</span><span style="color:#A5AFBE">Sources from M1 bars</span></div>
+       <div class="grp-title">PROFILE DISPLAY</div>
       <div class="row"><span>Price Rows [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
       <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
       <div class="row"><span>Bar Length Multiplier [1–50]</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
