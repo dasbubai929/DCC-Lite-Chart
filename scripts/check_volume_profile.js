@@ -90,6 +90,32 @@ const binanceBounds = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00
 assert(binanceBounds.start === epoch('2026-01-15T00:00:00Z') && binanceBounds.end === epoch('2026-01-16T00:00:00Z'), 'Binance daily line spans UTC day');
 assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance Daily VP resets at UTC midnight');
 assert(selectVolumeProfileCandles(binanceBars,'BINANCE','Anchored Daily').length === 2, 'Binance Anchored Daily VP selects only current UTC day');
+const marketSpecMatch = html.match(/function marketDaySpec\(symbol, sourceTag\) \{[\s\S]*?\n\}/);
+const tradingDateMatch = html.match(/function marketTradingDateParts\(epochSec, spec\) \{[\s\S]*?\n\}/);
+const zonedPartsMatch = html.match(/function zonedParts\(epochSec, zone\) \{[\s\S]*?\n\}/);
+const shiftDateMatch = html.match(/function shiftLocalDate\(y, m, d, delta\) \{[\s\S]*?\n\}/);
+assert(marketSpecMatch && tradingDateMatch && zonedPartsMatch && shiftDateMatch, 'provider-aware AVWAP market-day helpers exist');
+const zonedFormatterCache = new Map();
+const zonedParts = vm.runInNewContext('(' + zonedPartsMatch[0] + ')', {Intl,Date,zonedFormatterCache,Number});
+const shiftLocalDate = vm.runInNewContext('(' + shiftDateMatch[0] + ')', {Date});
+const marketDaySpec = vm.runInNewContext('(' + marketSpecMatch[0] + ')', {String});
+const marketTradingDateParts = vm.runInNewContext('(' + tradingDateMatch[0] + ')', {zonedParts,shiftLocalDate});
+const oandaMarket = marketDaySpec('EUR_USD','OANDA LIVE');
+assert(oandaMarket.zone === 'America/New_York' && oandaMarket.hour === 17, 'OANDA AVWAP uses 17:00 New York trading-day rollover');
+const binanceMarket = marketDaySpec('BTCUSDT','BINANCE');
+assert(binanceMarket.zone === 'UTC' && binanceMarket.hour === 0, 'Binance AVWAP uses UTC midnight rollover');
+function sameDate(actual, year, month, day, label) {
+  assert(actual.year === year && actual.month === month && actual.day === day, label + ': got ' + JSON.stringify(actual));
+}
+sameDate(marketTradingDateParts(epoch('2026-01-15T21:59:00Z'),oandaMarket),2026,1,14,'OANDA winter minute before rollover belongs to prior trading day');
+sameDate(marketTradingDateParts(epoch('2026-01-15T22:00:00Z'),oandaMarket),2026,1,15,'OANDA winter rollover begins new trading day');
+sameDate(marketTradingDateParts(epoch('2026-07-15T20:59:00Z'),oandaMarket),2026,7,14,'OANDA summer minute before DST-adjusted rollover belongs to prior trading day');
+sameDate(marketTradingDateParts(epoch('2026-07-15T21:00:00Z'),oandaMarket),2026,7,15,'OANDA summer rollover follows daylight saving');
+sameDate(marketTradingDateParts(epoch('2026-01-14T23:59:00Z'),binanceMarket),2026,1,14,'Binance final UTC minute remains in current day');
+sameDate(marketTradingDateParts(epoch('2026-01-15T00:00:00Z'),binanceMarket),2026,1,15,'Binance UTC midnight starts new day');
+assert(/const avwapMarketSpec = marketDaySpec\(currentSymbol, currentSource\)/.test(html), 'daily, weekly and monthly AVWAP anchors use active provider calendar');
+assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(html), 'daily open and prior-day levels use active provider calendar');
+
 assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
 for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
 assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
