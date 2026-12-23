@@ -3746,8 +3746,42 @@ chart.subscribeCrosshairMove(param => {
   renderDrawings();
 });
 
+function sameCandleArrayData(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const fields = ['time', 'open', 'high', 'low', 'close', 'volume'];
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i], right = b[i];
+    if (!left || !right) return false;
+    for (const field of fields) {
+      const x = field === 'volume' ? Number(left[field] || 0) : Number(left[field]);
+      const y = field === 'volume' ? Number(right[field] || 0) : Number(right[field]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x !== y) return false;
+    }
+  }
+  return true;
+}
+
+function sameBundleData(bundle) {
+  return !!bundle &&
+    sameCandleArrayData(bundle.main, candles) &&
+    sameCandleArrayData(bundle.m5, m5Candles) &&
+    sameCandleArrayData(bundle.m15, m15Candles) &&
+    sameCandleArrayData(bundle.m30, m30Candles) &&
+    sameCandleArrayData(bundle.h1, h1Candles) &&
+    sameCandleArrayData(bundle.h4, h4Candles) &&
+    sameCandleArrayData(bundle.d1, d1Candles);
+}
 window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport) {
   const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
+  // A cache-first paint followed by an identical provider refresh needs no second
+  // setData(), indicator pass, viewport reset or drawing reload.
+  if (sameChart && sameBundleData(bundle)) {
+    currentSource = sourceTag;
+    feedReady = true;
+    window.completeChartLoading();
+    scheduleRenderFrame();
+    return;
+  }
   const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
   currentSource = sourceTag;
   vpProfileCache = null;
