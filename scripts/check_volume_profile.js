@@ -46,12 +46,14 @@ console.log('Volume Profile regression checks passed.');
 const boundsMatch = html.match(/function getDailyVolumeProfileSessionBounds\([\s\S]*?\n}\n/);
 const startMatch = html.match(/function getDailyVolumeProfileStartIndex\([\s\S]*?\n}\n/);
 const sampleMatch = html.match(/function selectVolumeProfileCandles\([\s\S]*?\n}\n/);
+const liveMatch = html.match(/function updateLiveVolumeProfileCandle\([\s\S]*?\n}\n/);
 const oandaMatch = html.match(/function getOandaDailySessionStart\([\s\S]*?\n}\n/);
-if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch) throw new Error('Daily VP helpers not found');
+if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch || !liveMatch) throw new Error('Daily VP helpers not found');
 const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', { Intl, Date });
 const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
 const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
 const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, Array });
+const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number });
 function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
 assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
 assert(getOandaDailySessionStart(epoch('2026-01-15T22:00:00Z')) === epoch('2026-01-15T22:00:00Z'), 'OANDA winter session at boundary');
@@ -80,4 +82,11 @@ assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance Da
 assert(selectVolumeProfileCandles(binanceBars,'BINANCE').length === 2, 'Binance Daily VP selects only current UTC day');
 assert(!html.includes('vpLookbackRow') && !html.includes('vpPeriod ==='), 'obsolete rolling/visible VP controls removed');
 assert(html.includes('Sources from M1 bars'), 'concise Daily VP source note is present');
+const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
+updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5);
+assert(liveBars.length===1 && liveBars[0].high===1.102 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
+updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25);
+assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
+assert(html.includes('logicalToCoordinate(nLast + 1)'), 'developing VP levels extend with the latest chart candle');
+assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 console.log('Daily Volume Profile regression checks passed.');
