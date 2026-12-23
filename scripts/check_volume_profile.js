@@ -141,5 +141,5 @@ assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime &
 assert(html.includes('const profileRight = activeFrvp ? frvpRightX :'), 'FRVP histogram is anchored to the selected range end while normal VP keeps its configured right offset');
 assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime)'), 'FRVP POC/VAH/VAL lines start at the selected range boundary');
 assert(html.includes("if (d.type === 'frvp') return x >= Math.min(a.x,b.x)-10"), 'FRVP range boundaries remain selectable across the chart height');
-assert(html.includes("if (selected && selected.type === 'frvp')"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
+assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 
