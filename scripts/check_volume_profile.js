@@ -148,8 +148,10 @@ assert(html.includes('Math.abs(x-x1) <= tol || Math.abs(x-x2) <= tol'), 'FRVP se
 assert(html.includes('fibLevels(d).some(lv=>') && html.includes('nearSegment(xStart,levelY,xEnd,levelY)'), 'Fibonacci selection follows visible level lines');
 assert(html.includes('[0.25,0.5,1,2,4].some(r=>nearSegment'), 'Gann selection follows its visible angle lines');
 assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same precise hit testing as direct drawing editing');
-assert(html.includes('selectedDrawTouch = {x,y};') && html.includes('selectedDrawTouch = {x,y};'), 'selection and pointer movement track the actual touch location');
-assert(html.includes('function drawTouchPointer(c, x, y)') && html.includes('drawTouchPointer(dctx, selectedDrawTouch.x, selectedDrawTouch.y)'), 'selected drawings render a pointer at the touch location');
+assert(html.includes("selectedDrawHandle = 'p1'") && html.includes("selectedDrawHandle = 'p2'"), 'stroke touches select one of the existing anchor handles for repositioning');
+assert(html.includes('previousHandleTouch') && html.includes('selectedDrawTouch = {x,y};'), 'the existing anchor handle remains draggable from its relocated touch position');
+assert(html.includes("if (selectedDrawHandle === 'p1' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)") && html.includes("if (selectedDrawHandle === 'p2' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)"), 'the original anchor handles relocate to the touch point instead of drawing a second pointer');
+assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
 assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 
