@@ -1,0 +1,17 @@
+# Gradle and Android build output
+.gradle/
+**/build/
+local.properties
+
+# IDE metadata
+.idea/
+*.iml
+
+# Generated Android packages
+*.apk
+*.aab
+
+# Local signing and machine-specific files (except the checked-in debug keystore)
+*.jks
+*.keystore
+!app/debug.keystore
