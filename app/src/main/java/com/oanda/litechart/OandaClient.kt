@@ -106,7 +106,7 @@ class OandaClient(private val context: Context) {
         for (idx in 0..6) {
             val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
             val count = if (idx == 0) safeHistoryCount else 2000
-            val stored = readDiskCache(prefix + instrument + ":" + gran) ?: return@withContext null
+            val stored = loadCachedSeries(prefix + instrument + ":" + gran) ?: return@withContext null
             if (stored.length() == 0) return@withContext null
             series.add(mergeCandles(stored, JSONArray(), count))
         }
