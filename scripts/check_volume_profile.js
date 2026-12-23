@@ -103,9 +103,9 @@ assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each V
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
-const incrementalMatch = html.match(/function getIncrementalVolumeProfile\\([\\s\\S]*?\\n}\\n/);
-const applyMatch = html.match(/function addVolumeProfileCandleToBins\\([\\s\\S]*?\\n}\\n/);
-const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\\([\\s\\S]*?\\n}\\n/);
+const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([\s\S]*?\n}\n/);
+const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n}\n/);
+const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([\s\S]*?\n}\n/);
 assert(incrementalMatch && applyMatch && snapshotMatch, 'incremental VP cache helpers exist');
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
