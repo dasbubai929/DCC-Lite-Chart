@@ -42,25 +42,39 @@ jobs:
       - name: Prepare release APK
         run: cp app/build/outputs/apk/debug/app-debug.apk DCC-Lite-Chart-beta-${{ github.run_number }}.apk
 
+      # Remove older beta APK artifacts after the new APK builds, but before uploading it.
+      - name: Remove older workflow artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          current_run="${{ github.run_id }}"
+          gh api "repos/$GH_REPO/actions/artifacts?per_page=100" --paginate --jq '.artifacts[] | select(.expired == false) | [.id, .workflow_run.id, .name] | @tsv' |
+          while IFS="$(printf '\\t')" read -r artifact_id run_id artifact_name; do
+            if [ -n "$artifact_id" ] && [ "$run_id" != "$current_run" ] && [[ "$artifact_name" == DCC-LiteChart-beta-* ]]; then
+              gh api --method DELETE "repos/$GH_REPO/actions/artifacts/$artifact_id" || true
+            fi
+          done
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: DCC-LiteChart-beta-${{ github.run_number }}
           path: DCC-Lite-Chart-beta-${{ github.run_number }}.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 2
 
-      - name: Publish Beta GitHub Release
+      - name: Publish Beta GitHub Pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "beta-build-${{ github.run_number }}" "DCC-Lite-Chart-beta-${{ github.run_number }}.apk" \
-            --title "DCC Lite Chart - Beta Build #${{ github.run_number }}" \
-            --notes "Automated beta APK from beta branch.\n\nCommit: ${{ github.sha }}\n\nSource baseline: stable release #178." \
+          gh release create "beta-build-${{ github.run_number }}" "DCC-Lite-Chart-beta-${{ github.run_number }}.apk" \\
+            --title "DCC Lite Chart - Beta Build #${{ github.run_number }}" \\
+            --notes "Automated beta APK from beta branch.\\n\\nCommit: ${{ github.sha }}\\n\\nSource baseline: stable release #178." \\
             --prerelease
 
-      # Cleanup runs only after the new APK has built and its release was published.
-      - name: Remove older Beta releases
+      # Keep the newly published pre-release and remove older beta pre-releases only.
+      - name: Remove older Beta pre-releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -69,18 +83,5 @@ jobs:
           while IFS= read -r tag; do
             if [ -n "$tag" ] && [ "$tag" != "$current" ] && [[ "$tag" == beta-build-* ]]; then
               gh release delete "$tag" --yes --cleanup-tag
-            fi
-          done
-
-      - name: Remove older workflow artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          current_run="${{ github.run_id }}"
-          gh api "repos/$GH_REPO/actions/artifacts?per_page=100" --paginate --jq '.artifacts[] | select(.expired == false) | [.id, .workflow_run.id, .name] | @tsv' |
-          while IFS="$(printf '\t')" read -r artifact_id run_id artifact_name; do
-            if [ -n "$artifact_id" ] && [ "$run_id" != "$current_run" ] && [[ "$artifact_name" == DCC-LiteChart-beta-* ]]; then
-              gh api --method DELETE "repos/$GH_REPO/actions/artifacts/$artifact_id" || true
             fi
           done
