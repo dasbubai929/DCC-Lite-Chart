@@ -528,12 +528,12 @@ if(localStorage.getItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(c
   });
   saveConfig();localStorage.setItem('dcc_vwap_palette_migration_v4','1');
 }
-if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpBarColor:'#B2B5BE',vpBarOpacity:65,vpVaBarColor:'#B2B5BE',vpVaBarOpacity:65,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
+if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
 
 if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
   Object.assign(cfg,{
     cBg:'#DDD8CE',
-    vpBarOpacity:80,vpVaBarOpacity:80,vpPocOpacity:80,vpVaLineOpacity:80,
+    vpPocOpacity:80,vpVaLineOpacity:80,
     vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,
     vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,
     vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,
@@ -2476,14 +2476,22 @@ function getVolumeProfileSourceCandles() {
 function getVolumeProfileTfSeconds(tf) {
   return ({M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D:86400})[String(tf || 'M1').toUpperCase()] || 60;
 }
-function selectVolumeProfileCandles(bars, sourceTag, mode, visibleStart, visibleEnd, lookbackBars) {
+function selectVolumeProfileCandles(bars, sourceTag, mode, visibleStart, visibleEnd, lookbackBars, chartBars) {
   if (!Array.isArray(bars) || !bars.length) return [];
   if (mode === 'Visible Range') {
     const from = Number.isFinite(visibleStart) ? visibleStart : Number(bars[0].time);
     const to = Number.isFinite(visibleEnd) ? visibleEnd : Number(bars[bars.length - 1].time);
     return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) <= to);
   }
-  if (mode === 'Look Back') return bars.slice(-clampNum(lookbackBars, 1, 100000, 500));
+  if (mode === 'Look Back') {
+    const rangeBars = Array.isArray(chartBars) && chartBars.length ? chartBars : bars;
+    const count = clampNum(lookbackBars, 1, 100000, 360);
+    const startBar = rangeBars[Math.max(0, rangeBars.length - count)];
+    const endBar = rangeBars[rangeBars.length - 1];
+    if (!startBar || !endBar) return [];
+    const from = Number(startBar.time), to = Number(endBar.time) + Math.max(1, getVolumeProfileTfSeconds(currentTf));
+    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) < to);
+  }
   return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
 }
 function getChartTimeCoordinate(epochSec) {
@@ -2650,7 +2658,7 @@ function renderOverlayFrame() {
         const frvpSampleEndTime = activeFrvp ? (frvpEndIndex >= 0 && candles[frvpEndIndex + 1] ? Number(candles[frvpEndIndex + 1].time) - 1 : frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1) : null;
         const sample = activeFrvp
           ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)
-          : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars);
+          : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars, candles);
         const profileAnchor = nLast;
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
@@ -2661,7 +2669,7 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpVolumeType, cfg.vpVaPercent, [cfg.vpMode,cfg.vpSourceTf,currentSource].join(':'));
+          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, 'Both', cfg.vpVaPercent, [cfg.vpMode,cfg.vpSourceTf,currentSource].join(':'));
           const bins = profile.bins;
           const { totalVol, pocIdx, vaLow, vaHigh } = profile;
           const maxVol = Math.max(...bins);
@@ -2706,10 +2714,10 @@ function renderOverlayFrame() {
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
             if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A07842'); }
-            if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
+            if (cfg.vpDisplayVaLines) {
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
-              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, cfg.vpVahColor || '#8C9B83');
-              drawVpLine(vaLow, vpLow + vaLow * step, cfg.vpValColor || '#B77C70');
+              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, cfg.vpVahColor || '#788B9A');
+              drawVpLine(vaLow, vpLow + vaLow * step, cfg.vpValColor || '#A18D9B');
             }
             ctx.restore();
             }
