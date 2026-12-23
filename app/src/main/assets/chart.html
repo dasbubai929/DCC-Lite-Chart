@@ -2511,7 +2511,7 @@ function renderOverlayFrame() {
         items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col });
       }
 
-      // Native Volume Profile: distribute each candle's volume across every
+      // Daily-only Volume Profile: distribute current-session M1 activity across every
       // price row intersected by its high-low range, then derive POC and VA.
       if (candles.length && vpCandles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
