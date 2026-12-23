@@ -1,6 +1,11 @@
 const fs = require('fs');
 const vm = require('vm');
 const html = fs.readFileSync('app/src/main/assets/chart.html', 'utf8');
+const inlineChartScript = html.split('<script>')[1]?.split('</script>')[0];
+assert(inlineChartScript, 'inline chart script exists');
+new vm.Script(inlineChartScript, { filename: 'chart.html:inline-script' });
+assert(inlineChartScript.indexOf('window.onLiveTick = function') < inlineChartScript.indexOf('const tzList'), 'live tick bridge is registered before chart initialization');
+
 const match = html.match(/function buildVolumeProfileBins\([\s\S]*?\n}\n/);
 if (!match) throw new Error('Volume Profile core function not found in chart.html');
 
