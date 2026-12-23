@@ -400,7 +400,12 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   currentLivePrice = price;
   // VP data changes on every throttled stream flush, even when the visible
   // chart timeframe candle has not rolled over. Include it in overlay invalidation.
-  dataVer++;
+  // VP's cached histogram is updated from the changed source candle at render time;
+  // avoid forcing an immediate full overlay repaint for every raw stream callback.
+  if (!window.__dccVpInvalidateAt || performance.now() - window.__dccVpInvalidateAt >= 100) {
+    window.__dccVpInvalidateAt = performance.now();
+    dataVer++;
+  }
   // Kotlin already receives every stream tick directly; avoid a redundant
   // synchronous JavaScript-to-Android bridge call on the chart thread.
 
@@ -2309,6 +2314,62 @@ chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = perf
 // A candle only gives aggregate activity for its full high-low range, so
 // distribute that activity proportionally by the overlap with each price
 // row. This conserves each candle's total volume/tick count.
+// Incremental VP cache: keep historical rows intact and replace only the live
+// source candle's contribution while its price range remains unchanged.
+let incrementalVpCache = null;
+function addVolumeProfileCandleToBins(bins, b, low, high, rowCount, volumeType, sign = 1) {
+  const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0) * sign;
+  if (!Number.isFinite(hi) || !Number.isFinite(lo) || !vol || hi < lo || !(high > low)) return;
+  const bullish = Number(b.close) >= Number(b.open);
+  if ((volumeType === 'Bullish' && !bullish) || (volumeType === 'Bearish' && bullish)) return;
+  const step = (high - low) / rowCount;
+  if (hi === lo) {
+    const index = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
+    bins[index] += vol;
+    return;
+  }
+  const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
+  const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - low) / step) - 1));
+  const candleRange = hi - lo;
+  for (let j = first; j <= last; j++) {
+    const rowLow = low + j * step, rowHigh = rowLow + step;
+    const overlap = Math.max(0, Math.min(hi, rowHigh) - Math.max(lo, rowLow));
+    if (overlap > 0) bins[j] += vol * (overlap / candleRange);
+  }
+}
+function snapshotVolumeProfileCandle(b) {
+  return b ? {time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0} : null;
+}
+function getIncrementalVolumeProfile(sample, low, high, rowCount, volumeType, valueAreaPercent, cacheKey) {
+  if (!sample.length || !(high > low)) return {bins:new Array(rowCount).fill(0),totalVol:0,pocIdx:0,vaLow:0,vaHigh:0};
+  const firstTime = Number(sample[0].time), last = sample[sample.length - 1];
+  const baseKey = [cacheKey,firstTime,sample.length,low,high,rowCount,volumeType].join('|');
+  const old = incrementalVpCache;
+  const lastSnapshot = snapshotVolumeProfileCandle(last);
+  if (old && old.baseKey === baseKey && old.lastSnapshot && old.lastSnapshot.time === lastSnapshot.time) {
+    const changed = Object.keys(lastSnapshot).some(k => lastSnapshot[k] !== old.lastSnapshot[k]);
+    if (changed) {
+      addVolumeProfileCandleToBins(old.bins, old.lastSnapshot, low, high, rowCount, volumeType, -1);
+      addVolumeProfileCandleToBins(old.bins, lastSnapshot, low, high, rowCount, volumeType, 1);
+      old.lastSnapshot = lastSnapshot;
+    }
+  } else {
+    const bins = new Array(rowCount).fill(0);
+    for (const bar of sample) addVolumeProfileCandleToBins(bins, bar, low, high, rowCount, volumeType, 1);
+    incrementalVpCache = {baseKey,bins,lastSnapshot};
+  }
+  const bins = incrementalVpCache.bins;
+  let totalVol = 0, maxVol = 0, pocIdx = 0;
+  for (let j=0;j<rowCount;j++) { totalVol += bins[j]; if (bins[j] > maxVol) {maxVol=bins[j];pocIdx=j;} }
+  let vaLow=pocIdx, vaHigh=pocIdx, vaVol=bins[pocIdx];
+  const targetVol=totalVol*clampNum(valueAreaPercent,5,95,70)/100;
+  while (totalVol>0 && vaVol<targetVol && (vaLow>0 || vaHigh<rowCount-1)) {
+    const down=vaLow>0?bins[vaLow-1]:-1, up=vaHigh<rowCount-1?bins[vaHigh+1]:-1;
+    if (up>=down) {vaHigh++;vaVol+=Math.max(0,up);} else {vaLow--;vaVol+=Math.max(0,down);}
+  }
+  return {bins,totalVol,pocIdx,vaLow,vaHigh};
+}
+
 function buildVolumeProfileBins(sample, low, high, rowCount, volumeType, valueAreaPercent) {
   const bins = new Array(rowCount).fill(0);
   if (!(high > low) || rowCount < 1) return { bins, totalVol: 0, pocIdx: 0, vaLow: 0, vaHigh: 0 };
@@ -2617,7 +2678,7 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const profile = buildVolumeProfileBins(sample, vpLow, vpHigh, rowCount, cfg.vpVolumeType, cfg.vpVaPercent);
+          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpVolumeType, cfg.vpVaPercent, [cfg.vpMode,cfg.vpSourceTf,currentSource].join(':'));
           const bins = profile.bins;
           const { totalVol, pocIdx, vaLow, vaHigh } = profile;
           const maxVol = Math.max(...bins);
