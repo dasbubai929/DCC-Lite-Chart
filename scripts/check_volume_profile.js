@@ -42,49 +42,40 @@ assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area c
 console.log('Volume Profile regression checks passed.');
 
 
-const dailyMatch = html.match(/function getOandaDailySessionStart\([\s\S]*?\n}\n/);
-const rangeMatch = html.match(/function getDailyVolumeProfileStartIndex\([\s\S]*?\n}\n/);
-const sampleMatch = html.match(/function selectVolumeProfileCandles\([\s\S]*?\n}\n/);
-if (!dailyMatch || !rangeMatch || !sampleMatch) throw new Error('Daily-session Volume Profile helpers not found');
-const getOandaDailySessionStart = vm.runInNewContext('(' + dailyMatch[0] + ')', { Intl, Date });
-const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + rangeMatch[0] + ')', {
-  getOandaDailySessionStart,
-  Math,
-  String,
-  Number
-});
-const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', {
-  getDailyVolumeProfileStartIndex,
-  clampNum,
-  Array,
-  Number,
-  Math
-});
+const boundsMatch = html.match(/function getDailyVolumeProfileSessionBounds\\([\\s\\S]*?\\n}\\n/);
+const startMatch = html.match(/function getDailyVolumeProfileStartIndex\\([\\s\\S]*?\\n}\\n/);
+const sampleMatch = html.match(/function selectVolumeProfileCandles\\([\\s\\S]*?\\n}\\n/);
+if (!boundsMatch || !startMatch || !sampleMatch) throw new Error('Daily VP helpers not found');
+const getOandaDailySessionStart = vm.runInNewContext('(' + html.match(/function getOandaDailySessionStart\\([\\s\\S]*?\\n}\\n/)[0] + ')', { Intl, Date });
+const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
+const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
+const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, Array });
 function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
 assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
 assert(getOandaDailySessionStart(epoch('2026-01-15T22:00:00Z')) === epoch('2026-01-15T22:00:00Z'), 'OANDA winter session at boundary');
 assert(getOandaDailySessionStart(epoch('2026-07-15T20:59:00Z')) === epoch('2026-07-14T21:00:00Z'), 'OANDA summer session before boundary');
 assert(getOandaDailySessionStart(epoch('2026-07-15T21:00:00Z')) === epoch('2026-07-15T21:00:00Z'), 'OANDA summer session at boundary');
+const winter = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00:00Z'), 'OANDA LIVE');
+assert(winter.start === epoch('2026-01-14T22:00:00Z') && winter.end === epoch('2026-01-15T22:00:00Z'), 'OANDA winter daily line spans exact session');
+const summer = getDailyVolumeProfileSessionBounds(epoch('2026-07-15T12:00:00Z'), 'OANDA LIVE');
+assert(summer.start === epoch('2026-07-14T21:00:00Z') && summer.end === epoch('2026-07-15T21:00:00Z'), 'OANDA summer daily line spans exact DST session');
 const oandaBars = [
   {time:epoch('2026-01-14T21:55:00Z')},
   {time:epoch('2026-01-14T22:00:00Z')},
   {time:epoch('2026-01-15T12:00:00Z')},
   {time:epoch('2026-01-15T21:55:00Z')}
 ];
-assert(getDailyVolumeProfileStartIndex(oandaBars,'OANDA LIVE') === 1, 'OANDA profile starts at current broker session');
-const m1Bars = Array.from({length:1500}, (_,i) => ({time:epoch('2026-01-14T22:00:00Z') + i*60,open:1,high:2,low:0,close:1,volume:1}));
-const dailyM1 = selectVolumeProfileCandles(m1Bars,'Daily Session','OANDA LIVE',288,NaN,NaN);
-assert(dailyM1.length === 60, 'Daily Session VP selects only current-session M1 candles after the NY reset');
-const rollingM1 = selectVolumeProfileCandles(m1Bars,'Rolling Lookback','OANDA LIVE',1440,NaN,NaN);
-assert(rollingM1.length === 1440 && rollingM1[0].time === m1Bars[60].time, 'Rolling Lookback depth counts M1 bars');
-const visibleM1 = selectVolumeProfileCandles(m1Bars,'Visible Range','OANDA LIVE',288,m1Bars[100].time,m1Bars[199].time);
-assert(visibleM1.length === 100, 'Visible Range maps chart time bounds onto M1 candles');
-const binanceM1 = Array.from({length:2880}, (_,i) => ({time:epoch('2026-01-14T00:00:00Z') + i*60,open:1,high:2,low:0,close:1,volume:1}));
-const dailyBinance = selectVolumeProfileCandles(binanceM1,'Daily Session','BINANCE',1440,NaN,NaN);
-assert(dailyBinance.length === 1440 && dailyBinance[0].time === binanceM1[1440].time, 'Binance Daily Session VP resets at UTC midnight using M1 data');
+assert(getDailyVolumeProfileStartIndex(oandaBars,'OANDA LIVE') === 1, 'OANDA Daily VP starts at broker session boundary');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE').length === 3, 'OANDA Daily VP selects only current session bars');
 const binanceBars = [
   {time:epoch('2026-01-14T23:55:00Z')},
   {time:epoch('2026-01-15T00:00:00Z')},
   {time:epoch('2026-01-15T00:05:00Z')}
 ];
-assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance profile resets at UTC midnight');
+const binanceBounds = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00:00Z'),'BINANCE');
+assert(binanceBounds.start === epoch('2026-01-15T00:00:00Z') && binanceBounds.end === epoch('2026-01-16T00:00:00Z'), 'Binance daily line spans UTC day');
+assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance Daily VP resets at UTC midnight');
+assert(selectVolumeProfileCandles(binanceBars,'BINANCE').length === 2, 'Binance Daily VP selects only current UTC day');
+assert(!html.includes('vpLookbackRow') && !html.includes('vpPeriod ==='), 'obsolete rolling/visible VP controls removed');
+assert(html.includes('Sources from M1 bars'), 'concise Daily VP source note is present');
+console.log('Daily Volume Profile regression checks passed.');
