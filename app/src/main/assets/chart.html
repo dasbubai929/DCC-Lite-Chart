@@ -2373,16 +2373,18 @@ function getDailyVolumeProfileStartIndex(bars, sourceTag) {
 
 // Apply streamed trades/ticks to the dedicated M1 VP source so its histogram and
 // developing POC/VAH/VAL recalculate continuously between chart-timeframe bars.
-function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta) {
+function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickHigh, tickLow) {
   if (!Array.isArray(bars) || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
   const bucket = Math.floor(epochSec / 60) * 60;
   const delta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
   const last = bars[bars.length - 1];
+  const high = Number.isFinite(Number(tickHigh)) ? Math.max(price, Number(tickHigh)) : price;
+  const low = Number.isFinite(Number(tickLow)) ? Math.min(price, Number(tickLow)) : price;
   if (!last || bucket > Number(last.time)) {
-    bars.push({ time: bucket, open: price, high: price, low: price, close: price, volume: delta });
+    bars.push({ time: bucket, open: price, high, low, close: price, volume: delta });
   } else if (bucket === Number(last.time)) {
-    last.high = Math.max(Number(last.high), price);
-    last.low = Math.min(Number(last.low), price);
+    last.high = Math.max(Number(last.high), high);
+    last.low = Math.min(Number(last.low), low);
     last.close = price;
     last.volume = Number(last.volume || 0) + delta;
   }
@@ -3377,7 +3379,7 @@ window.refreshChartLayout = function() {
 };
 window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
-  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta);
+  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo);
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
   let newChartBar = false;
   if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
