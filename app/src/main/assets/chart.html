@@ -2623,7 +2623,7 @@ function renderOverlayFrame() {
             // starts from its own first chart candle.
             const vpLineStartX = ts.logicalToCoordinate(sessionStartLogical);
             const vpLineEndX = ts.logicalToCoordinate(nLast + 1);
-            const drawVpLine = (rowIndex, price, color) => {}
+            const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
               const rowTopY = rowTop(rowIndex), rowBottomY = rowBottom(rowIndex);
