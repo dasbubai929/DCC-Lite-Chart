@@ -44,6 +44,40 @@ class OandaClient(private val context: Context) {
     private val historyRequestSlots = Semaphore(4)
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
+    // A byte-bounded cache of recent complete bundles for instant chart warm starts.
+    // Provider candle history remains persisted separately on disk.
+    private val bundleCache = object : java.util.LinkedHashMap<String, String>(4, 0.75f, true) {}
+    private val bundleCacheMaxEntries = 3
+    private val bundleCacheMaxBytes = 12L * 1024L * 1024L
+    private var bundleCacheBytes = 0L
+
+    private fun bundleCacheKey(isLive: Boolean, instrument: String, granularity: String, historyCount: Int): String {
+        val provider = if (isCryptoSymbol(instrument)) "BINANCE" else if (isLive) "OANDA-LIVE" else "OANDA-PRACTICE"
+        return provider + "|" + instrument + "|" + granularity + "|" + historyCount
+    }
+
+    fun loadCachedBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int): String? {
+        val key = bundleCacheKey(isLive, instrument, granularity, historyCount)
+        return synchronized(bundleCache) { bundleCache[key] }
+    }
+
+    private fun rememberBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, value: String) {
+        val key = bundleCacheKey(isLive, instrument, granularity, historyCount)
+        val sizeBytes = value.length.toLong() * 2L
+        if (sizeBytes > bundleCacheMaxBytes) return
+        synchronized(bundleCache) {
+            val previous = bundleCache.remove(key)
+            if (previous != null) bundleCacheBytes -= previous.length.toLong() * 2L
+            bundleCache[key] = value
+            bundleCacheBytes += sizeBytes
+            val iterator = bundleCache.entries.iterator()
+            while ((bundleCache.size > bundleCacheMaxEntries || bundleCacheBytes > bundleCacheMaxBytes) && iterator.hasNext()) {
+                val eldest = iterator.next()
+                bundleCacheBytes -= eldest.value.length.toLong() * 2L
+                iterator.remove()
+            }
+        }
+    }
 
     private val diskCacheDir = File(context.filesDir, "dcc_candle_history").apply { mkdirs() }
 
@@ -390,7 +424,9 @@ class OandaClient(private val context: Context) {
             payload.put("h1", results[4])
             payload.put("h4", results[5])
             payload.put("d1", results[6])
-            Result.success(payload.toString())
+            val json = payload.toString()
+            rememberBundle(isLive, instrument, granularity, historyCount.coerceIn(1, 100000), json)
+            Result.success(json)
         } catch (e: CancellationException) {
             // Cancellation is control flow, not a market-data failure. Propagate it
             // so a superseded symbol/timeframe request cannot report an offline error
