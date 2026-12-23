@@ -1428,7 +1428,7 @@ function renderDrawingsNow() {
       dctx.stroke();
 
       if (isSelected) {
-        if (selectedDrawTouch) drawTouchPointer(dctx, Math.max(0,Math.min(paneW,selectedDrawTouch.x)), s1.y);
+        if (selectedDrawTouch) drawTouchPointer(dctx, Math.max(0,Math.min(paneW,selectedDrawTouch.x)), selectedDrawTouch.y);
         else drawHandle(dctx, paneW / 2, s1.y);
       }
       return;
