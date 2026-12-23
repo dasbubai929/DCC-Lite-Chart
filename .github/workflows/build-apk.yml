@@ -39,18 +39,18 @@ jobs:
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Prepare release APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk DCC-Lite-Chart-beta-\${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk DCC-Lite-Chart-beta-${{ github.run_number }}.apk
 
       # Publish the APK directly as a GitHub Release asset. No Actions artifact upload.
       - name: Publish Beta GitHub Pre-release with APK asset
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "beta-build-\${{ github.run_number }}" "DCC-Lite-Chart-beta-\${{ github.run_number }}.apk" \
-            --title "DCC Lite Chart - Beta Build #\${{ github.run_number }}" \
+          gh release create "beta-build-${{ github.run_number }}" "DCC-Lite-Chart-beta-${{ github.run_number }}.apk" \
+            --title "DCC Lite Chart - Beta Build #${{ github.run_number }}" \
             --notes "Automated beta APK from beta branch.
 
-          Commit: \${{ github.sha }}
+          Commit: ${{ github.sha }}
 
           Source baseline: stable release #178." \
             --prerelease
@@ -58,9 +58,9 @@ jobs:
       # Keep the newly published pre-release and remove older beta pre-releases only.
       - name: Remove older Beta pre-releases
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          current="beta-build-\${{ github.run_number }}"
+          current="beta-build-${{ github.run_number }}"
           gh release list --limit 100 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease == true) | .tagName' |
           while IFS= read -r tag; do
             if [ -n "$tag" ] && [ "$tag" != "$current" ] && [[ "$tag" == beta-build-* ]]; then
