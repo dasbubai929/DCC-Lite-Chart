@@ -387,7 +387,10 @@
 window.addEventListener('error', function(event) { try { console.error('DCC chart startup error:', event.message, event.filename, event.lineno); } catch (_) {} });
 window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
-  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo);
+  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, 60);
+  const selectedVpTf = String(cfg.vpSourceTf || 'M1').toUpperCase();
+  const selectedVpBars = getVolumeProfileSourceCandles();
+  if (selectedVpTf !== 'M1' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(selectedVpTf));
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
   let newChartBar = false;
   if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
@@ -429,7 +432,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 500, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2403,9 +2406,10 @@ function getDailyVolumeProfileStartIndex(bars, sourceTag) {
 
 // Apply streamed trades/ticks to the dedicated M1 VP source so its histogram and
 // developing POC/VAH/VAL recalculate continuously between chart-timeframe bars.
-function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickHigh, tickLow) {
+function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickHigh, tickLow, timeframeSeconds = 60) {
   if (!Array.isArray(bars) || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
-  const bucket = Math.floor(epochSec / 60) * 60;
+  const seconds = Math.max(60, Number(timeframeSeconds) || 60);
+  const bucket = Math.floor(epochSec / seconds) * seconds;
   const delta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
   const last = bars[bars.length - 1];
   const high = Number.isFinite(Number(tickHigh)) ? Math.max(price, Number(tickHigh)) : price;
@@ -2420,9 +2424,29 @@ function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickH
   }
 }
 
-// Daily VP uses the current provider session from the dedicated M1 series.
-function selectVolumeProfileCandles(bars, sourceTag) {
+function getVolumeProfileSourceCandles() {
+  const tf = String(cfg.vpSourceTf || 'M1').toUpperCase();
+  if (tf === 'M1') return vpCandles;
+  if (tf === currentTf) return candles;
+  if (tf === 'M5') return m5Candles;
+  if (tf === 'M15') return m15Candles;
+  if (tf === 'M30') return m30Candles;
+  if (tf === 'H1') return h1Candles;
+  if (tf === 'H4') return h4Candles;
+  if (tf === 'D') return d1Candles;
+  return vpCandles;
+}
+function getVolumeProfileTfSeconds(tf) {
+  return ({M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D:86400})[String(tf || 'M1').toUpperCase()] || 60;
+}
+function selectVolumeProfileCandles(bars, sourceTag, mode, visibleStart, visibleEnd, lookbackBars) {
   if (!Array.isArray(bars) || !bars.length) return [];
+  if (mode === 'Visible Range') {
+    const from = Number.isFinite(visibleStart) ? visibleStart : Number(bars[0].time);
+    const to = Number.isFinite(visibleEnd) ? visibleEnd : Number(bars[bars.length - 1].time);
+    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) <= to);
+  }
+  if (mode === 'Look Back') return bars.slice(-clampNum(lookbackBars, 1, 100000, 500));
   return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
 }
 
@@ -2560,12 +2584,14 @@ function renderOverlayFrame() {
         items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col });
       }
 
-      // Daily-only Volume Profile: distribute current-session M1 activity across every
-      // price row intersected by its high-low range, then derive POC and VA.
-      if (candles.length && vpCandles.length && cfg.vpNumBars > 0) {
+      // Select the requested source series and profile window.
+      if (candles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
-        const sample = selectVolumeProfileCandles(vpCandles, currentSource);
+        const visibleStartTime = candles[Math.min(nLast, visibleFrom)]?.time;
+        const visibleEndTime = candles[Math.max(0, visibleTo)]?.time;
+        const vpSourceBars = getVolumeProfileSourceCandles();
+        const sample = selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars);
         const profileAnchor = nLast;
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
@@ -2613,11 +2639,9 @@ function renderOverlayFrame() {
               ctx.fillRect(profileRight - width, barY, width, pixelBarH);
             }
             ctx.globalAlpha = 1;
-            // Daily POC/VAH/VAL lines begin at the first M1 candle of the
-            // active provider day and terminate at the left edge of their own
-            // developing profile column. The profile is offset into the future,
-            // so using the latest chart candle as the endpoint would hide them.
-            const dailyVpStartX = ts.timeToCoordinate(sample[0].time);
+            // POC/VAH/VAL lines span from the selected profile window start
+            // to the left edge of their corresponding profile columns.
+            const vpRangeStartX = ts.timeToCoordinate(sample[0].time);
             const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
@@ -2630,9 +2654,9 @@ function renderOverlayFrame() {
               const dpr = window.devicePixelRatio || 1;
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              if (!Number.isFinite(dailyVpStartX) || !Number.isFinite(vpColumnStartX)) return;
-              const lineStartX = Math.min(dailyVpStartX, vpColumnStartX);
-              const lineEndX = Math.max(dailyVpStartX, vpColumnStartX);
+              if (!Number.isFinite(vpRangeStartX) || !Number.isFinite(vpColumnStartX)) return;
+              const lineStartX = Math.min(vpRangeStartX, vpColumnStartX);
+              const lineEndX = Math.max(vpRangeStartX, vpColumnStartX);
               if (lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
@@ -2872,8 +2896,10 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
     <div class="tab-pane" id="pane-2">
-      <div class="grp-title">DAILY PROFILE</div>
-       <div class="row"><span>Daily VP</span><span style="color:#A5AFBE">Sources from M1 bars</span></div>
+      <div class="grp-title">VOLUME PROFILE SOURCE</div>
+       <div class="row"><span>VP Type</span><select onchange="upd('vpMode',this.value)"><option value="Anchored Daily" ${cfg.vpMode==='Anchored Daily'?'selected':''}>Anchored Daily</option><option value="Look Back" ${cfg.vpMode==='Look Back'?'selected':''}>Look Back</option><option value="Visible Range" ${cfg.vpMode==='Visible Range'?'selected':''}>Visible Range</option></select></div>
+       <div class="row"><span>Source Timeframe</span><select onchange="upd('vpSourceTf',this.value)"><option value="M1" ${cfg.vpSourceTf==='M1'?'selected':''}>M1</option><option value="M5" ${cfg.vpSourceTf==='M5'?'selected':''}>M5</option><option value="M15" ${cfg.vpSourceTf==='M15'?'selected':''}>M15</option><option value="M30" ${cfg.vpSourceTf==='M30'?'selected':''}>M30</option><option value="H1" ${cfg.vpSourceTf==='H1'?'selected':''}>1H</option><option value="H4" ${cfg.vpSourceTf==='H4'?'selected':''}>4H</option><option value="D" ${cfg.vpSourceTf==='D'?'selected':''}>1D</option></select></div>
+       <div class="row" style="${cfg.vpMode==='Look Back'?'':'display:none'}"><span>Look Back Bars</span><input type="number" min="1" max="100000" value="${cfg.vpLookbackBars}" onchange="upd('vpLookbackBars',clampNum(this.value,1,100000,500))"></div>
        <div class="grp-title">PROFILE DISPLAY</div>
       <div class="row"><span>Price Rows [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
       <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
@@ -3091,7 +3117,7 @@ window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSe
 const SETTINGS_GUIDES = [
   'Moving Averages: chart and higher-timeframe averages, style and bias.',
   'VWAPs: anchored, session, swing and higher-timeframe VWAPs.',
-  'Volume Profile: provider-session M1 activity profile, POC and value area.',
+  'Volume Profile: selectable M1–D source timeframe with Anchored Daily, Look Back and Visible Range profiles.',
   'Trend Strength: TSM, ADX and Squeeze settings.',
   'Dashboard: choose which status panels and values appear on the chart.',
   'Sessions & Levels: trading hours, session ranges and key price levels.',
