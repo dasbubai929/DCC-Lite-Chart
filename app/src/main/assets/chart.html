@@ -868,6 +868,7 @@ let activeDrawTool = null;
 let drawings = [];
 let draftDrawing = null;
 let selectedDrawIdx = -1;
+let selectedDrawTouch = null;
 let drawingUndoStack = [];
 let drawingRedoStack = [];
 const DRAW_HISTORY_LIMIT = 100;
@@ -883,6 +884,7 @@ function recordDrawingHistory() {
 function restoreDrawingSnapshot(snapshot) {
   drawings = cloneDrawingsFrom(snapshot);
   selectedDrawIdx = -1;
+  selectedDrawTouch = null;
   drawPointerState = null;
   drawCanvas.classList.remove('editing-active');
   updateSelectedUI();
@@ -923,6 +925,7 @@ function loadDrawingsForSymbol(sym) {
     if (frvp.length > 1) drawings = drawings.filter(d => d.type !== 'frvp').concat(frvp.slice(-1));
   }
   selectedDrawIdx = -1;
+  selectedDrawTouch = null;
   drawingUndoStack = [];
   drawingRedoStack = [];
   updateSelectedUI();
@@ -1105,6 +1108,7 @@ btnDelSelected.addEventListener('click', () => {
     recordDrawingHistory();
     drawings.splice(selectedDrawIdx, 1);
     selectedDrawIdx = -1;
+    selectedDrawTouch = null;
     drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     saveDrawingsForSymbol();
@@ -1150,22 +1154,51 @@ function getCanvasPoint(e) {
   const r = drawCanvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
-// Generous touch targets make drawings selectable without hitting tiny anchor handles.
-const DRAWING_HIT_SLOP = 28;
+// Selection follows the visible stroke, not a large invisible box around it.
+// A small 6 px tolerance keeps finger input practical while avoiding nearby-line
+// and empty-space selections. Endpoint handles have a separate, slightly larger
+// target so they remain usable without making the whole drawing sensitive.
+const DRAWING_HIT_SLOP = 6;
+const DRAWING_HANDLE_HIT_SLOP = 12;
 function pointHitsDrawing(d, x, y) {
   const a = anchorToScreen(d.p1);
   if (!a) return false;
-  if (d.type === 'hline') return Math.abs(y - a.y) <= DRAWING_HIT_SLOP;
+  const paneW = Math.max(0, chartEl.clientWidth - (chart.priceScale('right').width() || 54));
+  const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
+  const tol = DRAWING_HIT_SLOP + Math.max(0, (Number(d.lineWidth) || 1.5) / 2);
+  const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;
+  if (d.type === 'hline') return x >= 0 && x <= paneW && nearSegment(0,a.y,paneW,a.y);
   const b = anchorToScreen(d.p2);
   if (!b) return false;
   if (d.type === 'frvp') {
-    return x >= Math.min(a.x,b.x)-DRAWING_HIT_SLOP && x <= Math.max(a.x,b.x)+DRAWING_HIT_SLOP;
+    const x1 = Math.max(0,Math.min(a.x,b.x)), x2 = Math.min(paneW,Math.max(a.x,b.x));
+    return y >= 0 && y <= paneH && (Math.abs(x-x1) <= tol || Math.abs(x-x2) <= tol);
   }
   if (d.type === 'rect') {
-    return x >= Math.min(a.x,b.x)-DRAWING_HIT_SLOP && x <= Math.max(a.x,b.x)+DRAWING_HIT_SLOP &&
-           y >= Math.min(a.y,b.y)-DRAWING_HIT_SLOP && y <= Math.max(a.y,b.y)+DRAWING_HIT_SLOP;
+    const left=Math.min(a.x,b.x), right=Math.max(a.x,b.x), top=Math.min(a.y,b.y), bottom=Math.max(a.y,b.y);
+    return nearSegment(left,top,right,top) || nearSegment(right,top,right,bottom) ||
+      nearSegment(right,bottom,left,bottom) || nearSegment(left,bottom,left,top) ||
+      (!!d.showMidline && nearSegment(left,(a.y+b.y)/2,right,(a.y+b.y)/2));
   }
-  return pointToSegDist(x,y,a.x,a.y,b.x,b.y) <= DRAWING_HIT_SLOP;
+  if (d.type === 'fib') {
+    const xStart=Math.max(0,Math.min(a.x,b.x));
+    const xEnd=d.extendRight===false?Math.max(a.x,b.x):paneW;
+    if (d.showTrend!==false && nearSegment(a.x,a.y,b.x,b.y)) return true;
+    return fibLevels(d).some(lv=>{
+      if(lv.visible===false || !Number.isFinite(Number(lv.value))) return false;
+      const ratio=fibRatio(d,lv.value);
+      const price=d.p1.price+(d.p2.price-d.p1.price)*ratio;
+      const levelY=candleSeries.priceToCoordinate(price);
+      return levelY!=null && nearSegment(xStart,levelY,xEnd,levelY);
+    });
+  }
+  if (d.type === 'gann') {
+    const dx=b.x-a.x, dy=b.y-a.y;
+    const scale=dx!==0?(paneW-a.x)/dx:1;
+    const mult=scale>0?Math.max(1,scale):1;
+    return [0.25,0.5,1,2,4].some(r=>nearSegment(a.x,a.y,a.x+dx*mult,a.y+(dy*r)*mult));
+  }
+  return nearSegment(a.x,a.y,b.x,b.y);
 }
 function shiftAnchor(anchor, bars, priceDelta) {
   const idx = candles.findIndex(c => c.time === anchor.time);
@@ -1185,6 +1218,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
       recordDrawingHistory();
       drawings.push(applyDrawingTemplate('hline',{ type: 'hline', p1: anchor }));
       selectedDrawIdx = drawings.length - 1;
+      selectedDrawTouch = {x,y};
       drawCanvas.classList.add('editing-active');
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
@@ -1209,6 +1243,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   }
   if (hitIndex < 0) {
     selectedDrawIdx = -1;
+    selectedDrawTouch = null;
     drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     renderDrawings();
@@ -1216,6 +1251,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   }
   const selectionChanged = selectedDrawIdx !== hitIndex;
   selectedDrawIdx = hitIndex;
+  selectedDrawTouch = {x,y};
   const d = drawings[hitIndex], a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
   updateSelectedUI();
   drawCanvas.classList.add('editing-active');
@@ -1224,8 +1260,8 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   if (d.type === 'hline') {
     if (Math.abs(y-a.y) <= 18) mode = 'move-p1';
   } else if (b) {
-    if (Math.hypot(x-a.x,y-a.y) <= DRAWING_HIT_SLOP) mode = 'move-p1';
-    else if (Math.hypot(x-b.x,y-b.y) <= DRAWING_HIT_SLOP) mode = 'move-p2';
+    if (Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP) mode = 'move-p1';
+    else if (Math.hypot(x-b.x,y-b.y) <= DRAWING_HANDLE_HIT_SLOP) mode = 'move-p2';
     else if (pointHitsDrawing(d,x,y)) mode = 'move-shape';
   }
   renderDrawings();
@@ -1241,6 +1277,7 @@ drawCanvas.addEventListener('pointermove', (e) => {
   const {x,y} = getCanvasPoint(e), a = screenToAnchor(x,y);
   if (!a) return;
   const st = drawPointerState;
+  if (st.mode !== 'create-first' && st.mode !== 'create-second') selectedDrawTouch = {x,y};
   if (st.mode === 'create-first' || st.mode === 'create-second') {
     if (Math.hypot(x-st.startX,y-st.startY) > 3) st.moved = true;
     if (draftDrawing) draftDrawing.p2 = a;
@@ -1310,6 +1347,7 @@ chart.subscribeClick(param => {
     if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }
   }
   selectedDrawIdx = found;
+  selectedDrawTouch = found >= 0 ? {x,y} : null;
   updateSelectedUI();
   drawCanvas.classList.toggle('editing-active', found >= 0 && !activeDrawTool);
   drawManage.classList.toggle('visible', found >= 0);
@@ -1331,6 +1369,14 @@ function drawHandle(c, x, y) {
   c.arc(x, y, 4.5, 0, Math.PI * 2);
   c.fill();
   c.stroke();
+}
+function drawTouchPointer(c, x, y) {
+  c.save();
+  c.strokeStyle = '#D9C49B'; c.fillStyle = 'rgba(217,196,155,0.18)'; c.lineWidth = 1.5;
+  c.beginPath(); c.arc(x,y,8,0,Math.PI*2); c.fill(); c.stroke();
+  c.fillStyle = '#FFFFFF'; c.strokeStyle = '#654541'; c.lineWidth = 1.5;
+  c.beginPath(); c.arc(x,y,3,0,Math.PI*2); c.fill(); c.stroke();
+  c.restore();
 }
 
 let drawingRenderRaf = 0;
@@ -1381,7 +1427,10 @@ function renderDrawingsNow() {
       dctx.lineTo(paneW, s1.y);
       dctx.stroke();
 
-      if (isSelected) drawHandle(dctx, paneW / 2, s1.y);
+      if (isSelected) {
+        if (selectedDrawTouch) drawTouchPointer(dctx, Math.max(0,Math.min(paneW,selectedDrawTouch.x)), s1.y);
+        else drawHandle(dctx, paneW / 2, s1.y);
+      }
       return;
     }
 
@@ -1479,6 +1528,9 @@ function renderDrawingsNow() {
     if (isSelected) {
       drawHandle(dctx, s1.x, s1.y);
       drawHandle(dctx, s2.x, s2.y);
+      if (selectedDrawTouch && selectedDrawTouch.x >= 0 && selectedDrawTouch.x <= paneW && selectedDrawTouch.y >= 0 && selectedDrawTouch.y <= paneH) {
+        drawTouchPointer(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
+      }
     }
   });
 
