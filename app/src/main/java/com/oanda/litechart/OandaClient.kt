@@ -67,12 +67,13 @@ class OandaClient(private val context: Context) {
         val crypto = isCryptoSymbol(instrument)
         val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
         val prefix = if (crypto) "B:" else "O:" + host + ":"
-        val series = (0..6).map { idx ->
+        val series = ArrayList<JSONArray>(7)
+        for (idx in 0..6) {
             val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
             val count = if (idx == 0) safeHistoryCount else 2000
             val stored = readDiskCache(prefix + instrument + ":" + gran) ?: return@withContext null
             if (stored.length() == 0) return@withContext null
-            mergeCandles(stored, JSONArray(), count)
+            series.add(mergeCandles(stored, JSONArray(), count))
         }
         val payload = JSONObject()
         payload.put("main", series[0])
