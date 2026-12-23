@@ -42,11 +42,13 @@ assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area c
 console.log('Volume Profile regression checks passed.');
 
 
-const boundsMatch = html.match(/function getDailyVolumeProfileSessionBounds\\([\\s\\S]*?\\n}\\n/);
-const startMatch = html.match(/function getDailyVolumeProfileStartIndex\\([\\s\\S]*?\\n}\\n/);
-const sampleMatch = html.match(/function selectVolumeProfileCandles\\([\\s\\S]*?\\n}\\n/);
-if (!boundsMatch || !startMatch || !sampleMatch) throw new Error('Daily VP helpers not found');
-const getOandaDailySessionStart = vm.runInNewContext('(' + html.match(/function getOandaDailySessionStart\\([\\s\\S]*?\\n}\\n/)[0] + ')', { Intl, Date });
+
+const boundsMatch = html.match(/function getDailyVolumeProfileSessionBounds\([\s\S]*?\n}\n/);
+const startMatch = html.match(/function getDailyVolumeProfileStartIndex\([\s\S]*?\n}\n/);
+const sampleMatch = html.match(/function selectVolumeProfileCandles\([\s\S]*?\n}\n/);
+const oandaMatch = html.match(/function getOandaDailySessionStart\([\s\S]*?\n}\n/);
+if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch) throw new Error('Daily VP helpers not found');
+const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', { Intl, Date });
 const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
 const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
 const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, Array });
