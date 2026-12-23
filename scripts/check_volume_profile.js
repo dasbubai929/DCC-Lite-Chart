@@ -83,9 +83,9 @@ assert(selectVolumeProfileCandles(binanceBars,'BINANCE').length === 2, 'Binance 
 assert(!html.includes('vpLookbackRow') && !html.includes('vpPeriod ==='), 'obsolete rolling/visible VP controls removed');
 assert(html.includes('Sources from M1 bars'), 'concise Daily VP source note is present');
 const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
-updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5);
-assert(liveBars.length===1 && liveBars[0].high===1.102 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
-updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25);
+updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1.103,1.098);
+assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.098 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
+updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25,1.104,1.102);
 assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
 assert(html.includes('logicalToCoordinate(nLast + 1)'), 'developing VP levels extend with the latest chart candle');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
