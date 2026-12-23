@@ -422,6 +422,59 @@ class OandaClient(private val context: Context) {
         return out
     }
 
+    // Fetch only candles older than the cached head during deferred backfill.
+    // This makes the first visible chart fast without downloading the same recent
+    // history twice when the requested history window is large.
+    private fun fetchOlderBinanceCandles(symbol: String, interval: String, beforeTimeSec: Long, total: Int): JSONArray {
+        val requested = total.coerceAtLeast(0)
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var endTimeMs = beforeTimeSec * 1000L - 1L
+        while (merged.size < requested) {
+            val batchSize = minOf(1000, requested - merged.size)
+            val page = fetchBinanceArray(symbol, interval, batchSize, endTime = endTimeMs)
+            if (page.length() == 0) break
+            var oldestMs = Long.MAX_VALUE
+            for (i in 0 until page.length()) {
+                val candle = page.getJSONObject(i)
+                val openMs = candle.getLong("time") * 1000L
+                if (openMs < oldestMs) oldestMs = openMs
+                merged[candle.getLong("time")] = candle
+            }
+            if (page.length() < batchSize || oldestMs == Long.MAX_VALUE) break
+            val nextEnd = oldestMs - 1L
+            if (nextEnd >= endTimeMs) break
+            endTimeMs = nextEnd
+        }
+        val out = JSONArray()
+        merged.values.toList().takeLast(requested).forEach { out.put(it) }
+        return out
+    }
+
+    private fun fetchOlderOandaCandles(token: String, host: String, instrument: String, granularity: String, beforeTimeSec: Long, total: Int): JSONArray {
+        val requested = total.coerceAtLeast(0)
+        val merged = java.util.TreeMap<Long, JSONObject>()
+        var cursor = Instant.ofEpochSecond(beforeTimeSec - 1L).toString()
+        while (merged.size < requested) {
+            val requestCount = minOf(5000, requested - merged.size)
+            val page = fetchOandaArray(token, host, instrument, granularity, requestCount, to = cursor)
+            if (page.length() == 0) break
+            var oldest = Long.MAX_VALUE
+            for (i in 0 until page.length()) {
+                val candle = page.getJSONObject(i)
+                val time = candle.getLong("time")
+                if (time < oldest) oldest = time
+                merged[time] = candle
+            }
+            if (page.length() < requestCount || oldest == Long.MAX_VALUE) break
+            val nextCursor = Instant.ofEpochSecond(oldest - 1L).toString()
+            if (nextCursor == cursor) break
+            cursor = nextCursor
+        }
+        val out = JSONArray()
+        merged.values.toList().takeLast(requested).forEach { out.put(it) }
+        return out
+    }
+
     private fun loadSeries(
         idx: Int,
         crypto: Boolean,
@@ -444,27 +497,34 @@ class OandaClient(private val context: Context) {
         val cachedCount = stored?.length() ?: 0
         val fresh: JSONArray
         if (cachedCount >= count) {
-            // Warm start: update only the newest three bars, then merge with
-            // the persisted history. A manual refresh never redownloads the month.
+            // Warm start: reconcile only new bars and the still-forming tail.
             val lastCachedTime = stored!!.getJSONObject(cachedCount - 1).getLong("time")
             val newBars = if (crypto) {
                 fetchNewBinanceCandles(toBinanceSymbol(instrument), toBinanceInterval(gran), lastCachedTime)
             } else {
                 fetchNewOandaCandles(token, host, instrument, gran, lastCachedTime)
             }
-            // Also refresh the still-forming candle, which may retain the same
-            // timestamp while its OHLCV values change.
             val tail = if (crypto) fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 2)
                        else fetchOandaArray(token, host, instrument, gran, 2)
             val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
-            // Avoid serializing and rewriting a large history when the provider
-            // refresh returned no candle changes (common on rapid timeframe revisits).
-            if (!sameCandleHistory(stored!!, mergedHistory)) writeDiskCache(key, mergedHistory)
+            if (!sameCandleHistory(stored, mergedHistory)) writeDiskCache(key, mergedHistory)
             rememberSeries(key, mergedHistory)
             fresh = mergeCandles(mergedHistory, JSONArray(), count)
+        } else if (cachedCount > 0) {
+            // Deferred backfill: the recent window is already usable. Retrieve
+            // only the older bars needed to extend it to the requested history.
+            val oldestCachedTime = stored!!.getJSONObject(0).getLong("time")
+            val missingCount = count - cachedCount
+            val older = if (crypto) {
+                fetchOlderBinanceCandles(toBinanceSymbol(instrument), toBinanceInterval(gran), oldestCachedTime, missingCount)
+            } else {
+                fetchOlderOandaCandles(token, host, instrument, gran, oldestCachedTime, missingCount)
+            }
+            fresh = mergeCandles(older, stored, count)
+            if (!sameCandleHistory(stored, fresh)) writeDiskCache(key, fresh)
+            rememberSeries(key, fresh)
         } else {
-            // Cold start or a longer requested history: fetch enough candles,
-            // then persist them for subsequent launches and refreshes.
+            // Cold start: fetch only the requested recent window, then persist it.
             val downloaded = if (crypto) {
                 fetchBinanceHistory(toBinanceSymbol(instrument), toBinanceInterval(gran), count)
             } else if (idx == 0) {
@@ -472,10 +532,7 @@ class OandaClient(private val context: Context) {
             } else {
                 fetchOandaArray(token, host, instrument, gran, count)
             }
-            fresh = mergeCandles(stored, downloaded, maxOf(count, downloaded.length()))
-        }
-
-        if (cachedCount < count) {
+            fresh = mergeCandles(null, downloaded, count)
             writeDiskCache(key, fresh)
             rememberSeries(key, fresh)
         }
