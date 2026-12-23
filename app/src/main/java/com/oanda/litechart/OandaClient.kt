@@ -473,18 +473,33 @@ class OandaClient(private val context: Context) {
         try {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-            // Reuse the shared IO dispatcher instead of creating seven raw
-            // threads and blocking this coroutine while joining them.
-            val results = coroutineScope {
-                (0..6).map { idx ->
+            // A selected chart timeframe can also be one of the six MTF feeds
+            // (for example, M5 is both the main series and the M5 context series).
+            // Fetch each distinct provider timeframe once, then fan the result out
+            // to the bundle slots. This removes duplicate HTTP work on common charts.
+            val timeframeBySlot = (0..6).map { idx ->
+                when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
+            }
+            val uniqueTimeframes = linkedMapOf<String, Int>()
+            timeframeBySlot.forEachIndexed { idx, tf ->
+                if (!uniqueTimeframes.containsKey(tf)) uniqueTimeframes[tf] = idx
+            }
+            val fetchedByTimeframe = coroutineScope {
+                uniqueTimeframes.entries.map { entry ->
                     async(Dispatchers.IO) {
-                        historyRequestSlots.withPermit {
+                        entry.key to historyRequestSlots.withPermit {
                             runInterruptible {
-                                loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
+                                loadSeries(entry.value, crypto, token, host, instrument, granularity, historyCount)
                             }
                         }
                     }
-                }.awaitAll()
+                }.awaitAll().toMap()
+            }
+            // Preserve the existing 2,000-bar MTF context window even when that
+            // timeframe is also selected as the longer main chart history.
+            val results = timeframeBySlot.mapIndexed { idx, tf ->
+                val series = fetchedByTimeframe.getValue(tf)
+                if (idx > 0 && tf == granularity) mergeCandles(series, JSONArray(), 2000) else series
             }
             val payload = JSONObject()
             payload.put("main", results[0])
