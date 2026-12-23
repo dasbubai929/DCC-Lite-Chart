@@ -74,11 +74,14 @@ const oandaBars = [
 assert(getDailyVolumeProfileStartIndex(oandaBars,'OANDA LIVE') === 1, 'OANDA profile starts at current broker session');
 const m1Bars = Array.from({length:1500}, (_,i) => ({time:epoch('2026-01-14T22:00:00Z') + i*60,open:1,high:2,low:0,close:1,volume:1}));
 const dailyM1 = selectVolumeProfileCandles(m1Bars,'Daily Session','OANDA LIVE',288,NaN,NaN);
-assert(dailyM1.length === 1500, 'Daily Session VP consumes the independent M1 dataset');
-const rollingM1 = selectVolumeProfileCandles(m1Bars,'Rolling Lookback','OANDA LIVE',288,NaN,NaN);
-assert(rollingM1.length === 288 && rollingM1[0].time === m1Bars[1212].time, 'Rolling Lookback depth counts M1 bars');
+assert(dailyM1.length === 60, 'Daily Session VP selects only current-session M1 candles after the NY reset');
+const rollingM1 = selectVolumeProfileCandles(m1Bars,'Rolling Lookback','OANDA LIVE',1440,NaN,NaN);
+assert(rollingM1.length === 1440 && rollingM1[0].time === m1Bars[60].time, 'Rolling Lookback depth counts M1 bars');
 const visibleM1 = selectVolumeProfileCandles(m1Bars,'Visible Range','OANDA LIVE',288,m1Bars[100].time,m1Bars[199].time);
 assert(visibleM1.length === 100, 'Visible Range maps chart time bounds onto M1 candles');
+const binanceM1 = Array.from({length:2880}, (_,i) => ({time:epoch('2026-01-14T00:00:00Z') + i*60,open:1,high:2,low:0,close:1,volume:1}));
+const dailyBinance = selectVolumeProfileCandles(binanceM1,'Daily Session','BINANCE',1440,NaN,NaN);
+assert(dailyBinance.length === 1440 && dailyBinance[0].time === binanceM1[1440].time, 'Binance Daily Session VP resets at UTC midnight using M1 data');
 const binanceBars = [
   {time:epoch('2026-01-14T23:55:00Z')},
   {time:epoch('2026-01-15T00:00:00Z')},
