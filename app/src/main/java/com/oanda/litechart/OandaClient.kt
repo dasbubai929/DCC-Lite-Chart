@@ -157,6 +157,23 @@ class OandaClient(private val context: Context) {
         } catch (_: Exception) { null }
     }
 
+    private fun sameCandleHistory(a: JSONArray, b: JSONArray): Boolean {
+        if (a.length() != b.length()) return false
+        val fields = arrayOf("time", "open", "high", "low", "close", "volume")
+        for (i in 0 until a.length()) {
+            val left = a.getJSONObject(i)
+            val right = b.getJSONObject(i)
+            for (field in fields) {
+                if (field == "time") {
+                    if (left.optLong(field, Long.MIN_VALUE) != right.optLong(field, Long.MIN_VALUE)) return false
+                } else if (left.optDouble(field, Double.NaN) != right.optDouble(field, Double.NaN)) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     private fun writeDiskCache(key: String, candles: JSONArray) {
         try {
             val file = diskCacheFile(key)
@@ -440,7 +457,9 @@ class OandaClient(private val context: Context) {
             val tail = if (crypto) fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 2)
                        else fetchOandaArray(token, host, instrument, gran, 2)
             val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
-            writeDiskCache(key, mergedHistory)
+            // Avoid serializing and rewriting a large history when the provider
+            // refresh returned no candle changes (common on rapid timeframe revisits).
+            if (!sameCandleHistory(stored!!, mergedHistory)) writeDiskCache(key, mergedHistory)
             rememberSeries(key, mergedHistory)
             fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else {
