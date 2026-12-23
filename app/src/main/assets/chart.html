@@ -57,8 +57,8 @@
     }
     #draw-popup-overlay.open { display: flex; }
     #draw-popup {
-      display: flex; flex-direction: row; align-items: center; justify-content: center;
-      gap: 10px; padding: 12px; border-radius: 14px;
+      display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center;
+      width: min(360px, 100%); gap: 10px; padding: 12px; border-radius: 14px;
       background: linear-gradient(155deg, #202A39 0%, #121925 100%); border: 1px solid var(--ui-border);
       box-shadow: 0 16px 42px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.05);
     }
@@ -2687,8 +2687,9 @@ function renderOverlayFrame() {
         const activeFrvp = drawings.find(d => d && d.type === 'frvp' && d.p1 && d.p2);
         const frvpStartTime = activeFrvp ? Math.min(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
         const frvpEndTime = activeFrvp ? Math.max(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
+        const frvpSampleEndTime = activeFrvp ? frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1 : null;
         const sample = activeFrvp
-          ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpEndTime)
+          ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)
           : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars);
         const profileAnchor = nLast;
         let vpHigh = -Infinity, vpLow = Infinity;
