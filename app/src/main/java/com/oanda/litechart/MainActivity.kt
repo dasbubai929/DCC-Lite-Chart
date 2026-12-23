@@ -1245,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
                                 runOnUiThread {
                                     if (gen == streamGen) {
                                         webView.evaluateJavascript(
-                                            "window.onLiveTick($price, $epochSec, $hi, $lo, $volume);", null
+                                            "if (typeof window.onLiveTick === 'function') { window.onLiveTick($price, $epochSec, $hi, $lo, $volume); } else { console.error('DCC live-tick handler unavailable'); }", null
                                         )
                                     }
                                 }
