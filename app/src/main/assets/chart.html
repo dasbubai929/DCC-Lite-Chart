@@ -2687,7 +2687,8 @@ function renderOverlayFrame() {
         const activeFrvp = drawings.find(d => d && d.type === 'frvp' && d.p1 && d.p2);
         const frvpStartTime = activeFrvp ? Math.min(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
         const frvpEndTime = activeFrvp ? Math.max(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
-        const frvpSampleEndTime = activeFrvp ? frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1 : null;
+        const frvpEndIndex = activeFrvp ? candles.findIndex(c => Number(c.time) === frvpEndTime) : -1;
+        const frvpSampleEndTime = activeFrvp ? (frvpEndIndex >= 0 && candles[frvpEndIndex + 1] ? Number(candles[frvpEndIndex + 1].time) - 1 : frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1) : null;
         const sample = activeFrvp
           ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)
           : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars);
