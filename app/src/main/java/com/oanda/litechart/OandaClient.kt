@@ -520,7 +520,7 @@ class OandaClient(private val context: Context) {
             } else {
                 fetchOlderOandaCandles(token, host, instrument, gran, oldestCachedTime, missingCount)
             }
-            fresh = mergeCandles(older, stored, count)
+            fresh = mergeCandles(older, stored!!, count)
             if (!sameCandleHistory(stored!!, fresh)) writeDiskCache(key, fresh)
             rememberSeries(key, fresh)
         } else {
