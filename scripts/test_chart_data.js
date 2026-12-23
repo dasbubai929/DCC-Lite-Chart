@@ -81,9 +81,9 @@ assert(context.sameCandleArrayData(sameBars, sameBars.map(bar => ({ ...bar }))),
   "identical cached/provider candle arrays must be detected");
 assert(!context.sameCandleArrayData(sameBars, sameBars.slice(1)),
   "different candle counts must trigger a chart update");
-const changedTail = sameBars.map(bar => ({ ...bar }));
-changedTail[1].close += 0.01;
-assert(!context.sameCandleArrayData(sameBars, changedTail),
+const changedCacheTail = sameBars.map(bar => ({ ...bar }));
+changedCacheTail[1].close += 0.01;
+assert(!context.sameCandleArrayData(sameBars, changedCacheTail),
   "a changed candle close must trigger a chart update");
 assert(!context.sameCandleArrayData(sameBars, sameBars.map(bar => ({ ...bar, volume: bar.volume + 1 }))),
   "changed candle volume must trigger a chart update");
