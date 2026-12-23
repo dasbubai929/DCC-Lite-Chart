@@ -9,14 +9,18 @@ const savedConfigGuard = "const hadSavedConfigBeforeBaseline = localStorage.getI
 assert(inlineChartScript.includes(savedConfigGuard), 'first-launch baseline guard is declared from saved config before migrations');
 assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('let cfg = loadSavedConfig()'), 'saved-config existence is captured before config migrations');
 
-const match = html.match(/function buildVolumeProfileBins\([\s\S]*?\n}\n/);
-if (!match) throw new Error('Volume Profile core function not found in chart.html');
+const match = html.match(/function buildVolumeProfileBins\([^\n]*\}/);
+const addMatch = html.match(/function addVolumeProfileCandleToBins\([^\n]*\}/);
+const finishMatch = html.match(/function finishVolumeProfile\([^\n]*\}/);
+if (!match || !addMatch || !finishMatch) throw new Error('Volume Profile core helpers not found in chart.html');
 
 const clampNum = (value, min, max, fallback) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
-const build = vm.runInNewContext('(' + match[0] + ')', { clampNum });
+const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number });
+const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math });
+const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -28,6 +32,8 @@ function near(actual, expected, tolerance, message) {
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
 near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
 for (const row of uniform.bins) near(row, 10, 1e-8, 'uniform row allocation');
+near(uniform.upBins.reduce((a,b)=>a+b,0),100,1e-8,'bullish profile volume is allocated to up bins');
+near(uniform.downBins.reduce((a,b)=>a+b,0),0,1e-8,'bullish profile has no down volume');
 
 const flat = build([{open:5,high:5,low:5,close:5,volume:25}], 0, 10, 10, 'Both', 70);
 near(flat.totalVol, 25, 1e-8, 'flat candle volume conservation');
@@ -117,6 +123,9 @@ assert(/const avwapMarketSpec = marketDaySpec\(currentSymbol, currentSource\)/.t
 assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(html), 'daily open and prior-day levels use active provider calendar');
 
 assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
+assert(html.includes('vpLookbackBars: 360, vpNumBars: 72') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use 360 bars, 72 rows and 68% value area');
+assert(html.includes('cfg.tableBull || \'#718A80\'') && html.includes('cfg.tableBear || \'#A47777\''), 'up/down VP uses the DCC bullish/bearish palette');
+assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
 for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
 assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
 const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
@@ -129,19 +138,22 @@ assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each V
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
-const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([\s\S]*?\n}\n/);
-const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n}\n/);
-const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([\s\S]*?\n}\n/);
-assert(incrementalMatch && applyMatch && snapshotMatch, 'incremental VP cache helpers exist');
+const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([^\n]*\}/);
+const applyMatch = html.match(/function addVolumeProfileCandleToBins\([^\n]*\}/);
+const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
+const finishMatch2 = html.match(/function finishVolumeProfile\([^\n]*\}/);
+assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
+const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math});
 let incrementalCache = null;
 const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
   Math,Number,clampNum,
   get incrementalVpCache(){return incrementalCache;},
   set incrementalVpCache(v){incrementalCache=v;},
   addVolumeProfileCandleToBins:addToBins,
-  snapshotVolumeProfileCandle:snapshot
+  snapshotVolumeProfileCandle:snapshot,
+  finishVolumeProfile:finishIncremental
 });
 const incrementalBars = [
   {time:1,open:2,high:4,low:1,close:3,volume:10},
