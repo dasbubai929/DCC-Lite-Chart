@@ -1256,8 +1256,9 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   }
   const selectionChanged = selectedDrawIdx !== hitIndex;
   selectedDrawIdx = hitIndex;
-  selectedDrawTouch = {x,y};
+  const previousHandleTouch = selectedDrawTouch;
   const d = drawings[hitIndex], a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
+  selectedDrawTouch = {x,y};
   updateSelectedUI();
   drawCanvas.classList.add('editing-active');
   if (!a) { renderDrawings(); return; }
@@ -1265,8 +1266,8 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   if (d.type === 'hline') {
     if (Math.abs(y-a.y) <= 18) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
   } else if (b) {
-    const hitP1 = selectedDrawTouch && selectedDrawHandle === 'p1' && Math.hypot(x-selectedDrawTouch.x,y-selectedDrawTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
-    const hitP2 = selectedDrawTouch && selectedDrawHandle === 'p2' && Math.hypot(x-selectedDrawTouch.x,y-selectedDrawTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
+    const hitP1 = previousHandleTouch && selectedDrawHandle === 'p1' && Math.hypot(x-previousHandleTouch.x,y-previousHandleTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
+    const hitP2 = previousHandleTouch && selectedDrawHandle === 'p2' && Math.hypot(x-previousHandleTouch.x,y-previousHandleTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
     if (hitP1 || (!hitP2 && Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP)) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
     else if (hitP2 || Math.hypot(x-b.x,y-b.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p2'; selectedDrawHandle = 'p2'; }
     else if (pointHitsDrawing(d,x,y)) {
