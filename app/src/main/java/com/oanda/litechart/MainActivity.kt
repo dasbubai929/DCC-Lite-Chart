@@ -1135,7 +1135,6 @@ class MainActivity : AppCompatActivity() {
         if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
         val instrument = market.symbol
-
         val token = getToken()
         val tf = currentTf
         val isLive = isLiveAccount()
@@ -1146,46 +1145,60 @@ class MainActivity : AppCompatActivity() {
         loadedKey = key
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
-        val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Downloading main and six auxiliary timeframes…');")
+        val label = "${market.name} · $tf"
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Loading cached candles and refreshing market data…');")
 
-        // Each history request owns a generation. Cancellation is best-effort for
-        // blocking network reads, so generation checks are the final stale-result guard.
+        // Generation checks remain the final guard against superseded market/timeframe responses.
         val requestGen = ++dataGen
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
-            delay(40)
+            var hasCachedBundle = false
+
+            // Paint a recently viewed chart immediately from the bounded in-memory bundle cache.
+            // fetchBundle still runs afterwards so the provider remains the source of truth.
+            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount)
+            if (cachedJson != null && requestGen == dataGen && isActive) {
+                hasCachedBundle = true
+                try {
+                    val cachedRoot = JSONObject(cachedJson)
+                    val cachedMain = cachedRoot.getJSONArray("main")
+                    if (cachedMain.length() > 0) latestKnownPrice = cachedMain.getJSONObject(cachedMain.length() - 1).getDouble("close")
+                } catch (_: Exception) { }
+                val cachedCall = "window.loadDccBundle($cachedJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                webView.evaluateJavascript(cachedCall, null)
+                syncAlertsToChart()
+            }
+
             val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
             if (requestGen != dataGen || !isActive) return@launch
             res.onSuccess { json ->
                 try {
                     val rootObj = JSONObject(json)
                     val mainArr = rootObj.getJSONArray("main")
-                    if (mainArr.length() > 0) {
-                        latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
-                    }
-                } catch (_: Exception) {}
+                    if (mainArr.length() > 0) latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
+                } catch (_: Exception) { }
 
-                val call = "window.prepareChartLoading && window.prepareChartLoading('History downloaded · Preparing candles, indicators and chart layout…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.prepareChartLoading && window.prepareChartLoading('History refreshed · Updating candles and indicators…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
                 if (requestGen == dataGen && isActive) {
-                    loadedKey = ""
+                    if (!hasCachedBundle) loadedKey = ""
                     runOnUiThread {
                         if (requestGen != dataGen || isFinishing || isDestroyed) return@runOnUiThread
                         (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
                         statusDot.contentDescription = "Market data offline"
                     }
-                    webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
-                    Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
+                    if (!hasCachedBundle) {
+                        webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
+                        Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
 
         ensureStream(instrument, token, isLive)
     }
-
     private fun ensureStream(instrument: String, token: String, isLive: Boolean) {
         val key = "$instrument|$isLive|$token"
         val running = streamJob?.isActive == true
