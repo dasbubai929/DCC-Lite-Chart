@@ -1182,6 +1182,35 @@ class MainActivity : AppCompatActivity() {
                 val call = "window.prepareChartLoading && window.prepareChartLoading('History refreshed · Updating candles and indicators…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
+
+                if (initialHistoryCount < safeHistoryCount) {
+                    // Keep the first chart interactive while the older portion is
+                    // fetched in the same cancellable request generation.
+                    launch {
+                        if (requestGen != dataGen || !isActive) return@launch
+                        js("window.prepareChartLoading && window.prepareChartLoading('Chart ready · Loading older history…');")
+                        val fullResult = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+                        if (requestGen != dataGen || !isActive) return@launch
+                        fullResult.onSuccess { fullJson ->
+                            try {
+                                val rootObj = JSONObject(fullJson)
+                                val mainArr = rootObj.getJSONArray("main")
+                                if (mainArr.length() > 0) latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
+                            } catch (_: Exception) { }
+                            val fullCall = "window.loadDccBundle($fullJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                            webView.evaluateJavascript(fullCall, null)
+                            syncAlertsToChart()
+                        }.onFailure {
+                            if (requestGen == dataGen && isActive) {
+                                runOnUiThread {
+                                    if (requestGen != dataGen || isFinishing || isDestroyed) return@runOnUiThread
+                                    statusDot.contentDescription = "Recent chart live · older history unavailable"
+                                }
+                                Toast.makeText(this@MainActivity, "Recent chart is available, but older history could not be loaded.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
             }.onFailure { err ->
                 if (requestGen == dataGen && isActive) {
                     loadedKey = ""
