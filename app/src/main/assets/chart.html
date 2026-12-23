@@ -2371,6 +2371,23 @@ function getDailyVolumeProfileStartIndex(bars, sourceTag) {
   return start;
 }
 
+// Apply streamed trades/ticks to the dedicated M1 VP source so its histogram and
+// developing POC/VAH/VAL recalculate continuously between chart-timeframe bars.
+function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta) {
+  if (!Array.isArray(bars) || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
+  const bucket = Math.floor(epochSec / 60) * 60;
+  const delta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
+  const last = bars[bars.length - 1];
+  if (!last || bucket > Number(last.time)) {
+    bars.push({ time: bucket, open: price, high: price, low: price, close: price, volume: delta });
+  } else if (bucket === Number(last.time)) {
+    last.high = Math.max(Number(last.high), price);
+    last.low = Math.min(Number(last.low), price);
+    last.close = price;
+    last.volume = Number(last.volume || 0) + delta;
+  }
+}
+
 // Daily VP uses the current provider session from the dedicated M1 series.
 function selectVolumeProfileCandles(bars, sourceTag) {
   if (!Array.isArray(bars) || !bars.length) return [];
@@ -2570,10 +2587,11 @@ function renderOverlayFrame() {
             const sessionBounds = getDailyVolumeProfileSessionBounds(latestVpTime, currentSource);
             const firstSessionBar = candles.findIndex(bar => Number(bar.time) >= sessionBounds.start);
             const sessionStartLogical = firstSessionBar >= 0 ? firstSessionBar : nLast;
-            const sessionBars = Math.max(1, Math.ceil((sessionBounds.end - sessionBounds.start) / Math.max(1, tfSeconds)));
-            const sessionEndLogical = sessionStartLogical + sessionBars;
+            // The developing levels extend only as far as the latest chart candle. As
+            // new chart bars form, the endpoint advances; at reset the new session
+            // starts from its own first chart candle.
             const vpLineStartX = ts.logicalToCoordinate(sessionStartLogical);
-            const vpLineEndX = ts.logicalToCoordinate(sessionEndLogical);
+            const vpLineEndX = ts.logicalToCoordinate(nLast + 1);
             const drawVpLine = (rowIndex, price, color) => {}
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
@@ -3357,8 +3375,9 @@ window.refreshChartLayout = function() {
     renderDrawings(); scheduleRecalc(40);
   });
 };
-window.onLiveTick = function(price, epochSec, hi, lo) {
+window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
+  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta);
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
   let newChartBar = false;
   if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
@@ -3366,6 +3385,9 @@ window.onLiveTick = function(price, epochSec, hi, lo) {
   else return;
 
   currentLivePrice = price;
+  // VP data changes on every throttled stream flush, even when the visible
+  // chart timeframe candle has not rolled over. Include it in overlay invalidation.
+  dataVer++;
   // Kotlin already receives every stream tick directly; avoid a redundant
   // synchronous JavaScript-to-Android bridge call on the chart thread.
 
