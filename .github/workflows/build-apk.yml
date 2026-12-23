@@ -5,8 +5,13 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: dcc-lite-chart-main-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -29,29 +34,38 @@ jobs:
       - name: Validate WebView JavaScript syntax
         run: python3 scripts/check_chart_js.py
 
+      - name: Run chart data integrity regression tests
+        run: node scripts/test_chart_data.js
+
+      - name: Check Android data-pipeline performance invariants
+        run: python3 scripts/check_android_data_pipeline.py
+
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle clean assembleDebug --stacktrace
+
+      - name: Prepare release APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk DCC-Lite-Chart-main-${{ github.run_number }}.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
-        continue-on-error: true
         with:
-          name: DCC-LiteChart-beta-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 1
+          name: DCC-LiteChart-main-debug
+          path: DCC-Lite-Chart-main-${{ github.run_number }}.apk
+          if-no-files-found: error
+          retention-days: 90
 
-      - name: Publish beta pre-release
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: beta-build-${{ github.run_number }}
-          name: "DCC Lite Chart - Beta Build #${{ github.run_number }}"
+          tag_name: main-build-${{ github.run_number }}
+          name: DCC Lite Chart - Main Build #${{ github.run_number }}
           body: |
-            Automated APK build from the `${{ github.ref_name }}` branch.
+            Automated Android APK build from the main branch.
 
             Commit: ${{ github.sha }}
 
-            This build is published as a beta pre-release for testing before promotion to main.
-          files: app/build/outputs/apk/debug/app-debug.apk
+            JavaScript syntax, chart-data integrity, and Android data-pipeline regression checks passed.
+          files: DCC-Lite-Chart-main-${{ github.run_number }}.apk
           draft: false
-          prerelease: true
-          make_latest: false
+          prerelease: false
+          make_latest: true

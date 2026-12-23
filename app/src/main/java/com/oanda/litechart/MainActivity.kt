@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private var currentHistoryCount: Int = 10000
     private var streamKey = ""
     private var streamGen = 0
+    private var dataGen = 0
     private var loadedKey = ""
     private var pageReady = false
     private var pendingBackupJson: String? = null
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var lastFlush = 0L
     private var tkHi = 0.0
     private var tkLo = 0.0
+    private var tkVolumeDelta = 0.0
     private var tkHas = false
 
     private val alertReceiver = object : BroadcastReceiver() {
@@ -102,7 +104,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun js(code: String) {
-        if (pageReady) webView.evaluateJavascript(code, null)
+        if (pageReady && ::webView.isInitialized && !isFinishing && !isDestroyed) {
+            webView.evaluateJavascript(code, null)
+        }
     }
 
     // ---------------- Markets ----------------
@@ -1131,7 +1135,6 @@ class MainActivity : AppCompatActivity() {
         if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
         val instrument = market.symbol
-
         val token = getToken()
         val tf = currentTf
         val isLive = isLiveAccount()
@@ -1142,39 +1145,90 @@ class MainActivity : AppCompatActivity() {
         loadedKey = key
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
-        val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Downloading main and six auxiliary timeframes…');")
+        val label = "${market.name} · $tf"
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Loading cached candles and refreshing market data…');")
 
+        // Generation checks remain the final guard against superseded market/timeframe responses.
+        val requestGen = ++dataGen
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
-            delay(40)
-            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+            var hasCachedBundle = false
+
+            // Paint a recently viewed chart immediately from the bounded in-memory bundle cache.
+            // fetchBundle still runs afterwards so the provider remains the source of truth.
+            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount)
+            if (cachedJson != null && requestGen == dataGen && isActive) {
+                hasCachedBundle = true
+                try {
+                    val cachedRoot = JSONObject(cachedJson)
+                    val cachedMain = cachedRoot.getJSONArray("main")
+                    if (cachedMain.length() > 0) latestKnownPrice = cachedMain.getJSONObject(cachedMain.length() - 1).getDouble("close")
+                } catch (_: Exception) { }
+                val cachedCall = "window.loadDccBundle($cachedJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                webView.evaluateJavascript(cachedCall, null)
+                syncAlertsToChart()
+            }
+
+            val initialHistoryCount = if (!hasCachedBundle && safeHistoryCount > 2000) 2000 else safeHistoryCount
+            val res = oanda.fetchBundle(token, isLive, instrument, tf, initialHistoryCount)
+            if (requestGen != dataGen || !isActive) return@launch
             res.onSuccess { json ->
                 try {
                     val rootObj = JSONObject(json)
                     val mainArr = rootObj.getJSONArray("main")
-                    if (mainArr.length() > 0) {
-                        latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
-                    }
-                } catch (_: Exception) {}
+                    if (mainArr.length() > 0) latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
+                } catch (_: Exception) { }
 
-                val call = "window.prepareChartLoading && window.prepareChartLoading('History downloaded · Preparing candles, indicators and chart layout…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.prepareChartLoading && window.prepareChartLoading('History refreshed · Updating candles and indicators…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
-            }.onFailure { err ->
-                loadedKey = ""
-                runOnUiThread {
-                    (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
-                    statusDot.contentDescription = "Market data offline"
+
+                if (initialHistoryCount < safeHistoryCount) {
+                    // Keep the first chart interactive while the older portion is
+                    // fetched in the same cancellable request generation.
+                    launch {
+                        if (requestGen != dataGen || !isActive) return@launch
+                        js("window.prepareChartLoading && window.prepareChartLoading('Chart ready · Loading older history…');")
+                        val fullResult = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+                        if (requestGen != dataGen || !isActive) return@launch
+                        fullResult.onSuccess { fullJson ->
+                            try {
+                                val rootObj = JSONObject(fullJson)
+                                val mainArr = rootObj.getJSONArray("main")
+                                if (mainArr.length() > 0) latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
+                            } catch (_: Exception) { }
+                            val fullCall = "window.loadDccBundle($fullJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                            webView.evaluateJavascript(fullCall, null)
+                            syncAlertsToChart()
+                        }.onFailure {
+                            if (requestGen == dataGen && isActive) {
+                                runOnUiThread {
+                                    if (requestGen != dataGen || isFinishing || isDestroyed) return@runOnUiThread
+                                    statusDot.contentDescription = "Recent chart live · older history unavailable"
+                                }
+                                Toast.makeText(this@MainActivity, "Recent chart is available, but older history could not be loaded.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
                 }
-                webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
-                Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                if (requestGen == dataGen && isActive) {
+                    loadedKey = ""
+                    runOnUiThread {
+                        if (requestGen != dataGen || isFinishing || isDestroyed) return@runOnUiThread
+                        (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
+                        statusDot.contentDescription = "Market data offline"
+                    }
+                    if (!hasCachedBundle) {
+                        webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
+                        Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
 
         ensureStream(instrument, token, isLive)
     }
-
     private fun ensureStream(instrument: String, token: String, isLive: Boolean) {
         val key = "$instrument|$isLive|$token"
         val running = streamJob?.isActive == true
@@ -1183,6 +1237,8 @@ class MainActivity : AppCompatActivity() {
         streamGen += 1
         val gen = streamGen
         tkHas = false
+        tkVolumeDelta = 0.0
+        lastFlush = 0L
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
             while (isActive) {
@@ -1193,6 +1249,7 @@ class MainActivity : AppCompatActivity() {
                     onStatus = { connected ->
                         if (gen == streamGen) {
                             runOnUiThread {
+                                if (gen != streamGen || isFinishing || isDestroyed || !::statusDot.isInitialized) return@runOnUiThread
                                 (statusDot.background as GradientDrawable).setColor(
                                     Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
                                 )
@@ -1200,9 +1257,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     },
-                    onTick = { price, epochSec ->
+                    onTick = { price, epochSec, volumeDelta ->
                         if (gen == streamGen) {
                             latestKnownPrice = price
+                            if (volumeDelta.isFinite() && volumeDelta > 0.0) tkVolumeDelta += volumeDelta
                             if (!tkHas) {
                                 tkHi = price
                                 tkLo = price
@@ -1216,11 +1274,14 @@ class MainActivity : AppCompatActivity() {
                                 lastFlush = now
                                 val hi = tkHi
                                 val lo = tkLo
+                                val volume = tkVolumeDelta
+                                tkVolumeDelta = 0.0
                                 tkHas = false
                                 runOnUiThread {
-                                    if (gen == streamGen) {
+                                    if (gen == streamGen && !isFinishing && !isDestroyed &&
+                                        pageReady && ::webView.isInitialized) {
                                         webView.evaluateJavascript(
-                                            "window.onLiveTick($price, $epochSec, $hi, $lo);", null
+                                            "window.onLiveTick($price, $epochSec, $hi, $lo, $volume);", null
                                         )
                                     }
                                 }
@@ -1292,7 +1353,24 @@ class MainActivity : AppCompatActivity() {
         hasResumedOnce = true
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            // Drop only volatile caches under memory pressure; persisted candles remain intact.
+            oanda.trimMemoryCache()
+        }
+    }
+
     override fun onPause() {
+        // Stop network work while the Activity is backgrounded. A fresh,
+        // generation-guarded history load and stream are started on resume.
+        streamGen += 1
+        dataGen += 1
+        streamJob?.cancel()
+        streamJob = null
+        streamKey = ""
+        dataJob?.cancel()
+        dataJob = null
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
@@ -1323,8 +1401,19 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onDestroy() {
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
+        streamGen += 1
+        dataGen += 1
         streamJob?.cancel()
         dataJob?.cancel()
+        if (::webView.isInitialized) {
+            try {
+                webView.stopLoading()
+                webView.onPause()
+                webView.removeAllViews()
+                webView.destroy()
+            } catch (_: Exception) { }
+        }
+        pageReady = false
         super.onDestroy()
     }
 }
