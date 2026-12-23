@@ -140,10 +140,16 @@ assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'fr
 assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
 assert(html.includes('const profileRight = activeFrvp ? frvpRightX :'), 'FRVP histogram is anchored to the selected range end while normal VP keeps its configured right offset');
 assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime)'), 'FRVP POC/VAH/VAL lines start at the selected range boundary');
-assert(html.includes('const DRAWING_HIT_SLOP = 28;') && html.includes("if (d.type === 'frvp') {"), 'all drawing types use a generous shared touch hit target, including FRVP');
-assert(html.includes('pointToSegDist(x,y,a.x,a.y,b.x,b.y) <= DRAWING_HIT_SLOP'), 'trendlines and Fibonacci drawings can be selected without tapping tiny anchor dots');
-assert(html.includes('Math.abs(y - a.y) <= DRAWING_HIT_SLOP'), 'horizontal lines have a generous touch selection area');
-assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same touch hit testing as direct drawing editing');
-assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HIT_SLOP'), 'drawing anchors remain easy to grab for precise repositioning');
+assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAWING_HANDLE_HIT_SLOP = 12;'), 'drawing stroke selection uses a tight tolerance with a separate endpoint-handle target');
+assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
+assert(html.includes('nearSegment(left,top,right,top)') && html.includes('nearSegment(right,top,right,bottom)'), 'rectangle selection is limited to its visible border strokes');
+assert(html.includes('!!d.showMidline && nearSegment(left,(a.y+b.y)/2,right,(a.y+b.y)/2)'), 'rectangle midline is selectable only when it is visible');
+assert(html.includes('Math.abs(x-x1) <= tol || Math.abs(x-x2) <= tol'), 'FRVP selection is limited to its two visible vertical boundaries');
+assert(html.includes('fibLevels(d).some(lv=>') && html.includes('nearSegment(xStart,levelY,xEnd,levelY)'), 'Fibonacci selection follows visible level lines');
+assert(html.includes('[0.25,0.5,1,2,4].some(r=>nearSegment'), 'Gann selection follows its visible angle lines');
+assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same precise hit testing as direct drawing editing');
+assert(html.includes('selectedDrawTouch = {x,y};') && html.includes('selectedDrawTouch = {x,y};'), 'selection and pointer movement track the actual touch location');
+assert(html.includes('function drawTouchPointer(c, x, y)') && html.includes('drawTouchPointer(dctx, selectedDrawTouch.x, selectedDrawTouch.y)'), 'selected drawings render a pointer at the touch location');
+assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 
