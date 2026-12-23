@@ -96,8 +96,9 @@ assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.09
 updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25,1.104,1.102);
 assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
 assert(html.includes('logicalToCoordinate(nLast + 1)'), 'developing VP levels extend with the latest chart candle');
-assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'POC/VAH/VAL lines start at the left edge of their exact profile columns');
-assert(html.includes('ctx.fillRect(vpColumnStartX, lineY, vpLineEndX - vpColumnStartX, pixelLineH);'), 'POC/VAH/VAL lines extend from profile columns toward the latest chart candle');
-assert(!html.includes('const vpLineStartX = ts.logicalToCoordinate(sessionStartLogical);'), 'VP level lines are no longer detached from the profile columns');
+assert(html.includes('const dailyVpStartX = ts.timeToCoordinate(sample[0].time);'), 'POC/VAH/VAL lines begin at the first M1 candle of the active daily VP');
+assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each VP level line targets the left edge of its own profile column');
+assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the daily VP start to their matching profile columns');
+assert(!html.includes('const vpLineEndX = ts.logicalToCoordinate(nLast + 1);'), 'VP level lines do not terminate at the latest chart candle before the offset profile');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 console.log('Daily Volume Profile regression checks passed.');
