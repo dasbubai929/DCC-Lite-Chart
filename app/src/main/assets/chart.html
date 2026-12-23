@@ -1150,18 +1150,22 @@ function getCanvasPoint(e) {
   const r = drawCanvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
+// Generous touch targets make drawings selectable without hitting tiny anchor handles.
+const DRAWING_HIT_SLOP = 28;
 function pointHitsDrawing(d, x, y) {
   const a = anchorToScreen(d.p1);
   if (!a) return false;
-  if (d.type === 'hline') return Math.abs(y - a.y) <= 14;
+  if (d.type === 'hline') return Math.abs(y - a.y) <= DRAWING_HIT_SLOP;
   const b = anchorToScreen(d.p2);
   if (!b) return false;
-  if (d.type === 'frvp') return x >= Math.min(a.x,b.x)-10 && x <= Math.max(a.x,b.x)+10;
-  if (d.type === 'rect') {
-    return x >= Math.min(a.x,b.x)-8 && x <= Math.max(a.x,b.x)+8 &&
-           y >= Math.min(a.y,b.y)-8 && y <= Math.max(a.y,b.y)+8;
+  if (d.type === 'frvp') {
+    return x >= Math.min(a.x,b.x)-DRAWING_HIT_SLOP && x <= Math.max(a.x,b.x)+DRAWING_HIT_SLOP;
   }
-  return pointToSegDist(x,y,a.x,a.y,b.x,b.y) <= 16;
+  if (d.type === 'rect') {
+    return x >= Math.min(a.x,b.x)-DRAWING_HIT_SLOP && x <= Math.max(a.x,b.x)+DRAWING_HIT_SLOP &&
+           y >= Math.min(a.y,b.y)-DRAWING_HIT_SLOP && y <= Math.max(a.y,b.y)+DRAWING_HIT_SLOP;
+  }
+  return pointToSegDist(x,y,a.x,a.y,b.x,b.y) <= DRAWING_HIT_SLOP;
 }
 function shiftAnchor(anchor, bars, priceDelta) {
   const idx = candles.findIndex(c => c.time === anchor.time);
@@ -1220,8 +1224,8 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   if (d.type === 'hline') {
     if (Math.abs(y-a.y) <= 18) mode = 'move-p1';
   } else if (b) {
-    if (Math.hypot(x-a.x,y-a.y) <= 18) mode = 'move-p1';
-    else if (Math.hypot(x-b.x,y-b.y) <= 18) mode = 'move-p2';
+    if (Math.hypot(x-a.x,y-a.y) <= DRAWING_HIT_SLOP) mode = 'move-p1';
+    else if (Math.hypot(x-b.x,y-b.y) <= DRAWING_HIT_SLOP) mode = 'move-p2';
     else if (pointHitsDrawing(d,x,y)) mode = 'move-shape';
   }
   renderDrawings();
@@ -1303,23 +1307,7 @@ chart.subscribeClick(param => {
   const { x, y } = param.point;
   let found = -1;
   for (let i = drawings.length - 1; i >= 0; i--) {
-    const d = drawings[i];
-    const s1 = anchorToScreen(d.p1);
-    if (!s1) continue;
-    if (d.type === 'hline') {
-      if (Math.abs(y - s1.y) <= 14) { found = i; break; }
-    } else {
-      const s2 = anchorToScreen(d.p2);
-      if (!s2) continue;
-      if (d.type === 'rect') {
-        const minX = Math.min(s1.x, s2.x) - 10, maxX = Math.max(s1.x, s2.x) + 10;
-        const minY = Math.min(s1.y, s2.y) - 10, maxY = Math.max(s1.y, s2.y) + 10;
-        if (x >= minX && x <= maxX && y >= minY && y <= maxY) { found = i; break; }
-      } else {
-        const dist = pointToSegDist(x, y, s1.x, s1.y, s2.x, s2.y);
-        if (dist <= 16) { found = i; break; }
-      }
-    }
+    if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }
   }
   selectedDrawIdx = found;
   updateSelectedUI();
