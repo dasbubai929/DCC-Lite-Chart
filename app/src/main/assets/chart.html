@@ -2665,7 +2665,7 @@ function renderOverlayFrame() {
         const sample = activeFrvp
           ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)
           : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars, candles);
-        const profileAnchor = nLast;
+        const profileAnchorTime = sample.length ? Number(sample[sample.length - 1].time) : null;
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
           const hi = Number(b.high), lo = Number(b.low);
@@ -2684,9 +2684,10 @@ function renderOverlayFrame() {
             // in its calculation range. This makes it behave like chart drawings:
             // it pans with its anchor candle and scales with the chart's bar spacing,
             // rather than being pinned to the pane/price-scale edge.
-            const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
+            const offsetBars = cfg.vpMode === 'Visible Range' ? 1 : clampNum(cfg.vpRightOffset, 0, 400, 70);
             const frvpRightX = activeFrvp ? getChartTimeCoordinate(frvpEndTime) : null;
-            const profileRight = activeFrvp ? frvpRightX : (typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(profileAnchor + offsetBars) : null);
+            const profileAnchorX = Number.isFinite(profileAnchorTime) ? getChartTimeCoordinate(profileAnchorTime) : null;
+             const profileRight = activeFrvp ? frvpRightX : (Number.isFinite(profileAnchorX) ? profileAnchorX + barPx * offsetBars : null);
             if (Number.isFinite(profileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
