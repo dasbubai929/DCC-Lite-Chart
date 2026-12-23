@@ -2273,6 +2273,58 @@ chartEl.addEventListener('pointerdown', () => { overlayInteractionUntil = perfor
 chartEl.addEventListener('pointermove', e => { if (e.buttons || e.pressure > 0) overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 chartEl.addEventListener('pointerup', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
+// Build a price-by-activity histogram from OHLCV candles.
+// A candle only gives aggregate activity for its full high-low range, so
+// distribute that activity proportionally by the overlap with each price
+// row. This conserves each candle's total volume/tick count.
+function buildVolumeProfileBins(sample, low, high, rowCount, volumeType, valueAreaPercent) {
+  const bins = new Array(rowCount).fill(0);
+  if (!(high > low) || rowCount < 1) return { bins, totalVol: 0, pocIdx: 0, vaLow: 0, vaHigh: 0 };
+  const step = (high - low) / rowCount;
+  for (const b of sample) {
+    const hi = Number(b.high), lo = Number(b.low);
+    const vol = Math.max(0, Number(b.volume) || 0);
+    if (!Number.isFinite(hi) || !Number.isFinite(lo) || !vol || hi < lo) continue;
+    const bullish = Number(b.close) >= Number(b.open);
+    if (volumeType === 'Bullish' && !bullish) continue;
+    if (volumeType === 'Bearish' && bullish) continue;
+
+    // A zero-range candle still contributes to the row containing its price.
+    if (hi === lo) {
+      const index = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
+      bins[index] += vol;
+      continue;
+    }
+
+    const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
+    const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - low) / step) - 1));
+    const candleRange = hi - lo;
+    for (let j = first; j <= last; j++) {
+      const rowLow = low + j * step;
+      const rowHigh = rowLow + step;
+      const overlap = Math.max(0, Math.min(hi, rowHigh) - Math.max(lo, rowLow));
+      if (overlap > 0) bins[j] += vol * (overlap / candleRange);
+    }
+  }
+
+  let maxVol = 0, pocIdx = 0, totalVol = 0;
+  for (let j = 0; j < rowCount; j++) {
+    totalVol += bins[j];
+    if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
+  }
+  let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
+  const targetVol = totalVol * clampNum(valueAreaPercent, 5, 95, 70) / 100;
+  while (totalVol > 0 && vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
+    const down = vaLow > 0 ? bins[vaLow - 1] : -1;
+    const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
+    // On equal adjacent rows, prefer the upper row consistently.
+    if (up >= down) { vaHigh++; vaVol += Math.max(0, up); }
+    else { vaLow--; vaVol += Math.max(0, down); }
+  }
+  return { bins, totalVol, pocIdx, vaLow, vaHigh };
+}
+
+
 function renderOverlayFrame() {
   const frameNow = performance.now();
   // During direct manipulation, render on every display animation frame.
@@ -2405,57 +2457,6 @@ function renderOverlayFrame() {
         const rel = klLane + (run * klGap);
         prevP = k.price;
         items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col });
-      }
-
-      // Build a price-by-activity histogram from OHLCV candles.
-      // A candle only gives aggregate activity for its full high-low range, so
-      // distribute that activity proportionally by the overlap with each price
-      // row. This conserves each candle's total volume/tick count.
-      function buildVolumeProfileBins(sample, low, high, rowCount, volumeType, valueAreaPercent) {
-        const bins = new Array(rowCount).fill(0);
-        if (!(high > low) || rowCount < 1) return { bins, totalVol: 0, pocIdx: 0, vaLow: 0, vaHigh: 0 };
-        const step = (high - low) / rowCount;
-        for (const b of sample) {
-          const hi = Number(b.high), lo = Number(b.low);
-          const vol = Math.max(0, Number(b.volume) || 0);
-          if (!Number.isFinite(hi) || !Number.isFinite(lo) || !vol || hi < lo) continue;
-          const bullish = Number(b.close) >= Number(b.open);
-          if (volumeType === 'Bullish' && !bullish) continue;
-          if (volumeType === 'Bearish' && bullish) continue;
-
-          // A zero-range candle still contributes to the row containing its price.
-          if (hi === lo) {
-            const index = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
-            bins[index] += vol;
-            continue;
-          }
-
-          const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - low) / step)));
-          const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - low) / step) - 1));
-          const candleRange = hi - lo;
-          for (let j = first; j <= last; j++) {
-            const rowLow = low + j * step;
-            const rowHigh = rowLow + step;
-            const overlap = Math.max(0, Math.min(hi, rowHigh) - Math.max(lo, rowLow));
-            if (overlap > 0) bins[j] += vol * (overlap / candleRange);
-          }
-        }
-
-        let maxVol = 0, pocIdx = 0, totalVol = 0;
-        for (let j = 0; j < rowCount; j++) {
-          totalVol += bins[j];
-          if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
-        }
-        let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
-        const targetVol = totalVol * clampNum(valueAreaPercent, 5, 95, 70) / 100;
-        while (totalVol > 0 && vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
-          const down = vaLow > 0 ? bins[vaLow - 1] : -1;
-          const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
-          // On equal adjacent rows, prefer the upper row consistently.
-          if (up >= down) { vaHigh++; vaVol += Math.max(0, up); }
-          else { vaLow--; vaVol += Math.max(0, down); }
-        }
-        return { bins, totalVol, pocIdx, vaLow, vaHigh };
       }
 
       // Native Volume Profile: distribute each candle's volume across every
