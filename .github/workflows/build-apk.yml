@@ -70,11 +70,18 @@ jobs:
           CURRENT_TAG: beta-build-${{ github.run_number }}
         run: |
           set -euo pipefail
-          artifact_ids="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "DCC-LiteChart-beta-debug" and ((.workflow_run.id // 0) | tostring) != env.CURRENT_RUN_ID) | .id')"
-          if [ -n "$artifact_ids" ]; then
-            while IFS= read -r artifact_id; do
-              [ -z "$artifact_id" ] || gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
-            done <<< "$artifact_ids"
+          current_artifact_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "DCC-LiteChart-beta-debug") | .id' | head -n 1)"
+          if [ -n "$current_artifact_id" ]; then
+            artifact_ids="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "DCC-LiteChart-beta-debug") | .id')"
+            if [ -n "$artifact_ids" ]; then
+              while IFS= read -r artifact_id; do
+                if [ -n "$artifact_id" ] && [ "$artifact_id" != "$current_artifact_id" ]; then
+                  gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
+                fi
+              done <<< "$artifact_ids"
+            fi
+          else
+            echo "Current run artifact not found; preserving existing artifacts."
           fi
           old_tags="$(gh release list --limit 1000 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease == true and (.tagName | startswith("beta-build-")) and .tagName != env.CURRENT_TAG) | .tagName')"
           if [ -n "$old_tags" ]; then
