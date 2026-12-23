@@ -1147,8 +1147,25 @@ class MainActivity : AppCompatActivity() {
 
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
-            delay(40)
+            var hasCachedBundle = false
+
+            // Show the last complete chart bundle immediately while the provider refresh runs.
+            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount)
+            if (cachedJson != null && isActive && loadedKey == key) {
+                hasCachedBundle = true
+                try {
+                    val cachedMain = JSONObject(cachedJson).getJSONArray("main")
+                    if (cachedMain.length() > 0) {
+                        latestKnownPrice = cachedMain.getJSONObject(cachedMain.length() - 1).getDouble("close")
+                    }
+                } catch (_: Exception) {}
+                val cachedCall = "window.loadDccBundle($cachedJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                webView.evaluateJavascript(cachedCall, null)
+                syncAlertsToChart()
+            }
+
             val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+            if (!isActive || loadedKey != key) return@launch
             res.onSuccess { json ->
                 try {
                     val rootObj = JSONObject(json)
@@ -1158,17 +1175,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.prepareChartLoading && window.prepareChartLoading('History downloaded · Preparing candles, indicators and chart layout…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.prepareChartLoading && window.prepareChartLoading('History refreshed · Updating candles and indicators…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
-                loadedKey = ""
-                runOnUiThread {
-                    (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
-                    statusDot.contentDescription = "Market data offline"
+                if (!hasCachedBundle) {
+                    if (loadedKey == key) loadedKey = ""
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
+                        statusDot.contentDescription = "Market data offline"
+                    }
+                    webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
+                    Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
                 }
-                webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
-                Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
             }
         }
 
