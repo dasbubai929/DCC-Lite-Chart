@@ -124,6 +124,7 @@ The following additional data-path work is now implemented on `beta`:
 - Added an access-ordered parsed-candle cache with both entry and estimated-byte limits. The cache stores the full persisted series, not only the currently visible tail, so requesting a longer history cannot silently discard older cached candles.
 - Reused the parsed-series cache during cache-first startup and provider refreshes, avoiding repeated JSON parsing when revisiting recently used markets/timeframes.
 - Deduplicated overlapping timeframe fetches. When the selected chart timeframe is also one of the MTF context feeds (for example M5), the provider history is fetched once and shared; the MTF slot is still limited to its existing 2,000-bar window.
+- Added staged cold-start loading: a recent 2,000-bar chart is made interactive first, then the requested older history is backfilled using provider-specific older-only pagination. Warm starts with a complete cached bundle continue directly to the full requested history.
 - Avoided rewriting a candle-history file when the provider refresh produces no OHLCV/time changes.
 - Added a CI guard for cache bounds, timeframe request deduplication, bounded/interruptible history work, cancellation propagation, stale-response generation checks and memory-pressure cache release.
 
