@@ -87,6 +87,23 @@ class OandaClient(private val context: Context) {
         } catch (_: Exception) { null }
     }
 
+    private fun sameCandleHistory(a: JSONArray, b: JSONArray): Boolean {
+        if (a.length() != b.length()) return false
+        val fields = arrayOf("time", "open", "high", "low", "close", "volume")
+        for (i in 0 until a.length()) {
+            val left = a.getJSONObject(i)
+            val right = b.getJSONObject(i)
+            for (field in fields) {
+                if (field == "time") {
+                    if (left.optLong(field, Long.MIN_VALUE) != right.optLong(field, Long.MIN_VALUE)) return false
+                } else if (left.optDouble(field, Double.NaN) != right.optDouble(field, Double.NaN)) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     private fun writeDiskCache(key: String, candles: JSONArray) {
         try {
             val file = diskCacheFile(key)
@@ -362,7 +379,7 @@ class OandaClient(private val context: Context) {
             val tail = if (crypto) fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 2)
                        else fetchOandaArray(token, host, instrument, gran, 2)
             val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
-            writeDiskCache(key, mergedHistory)
+            if (!sameCandleHistory(stored!!, mergedHistory)) writeDiskCache(key, mergedHistory)
             fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else {
             // Cold start or a longer requested history: fetch enough candles,
@@ -395,14 +412,26 @@ class OandaClient(private val context: Context) {
         try {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-            // Reuse the shared IO dispatcher instead of creating seven raw
-            // threads and blocking this coroutine while joining them.
-            val results = coroutineScope {
-                (0..6).map { idx ->
+            // Fetch each distinct provider timeframe once. When the selected chart
+            // timeframe is also an MTF slot, reuse the main request and trim it to
+            // the smaller context window instead of issuing duplicate HTTP calls.
+            val timeframeBySlot = (0..6).map { idx ->
+                when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
+            }
+            val uniqueTimeframes = linkedMapOf<String, Int>()
+            timeframeBySlot.forEachIndexed { idx, tf ->
+                if (!uniqueTimeframes.containsKey(tf)) uniqueTimeframes[tf] = idx
+            }
+            val fetchedByTimeframe = coroutineScope {
+                uniqueTimeframes.entries.map { entry ->
                     async(Dispatchers.IO) {
-                        loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
+                        entry.key to loadSeries(entry.value, crypto, token, host, instrument, granularity, historyCount)
                     }
-                }.awaitAll()
+                }.awaitAll().toMap()
+            }
+            val results = timeframeBySlot.mapIndexed { idx, tf ->
+                val series = fetchedByTimeframe.getValue(tf)
+                if (idx > 0 && tf == granularity) mergeCandles(series, JSONArray(), 500) else series
             }
             val payload = JSONObject()
             payload.put("main", results[0])
