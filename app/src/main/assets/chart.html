@@ -1504,7 +1504,7 @@ function applyCanvasSettings() {
   if (badge) badge.textContent = `${currentSource || 'LIVE'} - ${tzName}`;
 }
 
-let candles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
+let candles = [], vpCandles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
 let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
 let tsmResult = null, sqzResult = null;
@@ -2373,6 +2373,21 @@ function getDailyVolumeProfileStartIndex(bars, sourceTag) {
   return start;
 }
 
+// VP calculations always use the dedicated M1 provider series, never chart candles.
+function selectVolumeProfileCandles(bars, period, sourceTag, lookbackDepth, visibleFromTime, visibleToTime) {
+  if (!Array.isArray(bars) || !bars.length) return [];
+  if (period === 'Daily Session') {
+    return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
+  }
+  if (period === 'Visible Range') {
+    const from = Number(visibleFromTime), to = Number(visibleToTime);
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return [];
+    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) <= to);
+  }
+  const depth = clampNum(lookbackDepth, 10, 3000, 288);
+  return bars.slice(Math.max(0, bars.length - depth));
+}
+
 function renderOverlayFrame() {
   const frameNow = performance.now();
   // During direct manipulation, render on every display animation frame.
@@ -2509,18 +2524,14 @@ function renderOverlayFrame() {
 
       // Native Volume Profile: distribute each candle's volume across every
       // price row intersected by its high-low range, then derive POC and VA.
-      if (candles.length && cfg.vpNumBars > 0) {
+      if (candles.length && vpCandles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
         const profilePeriod = cfg.vpPeriod || 'Daily Session';
-        const dailyStart = profilePeriod === 'Daily Session' ? getDailyVolumeProfileStartIndex(candles, currentSource) : -1;
-        const rangeStart = profilePeriod === 'Daily Session'
-          ? dailyStart
-          : profilePeriod === 'Visible Range'
-            ? visibleFrom
-            : Math.max(0, candles.length - clampNum(cfg.vpLookbackDepth, 10, 3000, 288));
-        const rangeEnd = profilePeriod === 'Visible Range' ? Math.max(rangeStart, visibleTo) : nLast;
-        const sample = candles.slice(rangeStart, rangeEnd + 1);
+        const visibleFromTime = candles[visibleFrom] ? Number(candles[visibleFrom].time) : NaN;
+        const visibleToTime = candles[visibleTo] ? Number(candles[visibleTo].time) : NaN;
+        const sample = selectVolumeProfileCandles(vpCandles, profilePeriod, currentSource, cfg.vpLookbackDepth, visibleFromTime, visibleToTime);
+        const profileAnchor = profilePeriod === 'Visible Range' ? visibleTo : nLast;
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
           const hi = Number(b.high), lo = Number(b.low);
@@ -2540,7 +2551,7 @@ function renderOverlayFrame() {
             // it pans with its anchor candle and scales with the chart's bar spacing,
             // rather than being pinned to the pane/price-scale edge.
             const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
-            const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
+            const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(profileAnchor + offsetBars) : null;
             if (Number.isFinite(profileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
@@ -2832,7 +2843,8 @@ function buildSettingsUI() {
         <option value="Rolling Lookback" ${cfg.vpPeriod === 'Rolling Lookback' ? 'selected' : ''}>Rolling Lookback</option>
         <option value="Visible Range" ${cfg.vpPeriod === 'Visible Range' ? 'selected' : ''}>Visible Range</option>
       </select></div>
-      <div class="row"><span>Rolling Lookback Bars [10–3000]</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
+      <div class="row"><span>Rolling Lookback M1 Bars [10–3000]</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
+      <div class="row"><span>VP Source Timeframe</span><span style="color:#D9C49B;font-weight:700">Fixed M1 · independent of chart timeframe</span></div>
       <div class="grp-title">VOLUME BARS</div>
       <div class="row"><span>Number of Volume Bars [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
       <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
@@ -3298,6 +3310,7 @@ function sameCandleArrayData(a, b) {
 function sameBundleData(bundle) {
   return !!bundle &&
     sameCandleArrayData(bundle.main, candles) &&
+    sameCandleArrayData(bundle.vpM1, vpCandles) &&
     sameCandleArrayData(bundle.m5, m5Candles) &&
     sameCandleArrayData(bundle.m15, m15Candles) &&
     sameCandleArrayData(bundle.m30, m30Candles) &&
@@ -3318,7 +3331,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   }
   const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
   currentSource = sourceTag;
-  candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
+  candles = bundle.main || []; vpCandles = bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
