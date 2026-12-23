@@ -67,7 +67,7 @@ const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', 
 const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
 const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
 const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, clampNum, Array });
-const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number });
+const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number, getDailyVolumeProfileSessionBounds });
 function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
 assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
 assert(getOandaDailySessionStart(epoch('2026-01-15T22:00:00Z')) === epoch('2026-01-15T22:00:00Z'), 'OANDA winter session at boundary');
@@ -138,6 +138,13 @@ updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1
 assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.098 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
 updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25,1.104,1.102);
 assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
+const oandaDailyLive = [{time:epoch('2026-01-14T22:00:00Z'),open:1,high:1,low:1,close:1,volume:1}];
+updateLiveVolumeProfileCandle(oandaDailyLive,1.1,epoch('2026-01-15T22:00:30Z'),2,1.2,1.05,86400,'OANDA LIVE');
+assert(oandaDailyLive.length===2 && oandaDailyLive[1].time===epoch('2026-01-15T22:00:00Z'),'live OANDA daily source rolls at the DST-aware 17:00 New York boundary');
+const binanceDailyLive = [{time:epoch('2026-01-14T00:00:00Z'),open:1,high:1,low:1,close:1,volume:1}];
+updateLiveVolumeProfileCandle(binanceDailyLive,1.1,epoch('2026-01-15T00:00:30Z'),2,1.2,1.05,86400,'BINANCE');
+assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-15T00:00:00Z'),'live Binance daily source rolls at UTC midnight');
+
 assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime) : getChartTimeCoordinate(Number(sample[0].time));'), 'POC/VAH/VAL lines begin at the normal VP or FRVP selected profile range start');
 assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each VP level line targets the left edge of its own profile column');
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
