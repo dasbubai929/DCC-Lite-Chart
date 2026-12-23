@@ -33,6 +33,9 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Validate Volume Profile calculations
+        run: node scripts/check_volume_profile.js
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
