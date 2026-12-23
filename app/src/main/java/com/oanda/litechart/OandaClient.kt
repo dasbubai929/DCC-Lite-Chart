@@ -418,9 +418,6 @@ class OandaClient(private val context: Context) {
         val count = if (idx == 0) historyCount.coerceIn(1, 100000) else 2000
         val prefix = if (crypto) "B:" else "O:" + host + ":"
         val key = prefix + instrument + ":" + gran
-        val memoryKey = key + ":" + count
-        val now = System.currentTimeMillis()
-
         // Always reconcile the persisted tail with the provider on a refresh;
         // the disk cache is the warm-start source, not a 20-second stale shortcut.
         // Prefer an already parsed in-memory history, then disk. The full
