@@ -400,7 +400,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vpPeriod: 'Daily Session', vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2325,6 +2325,54 @@ function buildVolumeProfileBins(sample, low, high, rowCount, volumeType, valueAr
 }
 
 
+// OANDA's default daily candle boundary is 17:00 America/New_York.
+// Resolve the local wall-clock boundary to UTC on each date so DST is handled.
+function getOandaDailySessionStart(epochSec) {
+  const formatter = getOandaDailySessionStart.formatter ||
+    (getOandaDailySessionStart.formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }));
+  const parts = formatter.formatToParts(new Date(Number(epochSec) * 1000));
+  const local = {};
+  for (const part of parts) if (part.type !== 'literal') local[part.type] = Number(part.value);
+  let localDate = Date.UTC(local.year, local.month - 1, local.day);
+  if (local.hour < 17) localDate -= 86400000;
+  const sessionDate = new Date(localDate);
+  const targetWallTime = Date.UTC(sessionDate.getUTCFullYear(), sessionDate.getUTCMonth(), sessionDate.getUTCDate(), 17, 0, 0);
+  let guess = targetWallTime;
+  for (let i = 0; i < 3; i++) {
+    const boundaryParts = formatter.formatToParts(new Date(guess));
+    const boundaryLocal = {};
+    for (const part of boundaryParts) if (part.type !== 'literal') boundaryLocal[part.type] = Number(part.value);
+    const representedUtc = Date.UTC(boundaryLocal.year, boundaryLocal.month - 1, boundaryLocal.day,
+      boundaryLocal.hour, boundaryLocal.minute, boundaryLocal.second);
+    const correction = targetWallTime - representedUtc;
+    if (!correction) break;
+    guess += correction;
+  }
+  return Math.floor(guess / 1000);
+}
+
+function getDailyVolumeProfileStartIndex(bars, sourceTag) {
+  if (!bars || !bars.length) return 0;
+  const isBinance = String(sourceTag || '').toUpperCase().includes('BINANCE');
+  const latestTime = Number(bars[bars.length - 1].time);
+  const sessionStart = isBinance
+    ? Math.floor(latestTime / 86400) * 86400
+    : getOandaDailySessionStart(latestTime);
+  let start = bars.length - 1;
+  while (start > 0) {
+    const time = Number(bars[start - 1].time);
+    const previousSession = isBinance
+      ? Math.floor(time / 86400) * 86400
+      : getOandaDailySessionStart(time);
+    if (previousSession !== sessionStart) break;
+    start--;
+  }
+  return start;
+}
+
 function renderOverlayFrame() {
   const frameNow = performance.now();
   // During direct manipulation, render on every display animation frame.
@@ -2365,7 +2413,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
+    const vpSig = [cfg.vpPeriod, cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2464,8 +2512,14 @@ function renderOverlayFrame() {
       if (candles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
-        const rangeStart = cfg.vpUseVisibleRange ? visibleFrom : Math.max(0, candles.length - clampNum(cfg.vpLookbackDepth, 10, 3000, 288));
-        const rangeEnd = cfg.vpUseVisibleRange ? Math.max(rangeStart, visibleTo) : nLast;
+        const profilePeriod = cfg.vpPeriod || (cfg.vpUseVisibleRange ? 'Visible Range' : 'Rolling Lookback');
+        const dailyStart = profilePeriod === 'Daily Session' ? getDailyVolumeProfileStartIndex(candles, currentSource) : -1;
+        const rangeStart = profilePeriod === 'Daily Session'
+          ? dailyStart
+          : profilePeriod === 'Visible Range'
+            ? visibleFrom
+            : Math.max(0, candles.length - clampNum(cfg.vpLookbackDepth, 10, 3000, 288));
+        const rangeEnd = profilePeriod === 'Visible Range' ? Math.max(rangeStart, visibleTo) : nLast;
         const sample = candles.slice(rangeStart, rangeEnd + 1);
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of sample) {
@@ -2772,9 +2826,13 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
     <div class="tab-pane" id="pane-2">
-      <div class="grp-title">LOOKBACK PERIOD</div>
-      <div class="row"><span>Use Visible Range</span><input type="checkbox" ${cfg.vpUseVisibleRange ? 'checked' : ''} onchange="upd('vpUseVisibleRange',this.checked)"></div>
-      <div class="row"><span>Fixed Range Lookback Depth [10–3000]</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
+      <div class="grp-title">PROFILE PERIOD</div>
+      <div class="row"><span>Calculation Period</span><select onchange="upd('vpPeriod',this.value)">
+        <option value="Daily Session" ${(cfg.vpPeriod || 'Daily Session') === 'Daily Session' ? 'selected' : ''}>Daily Session (OANDA)</option>
+        <option value="Rolling Lookback" ${cfg.vpPeriod === 'Rolling Lookback' ? 'selected' : ''}>Rolling Lookback</option>
+        <option value="Visible Range" ${cfg.vpPeriod === 'Visible Range' ? 'selected' : ''}>Visible Range</option>
+      </select></div>
+      <div class="row"><span>Rolling Lookback Bars [10–3000]</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
       <div class="grp-title">VOLUME BARS</div>
       <div class="row"><span>Number of Volume Bars [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
       <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
