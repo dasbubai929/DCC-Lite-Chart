@@ -488,7 +488,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) = withContext(Dispatchers.IO) {
         if (isCryptoSymbol(instrument)) {
             streamBinanceWs(toBinanceSymbol(instrument), onStatus, onTick)
@@ -516,7 +516,7 @@ class OandaClient(private val context: Context) {
                         val json = JSONObject(text)
                         val price = json.getString("p").toDouble()
                         val epochSec = json.getLong("T") / 1000L
-                        onTick(price, epochSec)
+                        onTick(price, epochSec, json.getString("q").toDouble())
                     } catch (e: Exception) {}
                 }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -575,7 +575,7 @@ class OandaClient(private val context: Context) {
                             val ask = asks.getJSONObject(0).getString("price").toDouble()
                             val mid = (bid + ask) / 2.0
                             val epochSec = Instant.parse(json.getString("time")).epochSecond
-                            onTick(mid, epochSec)
+                            onTick(mid, epochSec, 1.0)
                         }
                     }
                 }
