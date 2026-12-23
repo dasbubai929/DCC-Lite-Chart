@@ -116,3 +116,19 @@ A faster result is not acceptable if it changes historical values, live-bar beha
 - Changing trading logic, thresholds, default parameters or alert timing merely to improve speed.
 - Claiming real traded-volume/order-flow accuracy for OANDA tick-volume candles.
 - Treating a successful APK build as proof of smooth device performance or indicator correctness.
+
+## Beta engineering completion — 2026-12-23
+
+The following additional data-path work is now implemented on `beta`:
+
+- Added an access-ordered parsed-candle cache with both entry and estimated-byte limits. The cache stores the full persisted series, not only the currently visible tail, so requesting a longer history cannot silently discard older cached candles.
+- Reused the parsed-series cache during cache-first startup and provider refreshes, avoiding repeated JSON parsing when revisiting recently used markets/timeframes.
+- Deduplicated overlapping timeframe fetches. When the selected chart timeframe is also one of the MTF context feeds (for example M5), the provider history is fetched once and shared; the MTF slot is still limited to its existing 2,000-bar window.
+- Avoided rewriting a candle-history file when the provider refresh produces no OHLCV/time changes.
+- Added a CI guard for cache bounds, timeframe request deduplication, bounded/interruptible history work, cancellation propagation, stale-response generation checks and memory-pressure cache release.
+
+The existing chart formulas, thresholds, defaults, live-volume semantics, alert rules, saved drawings and backup format are unchanged by these optimizations.
+
+### Validation boundary
+
+GitHub Actions validates JavaScript syntax, chart-data regression fixtures, the Android data-pipeline invariants and Android compilation. These checks do not replace physical-device profiling. Touch latency, frame pacing, actual memory pressure, background/foreground reconnects and provider behavior on the user's network remain the final device-test items.
