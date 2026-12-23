@@ -2489,7 +2489,8 @@ function selectVolumeProfileCandles(bars, sourceTag, mode, visibleStart, visible
     const startBar = rangeBars[Math.max(0, rangeBars.length - count)];
     const endBar = rangeBars[rangeBars.length - 1];
     if (!startBar || !endBar) return [];
-    const from = Number(startBar.time), to = Number(endBar.time) + Math.max(1, getVolumeProfileTfSeconds(currentTf));
+    const chartStep = (typeof currentTf !== 'undefined' && typeof getVolumeProfileTfSeconds === 'function') ? getVolumeProfileTfSeconds(currentTf) : 300;
+    const from = Number(startBar.time), to = Number(endBar.time) + Math.max(1, chartStep);
     return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) < to);
   }
   return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
