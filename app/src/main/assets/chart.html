@@ -384,6 +384,35 @@
 </div>
 
 <script>
+window.addEventListener('error', function(event) { try { console.error('DCC chart startup error:', event.message, event.filename, event.lineno); } catch (_) {} });
+window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
+  if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
+  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo);
+  const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
+  let newChartBar = false;
+  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
+  else return;
+
+  currentLivePrice = price;
+  // VP data changes on every throttled stream flush, even when the visible
+  // chart timeframe candle has not rolled over. Include it in overlay invalidation.
+  dataVer++;
+  // Kotlin already receives every stream tick directly; avoid a redundant
+  // synchronous JavaScript-to-Android bridge call on the chart thread.
+
+  if (h1Candles.length) {
+    const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
+    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
+    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
+  }
+  if (!crosshairActive) updateLegend(null, false);
+  // Keep price/candle updates immediate, but do expensive historical indicator
+  // work only when a new chart-timeframe candle starts (and on settings changes).
+  if (newChartBar) { dataVer++; scheduleRecalc(80); }
+};
+
+
 const tzList = [
     'Asia/Tehran', 'Asia/Dubai', 'Asia/Muscat', 'Asia/Kabul', 'Asia/Ashgabat',
     'Asia/Almaty', 'Asia/Karachi', 'Asia/Colombo', 'Asia/Kolkata', 'Asia/Kathmandu',
@@ -3376,32 +3405,6 @@ window.refreshChartLayout = function() {
     if (candles.length) candleSeries.update(candles[candles.length - 1]);
     renderDrawings(); scheduleRecalc(40);
   });
-};
-window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
-  if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
-  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo);
-  const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
-  let newChartBar = false;
-  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
-  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
-  else return;
-
-  currentLivePrice = price;
-  // VP data changes on every throttled stream flush, even when the visible
-  // chart timeframe candle has not rolled over. Include it in overlay invalidation.
-  dataVer++;
-  // Kotlin already receives every stream tick directly; avoid a redundant
-  // synchronous JavaScript-to-Android bridge call on the chart thread.
-
-  if (h1Candles.length) {
-    const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
-    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
-    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
-  }
-  if (!crosshairActive) updateLegend(null, false);
-  // Keep price/candle updates immediate, but do expensive historical indicator
-  // work only when a new chart-timeframe candle starts (and on settings changes).
-  if (newChartBar) { dataVer++; scheduleRecalc(80); }
 };
 
 // Redraw drawings only when their coordinate system changes, not on every
