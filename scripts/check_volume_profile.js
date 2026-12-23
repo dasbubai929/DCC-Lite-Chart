@@ -132,3 +132,14 @@ assert(html.includes('getIncrementalVolumeProfile(sample,'), 'render path uses c
 assert(html.includes('performance.now() - window.__dccVpInvalidateAt >= 100'), 'live overlay invalidation is throttled to at most 10 updates per second');
 
 console.log('Daily Volume Profile regression checks passed.');
+
+// Fixed Range Volume Profile drawing integration.
+assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
+assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
+assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
+assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
+assert(html.includes('const profileRight = activeFrvp ? frvpRightX :'), 'FRVP histogram is anchored to the selected range end while normal VP keeps its configured right offset');
+assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime)'), 'FRVP POC/VAH/VAL lines start at the selected range boundary');
+assert(html.includes("if (d.type === 'frvp') return x >= Math.min(a.x,b.x)-10"), 'FRVP range boundaries remain selectable across the chart height');
+assert(html.includes("if (selected && selected.type === 'frvp')"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
+
