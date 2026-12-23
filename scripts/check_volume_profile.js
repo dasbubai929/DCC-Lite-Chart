@@ -42,8 +42,8 @@ assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area c
 console.log('Volume Profile regression checks passed.');
 
 
-const dailyMatch = html.match(/function getOandaDailySessionStart\\([\\s\\S]*?\\n}\\n/);
-const rangeMatch = html.match(/function getDailyVolumeProfileStartIndex\\([\\s\\S]*?\\n}\\n/);
+const dailyMatch = html.match(/function getOandaDailySessionStart\([\s\S]*?\n}\n/);
+const rangeMatch = html.match(/function getDailyVolumeProfileStartIndex\([\s\S]*?\n}\n/);
 if (!dailyMatch || !rangeMatch) throw new Error('Daily-session Volume Profile helpers not found');
 const getOandaDailySessionStart = vm.runInNewContext('(' + dailyMatch[0] + ')', { Intl, Date });
 const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + rangeMatch[0] + ')', {
