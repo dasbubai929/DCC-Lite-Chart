@@ -131,7 +131,7 @@ assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurabl
 const sourceM1 = Array.from({length:20},(_,i)=>({time:epoch('2026-01-15T12:00:00Z')+i*60}));
 const chartM5 = [{time:epoch('2026-01-15T12:10:00Z')},{time:epoch('2026-01-15T12:15:00Z')},{time:epoch('2026-01-15T12:20:00Z')}];
 const chartLookback = selectVolumeProfileCandles(sourceM1,'OANDA LIVE','Look Back',0,0,2,chartM5);
-assert(chartLookback.length===10 && chartLookback[0].time===chartM5[1].time,'Lookback bars are measured on chart timeframe while sampling the selected source timeframe');
+assert(chartLookback.length===5 && chartLookback[0].time===chartM5[1].time,'Lookback bars are measured on chart timeframe while sampling the selected source timeframe');
 
 const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
 updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1.103,1.098);
