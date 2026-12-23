@@ -43,7 +43,42 @@ class OandaClient(private val context: Context) {
     // cannot cause an unbounded burst of concurrent history downloads.
     private val historyRequestSlots = Semaphore(4)
 
-    private val cache = HashMap<String, Pair<Long, JSONArray>>()
+    // Small access-ordered cache of parsed candle histories. It avoids repeatedly
+    // parsing large JSON files during quick timeframe/market revisits while keeping
+    // memory use bounded independently of the requested history length.
+    private val cache = object : java.util.LinkedHashMap<String, JSONArray>(16, 0.75f, true) {}
+    private var candleCacheBytes = 0L
+    private val candleCacheMaxBytes = 8L * 1024L * 1024L
+    private val candleCacheMaxEntries = 16
+
+    private fun estimateCandleBytes(candles: JSONArray): Long = candles.length().toLong() * 112L
+
+    private fun loadCachedSeries(key: String): JSONArray? {
+        synchronized(cache) {
+            val hit = cache[key]
+            if (hit != null) return hit
+        }
+        val disk = readDiskCache(key) ?: return null
+        rememberSeries(key, disk)
+        return disk
+    }
+
+    private fun rememberSeries(key: String, candles: JSONArray) {
+        val sizeBytes = estimateCandleBytes(candles)
+        if (sizeBytes > candleCacheMaxBytes) return
+        synchronized(cache) {
+            val previous = cache.remove(key)
+            if (previous != null) candleCacheBytes -= estimateCandleBytes(previous)
+            cache[key] = candles
+            candleCacheBytes += sizeBytes
+            val iterator = cache.entries.iterator()
+            while ((cache.size > candleCacheMaxEntries || candleCacheBytes > candleCacheMaxBytes) && iterator.hasNext()) {
+                val eldest = iterator.next()
+                candleCacheBytes -= estimateCandleBytes(eldest.value)
+                iterator.remove()
+            }
+        }
+    }
     // A byte-bounded cache of recent complete bundles for instant chart warm starts.
     // Provider candle history remains persisted separately on disk.
     private val bundleCache = object : java.util.LinkedHashMap<String, String>(4, 0.75f, true) {}
@@ -151,11 +186,11 @@ class OandaClient(private val context: Context) {
 
 
     fun clearCache() {
-        synchronized(cache) { cache.clear() }
+        synchronized(cache) { cache.clear(); candleCacheBytes = 0L }
     }
 
     fun trimMemoryCache() {
-        synchronized(cache) { cache.clear() }
+        synchronized(cache) { cache.clear(); candleCacheBytes = 0L }
         synchronized(bundleCache) {
             bundleCache.clear()
             bundleCacheBytes = 0L
@@ -388,7 +423,10 @@ class OandaClient(private val context: Context) {
 
         // Always reconcile the persisted tail with the provider on a refresh;
         // the disk cache is the warm-start source, not a 20-second stale shortcut.
-        val stored = readDiskCache(key)
+        // Prefer an already parsed in-memory history, then disk. The full
+        // persisted history is retained in this cache (not just the visible tail),
+        // so increasing the requested chart history never truncates older candles.
+        val stored = loadCachedSeries(key)
         val cachedCount = stored?.length() ?: 0
         val fresh: JSONArray
         if (cachedCount >= count) {
@@ -406,6 +444,7 @@ class OandaClient(private val context: Context) {
                        else fetchOandaArray(token, host, instrument, gran, 2)
             val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
             writeDiskCache(key, mergedHistory)
+            rememberSeries(key, mergedHistory)
             fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else {
             // Cold start or a longer requested history: fetch enough candles,
@@ -420,10 +459,9 @@ class OandaClient(private val context: Context) {
             fresh = mergeCandles(stored, downloaded, maxOf(count, downloaded.length()))
         }
 
-        if (cachedCount < count) writeDiskCache(key, fresh)
-        synchronized(cache) {
-            if (cache.size > 40) cache.clear()
-            cache[memoryKey] = Pair(now, fresh)
+        if (cachedCount < count) {
+            writeDiskCache(key, fresh)
+            rememberSeries(key, fresh)
         }
         return fresh
     }
