@@ -35,7 +35,7 @@ function extractFunction(name) {
 
 const context = {};
 vm.createContext(context);
-vm.runInContext(extractFunction("candleVolume") + "\n" + extractFunction("resampleBars"), context);
+vm.runInContext(extractFunction("candleVolume") + "\n" + extractFunction("resampleBars") + "\n" + extractFunction("sameCandleArrayData"), context);
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const eq = (actual, expected, message) => assert(JSON.stringify(actual) === JSON.stringify(expected), message + ": " + JSON.stringify(actual));
 const approxEqual = (actual, expected, path = "profile") => {
@@ -73,6 +73,24 @@ assert(context.candleVolume({ volume: 0 }) === 0, "zero volume must remain zero"
 assert(context.candleVolume({}) === 0, "missing volume must not be fabricated");
 assert(context.candleVolume({ volume: "invalid" }) === 0, "invalid volume must be zero");
 assert(context.candleVolume({ volume: -4 }) === 0, "negative volume must be zero");
+const sameBars = [
+  { time: 300, open: 10, high: 12, low: 9, close: 11, volume: 2 },
+  { time: 600, open: 11, high: 13, low: 10, close: 12, volume: 3 }
+];
+assert(context.sameCandleArrayData(sameBars, sameBars.map(bar => ({ ...bar }))),
+  "identical cached/provider candle arrays must be detected");
+assert(!context.sameCandleArrayData(sameBars, sameBars.slice(1)),
+  "different candle counts must trigger a chart update");
+const changedTail = sameBars.map(bar => ({ ...bar }));
+changedTail[1].close += 0.01;
+assert(!context.sameCandleArrayData(sameBars, changedTail),
+  "a changed candle close must trigger a chart update");
+assert(!context.sameCandleArrayData(sameBars, sameBars.map(bar => ({ ...bar, volume: bar.volume + 1 }))),
+  "changed candle volume must trigger a chart update");
+assert(html.includes("function sameBundleData(bundle)"),
+  "complete bundle equality guard must be wired into the chart");
+assert(html.includes("function sameCandleArrayData(a, b)"),
+  "candle equality guard must remain available to the chart");
 
 const bars = [
   { time: 300, open: 10, high: 12, low: 9, close: 11, volume: 2.5 },
