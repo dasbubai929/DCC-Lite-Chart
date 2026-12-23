@@ -40,3 +40,33 @@ near(mixed.totalVol,100,1e-8,'mixed candle volume conservation');
 assert(mixed.pocIdx >= 0 && mixed.pocIdx < 8,'POC index bounds');
 assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area contains POC');
 console.log('Volume Profile regression checks passed.');
+
+
+const dailyMatch = html.match(/function getOandaDailySessionStart\\([\\s\\S]*?\\n}\\n/);
+const rangeMatch = html.match(/function getDailyVolumeProfileStartIndex\\([\\s\\S]*?\\n}\\n/);
+if (!dailyMatch || !rangeMatch) throw new Error('Daily-session Volume Profile helpers not found');
+const getOandaDailySessionStart = vm.runInNewContext('(' + dailyMatch[0] + ')', { Intl, Date });
+const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + rangeMatch[0] + ')', {
+  getOandaDailySessionStart,
+  Math,
+  String,
+  Number
+});
+function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
+assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
+assert(getOandaDailySessionStart(epoch('2026-01-15T22:00:00Z')) === epoch('2026-01-15T22:00:00Z'), 'OANDA winter session at boundary');
+assert(getOandaDailySessionStart(epoch('2026-07-15T20:59:00Z')) === epoch('2026-07-14T21:00:00Z'), 'OANDA summer session before boundary');
+assert(getOandaDailySessionStart(epoch('2026-07-15T21:00:00Z')) === epoch('2026-07-15T21:00:00Z'), 'OANDA summer session at boundary');
+const oandaBars = [
+  {time:epoch('2026-01-14T21:55:00Z')},
+  {time:epoch('2026-01-14T22:00:00Z')},
+  {time:epoch('2026-01-15T12:00:00Z')},
+  {time:epoch('2026-01-15T21:55:00Z')}
+];
+assert(getDailyVolumeProfileStartIndex(oandaBars,'OANDA LIVE') === 1, 'OANDA profile starts at current broker session');
+const binanceBars = [
+  {time:epoch('2026-01-14T23:55:00Z')},
+  {time:epoch('2026-01-15T00:00:00Z')},
+  {time:epoch('2026-01-15T00:05:00Z')}
+];
+assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance profile resets at UTC midnight');
