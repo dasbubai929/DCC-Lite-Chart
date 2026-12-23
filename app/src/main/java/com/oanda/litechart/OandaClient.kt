@@ -154,6 +154,14 @@ class OandaClient(private val context: Context) {
         synchronized(cache) { cache.clear() }
     }
 
+    fun trimMemoryCache() {
+        synchronized(cache) { cache.clear() }
+        synchronized(bundleCache) {
+            bundleCache.clear()
+            bundleCacheBytes = 0L
+        }
+    }
+
     // Retry transient gateway/server/network failures without asking the user to reconnect.
     private fun executeWithRetry(request: Request): Response {
         var lastError: IOException? = null
