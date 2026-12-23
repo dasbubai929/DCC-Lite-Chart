@@ -56,9 +56,35 @@ class OandaClient(private val context: Context) {
         return provider + "|" + instrument + "|" + granularity + "|" + historyCount
     }
 
-    fun loadCachedBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int): String? {
-        val key = bundleCacheKey(isLive, instrument, granularity, historyCount)
-        return synchronized(bundleCache) { bundleCache[key] }
+    suspend fun loadCachedBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int): String? = withContext(Dispatchers.IO) {
+        val safeHistoryCount = historyCount.coerceIn(1, 100000)
+        val memoryKey = bundleCacheKey(isLive, instrument, granularity, safeHistoryCount)
+        val memoryHit = synchronized(bundleCache) { bundleCache[memoryKey] }
+        if (memoryHit != null) return@withContext memoryHit
+
+        // Reassemble a warm-start bundle from persisted candle files after app restart.
+        // The provider refresh still follows, so this cache is never treated as live truth.
+        val crypto = isCryptoSymbol(instrument)
+        val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+        val prefix = if (crypto) "B:" else "O:" + host + ":"
+        val series = (0..6).map { idx ->
+            val gran = when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
+            val count = if (idx == 0) safeHistoryCount else 2000
+            val stored = readDiskCache(prefix + instrument + ":" + gran) ?: return@withContext null
+            if (stored.length() == 0) return@withContext null
+            mergeCandles(stored, JSONArray(), count)
+        }
+        val payload = JSONObject()
+        payload.put("main", series[0])
+        payload.put("m5", series[1])
+        payload.put("m15", series[2])
+        payload.put("m30", series[3])
+        payload.put("h1", series[4])
+        payload.put("h4", series[5])
+        payload.put("d1", series[6])
+        val json = payload.toString()
+        rememberBundle(isLive, instrument, granularity, safeHistoryCount, json)
+        json
     }
 
     private fun rememberBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, value: String) {
