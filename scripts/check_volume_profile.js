@@ -140,6 +140,10 @@ assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'fr
 assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
 assert(html.includes('const profileRight = activeFrvp ? frvpRightX :'), 'FRVP histogram is anchored to the selected range end while normal VP keeps its configured right offset');
 assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime)'), 'FRVP POC/VAH/VAL lines start at the selected range boundary');
-assert(html.includes("if (d.type === 'frvp') return x >= Math.min(a.x,b.x)-10"), 'FRVP range boundaries remain selectable across the chart height');
+assert(html.includes('const DRAWING_HIT_SLOP = 28;') && html.includes("if (d.type === 'frvp') {"), 'all drawing types use a generous shared touch hit target, including FRVP');
+assert(html.includes('pointToSegDist(x,y,a.x,a.y,b.x,b.y) <= DRAWING_HIT_SLOP'), 'trendlines and Fibonacci drawings can be selected without tapping tiny anchor dots');
+assert(html.includes('Math.abs(y - a.y) <= DRAWING_HIT_SLOP'), 'horizontal lines have a generous touch selection area');
+assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same touch hit testing as direct drawing editing');
+assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HIT_SLOP'), 'drawing anchors remain easy to grab for precise repositioning');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 
