@@ -5,6 +5,9 @@ const inlineChartScript = html.split('<script>')[1]?.split('</script>')[0];
 assert(inlineChartScript, 'inline chart script exists');
 new vm.Script(inlineChartScript, { filename: 'chart.html:inline-script' });
 assert(inlineChartScript.indexOf('window.onLiveTick = function') < inlineChartScript.indexOf('const tzList'), 'live tick bridge is registered before chart initialization');
+const savedConfigGuard = "const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;";
+assert(inlineChartScript.includes(savedConfigGuard), 'first-launch baseline guard is declared from saved config before migrations');
+assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('let cfg = loadSavedConfig()'), 'saved-config existence is captured before config migrations');
 
 const match = html.match(/function buildVolumeProfileBins\([\s\S]*?\n}\n/);
 if (!match) throw new Error('Volume Profile core function not found in chart.html');
