@@ -392,7 +392,7 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   const selectedVpTf = String(cfg.vpSourceTf || 'M1').toUpperCase();
   const selectedVpBars = getVolumeProfileSourceCandles();
   if (selectedVpTf !== 'M1' && selectedVpTf !== 'H1' && selectedVpTf !== 'D' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(selectedVpTf));
-  if (selectedVpTf === 'D' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, 86400);
+  if (selectedVpTf === 'D' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, 86400, currentSource);
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
   let newChartBar = false;
   if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
@@ -2447,10 +2447,10 @@ function getDailyVolumeProfileStartIndex(bars, sourceTag) {
 
 // Apply streamed trades/ticks to the dedicated M1 VP source so its histogram and
 // developing POC/VAH/VAL recalculate continuously between chart-timeframe bars.
-function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickHigh, tickLow, timeframeSeconds = 60) {
+function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickHigh, tickLow, timeframeSeconds = 60, sourceTag) {
   if (!Array.isArray(bars) || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
   const seconds = Math.max(60, Number(timeframeSeconds) || 60);
-  const dailyBounds = seconds === 86400 && typeof getDailyVolumeProfileSessionBounds === 'function' ? getDailyVolumeProfileSessionBounds(epochSec, typeof currentSource !== 'undefined' ? currentSource : '') : null;
+  const dailyBounds = seconds === 86400 && typeof getDailyVolumeProfileSessionBounds === 'function' ? getDailyVolumeProfileSessionBounds(epochSec, sourceTag || (typeof currentSource !== 'undefined' ? currentSource : '')) : null;
   const bucket = dailyBounds ? dailyBounds.start : Math.floor(epochSec / seconds) * seconds;
   const delta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
   const last = bars[bars.length - 1];
