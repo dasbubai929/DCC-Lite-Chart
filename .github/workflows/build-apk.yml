@@ -5,6 +5,10 @@ on:
     branches: [ beta ]
   workflow_dispatch:
 
+concurrency:
+  group: dcc-lite-chart-beta-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
