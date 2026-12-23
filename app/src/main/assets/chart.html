@@ -2613,10 +2613,11 @@ function renderOverlayFrame() {
               ctx.fillRect(profileRight - width, barY, width, pixelBarH);
             }
             ctx.globalAlpha = 1;
-            // Extend each developing level directly from the left edge of its
-            // matching profile column to the latest chart candle. This keeps the
-            // POC/VAH/VAL visually attached to the exact row that defines it.
-            const vpLineEndX = ts.logicalToCoordinate(nLast + 1);
+            // Daily POC/VAH/VAL lines begin at the first M1 candle of the
+            // active provider day and terminate at the left edge of their own
+            // developing profile column. The profile is offset into the future,
+            // so using the latest chart candle as the endpoint would hide them.
+            const dailyVpStartX = ts.timeToCoordinate(sample[0].time);
             const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
@@ -2629,9 +2630,12 @@ function renderOverlayFrame() {
               const dpr = window.devicePixelRatio || 1;
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              if (!Number.isFinite(vpColumnStartX) || !Number.isFinite(vpLineEndX) || vpLineEndX <= vpColumnStartX) return;
+              if (!Number.isFinite(dailyVpStartX) || !Number.isFinite(vpColumnStartX)) return;
+              const lineStartX = Math.min(dailyVpStartX, vpColumnStartX);
+              const lineEndX = Math.max(dailyVpStartX, vpColumnStartX);
+              if (lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
-              ctx.fillRect(vpColumnStartX, lineY, vpLineEndX - vpColumnStartX, pixelLineH);
+              ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
             if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A07842'); }
             if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
