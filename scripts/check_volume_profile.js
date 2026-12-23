@@ -10,7 +10,7 @@ assert(inlineChartScript.includes(savedConfigGuard), 'first-launch baseline guar
 assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('let cfg = loadSavedConfig()'), 'saved-config existence is captured before config migrations');
 
 const match = html.match(/function buildVolumeProfileBins\([^\n]*\}/);
-const addMatch = html.match(/function addVolumeProfileCandleToBins\([^\n]*\}/);
+const addMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
 const finishMatch = html.match(/function finishVolumeProfile\([^\n]*\}/);
 if (!match || !addMatch || !finishMatch) throw new Error('Volume Profile core helpers not found in chart.html');
 
@@ -128,6 +128,11 @@ assert(html.includes('cfg.tableBull || \'#718A80\'') && html.includes('cfg.table
 assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
 for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
 assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
+const sourceM1 = Array.from({length:20},(_,i)=>({time:epoch('2026-01-15T12:00:00Z')+i*60}));
+const chartM5 = [{time:epoch('2026-01-15T12:10:00Z')},{time:epoch('2026-01-15T12:15:00Z')},{time:epoch('2026-01-15T12:20:00Z')}];
+const chartLookback = selectVolumeProfileCandles(sourceM1,'OANDA LIVE','Look Back',0,0,2,chartM5);
+assert(chartLookback.length===10 && chartLookback[0].time===chartM5[1].time,'Lookback bars are measured on chart timeframe while sampling the selected source timeframe');
+
 const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
 updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1.103,1.098);
 assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.098 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
@@ -139,7 +144,7 @@ assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pix
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
 const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([^\n]*\}/);
-const applyMatch = html.match(/function addVolumeProfileCandleToBins\([^\n]*\}/);
+const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
 const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
 const finishMatch2 = html.match(/function finishVolumeProfile\([^\n]*\}/);
 assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
