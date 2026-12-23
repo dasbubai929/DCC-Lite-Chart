@@ -869,6 +869,7 @@ let drawings = [];
 let draftDrawing = null;
 let selectedDrawIdx = -1;
 let selectedDrawTouch = null;
+let selectedDrawHandle = null;
 let drawingUndoStack = [];
 let drawingRedoStack = [];
 const DRAW_HISTORY_LIMIT = 100;
@@ -885,6 +886,7 @@ function restoreDrawingSnapshot(snapshot) {
   drawings = cloneDrawingsFrom(snapshot);
   selectedDrawIdx = -1;
   selectedDrawTouch = null;
+  selectedDrawHandle = null;
   drawPointerState = null;
   drawCanvas.classList.remove('editing-active');
   updateSelectedUI();
@@ -926,6 +928,7 @@ function loadDrawingsForSymbol(sym) {
   }
   selectedDrawIdx = -1;
   selectedDrawTouch = null;
+  selectedDrawHandle = null;
   drawingUndoStack = [];
   drawingRedoStack = [];
   updateSelectedUI();
@@ -1109,6 +1112,7 @@ btnDelSelected.addEventListener('click', () => {
     drawings.splice(selectedDrawIdx, 1);
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
+    selectedDrawHandle = null;
     drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     saveDrawingsForSymbol();
@@ -1244,6 +1248,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   if (hitIndex < 0) {
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
+    selectedDrawHandle = null;
     drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     renderDrawings();
@@ -1258,11 +1263,18 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   if (!a) { renderDrawings(); return; }
   let mode = null;
   if (d.type === 'hline') {
-    if (Math.abs(y-a.y) <= 18) mode = 'move-p1';
+    if (Math.abs(y-a.y) <= 18) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
   } else if (b) {
-    if (Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP) mode = 'move-p1';
-    else if (Math.hypot(x-b.x,y-b.y) <= DRAWING_HANDLE_HIT_SLOP) mode = 'move-p2';
-    else if (pointHitsDrawing(d,x,y)) mode = 'move-shape';
+    const hitP1 = selectedDrawTouch && selectedDrawHandle === 'p1' && Math.hypot(x-selectedDrawTouch.x,y-selectedDrawTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
+    const hitP2 = selectedDrawTouch && selectedDrawHandle === 'p2' && Math.hypot(x-selectedDrawTouch.x,y-selectedDrawTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
+    if (hitP1 || (!hitP2 && Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP)) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
+    else if (hitP2 || Math.hypot(x-b.x,y-b.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p2'; selectedDrawHandle = 'p2'; }
+    else if (pointHitsDrawing(d,x,y)) {
+      // Touching a visible stroke grabs the nearest real anchor handle rather than moving the whole shape.
+      if (d.type === 'frvp') selectedDrawHandle = Math.abs(x-a.x) <= Math.abs(x-b.x) ? 'p1' : 'p2';
+      else selectedDrawHandle = Math.hypot(x-a.x,y-a.y) <= Math.hypot(x-b.x,y-b.y) ? 'p1' : 'p2';
+      mode = selectedDrawHandle === 'p1' ? 'move-p1' : 'move-p2';
+    }
   }
   renderDrawings();
   if (!mode) return;
@@ -1270,6 +1282,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   recordDrawingHistory();
   drawCanvas.setPointerCapture(e.pointerId);
   const anchor = screenToAnchor(x,y);
+  selectedDrawTouch = {x,y};
   drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null, selectionChanged };
 });
 drawCanvas.addEventListener('pointermove', (e) => {
@@ -1348,6 +1361,7 @@ chart.subscribeClick(param => {
   }
   selectedDrawIdx = found;
   selectedDrawTouch = found >= 0 ? {x,y} : null;
+  selectedDrawHandle = null;
   updateSelectedUI();
   drawCanvas.classList.toggle('editing-active', found >= 0 && !activeDrawTool);
   drawManage.classList.toggle('visible', found >= 0);
@@ -1371,12 +1385,9 @@ function drawHandle(c, x, y) {
   c.stroke();
 }
 function drawTouchPointer(c, x, y) {
-  c.save();
-  c.strokeStyle = '#D9C49B'; c.fillStyle = 'rgba(217,196,155,0.18)'; c.lineWidth = 1.5;
-  c.beginPath(); c.arc(x,y,8,0,Math.PI*2); c.fill(); c.stroke();
-  c.fillStyle = '#FFFFFF'; c.strokeStyle = '#654541'; c.lineWidth = 1.5;
-  c.beginPath(); c.arc(x,y,3,0,Math.PI*2); c.fill(); c.stroke();
-  c.restore();
+  // The touch position is rendered by relocating the existing anchor handle.
+  // No secondary touch marker is drawn.
+  drawHandle(c, x, y);
 }
 
 let drawingRenderRaf = 0;
@@ -1427,10 +1438,7 @@ function renderDrawingsNow() {
       dctx.lineTo(paneW, s1.y);
       dctx.stroke();
 
-      if (isSelected) {
-        if (selectedDrawTouch) drawTouchPointer(dctx, Math.max(0,Math.min(paneW,selectedDrawTouch.x)), selectedDrawTouch.y);
-        else drawHandle(dctx, paneW / 2, s1.y);
-      }
+      if (isSelected) drawHandle(dctx, selectedDrawTouch ? Math.max(0,Math.min(paneW,selectedDrawTouch.x)) : paneW / 2, s1.y);
       return;
     }
 
@@ -1526,11 +1534,11 @@ function renderDrawingsNow() {
     }
 
     if (isSelected) {
-      drawHandle(dctx, s1.x, s1.y);
-      drawHandle(dctx, s2.x, s2.y);
-      if (selectedDrawTouch && selectedDrawTouch.x >= 0 && selectedDrawTouch.x <= paneW && selectedDrawTouch.y >= 0 && selectedDrawTouch.y <= paneH) {
-        drawTouchPointer(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
-      }
+      const touchInPane = selectedDrawTouch && selectedDrawTouch.x >= 0 && selectedDrawTouch.x <= paneW && selectedDrawTouch.y >= 0 && selectedDrawTouch.y <= paneH;
+      if (selectedDrawHandle === 'p1' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
+      else drawHandle(dctx, s1.x, s1.y);
+      if (selectedDrawHandle === 'p2' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
+      else drawHandle(dctx, s2.x, s2.y);
     }
   });
 
