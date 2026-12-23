@@ -500,7 +500,7 @@ class OandaClient(private val context: Context) {
     private suspend fun streamBinanceWs(
         symbol: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) {
         suspendCancellableCoroutine<Unit> { cont ->
             val lower = symbol.lowercase()
@@ -540,7 +540,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) {
         val accountId = try {
             resolveAccountId(token, isLive)
