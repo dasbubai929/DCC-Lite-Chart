@@ -1948,11 +1948,20 @@ function calcSQZ(){
  return {psi,previous:values.length>n?psi:50};
 }
 
-function marketDaySpec(symbol) {
+function marketDaySpec(symbol, sourceTag) {
   const sym = String(symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (sym === 'BTCUSD' || sym === 'ETHUSD' || sym === 'BTCUSDT' || sym === 'ETHUSDT') return { zone: 'UTC', hour: 0 };
-  if (sym === 'US30' || sym === 'US30USD' || sym === 'US100' || sym === 'US100USD' || sym === 'NAS100USD' || sym === 'US500' || sym === 'US500USD' || sym === 'SPX500USD' || sym === 'XAUUSD' || sym === 'USOIL' || sym === 'WTICOUSD') return { zone: 'America/New_York', hour: 18 };
+  const source = String(sourceTag || '').toUpperCase();
+  // Use the same provider-defined daily boundaries as Anchored Daily Volume
+  // Profile: Binance UTC midnight; OANDA 17:00 New York (DST-aware).
+  if (source.includes('BINANCE') || /^(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|LTC|LINK|AVAX|DOT|TRX|BCH|TON|USDT|USDC)/.test(sym)) {
+    return { zone: 'UTC', hour: 0 };
+  }
   return { zone: 'America/New_York', hour: 17 };
+}
+function marketTradingDateParts(epochSec, spec) {
+  const p = zonedParts(epochSec, spec.zone);
+  if (p.hour < spec.hour) return shiftLocalDate(p.year, p.month, p.day, -1);
+  return { year: p.year, month: p.month, day: p.day };
 }
 const zonedFormatterCache = new Map();
 function zonedParts(epochSec, zone) {
@@ -1988,10 +1997,10 @@ function marketDayStart(epochSec, spec) {
   if (epochSec < start) { const prev = shiftLocalDate(p.year, p.month, p.day, -1); start = localDateEpoch(prev.year, prev.month, prev.day, spec.hour, spec.zone); }
   return start;
 }
-function buildMarketDailyLevels(bars, symbol) {
+function buildMarketDailyLevels(bars, symbol, sourceTag) {
   if (!bars || !bars.length) return { today: null, previous: null };
-  const spec = marketDaySpec(symbol), lastParts = zonedParts(bars[bars.length - 1].time, spec.zone);
-  const lastDate = lastParts.hour < spec.hour ? shiftLocalDate(lastParts.year, lastParts.month, lastParts.day, -1) : { year:lastParts.year, month:lastParts.month, day:lastParts.day };
+  const spec = marketDaySpec(symbol, sourceTag);
+  const lastDate = marketTradingDateParts(bars[bars.length - 1].time, spec);
   const todayKey = lastDate.year * 10000 + lastDate.month * 100 + lastDate.day;
   const prevDate = shiftLocalDate(lastDate.year, lastDate.month, lastDate.day, -1);
   const prevKey = prevDate.year * 10000 + prevDate.month * 100 + prevDate.day;
@@ -2001,8 +2010,7 @@ function buildMarketDailyLevels(bars, symbol) {
   // Avoid calling marketDayStart/localDateEpoch (multiple Intl conversions)
   // for every historical candle on large M1 datasets.
   for (let i = 0; i < bars.length; i++) {
-    const b = bars[i], p = zonedParts(b.time, spec.zone);
-    const d = p.hour < spec.hour ? shiftLocalDate(p.year, p.month, p.day, -1) : { year:p.year, month:p.month, day:p.day };
+    const b = bars[i], d = marketTradingDateParts(b.time, spec);
     const key = d.year * 10000 + d.month * 100 + d.day;
     if (key === todayKey) {
       if (!today) today = { open:b.open, startT:todayStart };
@@ -2203,20 +2211,12 @@ function recalcAllDCC() {
   let dyO = 0, dyH = 0, dyL = 0, dyHiV = -Infinity, dyLoV = Infinity, lastDay = -1;
   let wkO = 0, wkH = 0, wkL = 0, wkHiV = -Infinity, wkLoV = Infinity, lastWk = -1;
   let moO = 0, moH = 0, moL = 0, moHiV = -Infinity, moLoV = Infinity, lastMo = '';
-  let monthDateFormatter;
-  try { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
-  catch (_) { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }); }
-
+  const avwapMarketSpec = marketDaySpec(currentSymbol, currentSource);
   for (let i = 0; i < candles.length; i++) {
-    const t = candles[i].time, d = new Date(t * 1000);
-    const parts = monthDateFormatter.formatToParts(d);
-    let localYear = 0, localMonth = 0, localDay = 0;
-    for (let p = 0; p < parts.length; p++) {
-      const part = parts[p];
-      if (part.type === 'year') localYear = Number(part.value);
-      else if (part.type === 'month') localMonth = Number(part.value);
-      else if (part.type === 'day') localDay = Number(part.value);
-    }
+    // Daily, weekly and monthly anchors follow the active data provider's
+    // trading calendar, not the user's chart-display timezone.
+    const marketDate = marketTradingDateParts(candles[i].time, avwapMarketSpec);
+    const localYear = marketDate.year, localMonth = marketDate.month, localDay = marketDate.day;
     const dayKey = localYear * 10000 + localMonth * 100 + localDay, wkKey = Math.floor((Date.UTC(localYear, localMonth - 1, localDay) + 3 * 86400000) / (7 * 86400000)), moKey = localYear * 100 + localMonth;
     if (dayKey !== lastDay) { lastDay = dayKey; dyO = i; dyH = i; dyL = i; dyHiV = candles[i].high; dyLoV = candles[i].low; }
     else { if (candles[i].high > dyHiV) { dyHiV = candles[i].high; dyH = i; } if (candles[i].low < dyLoV) { dyLoV = candles[i].low; dyL = i; } }
@@ -2284,7 +2284,7 @@ function recalcAllDCC() {
 
   keyLevels = [];
   if (cfg.enableLevels) {
-    const levels = buildMarketDailyLevels(candles, currentSymbol);
+    const levels = buildMarketDailyLevels(candles, currentSymbol, currentSource);
     const dec = close > 50 ? 2 : 5;
     if (cfg.showDailyOpen && levels.today) keyLevels.push({ name: `DO ${levels.today.open.toFixed(dec)}`, price: levels.today.open, col: cfg.cuDaily, sty: cfg.styDO, wid: cfg.widDO, startT: levels.today.startT });
     if (cfg.showPDLvl && levels.previous) {
