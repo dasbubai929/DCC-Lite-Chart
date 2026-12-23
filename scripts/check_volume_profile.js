@@ -60,7 +60,7 @@ if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch || !liveMatch) th
 const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', { Intl, Date });
 const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
 const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
-const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, Array });
+const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, clampNum, Array });
 const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number });
 function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
 assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
@@ -78,7 +78,9 @@ const oandaBars = [
   {time:epoch('2026-01-15T21:55:00Z')}
 ];
 assert(getDailyVolumeProfileStartIndex(oandaBars,'OANDA LIVE') === 1, 'OANDA Daily VP starts at broker session boundary');
-assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE').length === 3, 'OANDA Daily VP selects only current session bars');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE','Anchored Daily').length === 3, 'OANDA Anchored Daily VP selects only current session bars');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE','Look Back',0,0,2).length === 2, 'Look Back selects the configured trailing number of source bars');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE','Visible Range',epoch('2026-01-14T22:00:00Z'),epoch('2026-01-15T12:00:00Z'),500).length === 2, 'Visible Range selects source bars inside visible chart time bounds');
 const binanceBars = [
   {time:epoch('2026-01-14T23:55:00Z')},
   {time:epoch('2026-01-15T00:00:00Z')},
@@ -87,18 +89,17 @@ const binanceBars = [
 const binanceBounds = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00:00Z'),'BINANCE');
 assert(binanceBounds.start === epoch('2026-01-15T00:00:00Z') && binanceBounds.end === epoch('2026-01-16T00:00:00Z'), 'Binance daily line spans UTC day');
 assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance Daily VP resets at UTC midnight');
-assert(selectVolumeProfileCandles(binanceBars,'BINANCE').length === 2, 'Binance Daily VP selects only current UTC day');
-assert(!html.includes('vpLookbackRow') && !html.includes('vpPeriod ==='), 'obsolete rolling/visible VP controls removed');
-assert(html.includes('Sources from M1 bars'), 'concise Daily VP source note is present');
+assert(selectVolumeProfileCandles(binanceBars,'BINANCE','Anchored Daily').length === 2, 'Binance Anchored Daily VP selects only current UTC day');
+assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
+for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
+assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
 const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
 updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1.103,1.098);
 assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.098 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
 updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25,1.104,1.102);
 assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
-assert(html.includes('logicalToCoordinate(nLast + 1)'), 'developing VP levels extend with the latest chart candle');
-assert(html.includes('const dailyVpStartX = ts.timeToCoordinate(sample[0].time);'), 'POC/VAH/VAL lines begin at the first M1 candle of the active daily VP');
+assert(html.includes('const vpRangeStartX = getChartTimeCoordinate(Number(sample[0].time));'), 'POC/VAH/VAL lines begin at the selected profile range start, mapped to chart timeframe');
 assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each VP level line targets the left edge of its own profile column');
-assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the daily VP start to their matching profile columns');
-assert(!html.includes('const vpLineEndX = ts.logicalToCoordinate(nLast + 1);'), 'VP level lines do not terminate at the latest chart candle before the offset profile');
+assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 console.log('Daily Volume Profile regression checks passed.');
