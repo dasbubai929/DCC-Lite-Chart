@@ -51,7 +51,7 @@ class OandaClient(private val context: Context) {
     private val candleCacheMaxBytes = 8L * 1024L * 1024L
     private val candleCacheMaxEntries = 16
 
-    private fun estimateCandleBytes(candles: JSONArray): Long = candles.length().toLong() * 112L
+    private fun estimateCandleBytes(candles: JSONArray): Long = candles.length().toLong() * 256L
 
     private fun loadCachedSeries(key: String): JSONArray? {
         synchronized(cache) {
