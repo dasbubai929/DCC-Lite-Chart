@@ -12,6 +12,8 @@ checks = {
     "disk cache is reused through parsed cache": "private fun loadCachedSeries(key: String)" in client and "val stored = loadCachedSeries(key)" in client,
     "unchanged history skips disk serialization": "if (!sameCandleHistory(stored!!, mergedHistory)) writeDiskCache(key, mergedHistory)" in client,
     "overlapping chart/MTF timeframes are deduplicated": "uniqueTimeframes.entries.map" in client and "fetchedByTimeframe.getValue(tf)" in client,
+    "older-only Binance and OANDA backfill paths exist": "fetchOlderBinanceCandles" in client and "fetchOlderOandaCandles" in client,
+    "cold starts defer older history until recent chart load": "initialHistoryCount" in activity and "Loading older history" in activity,
     "history work remains bounded and interruptible": "historyRequestSlots.withPermit" in client and "runInterruptible" in client,
     "coroutine cancellation is rethrown": "catch (e: CancellationException)" in client and "throw e" in client,
     "stale chart responses are generation-guarded": "requestGen != dataGen" in activity,
