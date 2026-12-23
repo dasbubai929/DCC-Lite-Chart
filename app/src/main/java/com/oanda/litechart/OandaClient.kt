@@ -507,7 +507,7 @@ class OandaClient(private val context: Context) {
             val tail = if (crypto) fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 2)
                        else fetchOandaArray(token, host, instrument, gran, 2)
             val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
-            if (!sameCandleHistory(stored, mergedHistory)) writeDiskCache(key, mergedHistory)
+            if (!sameCandleHistory(stored!!, mergedHistory)) writeDiskCache(key, mergedHistory)
             rememberSeries(key, mergedHistory)
             fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else if (cachedCount > 0) {
@@ -521,7 +521,7 @@ class OandaClient(private val context: Context) {
                 fetchOlderOandaCandles(token, host, instrument, gran, oldestCachedTime, missingCount)
             }
             fresh = mergeCandles(older, stored, count)
-            if (!sameCandleHistory(stored, fresh)) writeDiskCache(key, fresh)
+            if (!sameCandleHistory(stored!!, fresh)) writeDiskCache(key, fresh)
             rememberSeries(key, fresh)
         } else {
             // Cold start: fetch only the requested recent window, then persist it.
