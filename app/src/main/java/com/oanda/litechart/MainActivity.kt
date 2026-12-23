@@ -1169,7 +1169,8 @@ class MainActivity : AppCompatActivity() {
                 syncAlertsToChart()
             }
 
-            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+            val initialHistoryCount = if (!hasCachedBundle && safeHistoryCount > 2000) 2000 else safeHistoryCount
+            val res = oanda.fetchBundle(token, isLive, instrument, tf, initialHistoryCount)
             if (requestGen != dataGen || !isActive) return@launch
             res.onSuccess { json ->
                 try {
