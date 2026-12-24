@@ -122,7 +122,7 @@ for (const scenario of [
 const compactLayout = calculateProfileLayout(300,250,8,180,160,6,90,true);
 assert(compactLayout === null || compactLayout.profileLeft >= 258, 'insufficient right gutter never causes candle overlap');
 assert(inlineChartScript.includes('const profileGap = Math.max(4, Math.min(8, barPx));') && !inlineChartScript.includes('const profileRight = activeFrvp ? frvpRightX :'), 'profile position is independent of profile window anchor and always uses visible candle boundary');
-assert(inlineChartScript.includes('chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) });') && !inlineChartScript.includes('setVisibleLogicalRange({ from: Math.max(0, candles.length - 110)'), 'changing profile offset preserves the user's current chart viewport');
+assert(inlineChartScript.includes('chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) });') && !inlineChartScript.includes('setVisibleLogicalRange({ from: Math.max(0, candles.length - 110)'), "changing profile offset preserves the user's current chart viewport");
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
 const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
