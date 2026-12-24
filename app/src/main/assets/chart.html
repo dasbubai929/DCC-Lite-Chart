@@ -2417,8 +2417,8 @@ function detectVolumeProfileNodes(bins,maxVol,hvnRatio=0.35,lvnRatio=0.22,minGap
  return{hvn:select(hvn,true),lvn:select(lvn,false)};
 }
 function detectVolumeProfileGaps(bins,sensitivity=7){
- const n=bins.length,wing=Math.max(1,Math.floor(n*clampNum(sensitivity,0,100,7)/100)),gaps=[];
- if(!wing)return gaps;
+ const n=bins.length,wing=Math.floor(n*clampNum(sensitivity,0,100,7)/100),gaps=[];
+ if(wing<1)return gaps;
  for(let i=wing;i<n-wing;i++){
   const v=bins[i];let lower=true;
   for(let k=i-wing;k<=i+wing;k++){if(k!==i&&v>=bins[k]){lower=false;break;}}
@@ -2745,7 +2745,6 @@ function renderOverlayFrame() {
             const hvnRows = new Set((hvn||[]).map(node=>node.index)), lvnRows = new Set((lvn||[]).map(node=>node.index)), gapRows = new Set((gaps||[]).map(node=>node.index)), supplyRows = new Set((supply||[]).map(node=>node.index)), demandRows = new Set((demand||[]).map(node=>node.index));
             ctx.save();
             for(let j=0;j<rowCount;j++){
-              if(!bins[j])continue;
               const y1=rowTop(j),y2=rowBottom(j);
               if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
               const rowH=Math.max(1,Math.abs(y2-y1)),barH=Math.max(1,Math.min(rowH,thickness));
