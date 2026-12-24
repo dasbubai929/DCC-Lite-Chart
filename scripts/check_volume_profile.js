@@ -203,8 +203,10 @@ assert(profileResult.vaLow <= profileResult.pocIdx && profileResult.vaHigh >= pr
 assert(profileResult.totalVol > 0 && profileResult.maxVol === 12,'profile exposes peak and total volume');
 
 const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
-assert(pocBuilderMatch, 'developing POC path builder exists');
-const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,Math,Number,Array,performance:{now:()=>1000},developingPocCache:null});
+const historyFpMatch = html.match(/function getVolumeProfileHistoryFingerprint\([\s\S]*?\n\}/);
+assert(pocBuilderMatch && historyFpMatch, 'developing POC path builder and history fingerprint helper exist');
+const historyFp = vm.runInNewContext('(' + historyFpMatch[0] + ')', {String,Number,Math});
+const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,getVolumeProfileHistoryFingerprint:historyFp,Math,Number,Array,performance:{now:()=>1000},developingPocCache:null});
 const developingChartBars = [
   {time:100,open:1,high:4,low:0,close:3,volume:30},
   {time:400,open:3,high:5,low:1,close:2,volume:70},
@@ -218,6 +220,13 @@ const developingSourceBars = [
 const developingPath = buildDevelopingPoc(developingSourceBars,0,5,5,'Bar Polarity',developingChartBars,300);
 assert(developingPath.length===3 && developingPath[0].time===100 && developingPath[0].price===2 && developingPath[1].time===400 && developingPath[2].time===700, 'developing POC is accumulated from source candles and stepped at chart-timeframe boundaries like DGT');
 assert(developingPath.every(p=>p.price>=0&&p.price<=5), 'developing POC keeps DGT fixed profile price bins instead of expanding its range while progressing');
+const mutatedHistorySource = [
+  {time:100,open:1,high:1,low:0,close:0.5,volume:5000},
+  {time:160,open:3,high:5,low:1,close:2,volume:70},
+  {time:400,open:2,high:5,low:1,close:4,volume:20}
+];
+const mutatedPath = buildDevelopingPoc(mutatedHistorySource,0,5,5,'Bar Polarity',developingChartBars,300);
+assert(mutatedPath[1].price !== developingPath[1].price, 'developing POC cache invalidates when historical candle OHLC/volume changes');
 assert(html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))') && html.includes('for (const b of rangeChartBars)'), 'DGT profile price range is taken from chart-timeframe bars, not the lower-timeframe source bars');
 assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC receives grouped chart bars and the chart timeframe');
 assert(html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC recomputation is throttled between live source-candle changes to protect chart frame rate');
@@ -403,7 +412,8 @@ assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-
 
 assert(html.includes('const lineStartX = startX;') && html.includes('startX = profileLeft'), 'POC retains its profile-edge default anchor while VA lines can supply the exchange-day start');
 assert(html.includes('const lineEndX = endX;'), 'profile level renderer supports chart-anchored line endpoints');
-assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, vahBarLeft - vaLineGap, null, vaSessionStartX, 0.9)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, valBarLeft - vaLineGap, null, vaSessionStartX, 0.9)'), 'VAH and VAL lines start at exchange session open, stop 4px before their exact profile row bar, and use 90% of POC row-based thickness');
+assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, vahBarLeft - vaLineGap, null, levelStartX, 0.9)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, valBarLeft - vaLineGap, null, levelStartX, 0.9)'), 'VAH and VAL lines start at levelStartX (exchange day open for Anchored Daily, range start for Look Back/Visible Range/FRVP), stop 4px before their exact profile row bar, and use 90% of POC row-based thickness');
+assert(html.includes('drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor, profileRangeEndCenter, null, levelStartX, 1)'), 'Last (Line) POC spans from levelStartX to profileRangeEndCenter like DGT');
 assert(html.includes('const lineEndX = profileLabelX;') === false, 'no hard-coded extension of every level line through the sentiment profile to labels');
 assert(!html.includes('if (!Number.isFinite(y) || y < 0 || y > paneH) return;'), 'off-screen VP level lines are not suppressed by viewport bounds');
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'profile level lines span from their chart anchor to their configured endpoint');
@@ -490,8 +500,8 @@ assert(html.includes('if (activeFrvp && candles.length)') && html.includes('Numb
 assert(html.includes("cfg.vpNumBars") && html.includes("cfg.vpPolarityMethod || 'Bar Polarity'") && html.includes("cfg.vpVaPercent"), 'FRVP and the main chart profile share row count, polarity, and value-area settings through one calculation path');
 assert(html.includes('getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || \'Bar Polarity\', cfg.vpVaPercent'), 'FRVP uses the same incremental Volume Profile calculation engine as Visible Range');
 assert(inlineChartScript.includes('const lineStartX = startX;') && inlineChartScript.includes('const lineEndX = endX;'), 'profile lines support independent chart-anchored start and end coordinates');
-assert(inlineChartScript.includes('getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start') && inlineChartScript.includes('getChartTimeCoordinate(vaSessionStart)'), 'VAH/VAL lines begin at the exchange-defined daily session open');
-assert(inlineChartScript.includes('const lineH = baseLineH * clampNum(thicknessScale, 0.1, 1, 1);') && inlineChartScript.includes('vahBarLeft - vaLineGap, null, vaSessionStartX, 0.9)') && inlineChartScript.includes('valBarLeft - vaLineGap, null, vaSessionStartX, 0.9)'), 'VAH/VAL strokes are 90% of the POC row-based line thickness while retaining exchange-session anchoring and stopping 4px before their exact VP row bar');
+assert(inlineChartScript.includes('getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start') && inlineChartScript.includes('const isAnchoredDaily = !activeFrvp && cfg.vpMode === \'Anchored Daily\';') && inlineChartScript.includes('const rangeStartTime = rangeChartBars.length ? Number(rangeChartBars[0].time) : null;'), 'VAH/VAL lines use exchange day open for Anchored Daily and rangeChartBars[0] for Look Back, Visible Range and FRVP');
+assert(inlineChartScript.includes('const lineH = baseLineH * clampNum(thicknessScale, 0.1, 1, 1);') && inlineChartScript.includes('vahBarLeft - vaLineGap, null, levelStartX, 0.9)') && inlineChartScript.includes('valBarLeft - vaLineGap, null, levelStartX, 0.9)'), 'VAH/VAL strokes are 90% of the POC row-based line thickness while retaining mode-aware anchoring and stopping 4px before their exact VP row bar');
 assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAWING_HANDLE_HIT_SLOP = 12;'), 'drawing stroke selection uses a tight tolerance with a separate endpoint-handle target');
 assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
 assert(html.includes('nearSegment(left,top,right,top)') && html.includes('nearSegment(right,top,right,bottom)'), 'rectangle selection is limited to its visible border strokes');
@@ -507,10 +517,40 @@ assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-poi
 assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 assert(html.includes('function getVolumeProfileRequiredLookbackBars()'), 'FRVP expands the shared source-history requirement to cover the loaded chart history');
-assert(html.includes('hasFrvp?candles.length:1'), 'FRVP uses the shared automatic source timeframe policy across its anchored range');
+assert(html.includes('if(hasFrvp)return Math.max(1,candles.length||clampNum(cfg.vpLookbackBars,1,100000,360));'), 'FRVP uses the shared automatic source timeframe policy across its anchored range');
 assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars())'), 'FRVP source timeframe and history request are synchronized through the Android bridge');
 assert(html.includes('const frvpSourceReady = !activeFrvp || (vpSourceBars.length > 0 && Number(vpSourceBars[0].time) <= frvpStartTime);'), 'FRVP does not display a misleading partial profile while lower-timeframe history loads');
 assert(html.includes('if (!activeFrvp && !rangeChartBars.length) rangeChartBars = sample;'), 'FRVP never substitutes lower-timeframe candles for its anchored chart-candle price range');
 assert(html.includes('syncVolumeProfileSourceRequirement();'), 'source requirement refreshes after FRVP create, delete, restore and symbol load');
+assert(html.includes('bundle.vpAutoTf === getActiveVolumeProfileSourceTf()'), 'sameBundleData validates vpAutoTf against getActiveVolumeProfileSourceTf');
+assert(html.includes('vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: \'#2962FF\'') && html.includes("upd('vpShowVolumeMa'") && html.includes("upd('vpVolumeMaLength'") && html.includes("upd('vpVolumeMaColor'"), 'configurable Volume Histogram MA defaults and controls exist');
+
+// Mode-aware Smart LTF lookback sizing checks.
+const reqLbMatch = html.match(/function getVolumeProfileRequiredLookbackBars\([\s\S]*?\n\}/);
+assert(reqLbMatch, 'mode-aware lookback requirement helper exists');
+const runReqLb = (opts) => vm.runInNewContext('(' + reqLbMatch[0] + ')()', {
+  drawings: opts.drawings || [],
+  candles: opts.candles || new Array(1000).fill({}),
+  cfg: { vpMode: opts.vpMode, vpLookbackBars: opts.vpLookbackBars ?? 360 },
+  currentTf: opts.currentTf || 'H1',
+  chart: opts.lr ? { timeScale: () => ({ getVisibleLogicalRange: () => opts.lr }) } : undefined,
+  getVolumeProfileTfSeconds: getTfSeconds,
+  clampNum, Array, Math
+});
+assert(getSmartTf(runReqLb({ vpMode: 'Anchored Daily', currentTf: 'H1' }), 'H1') === 'M1', 'H1 Anchored Daily selects M1 instead of downgrading to M5');
+assert(runReqLb({ vpMode: 'Visible Range', currentTf: 'M5', lr: { from: 400, to: 999 } }) === 600, 'Visible Range sizes from visible left edge to latest candle');
+assert(runReqLb({ vpMode: 'Look Back', currentTf: 'M5', vpLookbackBars: 240 }) === 240, 'Look Back uses vpLookbackBars');
+assert(runReqLb({ vpMode: 'Anchored Daily', currentTf: 'H1', drawings: [{ type: 'frvp', p1: {}, p2: {} }] }) === 1000, 'active FRVP overrides mode to cover full chart history');
+
+// Volume Histogram MA rolling SMA checks.
+const volMaMatch = html.match(/function calculateDgtVolumeHistogramMa\([\s\S]*?\n\}/);
+assert(volMaMatch, 'Volume Histogram MA calculator exists');
+const calcVolMa = vm.runInNewContext('(' + volMaMatch[0] + ')', { Array, Math, Number });
+const maBars = [10, 20, 30, 40, 50].map(v => ({ volume: v }));
+const maFull = calcVolMa(maBars, 0, 3);
+assert(maFull[0] === null && maFull[1] === null && maFull[2] === 20 && maFull[3] === 30 && maFull[4] === 40, 'Volume Histogram MA computes exact rolling SMA with leading nulls');
+const maSlice = calcVolMa(maBars, 3, 3);
+assert(maSlice.length === 2 && maSlice[0] === 30 && maSlice[1] === 40, 'Volume Histogram MA warms up from prior bars before startIndex');
+console.log('Volume Histogram MA and mode-aware VP checks passed.');
 
 

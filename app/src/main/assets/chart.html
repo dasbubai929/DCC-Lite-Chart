@@ -489,6 +489,7 @@ const DEFAULT_CFG = {
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
   cGridOpacity: 0, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#9598A1', cVwapColor: '#8C8174', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
+  vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: '#2962FF',
   timezone: 'Asia/Kolkata'
 };
 
@@ -2456,7 +2457,8 @@ let developingPocCache=null;
 function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,chartBars,chartTfSeconds){
  const empty=[];if(!sample.length||!Array.isArray(chartBars)||!chartBars.length||rowCount<1||!(high>low))return empty;
  const first=sample[0],last=sample[sample.length-1],firstChart=chartBars[0],lastChart=chartBars[chartBars.length-1];
- const key=[Number(first.time),sample.length,Number(last.time),Number(low),Number(high),rowCount,volumeType,Number(firstChart.time),chartBars.length,Number(lastChart.time),Number(chartTfSeconds)||300].join('|');
+ const historyFingerprint=getVolumeProfileHistoryFingerprint(sample);
+ const key=[Number(first.time),sample.length,historyFingerprint,Number(last.time),Number(low),Number(high),rowCount,volumeType,Number(firstChart.time),chartBars.length,Number(lastChart.time),Number(chartTfSeconds)||300].join('|');
  const snapshot=[Number(last.open),Number(last.high),Number(last.low),Number(last.close),Number(last.volume)||0].join(':');
  const now=typeof performance!=='undefined'?performance.now():Date.now();
  if(developingPocCache&&developingPocCache.key===key){
@@ -2619,7 +2621,20 @@ function getSmartVolumeProfileTf(lookbackBars,chartTf){
 }
 function getVolumeProfileRequiredLookbackBars(){
  const hasFrvp=Array.isArray(drawings)&&drawings.some(d=>d&&d.type==='frvp'&&d.p1&&d.p2);
- return Math.max(1,clampNum(cfg.vpLookbackBars,1,100000,360),hasFrvp?candles.length:1);
+ if(hasFrvp)return Math.max(1,candles.length||clampNum(cfg.vpLookbackBars,1,100000,360));
+ if(cfg.vpMode==='Anchored Daily'){
+  const tfSec=Math.max(60,getVolumeProfileTfSeconds(currentTf));
+  // 90,000s covers a full 25-hour DST fall-back day plus one chart bar buffer.
+  return Math.max(1,Math.ceil(90000/tfSec)+1);
+ }
+ if(cfg.vpMode==='Visible Range'){
+  const lr=(typeof chart!=='undefined'&&chart&&chart.timeScale)?chart.timeScale().getVisibleLogicalRange():null;
+  if(lr&&candles.length){
+   const visibleFrom=Math.max(0,Math.floor(lr.from));
+   return Math.max(1,candles.length-visibleFrom);
+  }
+ }
+ return Math.max(1,clampNum(cfg.vpLookbackBars,1,100000,360));
 }
 function syncVolumeProfileSourceRequirement(){
  if(window.AndroidBridge&&AndroidBridge.setVolumeProfileAutoSource&&currentTf){
@@ -2758,7 +2773,49 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
     // DGT uses a fixed 2px line width for each candle's volume column.
     context.fillRect(Math.round(x) - 1, y, 2, Math.max(1, baselineY - y));
   }
+  if (cfg.vpShowVolumeMa !== false) {
+    const maLen = Math.max(1, Math.round(clampNum(cfg.vpVolumeMaLength, 1, 500, 21)));
+    const maValues = calculateDgtVolumeHistogramMa(candles, geometry.startIndex, maLen);
+    context.strokeStyle = cfg.vpVolumeMaColor || '#2962FF';
+    context.lineWidth = 1;
+    context.beginPath();
+    let started = false;
+    for (let i = geometry.startIndex; i < candles.length; i++) {
+      const maVal = maValues[i - geometry.startIndex];
+      const bar = candles[i];
+      if (maVal == null || !bar || !Number.isFinite(Number(bar.time))) { started = false; continue; }
+      const x = timeScale.timeToCoordinate(Number(bar.time));
+      if (!Number.isFinite(x)) { started = false; continue; }
+      const normalizedMa = maVal / geometry.vHST;
+      const maHeight = Math.min(geometry.maxColumnHeight, Math.max(0, geometry.maxColumnHeight * normalizedMa));
+      const maY = Math.max(stripTop + 2, baselineY - maHeight);
+      if (!started) { context.moveTo(x, maY); started = true; }
+      else context.lineTo(x, maY);
+    }
+    context.stroke();
+  }
   context.restore();
+}
+
+function calculateDgtVolumeHistogramMa(bars, startIndex, length) {
+  const out = [];
+  if (!Array.isArray(bars) || !bars.length) return out;
+  const len = Math.max(1, Math.round(Number(length) || 21));
+  const begin = Math.max(0, Math.min(bars.length, Math.floor(Number(startIndex) || 0)));
+  const volAt = idx => {
+    const v = bars[idx] ? Number(bars[idx].volume) : 0;
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  let sum = 0, count = 0;
+  const warmStart = Math.max(0, begin - len + 1);
+  for (let i = warmStart; i < begin; i++) { sum += volAt(i); count++; }
+  for (let i = begin; i < bars.length; i++) {
+    sum += volAt(i);
+    count++;
+    if (count > len) { sum -= volAt(i - len); count--; }
+    out.push(count === len ? sum / len : null);
+  }
+  return out;
 }
 
 // Volume Profile is anchored to chart logical coordinates, never to the pane edge.
@@ -2827,7 +2884,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -3070,8 +3127,20 @@ function renderOverlayFrame() {
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
+            const isAnchoredDaily = !activeFrvp && cfg.vpMode === 'Anchored Daily';
+            const vaSessionStart = isAnchoredDaily && profileAnchorTime != null
+              ? getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start : null;
+            const rangeStartTime = rangeChartBars.length ? Number(rangeChartBars[0].time) : null;
+            const levelStartX = isAnchoredDaily
+              ? (vaSessionStart != null ? getChartTimeCoordinate(vaSessionStart) : NaN)
+              : (rangeStartTime != null ? getChartTimeCoordinate(rangeStartTime) : NaN);
             const pocMode = cfg.vpPocMode || 'Developing POC';
-            if (pocMode === 'Last (Line)') { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
+            if (pocMode === 'Last (Line)') {
+              ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100;
+              if (Number.isFinite(levelStartX)) {
+                drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor, profileRangeEndCenter, null, levelStartX, 1);
+              }
+            }
             else if (pocMode === 'Developing POC') {
               const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf));
               ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=2; ctx.beginPath();
@@ -3079,21 +3148,16 @@ function renderOverlayFrame() {
               if(started)ctx.stroke();
             }
             if (cfg.vpDisplayVaLines) {
-              // VAH/VAL span from this profile sample's exchange-defined day open
-              // and stop 4px before the left edge of their exact VP column bar.
-              // OANDA uses its DST-aware broker day; Binance uses UTC midnight.
-              // Use the profile anchor, not the device timezone.
-              const vaSessionStart = profileAnchorTime != null
-                ? getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start : null;
-              const vaSessionStartX = vaSessionStart != null
-                ? getChartTimeCoordinate(vaSessionStart) : NaN;
+              // VAH/VAL span from the exchange-defined day open (Anchored Daily)
+              // or profile range start (Look Back, Visible Range, FRVP) and stop
+              // 4px before the left edge of their exact VP column bar.
               const vaLineGap = 4;
               const vahBarLeft = profileRight - maxWidth * ((upBins[vaHigh] || 0) + (downBins[vaHigh] || 0)) / maxVol;
               const valBarLeft = profileRight - maxWidth * ((upBins[vaLow] || 0) + (downBins[vaLow] || 0)) / maxVol;
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
-              if (Number.isFinite(vaSessionStartX)) {
-                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, vahBarLeft - vaLineGap, null, vaSessionStartX, 0.9);
-                drawVpLine(vaLow, vpLow + vaLow * step, valColor, valBarLeft - vaLineGap, null, vaSessionStartX, 0.9);
+              if (Number.isFinite(levelStartX)) {
+                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, vahBarLeft - vaLineGap, null, levelStartX, 0.9);
+                drawVpLine(vaLow, vpLow + vaLow * step, valColor, valBarLeft - vaLineGap, null, levelStartX, 0.9);
               }
             }
             if (cfg.vpShowPriceLabels !== false) {
@@ -3373,6 +3437,9 @@ function buildSettingsUI() {
       <div class="grp-title">PROFILE FEATURES</div>
       <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
       <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="48" max="140" value="${cfg.vpHistogramHeight??82}" onchange="upd('vpHistogramHeight',clampNum(this.value,48,140,82))"></div>
+      <div class="row"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
+      <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength??21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
+      <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${cfg.vpVolumeMaColor||'#2962FF'}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
       <div class="grp-title">BUY / SELL SENTIMENT</div>
       <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??100}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,100))"></div>
@@ -3580,7 +3647,7 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
@@ -3831,10 +3898,11 @@ function sameCandleArrayData(a, b) {
   }
   return true;
 }
+let loadedVpAutoTf = '';
 function sameBundleData(bundle) {
   return !!bundle &&
     sameCandleArrayData(bundle.main, candles) &&
-    bundle.vpAutoTf === getSmartVolumeProfileTf(cfg.vpLookbackBars, currentTf) &&
+    bundle.vpAutoTf === getActiveVolumeProfileSourceTf() &&
     sameCandleArrayData(bundle.vpAuto, vpCandles) &&
     sameCandleArrayData(bundle.m5, m5Candles) &&
     sameCandleArrayData(bundle.m15, m15Candles) &&
@@ -3858,6 +3926,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   currentSource = sourceTag;
   developingPocCache = null;
   incrementalVpCache = null;
+  loadedVpAutoTf = bundle.vpAutoTf || '';
   candles = bundle.main || []; vpCandles = bundle.vpAuto || bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
@@ -3912,8 +3981,27 @@ window.refreshChartLayout = function() {
 // overlay animation frame. RAF coalescing prevents bursts during pinch/pan.
 if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
 const scheduleDrawingRender = () => renderDrawings();
+let visibleVpSyncTimer = null;
+function scheduleVisibleRangeVpSync() {
+  if (cfg.vpMode !== 'Visible Range' || !feedReady || !candles.length) return;
+  if (Array.isArray(drawings) && drawings.some(d => d && d.type === 'frvp' && d.p1 && d.p2)) return;
+  if (visibleVpSyncTimer) clearTimeout(visibleVpSyncTimer);
+  visibleVpSyncTimer = setTimeout(() => {
+    visibleVpSyncTimer = null;
+    const lr = chart.timeScale().getVisibleLogicalRange();
+    if (!lr || !candles.length) return;
+    const visibleFrom = Math.max(0, Math.floor(lr.from));
+    const visibleStartTime = Number(candles[visibleFrom]?.time);
+    const vpCoversStart = vpCandles.length > 0 && Number.isFinite(visibleStartTime) && Number(vpCandles[0].time) <= visibleStartTime;
+    const activeTf = getActiveVolumeProfileSourceTf();
+    if (!vpCoversStart || (loadedVpAutoTf && loadedVpAutoTf !== activeTf)) {
+      syncVolumeProfileSourceRequirement();
+    }
+  }, 450);
+}
 chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
   scheduleDrawingRender();
+  scheduleVisibleRangeVpSync();
 });
 try {
   const priceScaleApi = candleSeries.priceScale();
