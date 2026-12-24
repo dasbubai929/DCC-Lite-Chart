@@ -88,6 +88,7 @@ assert(!html.includes('Current candle body colours')&&!html.includes('Current ch
 assert(html.includes("const volumePane = chart.addPane(true)") && html.includes("volumePane.setHeight("), 'dedicated bottom volume pane is created with a controlled height');
 assert(html.includes("volumePane.addSeries(LightweightCharts.HistogramSeries"), 'volume pane uses a column histogram series');
 assert(html.includes("function buildChartVolumeHistogramData(bars)") && html.includes("syncChartVolumeHistogram(true)") && html.includes("syncChartVolumeHistogram(false)"), 'volume histogram is populated on history loads and incrementally updated on live ticks');
+assert(html.includes("Number.isFinite(Number(b.volume)) ? Number(b.volume) : 0"), 'volume histogram keeps all candle timestamps aligned when volume is missing');
 assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
 assert(!html.includes('Value Area Fill') && !html.includes('vpShowVaFill!==false'), 'value-area background fill is excluded from settings and rendering');
 assert(html.includes("tablePosInput: 'Top Left'"), 'dashboard default avoids the lower volume pane');
