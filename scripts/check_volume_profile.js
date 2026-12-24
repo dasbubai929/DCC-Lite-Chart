@@ -93,6 +93,8 @@ assert(inlineChartScript.includes("const count = Math.min(496") && inlineChartSc
 assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, y, 2,"), 'histogram uses DGT two-pixel columns aligned to candle time coordinates');
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH)"), 'DGT histogram is rendered in the main chart overlay');
 assert(inlineChartScript.includes("getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions reserve histogram and time-axis space');
+assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes('(getBottomHistogramHeight() + 8) / plotHeight'), 'price scale reserves the histogram strip so candles do not sit behind its columns');
+assert(inlineChartScript.includes("if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin()"), 'changing histogram height updates the reserved chart area');
 assert(inlineChartScript.includes("DCC chart unhandled rejection:"), 'runtime diagnostics capture unhandled promise rejections');
 
 const dgtStart = html.indexOf('function calculateDgtVolumeHistogram(');
