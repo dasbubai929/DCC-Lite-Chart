@@ -502,6 +502,18 @@ if (localStorage.getItem('dcc_vp_cleanup_v2') !== '1') {
   saveConfig();
   localStorage.setItem('dcc_vp_cleanup_v2','1');
 }
+if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
+  if (cfg.vpBarLenMult === 15) cfg.vpBarLenMult = 31;
+  if (cfg.vpRightOffset === 70) cfg.vpRightOffset = 13;
+  if (!cfg.vpPocMode) cfg.vpPocMode = cfg.vpDisplayPoc === false ? 'None' : 'Last (Line)';
+  if (!cfg.vpPolarityMethod) cfg.vpPolarityMethod = 'Bar Polarity';
+  if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
+  if (cfg.vpShowSupplyDemand === undefined) cfg.vpShowSupplyDemand = true;
+  if (cfg.vpShowProfileGaps === undefined) cfg.vpShowProfileGaps = true;
+  if (cfg.vpSupplyDemandThreshold === undefined) cfg.vpSupplyDemandThreshold = 15;
+  if (cfg.vpGapSensitivity === undefined) cfg.vpGapSensitivity = 7;
+  saveConfig(); localStorage.setItem('dcc_vp_cleanup_v3','1');
+}
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
   Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
   ['ma1','ma3'].forEach(k => cfg[k].col='#A66B45');
@@ -3073,7 +3085,7 @@ function buildSettingsUI() {
       <div class="row"><span>Profile Width</span><input type="number" min="1" max="100" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,100,31))"></div>
       <div class="row"><span>Right Offset</span><input type="number" min="0" max="50" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,50,13))"></div>
       <div class="row"><span>Point of Control</span><select onchange="upd('vpPocMode',this.value)"><option value="None" ${cfg.vpPocMode==='None'?'selected':''}>None</option><option value="Developing POC" ${cfg.vpPocMode==='Developing POC'?'selected':''}>Developing POC</option><option value="Last (Line)" ${!cfg.vpPocMode||cfg.vpPocMode==='Last (Line)'?'selected':''}>Last (Line)</option></select></div>
-      <div class="row"><span>Value Area (%)</span><input type="number" min="5" max="95" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,5,95,68))"></div>
+      <div class="row"><span>Value Area (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,0,100,68))"></div>
       <div class="row"><span>Show VAH / VAL</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
       <div class="row"><span>Level Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
       <div class="grp-title">PROFILE CALCULATION</div>
@@ -3090,8 +3102,6 @@ function buildSettingsUI() {
       <div class="row"><span>HVN Threshold (% of peak)</span><input type="number" min="5" max="95" value="${cfg.vpHvnThreshold??35}" onchange="upd('vpHvnThreshold',clampNum(this.value,5,95,35))"></div>
       <div class="row"><span>LVN Threshold (% of peak)</span><input type="number" min="1" max="80" value="${cfg.vpLvnThreshold??22}" onchange="upd('vpLvnThreshold',clampNum(this.value,1,80,22))"></div>
       <div class="row"><span>Node Separation (rows)</span><input type="number" min="1" max="20" value="${cfg.vpNodeMinGap??3}" onchange="upd('vpNodeMinGap',clampNum(this.value,1,20,3))"></div>
-      <div class="row"><span>Volume Colours</span><span style="color:var(--text-color)">Current candle body colours</span></div>
-      <div class="row"><span>Profile Levels</span><span style="color:var(--text-color)">Current chart theme colours</span></div>
     </div>
     <div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div>
 <div class="row"><span>Timeframe 2</span><select onchange="upd('tsmTf2',this.value)">${tfOpts.map(([v,l]) => `<option value="${v}" ${String(cfg.tsmTf2)===v?'selected':''}>${l}</option>`).join('')}</select></div>
