@@ -374,7 +374,7 @@ for (const key of [...removedVpFields,...removedNodeFields]) {
   assert(occurrences.length===1 && obsoleteVpCleanup[1].includes("'" + key + "'"), key + ' exists only in cleanup for stored settings');
 }
 assert(!html.includes('function detectVolumeProfileGaps') && !html.includes('Supply &amp; Demand Zones') && !html.includes('Supply / Demand Threshold') && !html.includes('Gap Sensitivity') && !html.includes('<span>Profile Gaps</span>'), 'removed profile features have no calculation, rendering, or settings UI');
-assert(html.includes('Layer Buy/Sell Sentiment Behind VP') && html.includes('vpBuySellColumnOpacity'), 'buy/sell sentiment backing layer and opacity are configurable in the Volume Profile tab');
+assert(html.includes('Sentiment Profile') && html.includes('vpShowSentiment') && html.includes('vpBuySellColumnOpacity'), 'sentiment visibility and opacity remain configurable through the single Volume Profile control');
 assert(html.includes('Bar Buying/Selling Pressure') && html.includes('close>open'), 'both original DGT volume polarity methods are supported');
 assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
 assert(html.includes("for(const tf of ['M1','M5','M15','M30','H1','H4','D'])") && html.includes("total/getVolumeProfileTfSeconds(tf)<5000"), 'automatic VP source uses supported intervals and DGT 5,000-intrabar threshold');
