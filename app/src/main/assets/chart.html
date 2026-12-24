@@ -399,7 +399,7 @@ window.addEventListener('unhandledrejection', function(event) {
 });
 window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
-  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, 60);
+  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf()), getActiveVolumeProfileSourceTf() === 'D' ? currentSource : undefined);
   const selectedVpTf = getActiveVolumeProfileSourceTf();
   const selectedVpBars = getVolumeProfileSourceCandles();
   if (selectedVpBars !== vpCandles && selectedVpBars !== candles) {
@@ -2591,19 +2591,8 @@ function getSmartVolumeProfileTf(lookbackBars,chartTf){
  for(const tf of ['M1','M5','M15','M30','H1','H4','D']) if(total/getVolumeProfileTfSeconds(tf)<5000)return tf;
  return String(chartTf||'M5').toUpperCase();
 }
-function getActiveVolumeProfileSourceTf(){const selected=String(cfg.vpSourceTf||'M1').toUpperCase();return selected==='AUTO'?getSmartVolumeProfileTf(cfg.vpLookbackBars,currentTf):selected;}
-function getVolumeProfileSourceCandles() {
-  const tf = getActiveVolumeProfileSourceTf();
-  if (tf === 'M1') return vpCandles;
-  if (tf === currentTf) return candles;
-  if (tf === 'M5') return m5Candles;
-  if (tf === 'M15') return m15Candles;
-  if (tf === 'M30') return m30Candles;
-  if (tf === 'H1') return h1Candles;
-  if (tf === 'H4') return h4Candles;
-  if (tf === 'D') return d1Candles;
-  return vpCandles;
-}
+function getActiveVolumeProfileSourceTf(){return getSmartVolumeProfileTf(cfg.vpLookbackBars,currentTf);}
+function getVolumeProfileSourceCandles() { return vpCandles; }
 function getVolumeProfileTfSeconds(tf) {
   return ({M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D:86400})[String(tf || 'M1').toUpperCase()] || 60;
 }
@@ -2803,7 +2792,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -3307,7 +3296,6 @@ function buildSettingsUI() {
     <div class="tab-pane" id="pane-2">
       <div class="grp-title">PROFILE RANGE</div>
       <div class="row"><span>VP Type</span><select onchange="upd('vpMode',this.value)"><option value="Anchored Daily" ${cfg.vpMode==='Anchored Daily'?'selected':''}>Anchored Daily</option><option value="Look Back" ${cfg.vpMode==='Look Back'?'selected':''}>Lookback</option><option value="Visible Range" ${cfg.vpMode==='Visible Range'?'selected':''}>Visible Range</option></select></div>
-      <div class="row"><span>Source Timeframe</span><select onchange="upd('vpSourceTf',this.value)"><option value="Auto" ${cfg.vpSourceTf==="Auto"?"selected":""}>Auto (Smart LTF)</option><option value="M1" ${cfg.vpSourceTf==='M1'?'selected':''}>M1</option><option value="M5" ${cfg.vpSourceTf==='M5'?'selected':''}>M5</option><option value="M15" ${cfg.vpSourceTf==='M15'?'selected':''}>M15</option><option value="M30" ${cfg.vpSourceTf==='M30'?'selected':''}>M30</option><option value="H1" ${cfg.vpSourceTf==='H1'?'selected':''}>1H</option><option value="H4" ${cfg.vpSourceTf==='H4'?'selected':''}>4H</option><option value="D" ${cfg.vpSourceTf==='D'?'selected':''}>1D</option></select></div>
       <div class="row"><span>Lookback Bars</span><input type="number" min="1" max="100000" value="${cfg.vpLookbackBars}" onchange="upd('vpLookbackBars',clampNum(this.value,1,100000,360))"></div>
       <div class="grp-title">PROFILE DISPLAY</div>
       <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,72))"></div>
@@ -3531,13 +3519,13 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' && window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(currentTf, clampNum(val,1,100000,360)); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
   'Moving Averages: chart and higher-timeframe averages, style and bias.',
   'VWAPs: anchored, session, swing and higher-timeframe VWAPs.',
-  'Volume Profile: selectable M1–D source timeframe with Anchored Daily, Look Back and Visible Range profiles.',
+  'Volume Profile: automatic lower-timeframe selection with Anchored Daily, Look Back and Visible Range profiles.',
   'Trend Strength: TSM, ADX and Squeeze settings.',
   'Dashboard: choose which status panels and values appear on the chart.',
   'Sessions & Levels: trading hours, session ranges and key price levels.',
@@ -3785,7 +3773,8 @@ function sameCandleArrayData(a, b) {
 function sameBundleData(bundle) {
   return !!bundle &&
     sameCandleArrayData(bundle.main, candles) &&
-    sameCandleArrayData(bundle.vpM1, vpCandles) &&
+    bundle.vpAutoTf === getSmartVolumeProfileTf(cfg.vpLookbackBars, currentTf) &&
+    sameCandleArrayData(bundle.vpAuto, vpCandles) &&
     sameCandleArrayData(bundle.m5, m5Candles) &&
     sameCandleArrayData(bundle.m15, m15Candles) &&
     sameCandleArrayData(bundle.m30, m30Candles) &&
@@ -3795,6 +3784,7 @@ function sameBundleData(bundle) {
 }
 
 window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport) {
+  if (window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(tf, clampNum(cfg.vpLookbackBars,1,100000,360));
   const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
   // A cache-first paint followed by an identical provider response does not need
   // another full candle setData(), indicator pass, or drawing reload.
@@ -3808,7 +3798,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   currentSource = sourceTag;
   developingPocCache = null;
   incrementalVpCache = null;
-  candles = bundle.main || []; vpCandles = bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
+  candles = bundle.main || []; vpCandles = bundle.vpAuto || bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
