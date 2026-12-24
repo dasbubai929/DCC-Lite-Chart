@@ -43,8 +43,10 @@ const directional = [
   {open:1,high:4,low:0,close:3,volume:30},
   {open:3,high:5,low:1,close:2,volume:70}
 ];
-near(build(directional,0,5,5,'Bullish',70).totalVol,30,1e-8,'bullish filter');
-near(build(directional,0,5,5,'Bearish',70).totalVol,70,1e-8,'bearish filter');
+const directionalProfile = build(directional,0,5,5,'Both',70);
+near(directionalProfile.totalVol,100,1e-8,'directional sample volume conservation');
+near(directionalProfile.upBins.reduce((a,b)=>a+b,0),40,1e-8,'buy-side estimate follows close location within each candle range');
+near(directionalProfile.downBins.reduce((a,b)=>a+b,0),60,1e-8,'sell-side estimate complements close-location buy estimate');
 
 const mixed = build([
   {open:1,high:9,low:1,close:8,volume:80},
