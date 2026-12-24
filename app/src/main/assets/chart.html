@@ -534,7 +534,7 @@ if(localStorage.getItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(c
   });
   saveConfig();localStorage.setItem('dcc_vwap_palette_migration_v4','1');
 }
-if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
+if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
 
 if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
   Object.assign(cfg,{
@@ -566,7 +566,7 @@ if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
   saveConfig();localStorage.setItem('dcc_muted_signal_palette_migration_v8','1');
 }
 // Remove any obsolete VP fields reintroduced by older saved backups or one-time palette migrations.
-const obsoleteVpKeys=['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'];
+const obsoleteVpKeys=['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor'];
 if(obsoleteVpKeys.some(k=>Object.prototype.hasOwnProperty.call(cfg,k))){obsoleteVpKeys.forEach(k=>delete cfg[k]);saveConfig();}
 
 function loadSavedConfig() {
@@ -3017,11 +3017,11 @@ function buildSettingsUI() {
       <div class="row"><span>Level Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
       <div class="grp-title">PROFILE FEATURES</div>
       <div class="row"><span>Value Area Fill</span><input type="checkbox" ${cfg.vpShowVaFill!==false?'checked':''} onchange="upd('vpShowVaFill',this.checked)"></div>
-      <div class="row"><span>High Volume Nodes (HVN)</span><input type="checkbox" \${cfg.vpShowHvn!==false?'checked':''} onchange="upd('vpShowHvn',this.checked)"></div>
-      <div class="row"><span>Low Volume Nodes (LVN)</span><input type="checkbox" \${cfg.vpShowLvn!==false?'checked':''} onchange="upd('vpShowLvn',this.checked)"></div>
-      <div class="row"><span>HVN Threshold (% of peak)</span><input type="number" min="5" max="95" value="\${cfg.vpHvnThreshold??35}" onchange="upd('vpHvnThreshold',clampNum(this.value,5,95,35))"></div>
-      <div class="row"><span>LVN Threshold (% of peak)</span><input type="number" min="1" max="80" value="\${cfg.vpLvnThreshold??22}" onchange="upd('vpLvnThreshold',clampNum(this.value,1,80,22))"></div>
-      <div class="row"><span>Node Separation (rows)</span><input type="number" min="1" max="20" value="\${cfg.vpNodeMinGap??3}" onchange="upd('vpNodeMinGap',clampNum(this.value,1,20,3))"></div>
+      <div class="row"><span>High Volume Nodes (HVN)</span><input type="checkbox" ${cfg.vpShowHvn!==false?'checked':''} onchange="upd('vpShowHvn',this.checked)"></div>
+      <div class="row"><span>Low Volume Nodes (LVN)</span><input type="checkbox" ${cfg.vpShowLvn!==false?'checked':''} onchange="upd('vpShowLvn',this.checked)"></div>
+      <div class="row"><span>HVN Threshold (% of peak)</span><input type="number" min="5" max="95" value="${cfg.vpHvnThreshold??35}" onchange="upd('vpHvnThreshold',clampNum(this.value,5,95,35))"></div>
+      <div class="row"><span>LVN Threshold (% of peak)</span><input type="number" min="1" max="80" value="${cfg.vpLvnThreshold??22}" onchange="upd('vpLvnThreshold',clampNum(this.value,1,80,22))"></div>
+      <div class="row"><span>Node Separation (rows)</span><input type="number" min="1" max="20" value="${cfg.vpNodeMinGap??3}" onchange="upd('vpNodeMinGap',clampNum(this.value,1,20,3))"></div>
       <div class="row"><span>Volume Colours</span><span style="color:var(--text-color)">Current candle body colours</span></div>
       <div class="row"><span>Profile Levels</span><span style="color:var(--text-color)">Current chart theme colours</span></div>
     </div>
