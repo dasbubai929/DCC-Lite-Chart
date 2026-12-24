@@ -3011,7 +3011,7 @@ function renderOverlayFrame() {
             if (pocMode === 'Last (Line)' && cfg.vpDisplayPoc !== false) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
             else if (pocMode === 'Developing POC') {
               const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf));
-              ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=Math.max(1,thickness); ctx.beginPath();
+              ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=2; ctx.beginPath();
               let started=false;for(const point of path){const x=getChartTimeCoordinate(point.time),y=candleSeries.priceToCoordinate(point.price);if(!Number.isFinite(x)||!Number.isFinite(y))continue;if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}
               if(started)ctx.stroke();
             }
