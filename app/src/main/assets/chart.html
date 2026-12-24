@@ -723,6 +723,16 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
   priceLineVisible: false, lastValueVisible: false
 });
 
+// Keep the price candles above the reserved histogram strip on compact screens.
+// The strip is an overlay, but the price scale reserves matching bottom space.
+function applyBottomHistogramScaleMargin() {
+  const timeAxis = chart.timeScale().height() || 24;
+  const plotHeight = Math.max(1, chartEl.clientHeight - timeAxis);
+  const bottom = Math.min(0.42, Math.max(0.18, (getBottomHistogramHeight() + 8) / plotHeight));
+  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom } });
+}
+applyBottomHistogramScaleMargin();
+
 // DGT-style volume histogram is rendered into the existing chart overlay canvas.
 // It does not create another Lightweight Charts pane or another price scale.
 function getBottomHistogramHeight() {
@@ -3415,7 +3425,7 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
@@ -3719,6 +3729,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+    applyBottomHistogramScaleMargin();
     // The initial auto-fit is complete. Disable continuous auto-scale so vertical
     // touch-drag and manual price-range adjustments remain under user control.
     chart.priceScale('right').applyOptions({ autoScale: false });
@@ -3729,6 +3740,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
 window.refreshChartLayout = function() {
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+    applyBottomHistogramScaleMargin();
     // Do not re-enable autoScale on layout refresh: preserve manual vertical range.
     // setData is not repeated here: the candle series already owns the full
     // history. Updating only the latest bar avoids a second 35k-point rebuild.
@@ -3750,6 +3762,7 @@ try {
 } catch (e) {}
 new ResizeObserver(() => {
   chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+  applyBottomHistogramScaleMargin();
   renderDrawings();
 }).observe(chartEl);
 window.addEventListener('orientationchange', () => setTimeout(renderDrawings, 80), { passive: true });
