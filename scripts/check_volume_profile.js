@@ -120,7 +120,7 @@ assert(noVolume===null, 'empty volume history safely skips histogram rendering')
 assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
 assert(!html.includes('Value Area Fill') && !html.includes('vpShowVaFill!==false'), 'value-area background fill is excluded from settings and rendering');
 assert(html.includes("tablePosInput: 'Top Left'"), 'dashboard default avoids the lower volume pane');
-assert(html.includes("volumePane.getHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions account for volume pane and time axis height');
+assert(html.includes("getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions account for the canvas histogram and time axis height');
 console.log('Volume Profile regression checks passed.');
 
 
