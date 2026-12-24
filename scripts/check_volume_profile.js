@@ -356,7 +356,7 @@ assert(!html.includes('function detectVolumeProfileGaps') && !html.includes('Sup
 assert(html.includes('Layer Buy/Sell Sentiment Behind VP') && html.includes('vpBuySellColumnOpacity'), 'buy/sell sentiment backing layer and opacity are configurable in the Volume Profile tab');
 assert(html.includes('Bar Buying/Selling Pressure') && html.includes('close>open'), 'both original DGT volume polarity methods are supported');
 assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
-for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
+assert(html.includes("for(const tf of ['M1','M5','M15','M30','H1','H4','D'])") && html.includes("total/getVolumeProfileTfSeconds(tf)<5000"), 'automatic VP source uses supported intervals and DGT 5,000-intrabar threshold');
 assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
 const sourceM1 = Array.from({length:20},(_,i)=>({time:epoch('2026-01-15T12:00:00Z')+i*60}));
 const chartM5 = [{time:epoch('2026-01-15T12:10:00Z')},{time:epoch('2026-01-15T12:15:00Z')},{time:epoch('2026-01-15T12:20:00Z')}];
