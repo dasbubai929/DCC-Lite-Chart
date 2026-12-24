@@ -18,7 +18,7 @@ const clampNum = (value, min, max, fallback) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
-const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number });
+const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number, clampNum });
 const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);
 if (!detectMatch) throw new Error('Volume Profile node detector not found');
 const detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });
@@ -168,7 +168,7 @@ const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n
 const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
 const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
-const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number});
+const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
 const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math,detectVolumeProfileNodes:detectNodes});
 let incrementalCache = null;
