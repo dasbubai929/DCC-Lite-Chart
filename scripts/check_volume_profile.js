@@ -83,7 +83,7 @@ assert(tfSecondsMatch&&smartTfMatch, 'smart lower-timeframe selection helpers ex
 const getTfSeconds = vm.runInNewContext('(' + tfSecondsMatch[0] + ')',{String});
 const getSmartTf = vm.runInNewContext('(' + smartTfMatch[0] + ')',{String,clampNum,getVolumeProfileTfSeconds:getTfSeconds});
 assert(getSmartTf(360,'M5')==='M1', 'smart LTF selects M1 for a 360-bar M5 profile when under the 5000-source-bar limit');
-assert(html.includes('value="Auto"') && html.includes("vpPocMode: 'Last (Line)'"), 'Auto source and all POC modes are available');
+assert(html.includes('value="Auto"') && html.includes("vpPocMode: 'Developing POC'"), 'Auto source and all POC modes are available');
 assert(!html.includes('Current candle body colours')&&!html.includes('Current chart theme colours'), 'VP settings contain no hardcoded palette instructions');
 console.log('Volume Profile regression checks passed.');
 
