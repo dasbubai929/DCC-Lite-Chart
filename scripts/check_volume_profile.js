@@ -118,8 +118,9 @@ assert(html.includes('const vpPalette = getVolumeProfileBuySellPalette()') && ht
 assert(html.includes('Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)') && html.includes('Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)'), 'settings clearly identify the shared master buy/sell colour controls');
 assert(html.includes('const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 110)') && html.includes('max="120"') && html.includes('??110'), 'sentiment histogram can extend slightly wider than the main VP');
 assert(html.includes('const sentimentBarH=Math.max(1,Math.min(rowH,thickness))') && html.includes('rowH-sentimentBarH'), 'sentiment rows retain the thin VP bar thickness and stay vertically centered');
-assert(html.includes('buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||\'Bar Polarity\',Math.min(sample.length,240))'), 'developing POC path samples the full selected M1 history at a bounded number of points');
-assert(html.includes('const expanded=nextLow!==rangeLow||nextHigh!==rangeHigh;') && html.includes('if(expanded){'), 'developing POC recalculates its price bins when the selected range expands over time');
+assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC uses chart-timeframe grouping over the selected lower-timeframe source candles');
+assert(html.includes('for (const b of rangeChartBars)') && html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))'), 'DGT profile range is fixed from the chart-timeframe OHLC range');
+assert(html.includes('let developingPocCache=null') && html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC is cached and throttled during live candle updates');
 assert(html.includes('getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf())'), 'profile width uses the selected VP source timeframe rather than the chart timeframe');
 assert(inlineChartScript.includes('const profileRight = activeFrvp ? frvpRightX :') && !inlineChartScript.includes('getProfileRightEdgeAnchor'), 'profile keeps its original chart/time anchor without shifting to reserve pane-edge labels');
 assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels, paneH)') && !inlineChartScript.includes('paneW - width - 2'), 'profile price tags remain attached to their chart-relative profile anchor');
@@ -167,7 +168,7 @@ assert(profileResult.totalVol > 0 && profileResult.maxVol === 12,'profile expose
 
 const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
 assert(pocBuilderMatch, 'developing POC path builder exists');
-const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,Math,Number,Array,performance:{now:()=>1000}});
+const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,Math,Number,Array,performance:{now:()=>1000},developingPocCache:null});
 const developingChartBars = [
   {time:100,open:1,high:4,low:0,close:3,volume:30},
   {time:400,open:3,high:5,low:1,close:2,volume:70},
