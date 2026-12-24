@@ -439,7 +439,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpDisplayPoc: true, vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: true, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
+  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Last (Line)', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: true, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -494,7 +494,7 @@ const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') 
 let cfg = loadSavedConfig();
 if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
  ['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
- Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpSourceTf:cfg.vpSourceTf||'M1',vpLookbackBars:360,vpNumBars:72,vpRightOffset:70,vpVaPercent:68});
+ Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpSourceTf:cfg.vpSourceTf||'M1',vpLookbackBars:360,vpNumBars:72,vpRightOffset:13,vpVaPercent:68});
  saveConfig();localStorage.setItem('dcc_vp_cleanup_v1','1');
 }
 if (localStorage.getItem('dcc_vp_cleanup_v2') !== '1') {
@@ -689,7 +689,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
+    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 50, 13)),
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -2404,6 +2404,16 @@ function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,v
  const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1));
  for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;upBins[j]+=part*buyFraction;downBins[j]+=part*(1-buyFraction);}}
 }
+function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,maxPoints=120){
+ const points=[];if(!sample.length||!(high>low)||rowCount<1)return points;
+ const bins=new Array(rowCount).fill(0),up=new Array(rowCount).fill(0),down=new Array(rowCount).fill(0);
+ const stride=Math.max(1,Math.ceil(sample.length/Math.max(2,maxPoints)));
+ for(let i=0;i<sample.length;i++){
+  addVolumeProfileCandleToBins(bins,up,down,sample[i],low,high,rowCount,volumeType,1);
+  if(i%stride===0||i===sample.length-1){let max=-1,index=0;for(let j=0;j<rowCount;j++)if(bins[j]>max){max=bins[j];index=j;}if(max>0)points.push({time:Number(sample[i].time),price:low+(index+0.5)*(high-low)/rowCount});}
+ }
+ return points;
+}
 function snapshotVolumeProfileCandle(b){return b?{time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0}:null;}
 function detectVolumeProfileNodes(bins,maxVol,hvnRatio=0.35,lvnRatio=0.22,minGap=3){
  const hvn=[],lvn=[],n=bins.length;
@@ -2734,7 +2744,8 @@ function renderOverlayFrame() {
             const profileAnchorX = Number.isFinite(profileAnchorTime) ? getChartTimeCoordinate(profileAnchorTime) : null;
              const profileRight = activeFrvp ? frvpRightX : (Number.isFinite(profileAnchorX) ? profileAnchorX + barPx * offsetBars : null);
             if (Number.isFinite(profileRight)) {
-            const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
+            const profileRangeBars = Math.max(1, Math.round((Number(sample[sample.length-1].time)-Number(sample[0].time))/Math.max(1,getVolumeProfileTfSeconds(currentTf)))+1);
+            const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
             const upBins = profile.upBins, downBins = profile.downBins;
             const upColor = cfg.cUpBody, downColor = cfg.cDnBody;
@@ -2786,7 +2797,14 @@ function renderOverlayFrame() {
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
-            if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
+            const pocMode = cfg.vpPocMode || (cfg.vpDisplayPoc ? 'Last (Line)' : 'None');
+            if (pocMode === 'Last (Line)' && cfg.vpDisplayPoc !== false) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
+            else if (pocMode === 'Developing POC') {
+              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',120);
+              ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=Math.max(1,thickness); ctx.beginPath();
+              let started=false;for(const point of path){const x=getChartTimeCoordinate(point.time),y=candleSeries.priceToCoordinate(point.price);if(!Number.isFinite(x)||!Number.isFinite(y))continue;if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}
+              if(started)ctx.stroke();
+            }
             if (cfg.vpDisplayVaLines) {
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
               drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor);
@@ -3046,9 +3064,9 @@ function buildSettingsUI() {
       <div class="grp-title">PROFILE DISPLAY</div>
       <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,72))"></div>
       <div class="row"><span>Bar Thickness</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
-      <div class="row"><span>Profile Width</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
-      <div class="row"><span>Right Offset</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
-      <div class="row"><span>Show POC</span><input type="checkbox" ${cfg.vpDisplayPoc?'checked':''} onchange="upd('vpDisplayPoc',this.checked)"></div>
+      <div class="row"><span>Profile Width</span><input type="number" min="1" max="100" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,100,31))"></div>
+      <div class="row"><span>Right Offset</span><input type="number" min="0" max="50" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,50,13))"></div>
+      <div class="row"><span>Point of Control</span><select onchange="upd('vpPocMode',this.value)"><option value="None" ${cfg.vpPocMode==='None'?'selected':''}>None</option><option value="Developing POC" ${cfg.vpPocMode==='Developing POC'?'selected':''}>Developing POC</option><option value="Last (Line)" ${!cfg.vpPocMode||cfg.vpPocMode==='Last (Line)'?'selected':''}>Last (Line)</option></select></div>
       <div class="row"><span>Value Area (%)</span><input type="number" min="5" max="95" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,5,95,68))"></div>
       <div class="row"><span>Show VAH / VAL</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
       <div class="row"><span>Level Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
