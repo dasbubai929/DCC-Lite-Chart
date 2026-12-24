@@ -95,9 +95,11 @@ assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH)
 assert(inlineChartScript.includes("getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions reserve histogram and time-axis space');
 assert(inlineChartScript.includes("DCC chart unhandled rejection:"), 'runtime diagnostics capture unhandled promise rejections');
 
-const dgtMatch = html.match(/function calculateDgtVolumeHistogram\\([\\s\\S]*?\\n\\}/);
-assert(dgtMatch, 'DGT histogram calculation helper can be isolated for deterministic tests');
-const calculateDgt = vm.runInNewContext('(' + dgtMatch[0] + ')', { Math, Number });
+const dgtStart = html.indexOf('function calculateDgtVolumeHistogram(');
+const dgtEnd = html.indexOf('\n}', dgtStart);
+const dgtSource = dgtStart >= 0 && dgtEnd > dgtStart ? html.slice(dgtStart, dgtEnd + 2) : '';
+assert(dgtSource, 'DGT histogram calculation helper can be isolated for deterministic tests');
+const calculateDgt = vm.runInNewContext('(' + dgtSource + ')', { Math, Number });
 const dgtFixture = [
   {time:1,open:106,high:110,low:105,close:109,volume:12},
   {time:2,open:109,high:112,low:101,close:108,volume:40},
