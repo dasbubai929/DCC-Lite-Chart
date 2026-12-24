@@ -85,6 +85,13 @@ const getSmartTf = vm.runInNewContext('(' + smartTfMatch[0] + ')',{String,clampN
 assert(getSmartTf(360,'M5')==='M1', 'smart LTF selects M1 for a 360-bar M5 profile when under the 5000-source-bar limit');
 assert(html.includes('value="Auto"') && html.includes("vpPocMode: 'Developing POC'"), 'Auto source and all POC modes are available');
 assert(!html.includes('Current candle body colours')&&!html.includes('Current chart theme colours'), 'VP settings contain no hardcoded palette instructions');
+assert(html.includes("const volumePane = chart.addPane(true)") && html.includes("volumePane.setHeight("), 'dedicated bottom volume pane is created with a controlled height');
+assert(html.includes("volumePane.addSeries(LightweightCharts.HistogramSeries"), 'volume pane uses a column histogram series');
+assert(html.includes("function buildChartVolumeHistogramData(bars)") && html.includes("syncChartVolumeHistogram(true)") && html.includes("syncChartVolumeHistogram(false)"), 'volume histogram is populated on history loads and incrementally updated on live ticks');
+assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
+assert(!html.includes('Value Area Fill') && !html.includes('vpShowVaFill!==false'), 'value-area background fill is excluded from settings and rendering');
+assert(html.includes("tablePosInput: 'Top Left'"), 'dashboard default avoids the lower volume pane');
+assert(html.includes("volumePane.getHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions account for volume pane and time axis height');
 console.log('Volume Profile regression checks passed.');
 
 
