@@ -383,7 +383,7 @@ assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each V
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
-const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([\s\S]*?\n\}/);
+const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([^\n]*\}/);
 const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
 const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
 const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
