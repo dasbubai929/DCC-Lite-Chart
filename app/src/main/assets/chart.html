@@ -2392,9 +2392,14 @@ chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = perf
 // source candle's contribution while its price range remains unchanged.
 let incrementalVpCache=null;
 function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,volumeType,sign=1){
- const hi=Number(b.high),lo=Number(b.low),close=Number(b.close),vol=Math.max(0,Number(b.volume)||0)*sign;
- if(!Number.isFinite(hi)||!Number.isFinite(lo)||!Number.isFinite(close)||!vol||hi<lo||!(high>low))return;
- const step=(high-low)/rowCount,range=hi-lo,buyFraction=range>0?clampNum((close-lo)/range,0,1,0.5):0.5;
+ const hi=Number(b.high),lo=Number(b.low),open=Number(b.open),close=Number(b.close),vol=Math.max(0,Number(b.volume)||0)*sign;
+ if(!Number.isFinite(hi)||!Number.isFinite(lo)||!Number.isFinite(close)||!Number.isFinite(open)||!vol||hi<lo||!(high>low))return;
+ const step=(high-low)/rowCount,range=Math.max(hi-lo,Number.EPSILON);
+ // Match DGT's two polarity methods: candle direction or close-location buying pressure.
+ const isUp=String(volumeType||'Polarity').toLowerCase().includes('pressure')
+   ? (close-lo)>(hi-close)
+   : close>open;
+ const buyFraction=isUp?1:0;
  if(hi===lo){const i=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step)));bins[i]+=vol;upBins[i]+=vol*buyFraction;downBins[i]+=vol*(1-buyFraction);return;}
  const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1));
  for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;upBins[j]+=part*buyFraction;downBins[j]+=part*(1-buyFraction);}}
@@ -2402,20 +2407,38 @@ function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,v
 function snapshotVolumeProfileCandle(b){return b?{time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0}:null;}
 function detectVolumeProfileNodes(bins,maxVol,hvnRatio=0.35,lvnRatio=0.22,minGap=3){
  const hvn=[],lvn=[],n=bins.length;
- for(let i=1;i<n-1;i++){const v=bins[i],left=bins[i-1],right=bins[i+1],neighborAvg=(left+right)/2;
-  if(v>0&&v>=left&&v>=right&&v>=maxVol*hvnRatio&&v>=neighborAvg*1.18)hvn.push({index:i,volume:v});
-  if(v<=left&&v<=right&&neighborAvg>0&&v<=maxVol*lvnRatio&&v<=neighborAvg*0.72)lvn.push({index:i,volume:v});
+ for(let i=1;i<n-1;i++){
+  const v=bins[i],left=bins[i-1],right=bins[i+1],neighborAvg=(left+right)/2;
+  // Treat flat-topped clusters as one HVN and valleys as LVNs; keep strongest nodes apart.
+  if(v>0&&v>=left&&v>=right&&v>=maxVol*hvnRatio&&v>=neighborAvg*1.08)hvn.push({index:i,volume:v});
+  if(v>=0&&v<=left&&v<=right&&neighborAvg>0&&v<=maxVol*lvnRatio&&v<=neighborAvg*0.82)lvn.push({index:i,volume:v});
  }
  const select=(nodes,descending)=>{nodes.sort((a,b)=>descending?b.volume-a.volume:a.volume-b.volume);const chosen=[];for(const node of nodes)if(chosen.every(x=>Math.abs(x.index-node.index)>=minGap))chosen.push(node);return chosen.sort((a,b)=>a.index-b.index);};
  return{hvn:select(hvn,true),lvn:select(lvn,false)};
 }
-function finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3){
+function detectVolumeProfileGaps(bins,sensitivity=7){
+ const n=bins.length,wing=Math.max(1,Math.floor(n*clampNum(sensitivity,0,100,7)/100)),gaps=[];
+ if(!wing)return gaps;
+ for(let i=wing;i<n-wing;i++){
+  const v=bins[i];let lower=true;
+  for(let k=i-wing;k<=i+wing;k++){if(k!==i&&v>=bins[k]){lower=false;break;}}
+  if(lower&&v<=Math.max(...bins)*0.95)gaps.push({index:i,volume:v});
+ }
+ return gaps;
+}
+function finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3,gapSensitivity=7,supplyDemandThreshold=15){
  const n=bins.length;let totalVol=0,maxVol=0,pocIdx=0;
  for(let j=0;j<n;j++){totalVol+=bins[j];if(bins[j]>maxVol){maxVol=bins[j];pocIdx=j;}}
- let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,5,95,68)/100;
- while(totalVol>0&&vaVol<target&&(vaLow>0||vaHigh<n-1)){const dn=vaLow>0?bins[vaLow-1]:-1,up=vaHigh<n-1?bins[vaHigh+1]:-1;if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}}
+ let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,0,100,68)/100;
+ // DGT value-area expansion: begin at POC, then add the larger adjacent row until target volume is reached.
+ while(totalVol>0&&vaVol<target&&(vaLow>0||vaHigh<n-1)){
+  const dn=vaLow>0?bins[vaLow-1]:-1,up=vaHigh<n-1?bins[vaHigh+1]:-1;
+  if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}
+ }
  const nodes=detectVolumeProfileNodes(bins,maxVol,hvnRatio,lvnRatio,minGap);
- return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh,hvn:nodes.hvn,lvn:nodes.lvn};
+ const gaps=detectVolumeProfileGaps(bins,gapSensitivity),supply=[],demand=[],threshold=maxVol*clampNum(supplyDemandThreshold,0,41,15)/100;
+ for(let i=0;i<n;i++)if(maxVol>0&&bins[i]/maxVol<clampNum(supplyDemandThreshold,0,41,15)/100)(i>pocIdx?supply:demand).push({index:i,volume:bins[i]});
+ return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh,hvn:nodes.hvn,lvn:nodes.lvn,gaps,supply,demand};
 }
 function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey,hvnRatio=0.35,lvnRatio=0.22,minGap=3){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct,hvnRatio,lvnRatio,minGap);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType,hvnRatio,lvnRatio,minGap].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct,hvnRatio,lvnRatio,minGap);}
 function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap);}
