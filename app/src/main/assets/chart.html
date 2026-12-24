@@ -2600,6 +2600,15 @@ function getChartTimeCoordinate(epochSec) {
 // pixel strip while preserving its relative volume ratios and lookback rules.
 // DGT source: pHSTv/pLSTv over vpLN (capped at 496), vHST, pCHR,
 // vhVO=1/20 and vhHT=11-8. The strip is clipped to the main chart pane.
+// One master buy/sell palette shared by the Volume Profile, sentiment layer,
+// and bottom volume histogram. Keep all three visualisations colour-synchronised.
+function getVolumeProfileBuySellPalette() {
+  return {
+    buy: cfg.vpBuyColor || '#F7F7F7',
+    sell: cfg.vpSellColor || '#8396B1'
+  };
+}
+
 function calculateDgtVolumeHistogram(bars, lookback, height) {
   if (!Array.isArray(bars) || !bars.length) return null;
   const count = Math.min(496, Math.max(1, Math.floor(Number(lookback) || 360)), bars.length);
@@ -2663,7 +2672,8 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
     const columnHeight = Math.min(geometry.maxColumnHeight,
       Math.max(1, geometry.maxColumnHeight * normalizedHeight));
     const y = Math.max(stripTop + 2, baselineY - columnHeight);
-    context.fillStyle = hexToRgba(Number(bar.close) >= Number(bar.open) ? (cfg.vpBuyColor || '#F7F7F7') : (cfg.vpSellColor || '#8396B1'), 0.78);
+    const palette = getVolumeProfileBuySellPalette();
+    context.fillStyle = hexToRgba(Number(bar.close) >= Number(bar.open) ? palette.buy : palette.sell, 0.78);
     // DGT uses a fixed 2px line width for each candle's volume column.
     context.fillRect(Math.round(x) - 1, y, 2, Math.max(1, baselineY - y));
   }
@@ -2871,7 +2881,8 @@ function renderOverlayFrame() {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
             const upBins = profile.upBins, downBins = profile.downBins;
-            const upColor = cfg.vpBuyColor || '#F7F7F7', downColor = cfg.vpSellColor || '#8396B1';
+            const vpPalette = getVolumeProfileBuySellPalette();
+            const upColor = vpPalette.buy, downColor = vpPalette.sell;
             const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
             const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 110);
             const sentimentMinWidth = maxWidth * clampNum(cfg.vpSentimentMinWidthPct, 0, 50, 10) / 100;
@@ -3249,8 +3260,8 @@ function buildSettingsUI() {
       <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="120" step="5" value="${cfg.vpSentimentWidthPct??110}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,120,110))"></div>
       <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct??10}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,10))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
-      <div class="row"><span>Buy Volume / Up Histogram</span><div class="controls"><input aria-label="Buy volume colour" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
-      <div class="row"><span>Sell Volume / Down Histogram</span><div class="controls"><input aria-label="Sell volume colour" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
+      <div class="row"><span>Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master buy colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
+      <div class="row"><span>Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master sell colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
       <div class="row"><span>POC</span><div class="controls"><input aria-label="POC colour" type="color" value="${cfg.vpPocColor||'#F7F7F7'}" onchange="upd('vpPocColor',this.value)"></div></div>
       <div class="row"><span>VAH</span><div class="controls"><input aria-label="VAH colour" type="color" value="${cfg.vpVahColor||'#AEBBCB'}" onchange="upd('vpVahColor',this.value)"></div></div>
       <div class="row"><span>VAL</span><div class="controls"><input aria-label="VAL colour" type="color" value="${cfg.vpValColor||'#8396B1'}" onchange="upd('vpValColor',this.value)"></div></div>
