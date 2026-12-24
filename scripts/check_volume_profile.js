@@ -192,9 +192,13 @@ assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(ht
 
 assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
 assert(html.includes('vpLookbackBars: 360, vpNumBars: 72') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use 360 bars, 72 rows and 68% value area');
-assert(html.includes('const upColor = cfg.cUpBody, downColor = cfg.cDnBody;') && html.includes('const pocColor = cfg.cText, vahColor = cfg.cLines, valColor = cfg.cChCol;'), 'VP colours inherit the active chart appearance palette without fixed VP colour codes');
+assert(html.includes("vpBuyColor: '#F7F7F7'") && html.includes("vpSellColor: '#8396B1'"), 'buy/sell VP colours default to the DCC candle palette');
+assert(html.includes('const upColor = cfg.vpBuyColor') && html.includes('const pocColor = cfg.vpPocColor') && html.includes('const hvnColor = cfg.vpHvnColor'), 'all profile feature colours are independently configurable');
+assert(html.includes('cfg.vpShowBuySellColumns !== false') && html.includes('backWidth=Math.min(paneW*0.56, maxWidth*1.34)'), 'low-opacity DGT-style buy/sell layer renders behind the foreground VP');
+assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)") && html.includes("upd('vpHvnColor',this.value)") && html.includes("upd('vpLvnColor',this.value)") && html.includes("upd('vpGapColor',this.value)") && html.includes("upd('vpSupplyColor',this.value)") && html.includes("upd('vpDemandColor',this.value)"), 'Volume Profile tab exposes colour pickers for every profile component');
 assert(html.includes('function detectVolumeProfileNodes') && html.includes('vpShowHvn') && html.includes('vpShowLvn') && html.includes('vpShowVaFill'), 'value-area fill and HVN/LVN features are implemented');
 assert(html.includes('function detectVolumeProfileGaps') && html.includes('vpShowProfileGaps') && html.includes('vpShowSupplyDemand') && html.includes('vpShowSentiment'), 'profile gaps, supply/demand zones and sentiment profile are implemented');
+assert(html.includes('Layer Buy / Sell Columns Behind VP') && html.includes('vpBuySellColumnOpacity'), 'buy/sell backing layer and opacity are configurable in the Volume Profile tab');
 assert(html.includes('Bar Buying/Selling Pressure') && html.includes('close>open'), 'both original DGT volume polarity methods are supported');
 assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
 for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
