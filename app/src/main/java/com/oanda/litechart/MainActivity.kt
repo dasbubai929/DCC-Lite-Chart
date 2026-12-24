@@ -876,8 +876,9 @@ class MainActivity : AppCompatActivity() {
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(fg))
             background = pill(bg, 9, "#344154")
-            minimumWidth = dp(38)
-            minimumHeight = dp(36)
+            minimumWidth = dp(44)
+            minimumHeight = dp(44)
+            isFocusable = true
             setPadding(0, 0, 0, 0)
             gravity = Gravity.CENTER
         }
@@ -898,8 +899,9 @@ class MainActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
             setBackgroundColor(Color.parseColor("#111722"))
+            elevation = dp(3).toFloat()
         }
 
         statusDot = View(this).apply {
@@ -922,6 +924,10 @@ class MainActivity : AppCompatActivity() {
             background = pill("#202B3B", 10, "#344154")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             maxLines = 1
+            minHeight = dp(44)
+            gravity = Gravity.CENTER
+            contentDescription = "Select market and watchlist"
+            isFocusable = true
             setOnClickListener { showSymbolBottomSheet() }
         }
 
@@ -933,7 +939,7 @@ class MainActivity : AppCompatActivity() {
             text = "$currentTf  ▾"
             background = pill("#202B3B", 9, "#3A4659")
             setPadding(dp(11), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(dp(66), dp(36)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(66), dp(44)).apply {
                 leftMargin = dp(7)
                 rightMargin = dp(6)
             }
@@ -968,6 +974,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { rightMargin = dp(5) }
+            contentDescription = "Price alerts"
             setOnClickListener { showAlertDialog() }
         }
 
