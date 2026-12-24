@@ -401,7 +401,7 @@ const binanceDailyLive = [{time:epoch('2026-01-14T00:00:00Z'),open:1,high:1,low:
 updateLiveVolumeProfileCandle(binanceDailyLive,1.1,epoch('2026-01-15T00:00:30Z'),2,1.2,1.05,86400,'BINANCE');
 assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-15T00:00:00Z'),'live Binance daily source rolls at UTC midnight');
 
-assert(html.includes('const lineStartX = profileLeft;'), 'POC/VAH/VAL segments start at the chart-anchored profile left edge');
+assert(html.includes('const lineStartX = startX;') && html.includes('startX = profileLeft'), 'POC retains its profile-edge default anchor while VA lines can supply the exchange-day start');
 assert(html.includes('const lineEndX = endX;'), 'profile level renderer supports chart-anchored line endpoints');
 assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1)'), 'VAH and VAL lines stop at profile edge with a one-device-pixel stroke, before sentiment and labels');
 assert(html.includes('const lineEndX = profileLabelX;') === false, 'no hard-coded extension of every level line through the sentiment profile to labels');
