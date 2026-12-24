@@ -3040,7 +3040,7 @@ function renderOverlayFrame() {
               const lineH = baseLineH * clampNum(thicknessScale, 0.1, 1, 1);
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              // Keep each level chart-anchored; VA levels stop before the sentiment column.
+              // Keep each level chart-anchored; VA levels stop at the profile range end before the VP.
               const lineStartX = startX;
               const lineEndX = endX;
               if (!Number.isFinite(lineStartX) || !Number.isFinite(lineEndX) || lineEndX <= lineStartX) return;
@@ -3057,16 +3057,17 @@ function renderOverlayFrame() {
             }
             if (cfg.vpDisplayVaLines) {
               // VAH/VAL span from this profile sample's exchange-defined day open
-              // to the profile edge. OANDA uses its DST-aware broker day; Binance
-              // uses UTC midnight. Use the profile anchor, not the device timezone.
+              // to the profile range end, keeping the same gap before the VP column
+              // as Developing POC. OANDA uses its DST-aware broker day; Binance uses
+              // UTC midnight. Use the profile anchor, not the device timezone.
               const vaSessionStart = profileAnchorTime != null
                 ? getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start : null;
               const vaSessionStartX = vaSessionStart != null
                 ? getChartTimeCoordinate(vaSessionStart) : NaN;
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
               if (Number.isFinite(vaSessionStartX)) {
-                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, null, vaSessionStartX, 0.9);
-                drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, null, vaSessionStartX, 0.9);
+                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRangeEndCenter, null, vaSessionStartX, 0.9);
+                drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRangeEndCenter, null, vaSessionStartX, 0.9);
               }
             }
             if (cfg.vpShowPriceLabels !== false) {
