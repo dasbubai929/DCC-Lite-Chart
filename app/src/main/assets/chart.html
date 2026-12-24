@@ -728,7 +728,7 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
 function applyBottomHistogramScaleMargin() {
   const timeAxis = chart.timeScale().height() || 24;
   const plotHeight = Math.max(1, chartEl.clientHeight - timeAxis);
-  const bottom = Math.min(0.42, Math.max(0.18, (getBottomHistogramHeight() + 8) / plotHeight));
+  const bottom = Math.min(0.42, Math.max(0.12, (getBottomHistogramHeight() + 8) / plotHeight));
   chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom } });
 }
 applyBottomHistogramScaleMargin();
