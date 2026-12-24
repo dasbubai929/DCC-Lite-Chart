@@ -3008,7 +3008,7 @@ function renderOverlayFrame() {
             // POC/VAH/VAL lines span from the selected profile window start
             // to the left edge of their corresponding profile columns.
             const profileLabelX = getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0);
-            const drawVpLine = (rowIndex, price, color, endX = profileLabelX, strokePx = null) => {
+            const drawVpLine = (rowIndex, price, color, endX = profileLabelX, strokePx = null, startX = profileLeft) => {
               const y = candleSeries.priceToCoordinate(price);
               const rowTopY = candleSeries.priceToCoordinate(price + step / 2);
               const rowBottomY = candleSeries.priceToCoordinate(price - step / 2);
@@ -3019,7 +3019,7 @@ function renderOverlayFrame() {
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
               // Keep each level chart-anchored; VA levels stop before the sentiment column.
-              const lineStartX = profileLeft;
+              const lineStartX = startX;
               const lineEndX = endX;
               if (!Number.isFinite(lineStartX) || !Number.isFinite(lineEndX) || lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
@@ -3034,9 +3034,18 @@ function renderOverlayFrame() {
               if(started)ctx.stroke();
             }
             if (cfg.vpDisplayVaLines) {
+              // VAH/VAL span from this profile sample's exchange-defined day open
+              // to the profile edge. OANDA uses its DST-aware broker day; Binance
+              // uses UTC midnight. Use the profile anchor, not the device timezone.
+              const vaSessionStart = profileAnchorTime != null
+                ? getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start : null;
+              const vaSessionStartX = vaSessionStart != null
+                ? getChartTimeCoordinate(vaSessionStart) : NaN;
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
-              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1);
-              drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1);
+              if (Number.isFinite(vaSessionStartX)) {
+                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1, vaSessionStartX);
+                drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1, vaSessionStartX);
+              }
             }
             if (cfg.vpShowPriceLabels !== false) {
               const labelX = profileLabelX;
