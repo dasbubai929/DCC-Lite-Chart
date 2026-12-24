@@ -942,6 +942,7 @@ function restoreDrawingSnapshot(snapshot) {
   updateSelectedUI();
   saveDrawingsForSymbol();
   renderDrawings();
+  syncVolumeProfileSourceRequirement();
 }
 function cloneDrawingsFrom(snapshot) {
   return JSON.parse(JSON.stringify(snapshot));
@@ -983,6 +984,7 @@ function loadDrawingsForSymbol(sym) {
   drawingRedoStack = [];
   updateSelectedUI();
   renderDrawings();
+  syncVolumeProfileSourceRequirement();
 }
 
 function saveDrawingsForSymbol() {
@@ -1167,6 +1169,7 @@ btnDelSelected.addEventListener('click', () => {
     updateSelectedUI();
     saveDrawingsForSymbol();
     renderDrawings();
+    syncVolumeProfileSourceRequirement();
   }
 });
 
@@ -1377,6 +1380,7 @@ function finishDrawingPointer(e) {
       updateSelectedUI();
       draftDrawing = null;
       saveDrawingsForSymbol();
+      syncVolumeProfileSourceRequirement();
       setActiveTool(null);
     } else if (draftDrawing) {
       drawHint.textContent = 'Tap or drag the second point';
@@ -2590,7 +2594,16 @@ function getSmartVolumeProfileTf(lookbackBars,chartTf){
  for(const tf of ['M1','M5','M15','M30','H1','H4','D']) if(total/getVolumeProfileTfSeconds(tf)<5000)return tf;
  return String(chartTf||'M5').toUpperCase();
 }
-function getActiveVolumeProfileSourceTf(){return getSmartVolumeProfileTf(cfg.vpLookbackBars,currentTf);}
+function getVolumeProfileRequiredLookbackBars(){
+ const hasFrvp=Array.isArray(drawings)&&drawings.some(d=>d&&d.type==='frvp'&&d.p1&&d.p2);
+ return Math.max(1,clampNum(cfg.vpLookbackBars,1,100000,360),hasFrvp?candles.length:1);
+}
+function syncVolumeProfileSourceRequirement(){
+ if(window.AndroidBridge&&AndroidBridge.setVolumeProfileAutoSource&&currentTf){
+  AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars());
+ }
+}
+function getActiveVolumeProfileSourceTf(){return getSmartVolumeProfileTf(getVolumeProfileRequiredLookbackBars(),currentTf);}
 function getVolumeProfileSourceCandles() { return vpCandles; }
 function getVolumeProfileTfSeconds(tf) {
   return ({M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D:86400})[String(tf || 'M1').toUpperCase()] || 60;
@@ -2897,8 +2910,9 @@ function renderOverlayFrame() {
         const frvpEndTime = activeFrvp ? Math.max(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
         const frvpEndIndex = activeFrvp ? candles.findIndex(c => Number(c.time) === frvpEndTime) : -1;
         const frvpSampleEndTime = activeFrvp ? (frvpEndIndex >= 0 && candles[frvpEndIndex + 1] ? Number(candles[frvpEndIndex + 1].time) - 1 : frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1) : null;
+        const frvpSourceReady = !activeFrvp || (vpSourceBars.length > 0 && Number(vpSourceBars[0].time) <= frvpStartTime);
         const sample = activeFrvp
-          ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)
+          ? (frvpSourceReady ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime) : [])
           : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars, candles);
         const profileAnchorTime = sample.length ? Number(sample[sample.length - 1].time) : null;
         // DGT fixes the profile price range from the selected chart-timeframe
@@ -2920,7 +2934,7 @@ function renderOverlayFrame() {
           while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= lastSourceTime) lo = mid + 1; else hi = mid; }
           rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo));
         }
-        if (!rangeChartBars.length) rangeChartBars = sample;
+        if (!activeFrvp && !rangeChartBars.length) rangeChartBars = sample;
         let vpHigh = -Infinity, vpLow = Infinity;
         for (const b of rangeChartBars) {
           const hi = Number(b.high), lo = Number(b.low);
@@ -3538,7 +3552,7 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' && window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(currentTf, clampNum(val,1,100000,360)); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
@@ -3803,7 +3817,6 @@ function sameBundleData(bundle) {
 }
 
 window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport) {
-  if (window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(tf, clampNum(cfg.vpLookbackBars,1,100000,360));
   const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
   // A cache-first paint followed by an identical provider response does not need
   // another full candle setData(), indicator pass, or drawing reload.
@@ -3843,6 +3856,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
     currentLivePrice = candles[n - 1].close;
   }
   loadDrawingsForSymbol(symbol);
+  syncVolumeProfileSourceRequirement();
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
