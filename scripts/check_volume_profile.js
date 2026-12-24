@@ -29,6 +29,20 @@ function near(actual, expected, tolerance, message) {
   assert(Math.abs(actual - expected) <= tolerance, message + ': expected ' + expected + ', got ' + actual);
 }
 
+const edgeLayoutMatch = html.match(/function layoutRightEdgePriceLabels\([\s\S]*?\n\}/);
+assert(edgeLayoutMatch, 'right-edge key-level label layout helper exists');
+const layoutRightEdgePriceLabels = vm.runInNewContext('(' + edgeLayoutMatch[0] + ')', { Math, Number });
+const edgeLayout = layoutRightEdgePriceLabels([
+  {text:'top-1',y:6}, {text:'top-2',y:7}, {text:'bottom',y:94},
+  {text:'above',y:5}, {text:'below',y:95}
+],100);
+assert(edgeLayout.length===3, 'right-edge labels omit levels outside the visible chart');
+assert(edgeLayout.every(label=>label.drawY>=8&&label.drawY<=92), 'right-edge labels stay inside the chart bounds');
+assert(edgeLayout[1].drawY-edgeLayout[0].drawY>=14, 'nearby right-edge labels are vertically separated');
+assert(inlineChartScript.includes('const rightEdgeLabels = keyLevels.map') && inlineChartScript.includes('paneW - width - 2'), 'DO/PDH/PDL tags are anchored to the plot right edge');
+assert(inlineChartScript.includes('ctx.lineTo(paneW, y)') && !inlineChartScript.includes('items.push({ text: k.name'), 'key-level lines reach their fixed-edge tags without duplicate moving labels');
+assert(!html.includes('KL Lane Offset / Gap')&&!html.includes('${cfg.labOffset}')&&html.includes("obsoleteKeyLevelLabelSettings = ['labOffset', 'labSpacing', 'labTolATR']"), 'obsolete key-level label lane settings are removed and migrated from saved config');
+
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
 assert(!Object.hasOwn(uniform,'gaps') && !Object.hasOwn(uniform,'supply') && !Object.hasOwn(uniform,'demand') && !Object.hasOwn(uniform,'hvn') && !Object.hasOwn(uniform,'lvn'), 'profile results omit removed gap, zone, and node data');
 near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
