@@ -2902,20 +2902,6 @@ function renderOverlayFrame() {
               }
             }
             for(let j=0;j<rowCount;j++){
-                const y1=rowTop(j),y2=rowBottom(j);
-                if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
-                const rowTopPx=Math.min(y1,y2),rowH=Math.max(1,Math.abs(y2-y1));
-                const inset=Math.min(1, rowH*0.08);
-                const barY=Math.round((rowTopPx+inset)*dpr)/dpr;
-                const pixelBarH=Math.max(1/dpr,Math.round(Math.max(1,rowH-2*inset)*dpr)/dpr);
-                const sellW=maxSellVolume>0?sideWidth*downBins[j]/maxSellVolume:0;
-                const buyW=maxBuyVolume>0?sideWidth*upBins[j]/maxBuyVolume:0;
-                ctx.globalAlpha=backOpacity;
-                if(sellW>0){ctx.fillStyle=downColor;ctx.fillRect(sellColumnRight-sellW,barY,sellW,pixelBarH);}
-                if(buyW>0){ctx.fillStyle=upColor;ctx.fillRect(buyColumnRight-buyW,barY,buyW,pixelBarH);}
-              }
-            }
-            for(let j=0;j<rowCount;j++){
               const y1=rowTop(j),y2=rowBottom(j);
               if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
               const rowH=Math.max(1,Math.abs(y2-y1)),barH=Math.max(1,Math.min(rowH,thickness));
