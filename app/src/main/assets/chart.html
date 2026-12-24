@@ -385,7 +385,18 @@
 </div>
 
 <script>
-window.addEventListener('error', function(event) { try { console.error('DCC chart startup error:', event.message, event.filename, event.lineno); } catch (_) {} });
+window.addEventListener('error', function(event) {
+  try {
+    const err = event && event.error;
+    console.error('DCC chart startup error:', event && event.message, event && event.filename, event && event.lineno, event && event.colno, err && err.stack);
+  } catch (_) {}
+});
+window.addEventListener('unhandledrejection', function(event) {
+  try {
+    const reason = event && event.reason;
+    console.error('DCC chart unhandled rejection:', reason && reason.stack ? reason.stack : reason);
+  } catch (_) {}
+});
 window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
   updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, 60);
@@ -395,8 +406,8 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (selectedVpTf === 'D' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, 86400, currentSource);
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
   let newChartBar = false;
-  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); syncChartVolumeHistogram(false); }
-  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); syncChartVolumeHistogram(false); newChartBar = true; }
+  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last);  }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar);  newChartBar = true; }
   else return;
 
   currentLivePrice = price;
@@ -712,29 +723,11 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
   priceLineVisible: false, lastValueVisible: false
 });
 
-// Dedicated bottom pane for conventional chart-timeframe volume columns.
-// Keep it separate from the price scale and all price-chart overlays.
-const volumePane = chart.addPane(true);
-volumePane.setHeight(clampNum(cfg.vpHistogramHeight, 56, 140, 82));
-const volumeSeries = volumePane.addSeries(LightweightCharts.HistogramSeries, {
-  priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false,
-  base: 0, color: cfg.cUpBody || '#6D8F7A'
-});
-volumePane.priceScale('right').applyOptions({ visible: false, scaleMargins: { top: 0.12, bottom: 0 } });
-function buildChartVolumeHistogramData(bars) {
-  if (!Array.isArray(bars)) return [];
-  return bars.filter(b => b && Number.isFinite(Number(b.time)))
-    .map(b => ({ time: Number(b.time), value: Math.max(0, Number.isFinite(Number(b.volume)) ? Number(b.volume) : 0), color: hexToRgba(Number(b.close) >= Number(b.open) ? cfg.cUpBody : cfg.cDnBody, 0.72) }));
+// DGT-style volume histogram is rendered into the existing chart overlay canvas.
+// It does not create another Lightweight Charts pane or another price scale.
+function getBottomHistogramHeight() {
+  return clampNum(cfg.vpHistogramHeight, 48, 140, 82);
 }
-function syncChartVolumeHistogram(reset = false) {
-  const data = buildChartVolumeHistogramData(candles);
-  if (reset) volumeSeries.setData(data);
-  else if (data.length) volumeSeries.update(data[data.length - 1]);
-  volumeSeries.applyOptions({ priceFormat: { type: 'volume' } });
-  const targetHeight = clampNum(cfg.vpHistogramHeight, 56, 140, 82);
-  if (Math.abs(volumePane.getHeight() - targetHeight) > 1) volumePane.setHeight(targetHeight);
-}
-
 const maSeriesList = [
   chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
   chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
@@ -2088,7 +2081,7 @@ function renderTSMOverlay() {
   el.innerHTML='<table><thead><tr><th colspan="6" class="tsm-title">TREND STRENGTH MATRIX</th></tr><tr><th>TF</th><th>RSI</th><th>MACD</th><th>ADX</th><th>MA</th><th>Total</th></tr></thead><tbody>'+rows+'<tr><td colspan="5" class="tsm-title">Overall HTF</td><td class="'+overallClass+'">'+overall.toFixed(0)+'%</td></tr></tbody></table>';
   el.style.top='';el.style.bottom='';el.style.left='';el.style.right='';el.style.transform='';
   const pos=cfg.tsmDashPos||'Top Right';
-  const bottomSafe = Math.ceil(volumePane.getHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
+  const bottomSafe = Math.ceil(getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
   if(pos==='Top Left'){el.style.top='74px';el.style.left='8px';}
   else if(pos==='Top Center'){el.style.top='74px';el.style.left='50%';el.style.transform='translateX(-50%)';}
   else if(pos==='Top Right'){el.style.top='74px';el.style.right='62px';}
@@ -2133,7 +2126,7 @@ function recalcAllDCC() {
   if (tbl) {
     tbl.style.display = cfg.showTable ? 'table' : 'none';
     tbl.style.top = ''; tbl.style.bottom = ''; tbl.style.left = ''; tbl.style.right = ''; tbl.style.transform = '';
-    const dashboardBottom = Math.ceil(volumePane.getHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
+    const dashboardBottom = Math.ceil(getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
     if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = dashboardBottom; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
     else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = dashboardBottom; tbl.style.left = '8px'; }
     else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = dashboardBottom; tbl.style.right = '62px'; }
@@ -2614,6 +2607,80 @@ function getChartTimeCoordinate(epochSec) {
   return chart.timeScale().logicalToCoordinate(logical);
 }
 
+// Translate the DGT Pine histogram's price-space normalisation into a compact
+// pixel strip while preserving its relative volume ratios and lookback rules.
+// DGT source: pHSTv/pLSTv over vpLN (capped at 496), vHST, pCHR,
+// vhVO=1/20 and vhHT=11-8. The strip is clipped to the main chart pane.
+function calculateDgtVolumeHistogram(bars, lookback, height) {
+  if (!Array.isArray(bars) || !bars.length) return null;
+  const count = Math.min(496, Math.max(1, Math.floor(Number(lookback) || 360)), bars.length);
+  const startIndex = bars.length - count;
+  let pHSTv = -Infinity, pLSTv = Infinity, vHST = 0;
+  for (let i = startIndex; i < bars.length; i++) {
+    const b = bars[i];
+    if (!b) continue;
+    const hi = Number(b.high), lo = Number(b.low);
+    const vol = Math.max(0, Number.isFinite(Number(b.volume)) ? Number(b.volume) : 0);
+    if (Number.isFinite(hi)) pHSTv = Math.max(pHSTv, hi);
+    if (Number.isFinite(lo)) pLSTv = Math.min(pLSTv, lo);
+    vHST = Math.max(vHST, vol);
+  }
+  if (!Number.isFinite(pHSTv) || !Number.isFinite(pLSTv) || pHSTv <= pLSTv || !(vHST > 0)) return null;
+  const pCHR = (pHSTv - pLSTv) / Math.max(Math.abs(pHSTv), 1e-12);
+  const vhVO = 1 / 20;
+  const vhHT = 11 - 8;
+  const baselinePrice = pLSTv - pLSTv * pCHR * vhVO;
+  const dgtUnitPrice = Math.abs(baselinePrice) * pCHR / vhHT;
+  if (!Number.isFinite(dgtUnitPrice) || dgtUnitPrice <= 0) return null;
+  const stripHeight = Math.max(1, Number(height) || 82);
+  const priceRange = pHSTv - pLSTv;
+  const baselineOffsetPx = Math.min(stripHeight * 0.12,
+    Math.max(0, Math.abs(pLSTv * pCHR * vhVO) / priceRange * stripHeight));
+  return {
+    startIndex, pHSTv, pLSTv, vHST, pCHR, baselinePrice, dgtUnitPrice,
+    baselineOffsetPx,
+    maxColumnHeight: Math.max(1, stripHeight - baselineOffsetPx - 3)
+  };
+}
+
+function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
+  const stripHeight = getBottomHistogramHeight();
+  if (!feedReady || paneWidth <= 0 || paneHeight <= stripHeight + 24 || !candles.length) return;
+  const geometry = calculateDgtVolumeHistogram(candles, cfg.vpLookbackBars, stripHeight);
+  if (!geometry) return;
+  const stripTop = paneHeight - stripHeight;
+  const baselineY = paneHeight - 1 - geometry.baselineOffsetPx;
+  context.save();
+  // Opaque background reserves a bottom strip without changing chart layout,
+  // candle scale, price-scale geometry, or touch-coordinate geometry.
+  context.fillStyle = cfg.cBg || '#0F0F0F';
+  context.fillRect(0, stripTop, paneWidth, stripHeight);
+  context.strokeStyle = hexToRgba(cfg.cLines || '#8A8A8A', 0.28);
+  context.lineWidth = 1;
+  context.beginPath();
+  context.moveTo(0, stripTop + 0.5);
+  context.lineTo(paneWidth, stripTop + 0.5);
+  context.stroke();
+
+  for (let i = geometry.startIndex; i < candles.length; i++) {
+    const bar = candles[i];
+    if (!bar || !Number.isFinite(Number(bar.time))) continue;
+    const x = timeScale.timeToCoordinate(Number(bar.time));
+    if (!Number.isFinite(x) || x < -2 || x > paneWidth + 2) continue;
+    const volume = Math.max(0, Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0);
+    if (volume <= 0) continue;
+    const dgtRawHeight = geometry.dgtUnitPrice * (volume / geometry.vHST);
+    const normalizedHeight = dgtRawHeight / geometry.dgtUnitPrice;
+    const columnHeight = Math.min(geometry.maxColumnHeight,
+      Math.max(1, geometry.maxColumnHeight * normalizedHeight));
+    const y = Math.max(stripTop + 2, baselineY - columnHeight);
+    context.fillStyle = hexToRgba(Number(bar.close) >= Number(bar.open) ? cfg.cUpBody : cfg.cDnBody, 0.78);
+    // DGT uses a fixed 2px line width for each candle's volume column.
+    context.fillRect(Math.round(x) - 1, y, 2, Math.max(1, baselineY - y));
+  }
+  context.restore();
+}
+
 function renderOverlayFrame() {
   const frameNow = performance.now();
   // During direct manipulation, render on every display animation frame.
@@ -2654,7 +2721,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowSupplyDemand,cfg.vpSupplyDemandThreshold,cfg.vpShowProfileGaps,cfg.vpGapSensitivity,cfg.vpShowHvn,cfg.vpShowLvn,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowSupplyDemand,cfg.vpSupplyDemandThreshold,cfg.vpShowProfileGaps,cfg.vpGapSensitivity,cfg.vpShowHvn,cfg.vpShowLvn,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2925,6 +2992,9 @@ function renderOverlayFrame() {
       }
       ctx.restore();
 
+      // Final overlay layer: keep chart overlays and price labels clear of the
+      // DGT-style histogram's reserved bottom strip.
+      drawDgtVolumeHistogram(ctx, ts, paneW, paneH);
       ctx.restore();
 
 
@@ -3138,7 +3208,7 @@ function buildSettingsUI() {
       <div class="row"><span>Profile Polarity</span><select onchange="upd('vpPolarityMethod',this.value)"><option value="Bar Polarity" ${cfg.vpPolarityMethod!=='Bar Buying/Selling Pressure'?'selected':''}>Bar Polarity</option><option value="Bar Buying/Selling Pressure" ${cfg.vpPolarityMethod==='Bar Buying/Selling Pressure'?'selected':''}>Buying / Selling Pressure</option></select></div>
       <div class="grp-title">PROFILE FEATURES</div>
       <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
-      <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="56" max="140" value="${cfg.vpHistogramHeight??82}" onchange="upd('vpHistogramHeight',clampNum(this.value,56,140,82))"></div>
+      <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="48" max="140" value="${cfg.vpHistogramHeight??82}" onchange="upd('vpHistogramHeight',clampNum(this.value,48,140,82))"></div>
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
       <div class="row"><span>Supply &amp; Demand Zones</span><input type="checkbox" ${cfg.vpShowSupplyDemand!==false?'checked':''} onchange="upd('vpShowSupplyDemand',this.checked)"></div>
       <div class="row"><span>Supply / Demand Threshold (%)</span><input type="number" min="0" max="41" value="${cfg.vpSupplyDemandThreshold??15}" onchange="upd('vpSupplyDemandThreshold',clampNum(this.value,0,41,15))"></div>
@@ -3633,7 +3703,6 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
   candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
   candleSeries.setData(candles);
-  syncChartVolumeHistogram(true);
   // Re-assert configured candle palette after every symbol/timeframe data refresh.
   candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
   // Fit the new dataset once, then hand vertical scale control back to the user.
