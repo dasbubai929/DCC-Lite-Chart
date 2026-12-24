@@ -2433,24 +2433,43 @@ function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,v
  const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1));
  for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;upBins[j]+=part*buyFraction;downBins[j]+=part*(1-buyFraction);}}
 }
-function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,maxPoints=240){
- const points=[];if(!sample.length||rowCount<1)return points;
- const bins=new Array(rowCount).fill(0),up=new Array(rowCount).fill(0),down=new Array(rowCount).fill(0);
- let rangeLow=Infinity,rangeHigh=-Infinity;
- const stride=Math.max(1,Math.ceil(sample.length/Math.max(1,Number(maxPoints)||sample.length)));
- for(let i=0;i<sample.length;i++){
-  const bar=sample[i],barLow=Number(bar&&bar.low),barHigh=Number(bar&&bar.high);
-  if(!Number.isFinite(barLow)||!Number.isFinite(barHigh)||barHigh<barLow)continue;
-  const nextLow=Math.min(rangeLow,barLow),nextHigh=Math.max(rangeHigh,barHigh);
-  const expanded=nextLow!==rangeLow||nextHigh!==rangeHigh;
-  rangeLow=nextLow;rangeHigh=nextHigh;
-  if(!(rangeHigh>rangeLow))continue;
-  if(expanded){
-   bins.fill(0);up.fill(0);down.fill(0);
-   for(let j=0;j<=i;j++)addVolumeProfileCandleToBins(bins,up,down,sample[j],rangeLow,rangeHigh,rowCount,volumeType,1);
-  }else addVolumeProfileCandleToBins(bins,up,down,bar,rangeLow,rangeHigh,rowCount,volumeType,1);
-  if(i%stride===0||i===sample.length-1){let max=-1,index=0;for(let j=0;j<rowCount;j++)if(bins[j]>max){max=bins[j];index=j;}if(max>0)points.push({time:Number(bar.time),price:rangeLow+(index+0.5)*(rangeHigh-rangeLow)/rowCount});}
+let developingPocCache=null;
+function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,chartBars,chartTfSeconds){
+ const empty=[];if(!sample.length||!Array.isArray(chartBars)||!chartBars.length||rowCount<1||!(high>low))return empty;
+ const first=sample[0],last=sample[sample.length-1],firstChart=chartBars[0],lastChart=chartBars[chartBars.length-1];
+ const key=[Number(first.time),sample.length,Number(last.time),Number(low),Number(high),rowCount,volumeType,Number(firstChart.time),chartBars.length,Number(lastChart.time),Number(chartTfSeconds)||300].join('|');
+ const snapshot=[Number(last.open),Number(last.high),Number(last.low),Number(last.close),Number(last.volume)||0].join(':');
+ const now=typeof performance!=='undefined'?performance.now():Date.now();
+ if(developingPocCache&&developingPocCache.key===key){
+  if(developingPocCache.snapshot===snapshot)return developingPocCache.points;
+  // Keep the live developing POC responsive without rebuilding it on every
+  // display frame while the same lower-timeframe candle is being updated.
+  if(now-developingPocCache.updatedAt<150)return developingPocCache.points;
  }
+ const points=[],bins=new Array(rowCount).fill(0),up=new Array(rowCount).fill(0),down=new Array(rowCount).fill(0);
+ const step=(high-low)/rowCount,sourceSeconds=Math.max(1,Number(chartTfSeconds)||300);
+ let sourceIndex=0,started=false;
+ for(let i=0;i<chartBars.length&&sourceIndex<sample.length;i++){
+  const chartBar=chartBars[i],start=Number(chartBar.time);
+  const nextStart=i+1<chartBars.length?Number(chartBars[i+1].time):start+sourceSeconds;
+  if(!Number.isFinite(start)||!Number.isFinite(nextStart)||nextStart<=start)continue;
+  while(sourceIndex<sample.length&&Number(sample[sourceIndex].time)<start)sourceIndex++;
+  const groupStart=sourceIndex;
+  while(sourceIndex<sample.length&&Number(sample[sourceIndex].time)<nextStart){
+   addVolumeProfileCandleToBins(bins,up,down,sample[sourceIndex],low,high,rowCount,volumeType,1);
+   sourceIndex++;
+  }
+  if(sourceIndex===groupStart)continue;
+  if(!started){
+   const midpoint=(Number(chartBar.high)+Number(chartBar.low))/2;
+   if(Number.isFinite(midpoint))points.push({time:start,price:midpoint});
+   started=true;
+  }
+  let max=-1,pocIndex=0;
+  for(let j=0;j<rowCount;j++)if(bins[j]>max){max=bins[j];pocIndex=j;}
+  if(max>0)points.push({time:nextStart,price:low+(pocIndex+0.5)*step});
+ }
+ developingPocCache={key,snapshot,updatedAt:now,points};
  return points;
 }
 function snapshotVolumeProfileCandle(b){return b?{time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0}:null;}
@@ -2867,8 +2886,21 @@ function renderOverlayFrame() {
           ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)
           : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars, candles);
         const profileAnchorTime = sample.length ? Number(sample[sample.length - 1].time) : null;
+        // DGT fixes the profile price range from the selected chart-timeframe
+        // bars, then distributes the lower-timeframe volume inside that range.
+        let rangeChartBars = [];
+        if (sample.length && candles.length) {
+          const firstSourceTime = Number(sample[0].time), lastSourceTime = Number(sample[sample.length - 1].time);
+          let lo = 0, hi = candles.length;
+          while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= firstSourceTime) lo = mid + 1; else hi = mid; }
+          const startIndex = Math.max(0, lo - 1);
+          lo = startIndex; hi = candles.length;
+          while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= lastSourceTime) lo = mid + 1; else hi = mid; }
+          rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo));
+        }
+        if (!rangeChartBars.length) rangeChartBars = sample;
         let vpHigh = -Infinity, vpLow = Infinity;
-        for (const b of sample) {
+        for (const b of rangeChartBars) {
           const hi = Number(b.high), lo = Number(b.low);
           if (Number.isFinite(hi)) vpHigh = Math.max(vpHigh, hi);
           if (Number.isFinite(lo)) vpLow = Math.min(vpLow, lo);
@@ -2967,7 +2999,7 @@ function renderOverlayFrame() {
             const pocMode = cfg.vpPocMode || (cfg.vpDisplayPoc ? 'Last (Line)' : 'None');
             if (pocMode === 'Last (Line)' && cfg.vpDisplayPoc !== false) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
             else if (pocMode === 'Developing POC') {
-              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',Math.min(sample.length,240));
+              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf));
               ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=Math.max(1,thickness); ctx.beginPath();
               let started=false;for(const point of path){const x=getChartTimeCoordinate(point.time),y=candleSeries.priceToCoordinate(point.price);if(!Number.isFinite(x)||!Number.isFinite(y))continue;if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}
               if(started)ctx.stroke();
@@ -3747,6 +3779,8 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   }
   const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
   currentSource = sourceTag;
+  developingPocCache = null;
+  incrementalVpCache = null;
   candles = bundle.main || []; vpCandles = bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
