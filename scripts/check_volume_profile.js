@@ -103,26 +103,25 @@ function near(actual, expected, tolerance, message) {
 assert(inlineChartScript.includes('const x = rawX + it.rel;') && inlineChartScript.includes('items.push({ text: k.name'), 'DO/PDH/PDL tags move with the latest chart candle instead of the pane edge');
 assert(inlineChartScript.includes('ctx.lineTo(rawX, y)') && !inlineChartScript.includes('rightEdgeLabels'), 'key-level lines and labels share a chart-relative endpoint');
 assert(html.includes('KL Lane Offset / Gap')&&html.includes('${cfg.labOffset}')&&html.includes("Number(cfg.labOffset) || 9"), 'chart-relative key-level spacing controls remain available');
-const layoutMatch = html.match(/function calculateNonOverlappingVolumeProfileLayout\([\s\S]*?\n\}/);
-assert(layoutMatch, 'non-overlapping Volume Profile layout helper exists');
+const layoutMatch = html.match(/function calculateChartAnchoredVolumeProfileLayout\([\s\S]*?\n\}/);
+assert(layoutMatch, 'chart-anchored Volume Profile layout helper exists');
 const calculateProfileLayout = vm.runInNewContext('(' + layoutMatch[0] + ')', { Math, Number });
 for (const scenario of [
-  {pane:400,candle:170,gap:8,width:180,side:150,bar:7,labels:84,sentiment:true},
-  {pane:400,candle:260,gap:8,width:180,side:150,bar:5,labels:90,sentiment:true},
-  {pane:800,candle:500,gap:8,width:260,side:220,bar:10,labels:100,sentiment:true},
-  {pane:320,candle:220,gap:6,width:120,side:0,bar:6,labels:0,sentiment:false}
+  {left:120,width:180,side:150,bar:7,labels:84,sentiment:true},
+  {left:260,width:180,side:150,bar:5,labels:90,sentiment:true},
+  {left:500,width:260,side:220,bar:10,labels:100,sentiment:true},
+  {left:220,width:120,side:0,bar:6,labels:0,sentiment:false},
+  {left:900,width:180,side:150,bar:7,labels:84,sentiment:true}
 ]) {
-  const layout = calculateProfileLayout(scenario.pane,scenario.candle,scenario.gap,scenario.width,scenario.side,scenario.bar,scenario.labels,scenario.sentiment);
-  if (layout) {
-    assert(layout.profileLeft >= scenario.candle + scenario.gap - 1e-8, 'profile histogram begins after the rightmost visible candle');
-    assert(layout.rightEdge <= scenario.pane + 0.5, 'profile, sentiment and price labels fit inside the pane');
-    assert(layout.maxWidth <= scenario.width && layout.sideWidth <= scenario.side, 'profile and sentiment never exceed requested widths');
-  }
+  const layout = calculateProfileLayout(scenario.left,scenario.width,scenario.side,scenario.bar,scenario.labels,scenario.sentiment);
+  assert(layout && Math.abs(layout.profileLeft-scenario.left)<1e-8, 'profile left edge remains attached to its chart coordinate');
+  assert(Math.abs(layout.profileRight-(scenario.left+scenario.width))<1e-8, 'profile width remains stable when viewport space is tight');
+  assert(layout.rightEdge>scenario.left+scenario.width, 'sentiment and price labels remain grouped with the profile');
 }
-const compactLayout = calculateProfileLayout(300,250,8,180,160,6,90,true);
-assert(compactLayout === null || compactLayout.profileLeft >= 258, 'insufficient right gutter never causes candle overlap');
-assert(inlineChartScript.includes('const profileGap = Math.max(1, barPx);') && inlineChartScript.includes('const visibleRightCenter = lr ? ts.logicalToCoordinate(lr.to) : rawX;'), 'profile follows the visible chart boundary with exactly one candle-width gap');
-assert(inlineChartScript.includes('function constrainVolumeProfileViewport()') && inlineChartScript.includes('ts.coordinateToLogical(targetCandleCenter)') && inlineChartScript.includes('constrainVolumeProfileViewport();'), 'viewport reserves a right-side profile lane during pan and zoom so candles cannot enter the profile area');
+assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 'profile keeps a one-bar gap from the profile range end');
+assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
+assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange('), 'Volume Profile never clamps or shifts the chart viewport');
+assert(!inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout('), 'screen-space gutter layout is removed');
 assert(inlineChartScript.includes('chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) });') && !inlineChartScript.includes('setVisibleLogicalRange({ from: Math.max(0, candles.length - 110)'), "changing profile offset preserves the user's current chart viewport");
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
