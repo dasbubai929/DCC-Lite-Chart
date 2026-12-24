@@ -103,6 +103,26 @@ function near(actual, expected, tolerance, message) {
 assert(inlineChartScript.includes('const x = rawX + it.rel;') && inlineChartScript.includes('items.push({ text: k.name'), 'DO/PDH/PDL tags move with the latest chart candle instead of the pane edge');
 assert(inlineChartScript.includes('ctx.lineTo(rawX, y)') && !inlineChartScript.includes('rightEdgeLabels'), 'key-level lines and labels share a chart-relative endpoint');
 assert(html.includes('KL Lane Offset / Gap')&&html.includes('${cfg.labOffset}')&&html.includes("Number(cfg.labOffset) || 9"), 'chart-relative key-level spacing controls remain available');
+const layoutMatch = html.match(/function calculateNonOverlappingVolumeProfileLayout\([\s\S]*?\n\}/);
+assert(layoutMatch, 'non-overlapping Volume Profile layout helper exists');
+const calculateProfileLayout = vm.runInNewContext('(' + layoutMatch[0] + ')', { Math, Number });
+for (const scenario of [
+  {pane:400,candle:170,gap:8,width:180,side:150,bar:7,labels:84,sentiment:true},
+  {pane:400,candle:260,gap:8,width:180,side:150,bar:5,labels:90,sentiment:true},
+  {pane:800,candle:500,gap:8,width:260,side:220,bar:10,labels:100,sentiment:true},
+  {pane:320,candle:220,gap:6,width:120,side:0,bar:6,labels:0,sentiment:false}
+]) {
+  const layout = calculateProfileLayout(scenario.pane,scenario.candle,scenario.gap,scenario.width,scenario.side,scenario.bar,scenario.labels,scenario.sentiment);
+  if (layout) {
+    assert(layout.profileLeft >= scenario.candle + scenario.gap - 1e-8, 'profile histogram begins after the rightmost visible candle');
+    assert(layout.rightEdge <= scenario.pane + 0.5, 'profile, sentiment and price labels fit inside the pane');
+    assert(layout.maxWidth <= scenario.width && layout.sideWidth <= scenario.side, 'profile and sentiment never exceed requested widths');
+  }
+}
+const compactLayout = calculateProfileLayout(300,250,8,180,160,6,90,true);
+assert(compactLayout === null || compactLayout.profileLeft >= 258, 'insufficient right gutter never causes candle overlap');
+assert(inlineChartScript.includes('const profileGap = Math.max(4, Math.min(8, barPx));') && !inlineChartScript.includes('const profileRight = activeFrvp ? frvpRightX :'), 'profile position is independent of profile window anchor and always uses visible candle boundary');
+assert(inlineChartScript.includes('chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) });') && !inlineChartScript.includes('setVisibleLogicalRange({ from: Math.max(0, candles.length - 110)'), 'changing profile offset preserves the user's current chart viewport');
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
 const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
@@ -137,7 +157,7 @@ assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCou
 assert(html.includes('for (const b of rangeChartBars)') && html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))'), 'DGT profile range is fixed from the chart-timeframe OHLC range');
 assert(html.includes('let developingPocCache=null') && html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC is cached and throttled during live candle updates');
 assert(html.includes('const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);'), 'profile width uses chart-window bars consistently across source timeframes');
-assert(inlineChartScript.includes('const profileRight = activeFrvp ? frvpRightX :') && !inlineChartScript.includes('getProfileRightEdgeAnchor'), 'profile keeps its original chart/time anchor without shifting to reserve pane-edge labels');
+assert(inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout(') && inlineChartScript.includes('const visibleRightIndex = lr ? Math.max(0, Math.min(nLast, Math.floor(lr.to))) : nLast;'), 'profile layout anchors to the rightmost visible candle and reserves a separate gutter');
 assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels, paneH)') && !inlineChartScript.includes('paneW - width - 2'), 'profile price tags remain attached to their chart-relative profile anchor');
 const profileLabelLayoutMatch = html.match(/function layoutProfilePriceLabels\([\s\S]*?\n\}/);
 assert(profileLabelLayoutMatch, 'crowded profile price tags can be separated without changing their horizontal anchor');
@@ -454,7 +474,7 @@ assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Pr
 assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
 assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
 assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
-assert(html.includes('const profileRight = activeFrvp ? frvpRightX :'), 'FRVP histogram stays anchored to the selected chart range');
+assert(inlineChartScript.includes('const lineStartX = profileRight - maxWidth;') && inlineChartScript.includes('const lineEndX = profileRight;'), 'POC/VAH/VAL segments stay inside the candle-free profile gutter');
 assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime)'), 'FRVP POC/VAH/VAL lines start at the selected range boundary');
 assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAWING_HANDLE_HIT_SLOP = 12;'), 'drawing stroke selection uses a tight tolerance with a separate endpoint-handle target');
 assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
