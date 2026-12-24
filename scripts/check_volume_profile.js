@@ -123,7 +123,7 @@ assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 
 assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
 assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange({from:range.from+shift'), 'Volume Profile never clamps or shifts the chart viewport');
 assert(!inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout('), 'screen-space gutter layout is removed');
-assert(inlineChartScript.includes('chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) });') && !inlineChartScript.includes('setVisibleLogicalRange({ from: Math.max(0, candles.length - 110)'), "changing profile offset preserves the user's current chart viewport");
+assert(html.includes('rightOffset: 24') && html.includes('to: n + 24') && !html.includes('vpRightOffset') && !html.includes('Right Offset'), 'chart keeps a fixed navigation margin without an obsolete VP/bar-offset setting');
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
 const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
@@ -159,13 +159,13 @@ assert(html.includes('for (const b of rangeChartBars)') && html.includes('rangeC
 assert(html.includes('let developingPocCache=null') && html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC is cached and throttled during live candle updates');
 assert(html.includes('const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);'), 'profile width uses chart-window bars consistently across source timeframes');
 assert(inlineChartScript.includes('calculateChartAnchoredVolumeProfileLayout(') && inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile layout anchors to the selected profile range in chart logical coordinates');
-assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels, paneH)') && !inlineChartScript.includes('paneW - width - 2'), 'profile price tags remain attached to their chart-relative profile anchor');
+assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels)') && !inlineChartScript.includes('paneW - width - 2') && !inlineChartScript.includes('it.x + width > paneW'), 'profile price tags remain chart-anchored and are not hidden at viewport edges');
 const profileLabelLayoutMatch = html.match(/function layoutProfilePriceLabels\([\s\S]*?\n\}/);
 assert(profileLabelLayoutMatch, 'crowded profile price tags can be separated without changing their horizontal anchor');
 const layoutProfilePriceLabels = vm.runInNewContext('(' + profileLabelLayoutMatch[0] + ')', { Math, Number });
-const profileLabelLayout = layoutProfilePriceLabels([{y:6},{y:7},{y:94},{y:5},{y:95}],100);
-assert(profileLabelLayout.length===3 && profileLabelLayout.every(label=>label.drawY>=8&&label.drawY<=92), 'profile label collision handling stays inside the visible pane');
-assert(profileLabelLayout[1].drawY-profileLabelLayout[0].drawY>=14, 'nearby profile tags are separated vertically');
+const profileLabelLayout = layoutProfilePriceLabels([{x:-40,y:-25},{x:120,y:6},{x:120,y:7},{x:120,y:94},{x:120,y:125}]);
+assert(profileLabelLayout.length===5 && profileLabelLayout.every(label=>label.drawY===label.y), 'POC/VAH/VAL tags preserve exact price coordinates even outside the viewport');
+assert(profileLabelLayout[0].x===-40 && profileLabelLayout[0].drawY===-25 && profileLabelLayout[4].drawY===125, 'off-screen profile labels remain chart-anchored and naturally clipped');
 
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
 assert(!Object.hasOwn(uniform,'gaps') && !Object.hasOwn(uniform,'supply') && !Object.hasOwn(uniform,'demand') && !Object.hasOwn(uniform,'hvn') && !Object.hasOwn(uniform,'lvn'), 'profile results omit removed gap, zone, and node data');
@@ -354,18 +354,18 @@ const sellSentiment = calculateSentimentColumn(30,70,100,20);
 assert(sellSentiment.delta===-40 && sellSentiment.width===8, 'sell sentiment is represented by one signed row bar');
 assert(calculateSentimentColumn(40,40,100,20).width===0, 'balanced buying and selling produce no duplicate sentiment bar');
 assert(calculateSentimentColumn(200,0,100,20).width===20, 'sentiment width stays within its backing column');
-assert(html.includes('cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false') && html.includes('const sentimentLeft = profileRight + 4;'), 'single signed sentiment column is enabled behind the main VP on its opposite side');
+assert(html.includes('cfg.vpShowSentiment !== false') && !html.includes('vpShowBuySellColumns') && html.includes('const sentimentLeft = profileRight + 4;'), 'one sentiment visibility setting controls the signed sentiment column');
 assert(html.includes('ctx.fillStyle=sentiment.delta>0?upColor:downColor;') && html.includes('ctx.fillRect(sentimentLeft,barY,sentiment.width,pixelBarH);'), 'one buy-or-sell colored bar is drawn per price row');
 assert(!html.includes('buyColumnLeft') && !html.includes('sellColumnLeft') && !html.includes('sentimentBase=profileRight-maxWidth'), 'redundant dual columns and the legacy foreground sentiment column are removed');
 assert((html.match(/ctx\.fillRect\(sentimentLeft,barY,sentiment\.width,pixelBarH\);/g)||[]).length===1, 'the back sentiment histogram has exactly one drawing call');
 const liveOverlayStart = html.indexOf('function renderLiveOverlayFrame()');
 assert(liveOverlayStart>0 && !html.slice(liveOverlayStart).includes('calculateBuySellSentimentColumn'), 'live price overlay does not redraw the profile sentiment layer');
 assert(html.indexOf('ctx.clearRect(0, 0, w, h);') < html.indexOf('// DGT\'s sentiment profile'), 'the profile canvas is cleared before each full overlay redraw');
-assert(html.includes('cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor'), 'live overlay signature invalidates when sentiment visibility, width or styling changes');
+assert(html.includes('cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor'), 'live overlay signature invalidates when sentiment visibility, width or styling changes');
 assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)"), 'Volume Profile tab exposes colour pickers for remaining profile components');
 assert(!html.includes('detectVolumeProfileNodes') && !html.includes('High Volume Nodes') && !html.includes('Low Volume Nodes') && !html.includes('HVN Threshold') && !html.includes('LVN Threshold') && !html.includes('Node Separation'), 'HVN/LVN calculations and settings are fully removed');
-assert(html.includes('vpShowSentiment'), 'sentiment profile remains available');
-const removedVpFields = ['vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor'];
+assert(html.includes('vpShowSentiment') && !html.includes('vpShowBuySellColumns'), 'sentiment profile remains available through one visibility control');
+const removedVpFields = ['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor'];
 const removedNodeFields = ['vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
 const obsoleteVpCleanup = html.match(/const obsoleteVpKeys=\[([^\]]*)\]/);
 assert(obsoleteVpCleanup, 'saved-config migration removes obsolete Volume Profile fields');
@@ -401,8 +401,9 @@ const binanceDailyLive = [{time:epoch('2026-01-14T00:00:00Z'),open:1,high:1,low:
 updateLiveVolumeProfileCandle(binanceDailyLive,1.1,epoch('2026-01-15T00:00:30Z'),2,1.2,1.05,86400,'BINANCE');
 assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-15T00:00:00Z'),'live Binance daily source rolls at UTC midnight');
 
-assert(html.includes('const lineStartX = profileRight - maxWidth;'), 'POC/VAH/VAL segments are contained in the profile gutter instead of crossing candles');
-assert(html.includes('const lineEndX = profileRight;'), 'POC/VAH/VAL segments end at the right edge of the profile gutter');
+assert(html.includes('const lineStartX = profileLeft;'), 'POC/VAH/VAL segments start at the chart-anchored profile left edge');
+assert(html.includes('const lineEndX = profileLabelX;'), 'POC/VAH/VAL segments extend through sentiment clearance to their chart-anchored labels');
+assert(!html.includes('if (!Number.isFinite(y) || y < 0 || y > paneH) return;'), 'off-screen VP level lines are not suppressed by viewport bounds');
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
@@ -483,8 +484,7 @@ assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Pr
 assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
 assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
 assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
-assert(inlineChartScript.includes('const lineStartX = profileRight - maxWidth;') && inlineChartScript.includes('const lineEndX = profileRight;'), 'POC/VAH/VAL segments stay inside the candle-free profile gutter');
-assert(html.includes('const lineStartX = profileRight - maxWidth;') && html.includes('const lineEndX = profileRight;'), 'FRVP POC/VAH/VAL segments remain in the reserved gutter too');
+assert(inlineChartScript.includes('const lineStartX = profileLeft;') && inlineChartScript.includes('const lineEndX = profileLabelX;'), 'POC/VAH/VAL lines extend from the profile to the attached labels');
 assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAWING_HANDLE_HIT_SLOP = 12;'), 'drawing stroke selection uses a tight tolerance with a separate endpoint-handle target');
 assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
 assert(html.includes('nearSegment(left,top,right,top)') && html.includes('nearSegment(right,top,right,bottom)'), 'rectangle selection is limited to its visible border strokes');
