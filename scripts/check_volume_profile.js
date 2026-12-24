@@ -116,7 +116,8 @@ for (const scenario of [
   const layout = calculateProfileLayout(scenario.left,scenario.width,scenario.side,scenario.bar,scenario.labels,scenario.sentiment);
   assert(layout && Math.abs(layout.profileLeft-scenario.left)<1e-8, 'profile left edge remains attached to its chart coordinate');
   assert(Math.abs(layout.profileRight-(scenario.left+scenario.width))<1e-8, 'profile width remains stable when viewport space is tight');
-  assert(layout.rightEdge>scenario.left+scenario.width, 'sentiment and price labels remain grouped with the profile');
+  const expectedRightEdge = scenario.left + scenario.width + (scenario.sentiment && scenario.side > 0 ? 4 + scenario.side : 0) + (scenario.labels > 0 ? 2 * scenario.bar + 2 + scenario.labels : 0);
+  assert(Math.abs(layout.rightEdge-expectedRightEdge)<1e-8, 'sentiment and price labels remain grouped with the profile when enabled, without adding phantom width when disabled');
 }
 assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 'profile keeps a one-bar gap from the profile range end');
 assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
