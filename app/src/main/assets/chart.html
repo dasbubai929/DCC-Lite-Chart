@@ -444,7 +444,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 24, vpSentimentWidthPct: 70, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
+  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 40, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 10, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2433,13 +2433,23 @@ function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,v
  const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1));
  for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;upBins[j]+=part*buyFraction;downBins[j]+=part*(1-buyFraction);}}
 }
-function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,maxPoints=120){
- const points=[];if(!sample.length||!(high>low)||rowCount<1)return points;
+function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,maxPoints=240){
+ const points=[];if(!sample.length||rowCount<1)return points;
  const bins=new Array(rowCount).fill(0),up=new Array(rowCount).fill(0),down=new Array(rowCount).fill(0);
+ let rangeLow=Infinity,rangeHigh=-Infinity;
  const stride=Math.max(1,Math.ceil(sample.length/Math.max(1,Number(maxPoints)||sample.length)));
  for(let i=0;i<sample.length;i++){
-  addVolumeProfileCandleToBins(bins,up,down,sample[i],low,high,rowCount,volumeType,1);
-  if(i%stride===0||i===sample.length-1){let max=-1,index=0;for(let j=0;j<rowCount;j++)if(bins[j]>max){max=bins[j];index=j;}if(max>0)points.push({time:Number(sample[i].time),price:low+(index+0.5)*(high-low)/rowCount});}
+  const bar=sample[i],barLow=Number(bar&&bar.low),barHigh=Number(bar&&bar.high);
+  if(!Number.isFinite(barLow)||!Number.isFinite(barHigh)||barHigh<barLow)continue;
+  const nextLow=Math.min(rangeLow,barLow),nextHigh=Math.max(rangeHigh,barHigh);
+  const expanded=nextLow!==rangeLow||nextHigh!==rangeHigh;
+  rangeLow=nextLow;rangeHigh=nextHigh;
+  if(!(rangeHigh>rangeLow))continue;
+  if(expanded){
+   bins.fill(0);up.fill(0);down.fill(0);
+   for(let j=0;j<=i;j++)addVolumeProfileCandleToBins(bins,up,down,sample[j],rangeLow,rangeHigh,rowCount,volumeType,1);
+  }else addVolumeProfileCandleToBins(bins,up,down,bar,rangeLow,rangeHigh,rowCount,volumeType,1);
+  if(i%stride===0||i===sample.length-1){let max=-1,index=0;for(let j=0;j<rowCount;j++)if(bins[j]>max){max=bins[j];index=j;}if(max>0)points.push({time:Number(bar.time),price:rangeLow+(index+0.5)*(rangeHigh-rangeLow)/rowCount});}
  }
  return points;
 }
@@ -2455,9 +2465,10 @@ function finishVolumeProfile(bins,upBins,downBins,pct){
  }
  return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh};
 }
-function calculateBuySellSentimentColumn(buyVolume,sellVolume,maxVolume,width){
+function calculateBuySellSentimentColumn(buyVolume,sellVolume,maxVolume,width,minWidth=0){
  const delta=(Number(buyVolume)||0)-(Number(sellVolume)||0);
- return{delta,width:maxVolume>0?Math.min(width,Math.abs(delta)/maxVolume*width):0};
+ const rawWidth=maxVolume>0?Math.min(width,Math.abs(delta)/maxVolume*width):0;
+ return{delta,width:rawWidth>0?Math.min(width,Math.max(rawWidth,Number(minWidth)||0)):0};
 }
 function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct);}
 function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct);}
@@ -2725,7 +2736,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2862,14 +2873,15 @@ function renderOverlayFrame() {
             const upBins = profile.upBins, downBins = profile.downBins;
             const upColor = cfg.vpBuyColor || '#F7F7F7', downColor = cfg.vpSellColor || '#8396B1';
             const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
-            const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 100, 70);
+            const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 100, 100);
+            const sentimentMinWidth = maxWidth * clampNum(cfg.vpSentimentMinWidthPct, 0, 50, 10) / 100;
             // Sentiment width is independently adjustable as a percentage of
             // the main profile width, while staying inside the visible pane.
             const sideWidth = cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false
               ? Math.min(paneW * 0.48, maxWidth * sentimentWidthPct / 100)
               : 0;
             const maxSentimentWidth = sideWidth
-              ? Math.max(0, ...upBins.map((up, index) => calculateBuySellSentimentColumn(up, downBins[index], maxVol, sideWidth).width))
+              ? Math.max(0, ...upBins.map((up, index) => calculateBuySellSentimentColumn(up, downBins[index], maxVol, sideWidth, sentimentMinWidth).width))
               : 0;
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
@@ -2887,7 +2899,7 @@ function renderOverlayFrame() {
                 const inset=Math.min(1, rowH*0.08);
                 const barY=Math.round((rowTopPx+inset)*dpr)/dpr;
                 const pixelBarH=Math.max(1/dpr,Math.round(Math.max(1,rowH-2*inset)*dpr)/dpr);
-                const sentiment=calculateBuySellSentimentColumn(upBins[j],downBins[j],maxVol,sideWidth);
+                const sentiment=calculateBuySellSentimentColumn(upBins[j],downBins[j],maxVol,sideWidth,sentimentMinWidth);
                 if(!sentiment.width)continue;
                 ctx.globalAlpha=backOpacity;
                 ctx.fillStyle=sentiment.delta>0?upColor:downColor;
@@ -2931,7 +2943,7 @@ function renderOverlayFrame() {
             const pocMode = cfg.vpPocMode || (cfg.vpDisplayPoc ? 'Last (Line)' : 'None');
             if (pocMode === 'Last (Line)' && cfg.vpDisplayPoc !== false) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
             else if (pocMode === 'Developing POC') {
-              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',sample.length);
+              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',Math.min(sample.length,240));
               ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=Math.max(1,thickness); ctx.beginPath();
               let started=false;for(const point of path){const x=getChartTimeCoordinate(point.time),y=candleSeries.priceToCoordinate(point.price);if(!Number.isFinite(x)||!Number.isFinite(y))continue;if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}
               if(started)ctx.stroke();
@@ -3231,8 +3243,9 @@ function buildSettingsUI() {
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
       <div class="grp-title">BUY / SELL SENTIMENT</div>
       <div class="row"><span>Layer Buy/Sell Sentiment Behind VP</span><input type="checkbox" ${cfg.vpShowBuySellColumns!==false?'checked':''} onchange="upd('vpShowBuySellColumns',this.checked)"></div>
-      <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??24}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,24))"></div>
-      <div class="row"><span>Sentiment Width (% of VP Width)</span><input type="number" min="10" max="100" step="5" value="${cfg.vpSentimentWidthPct??70}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,100,70))"></div>
+      <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??40}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,40))"></div>
+      <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="100" step="5" value="${cfg.vpSentimentWidthPct??100}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,100,100))"></div>
+      <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct??10}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,10))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
       <div class="row"><span>Buy Volume / Up Histogram</span><div class="controls"><input aria-label="Buy volume colour" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
       <div class="row"><span>Sell Volume / Down Histogram</span><div class="controls"><input aria-label="Sell volume colour" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
