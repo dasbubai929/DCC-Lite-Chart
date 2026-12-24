@@ -444,7 +444,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 24, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
+  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 24, vpSentimentWidthPct: 70, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2436,7 +2436,7 @@ function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,v
 function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,maxPoints=120){
  const points=[];if(!sample.length||!(high>low)||rowCount<1)return points;
  const bins=new Array(rowCount).fill(0),up=new Array(rowCount).fill(0),down=new Array(rowCount).fill(0);
- const stride=Math.max(1,Math.ceil(sample.length/Math.max(2,maxPoints)));
+ const stride=Math.max(1,Math.ceil(sample.length/Math.max(1,Number(maxPoints)||sample.length)));
  for(let i=0;i<sample.length;i++){
   addVolumeProfileCandleToBins(bins,up,down,sample[i],low,high,rowCount,volumeType,1);
   if(i%stride===0||i===sample.length-1){let max=-1,index=0;for(let j=0;j<rowCount;j++)if(bins[j]>max){max=bins[j];index=j;}if(max>0)points.push({time:Number(sample[i].time),price:low+(index+0.5)*(high-low)/rowCount});}
@@ -2660,7 +2660,8 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
 }
 
 function getProfilePriceLabelX(profileRight, sentimentWidth, barWidth, showSentiment) {
-  return profileRight + (showSentiment ? 4 + sentimentWidth : 0) + 5 * barWidth + 2;
+  // Keep POC/VAH/VAL tags two chart bars clear of the sentiment histogram.
+  return profileRight + (showSentiment ? 4 + sentimentWidth : 0) + 2 * barWidth + 2;
 }
 
 function layoutProfilePriceLabels(labels, paneHeight, labelHeight = 12, gap = 2) {
@@ -2855,14 +2856,17 @@ function renderOverlayFrame() {
             const profileAnchorX = Number.isFinite(profileAnchorTime) ? getChartTimeCoordinate(profileAnchorTime) : null;
             const profileRight = activeFrvp ? frvpRightX : (Number.isFinite(profileAnchorX) ? profileAnchorX + barPx * offsetBars : null);
             if (Number.isFinite(profileRight)) {
-            const profileRangeBars = Math.max(1, Math.round((Number(sample[sample.length-1].time)-Number(sample[0].time))/Math.max(1,getVolumeProfileTfSeconds(currentTf)))+1);
+            const profileRangeBars = Math.max(1, Math.round((Number(sample[sample.length-1].time)-Number(sample[0].time))/Math.max(1,getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf())))+1);
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
             const upBins = profile.upBins, downBins = profile.downBins;
             const upColor = cfg.vpBuyColor || '#F7F7F7', downColor = cfg.vpSellColor || '#8396B1';
             const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
+            const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 100, 70);
+            // Sentiment width is independently adjustable as a percentage of
+            // the main profile width, while staying inside the visible pane.
             const sideWidth = cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false
-              ? Math.min(paneW * 0.17, maxWidth * 0.42)
+              ? Math.min(paneW * 0.32, maxWidth * sentimentWidthPct / 100)
               : 0;
             const maxSentimentWidth = sideWidth
               ? Math.max(0, ...upBins.map((up, index) => calculateBuySellSentimentColumn(up, downBins[index], maxVol, sideWidth).width))
@@ -2927,7 +2931,7 @@ function renderOverlayFrame() {
             const pocMode = cfg.vpPocMode || (cfg.vpDisplayPoc ? 'Last (Line)' : 'None');
             if (pocMode === 'Last (Line)' && cfg.vpDisplayPoc !== false) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
             else if (pocMode === 'Developing POC') {
-              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',120);
+              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',sample.length);
               ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=Math.max(1,thickness); ctx.beginPath();
               let started=false;for(const point of path){const x=getChartTimeCoordinate(point.time),y=candleSeries.priceToCoordinate(point.price);if(!Number.isFinite(x)||!Number.isFinite(y))continue;if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}
               if(started)ctx.stroke();
@@ -3228,6 +3232,7 @@ function buildSettingsUI() {
       <div class="grp-title">BUY / SELL SENTIMENT</div>
       <div class="row"><span>Layer Buy/Sell Sentiment Behind VP</span><input type="checkbox" ${cfg.vpShowBuySellColumns!==false?'checked':''} onchange="upd('vpShowBuySellColumns',this.checked)"></div>
       <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??24}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,24))"></div>
+      <div class="row"><span>Sentiment Width (% of VP Width)</span><input type="number" min="10" max="100" step="5" value="${cfg.vpSentimentWidthPct??70}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,100,70))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
       <div class="row"><span>Buy Volume / Up Histogram</span><div class="controls"><input aria-label="Buy volume colour" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
       <div class="row"><span>Sell Volume / Down Histogram</span><div class="controls"><input aria-label="Sell volume colour" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
