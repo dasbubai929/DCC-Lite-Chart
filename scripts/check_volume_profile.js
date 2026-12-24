@@ -19,7 +19,10 @@ const clampNum = (value, min, max, fallback) => {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
 const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number });
-const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);\nif (!detectMatch) throw new Error('Volume Profile node detector not found');\nconst detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });\nconst finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes });
+const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);
+if (!detectMatch) throw new Error('Volume Profile node detector not found');
+const detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });
+const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes });
 const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
 function assert(condition, message) {
