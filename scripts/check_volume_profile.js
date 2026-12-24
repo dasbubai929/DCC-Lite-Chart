@@ -136,7 +136,7 @@ assert(html.includes('const sentimentBarH=Math.max(1,rowH*rowFillPct/100)') && h
 assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC uses chart-timeframe grouping over the selected lower-timeframe source candles');
 assert(html.includes('for (const b of rangeChartBars)') && html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))'), 'DGT profile range is fixed from the chart-timeframe OHLC range');
 assert(html.includes('let developingPocCache=null') && html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC is cached and throttled during live candle updates');
-assert(html.includes('getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf())'), 'profile width uses the selected VP source timeframe rather than the chart timeframe');
+assert(html.includes('const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);'), 'profile width uses chart-window bars consistently across source timeframes');
 assert(inlineChartScript.includes('const profileRight = activeFrvp ? frvpRightX :') && !inlineChartScript.includes('getProfileRightEdgeAnchor'), 'profile keeps its original chart/time anchor without shifting to reserve pane-edge labels');
 assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels, paneH)') && !inlineChartScript.includes('paneW - width - 2'), 'profile price tags remain attached to their chart-relative profile anchor');
 const profileLabelLayoutMatch = html.match(/function layoutProfilePriceLabels\([\s\S]*?\n\}/);
