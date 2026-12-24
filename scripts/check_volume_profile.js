@@ -402,9 +402,11 @@ updateLiveVolumeProfileCandle(binanceDailyLive,1.1,epoch('2026-01-15T00:00:30Z')
 assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-15T00:00:00Z'),'live Binance daily source rolls at UTC midnight');
 
 assert(html.includes('const lineStartX = profileLeft;'), 'POC/VAH/VAL segments start at the chart-anchored profile left edge');
-assert(html.includes('const lineEndX = profileLabelX;'), 'POC/VAH/VAL segments extend through sentiment clearance to their chart-anchored labels');
+assert(html.includes('const lineEndX = endX;'), 'profile level renderer supports chart-anchored line endpoints');
+assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1)'), 'VAH and VAL lines stop at profile edge with a one-device-pixel stroke, before sentiment and labels');
+assert(html.includes('const lineEndX = profileLabelX;') === false, 'no hard-coded extension of every level line through the sentiment profile to labels');
 assert(!html.includes('if (!Number.isFinite(y) || y < 0 || y > paneH) return;'), 'off-screen VP level lines are not suppressed by viewport bounds');
-assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
+assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'profile level lines span from their chart anchor to their configured endpoint');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
 const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([^\n]*\}/);
