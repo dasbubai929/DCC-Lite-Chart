@@ -2490,6 +2490,10 @@ function finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio=0.35,lvnRatio=0.2
  for(let i=0;i<n;i++)if(maxVol>0&&bins[i]/maxVol<clampNum(supplyDemandThreshold,0,41,15)/100)(i>pocIdx?supply:demand).push({index:i,volume:bins[i]});
  return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh,hvn:nodes.hvn,lvn:nodes.lvn,gaps,supply,demand};
 }
+function calculateBuySellSentimentColumn(buyVolume,sellVolume,maxVolume,width){
+ const delta=(Number(buyVolume)||0)-(Number(sellVolume)||0);
+ return{delta,width:maxVolume>0?Math.min(width,Math.abs(delta)/maxVolume*width):0};
+}
 function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey,hvnRatio=0.35,lvnRatio=0.22,minGap=3,gapSensitivity=7,supplyDemandThreshold=15){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);}
 function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3,gapSensitivity=7,supplyDemandThreshold=15){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);}
 
@@ -2731,7 +2735,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowSupplyDemand,cfg.vpSupplyDemandThreshold,cfg.vpShowProfileGaps,cfg.vpGapSensitivity,cfg.vpShowHvn,cfg.vpShowLvn,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpShowSupplyDemand,cfg.vpSupplyDemandThreshold,cfg.vpShowProfileGaps,cfg.vpGapSensitivity,cfg.vpShowHvn,cfg.vpShowLvn,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2875,17 +2879,12 @@ function renderOverlayFrame() {
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             const hvnRows = new Set((hvn||[]).map(node=>node.index)), lvnRows = new Set((lvn||[]).map(node=>node.index)), gapRows = new Set((gaps||[]).map(node=>node.index)), supplyRows = new Set((supply||[]).map(node=>node.index)), demandRows = new Set((demand||[]).map(node=>node.index));
             ctx.save();
-            // DGT-style buy/sell histograms sit on the opposite side of the
-            // central anchor from the main DCC VP. The main VP remains left;
-            // the two directional columns are drawn first, behind it, on right.
-            if (cfg.vpShowBuySellColumns !== false) {
+            // DGT's sentiment profile is one signed buy-minus-sell histogram,
+            // drawn on the opposite side of the main VP's central anchor.
+            if (cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false) {
               const backOpacity = clampNum(cfg.vpBuySellColumnOpacity,0,100,24)/100;
               const sideWidth = Math.min(paneW*0.17, maxWidth*0.42);
-              const columnGap = 2;
-              const buyColumnLeft = profileRight + 4;
-              const sellColumnLeft = buyColumnLeft + sideWidth + columnGap;
-              const maxBuyVolume = Math.max(0,...upBins);
-              const maxSellVolume = Math.max(0,...downBins);
+              const sentimentLeft = profileRight + 4;
               const dpr = window.devicePixelRatio || 1;
               for(let j=0;j<rowCount;j++){
                 const y1=rowTop(j),y2=rowBottom(j);
@@ -2894,11 +2893,11 @@ function renderOverlayFrame() {
                 const inset=Math.min(1, rowH*0.08);
                 const barY=Math.round((rowTopPx+inset)*dpr)/dpr;
                 const pixelBarH=Math.max(1/dpr,Math.round(Math.max(1,rowH-2*inset)*dpr)/dpr);
-                const sellW=maxSellVolume>0?sideWidth*downBins[j]/maxSellVolume:0;
-                const buyW=maxBuyVolume>0?sideWidth*upBins[j]/maxBuyVolume:0;
+                const sentiment=calculateBuySellSentimentColumn(upBins[j],downBins[j],maxVol,sideWidth);
+                if(!sentiment.width)continue;
                 ctx.globalAlpha=backOpacity;
-                if(sellW>0){ctx.fillStyle=downColor;ctx.fillRect(sellColumnLeft,barY,sellW,pixelBarH);}
-                if(buyW>0){ctx.fillStyle=upColor;ctx.fillRect(buyColumnLeft,barY,buyW,pixelBarH);}
+                ctx.fillStyle=sentiment.delta>0?upColor:downColor;
+                ctx.fillRect(sentimentLeft,barY,sentiment.width,pixelBarH);
               }
             }
             for(let j=0;j<rowCount;j++){
@@ -2985,18 +2984,6 @@ function renderOverlayFrame() {
             };
             if(cfg.vpShowHvn!==false) for(const node of hvn||[]) drawNodeLine(node,hvnColor);
             if(cfg.vpShowLvn!==false) for(const node of lvn||[]) drawNodeLine(node,lvnColor);
-            // DGT sentiment profile: signed buy-minus-sell volume, independently scaled beside the main profile.
-            // The legacy signed sentiment histogram occupied the old foreground side of the VP.
-            // Keep it only as a fallback when the dedicated two-column BUY/SELL layer is disabled.
-            if(cfg.vpShowSentiment!==false && cfg.vpShowBuySellColumns===false){
-              const sentimentBase=profileRight-maxWidth-5,sentimentScale=maxWidth*0.34;
-              for(let j=0;j<rowCount;j++){
-                const signed=(upBins[j]||0)-(downBins[j]||0),w=Math.max(0,Math.abs(signed)/maxVol*sentimentScale);
-                if(!w)continue;const y1=rowTop(j),y2=rowBottom(j);if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
-                ctx.globalAlpha=0.72;ctx.fillStyle=signed>=0?upColor:downColor;
-                ctx.fillRect(signed>=0?sentimentBase:sentimentBase-w,Math.min(y1,y2),w,Math.max(1,Math.abs(y2-y1)));
-              }
-            }
             ctx.restore();
             }
           }
@@ -3257,9 +3244,9 @@ function buildSettingsUI() {
       <div class="row"><span>HVN Threshold (% of peak)</span><input type="number" min="5" max="95" value="${cfg.vpHvnThreshold??35}" onchange="upd('vpHvnThreshold',clampNum(this.value,5,95,35))"></div>
       <div class="row"><span>LVN Threshold (% of peak)</span><input type="number" min="1" max="80" value="${cfg.vpLvnThreshold??22}" onchange="upd('vpLvnThreshold',clampNum(this.value,1,80,22))"></div>
       <div class="row"><span>Node Separation (rows)</span><input type="number" min="1" max="20" value="${cfg.vpNodeMinGap??3}" onchange="upd('vpNodeMinGap',clampNum(this.value,1,20,3))"></div>
-      <div class="grp-title">BUY / SELL PROFILE COLUMNS</div>
-      <div class="row"><span>Layer Buy / Sell Columns Behind VP</span><input type="checkbox" ${cfg.vpShowBuySellColumns!==false?'checked':''} onchange="upd('vpShowBuySellColumns',this.checked)"></div>
-      <div class="row"><span>Background Column Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??24}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,24))"></div>
+      <div class="grp-title">BUY / SELL SENTIMENT</div>
+      <div class="row"><span>Layer Buy/Sell Sentiment Behind VP</span><input type="checkbox" ${cfg.vpShowBuySellColumns!==false?'checked':''} onchange="upd('vpShowBuySellColumns',this.checked)"></div>
+      <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??24}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,24))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
       <div class="row"><span>Buy Volume / Up Histogram</span><div class="controls"><input aria-label="Buy volume colour" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
       <div class="row"><span>Sell Volume / Down Histogram</span><div class="controls"><input aria-label="Sell volume colour" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
