@@ -425,6 +425,23 @@ assert(liveTickHandler[0].includes('last.volume = Number(last.volume || 0) + liv
 assert(liveTickHandler[0].includes("currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null"), 'live daily chart candles use the provider session boundary');
 assert(!liveTickHandler[0].includes('else return;'), 'live VP ticks are not discarded when chart candle timestamps are behind the stream');
 
+
+// Historical source-candle corrections must invalidate the incremental cache,
+// even when the source timeframe, count, first/last timestamps and price range stay fixed.
+const historicalCorrectionBars = [
+  {time:11,open:2,high:4,low:1,close:3,volume:10},
+  {time:12,open:3,high:5,low:2,close:4,volume:20},
+  {time:13,open:4,high:6,low:3,close:5,volume:30}
+];
+const beforeHistoricalCorrection = getIncremental(historicalCorrectionBars,0,10,10,'Both',70,'M5:Look Back');
+historicalCorrectionBars[0] = {...historicalCorrectionBars[0],high:8,close:1,volume:17};
+const afterHistoricalCorrection = getIncremental(historicalCorrectionBars,0,10,10,'Both',70,'M5:Look Back');
+const rebuiltHistoricalCorrection = build(historicalCorrectionBars,0,10,10,'Both',70);
+assert(beforeHistoricalCorrection.bins.some((v,i)=>Math.abs(v-afterHistoricalCorrection.bins[i])>1e-8),'historical candle correction changes cached profile rows');
+for(let i=0;i<10;i++) near(afterHistoricalCorrection.bins[i],rebuiltHistoricalCorrection.bins[i],1e-8,'historical correction invalidates cache and matches full rebuild');
+assert(html.includes('const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);'),'profile width is based on chart-window bars, not source timeframe candle count');
+assert(html.includes('getVolumeProfileHistoryFingerprint(sample)'),'incremental cache fingerprints historical source candles');
+
 console.log('Daily Volume Profile regression checks passed.');
 
 // Fixed Range Volume Profile drawing integration.
