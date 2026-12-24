@@ -2866,7 +2866,7 @@ function renderOverlayFrame() {
             // Sentiment width is independently adjustable as a percentage of
             // the main profile width, while staying inside the visible pane.
             const sideWidth = cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false
-              ? Math.min(paneW * 0.32, maxWidth * sentimentWidthPct / 100)
+              ? Math.min(paneW * 0.48, maxWidth * sentimentWidthPct / 100)
               : 0;
             const maxSentimentWidth = sideWidth
               ? Math.max(0, ...upBins.map((up, index) => calculateBuySellSentimentColumn(up, downBins[index], maxVol, sideWidth).width))
