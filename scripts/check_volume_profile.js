@@ -42,6 +42,14 @@ assert(edgeLayout[1].drawY-edgeLayout[0].drawY>=14, 'nearby right-edge labels ar
 assert(inlineChartScript.includes('const rightEdgeLabels = keyLevels.map') && inlineChartScript.includes('paneW - width - 2'), 'DO/PDH/PDL tags are anchored to the plot right edge');
 assert(inlineChartScript.includes('ctx.lineTo(paneW, y)') && !inlineChartScript.includes('items.push({ text: k.name'), 'key-level lines reach their fixed-edge tags without duplicate moving labels');
 assert(!html.includes('KL Lane Offset / Gap')&&!html.includes('${cfg.labOffset}')&&html.includes("obsoleteKeyLevelLabelSettings = ['labOffset', 'labSpacing', 'labTolATR']"), 'obsolete key-level label lane settings are removed and migrated from saved config');
+const profileAnchorMatch = html.match(/function getProfileRightEdgeAnchor\([\s\S]*?\n\}/);
+assert(profileAnchorMatch, 'volume profile anchor reserves a fixed right-edge label lane');
+const getProfileRightEdgeAnchor = vm.runInNewContext('(' + profileAnchorMatch[0] + ')', { Math });
+const profileRight = getProfileRightEdgeAnchor(320,400,72,44,8);
+assert(profileRight===272 && 400-72-4-(profileRight+44)===8, 'profile columns keep an 8px gap before the fixed label lane');
+assert(getProfileRightEdgeAnchor(200,400,72,44,8)===200, 'profile anchor remains unchanged when it already clears the labels');
+assert(getProfileRightEdgeAnchor(320,400,0,44,8)===320, 'profile anchor is not constrained when no price labels are visible');
+assert(inlineChartScript.includes('rightEdgeLabels.push(...vpPriceLabels)') && !inlineChartScript.includes('const labelX = Math.max(2, Math.min(paneW - 78, profileRight + 4))'), 'POC/VAH/VAL use the same fixed-edge label lane instead of sitting beside the columns');
 
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
 assert(!Object.hasOwn(uniform,'gaps') && !Object.hasOwn(uniform,'supply') && !Object.hasOwn(uniform,'demand') && !Object.hasOwn(uniform,'hvn') && !Object.hasOwn(uniform,'lvn'), 'profile results omit removed gap, zone, and node data');
@@ -310,7 +318,7 @@ assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Pr
 assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
 assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
 assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
-assert(html.includes('const profileRight = activeFrvp ? frvpRightX :'), 'FRVP histogram is anchored to the selected range end while normal VP keeps its configured right offset');
+assert(html.includes('const profileRightAnchor = activeFrvp ? frvpRightX :'), 'FRVP histogram anchors to the selected range end before reserving label clearance');
 assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime)'), 'FRVP POC/VAH/VAL lines start at the selected range boundary');
 assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAWING_HANDLE_HIT_SLOP = 12;'), 'drawing stroke selection uses a tight tolerance with a separate endpoint-handle target');
 assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
