@@ -317,7 +317,7 @@ assert(/const avwapMarketSpec = marketDaySpec\(currentSymbol, currentSource\)/.t
 assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(html), 'daily open and prior-day levels use active provider calendar');
 
 assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
-assert(html.includes('vpLookbackBars: 360, vpNumBars: 72') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use 360 bars, 72 rows and 68% value area');
+assert(html.includes('vpLookbackBars: 360, vpNumBars: 100') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use DGT 360 bars, 100 rows and 68% value area');
 assert(html.includes("vpBuyColor: '#F7F7F7'") && html.includes("vpSellColor: '#8396B1'"), 'buy/sell VP colours default to the DCC candle palette');
 assert(html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell') && html.includes('const pocColor = cfg.vpPocColor'), 'profile buy/sell master colours and independent POC colour are configurable');
 const sentimentColumnMatch = html.match(/function calculateBuySellSentimentColumn\([\s\S]*?\n\}/);
