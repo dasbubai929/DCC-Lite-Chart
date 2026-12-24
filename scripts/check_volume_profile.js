@@ -22,10 +22,7 @@ const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number, clam
 const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);
 if (!detectMatch) throw new Error('Volume Profile node detector not found');
 const detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });
-const gapMatch = html.match(/function detectVolumeProfileGaps\([\s\S]*?\n\}/);
-if (!gapMatch) throw new Error('Volume Profile gap detector not found');
-const detectGaps = vm.runInNewContext('(' + gapMatch[0] + ')', { Math, clampNum });
-const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes, detectVolumeProfileGaps:detectGaps });
+const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes });
 const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
 function assert(condition, message) {
@@ -36,6 +33,7 @@ function near(actual, expected, tolerance, message) {
 }
 
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
+assert(!Object.hasOwn(uniform,'gaps') && !Object.hasOwn(uniform,'supply') && !Object.hasOwn(uniform,'demand'), 'profile results omit removed gap and zone data');
 near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
 for (const row of uniform.bins) near(row, 10, 1e-8, 'uniform row allocation');
 near(uniform.upBins.reduce((a,b)=>a+b,0),100,1e-8,'bar polarity classifies a bullish candle as up volume');
@@ -211,9 +209,17 @@ const liveOverlayStart = html.indexOf('function renderLiveOverlayFrame()');
 assert(liveOverlayStart>0 && !html.slice(liveOverlayStart).includes('calculateBuySellSentimentColumn'), 'live price overlay does not redraw the profile sentiment layer');
 assert(html.indexOf('ctx.clearRect(0, 0, w, h);') < html.indexOf('// DGT\'s sentiment profile'), 'the profile canvas is cleared before each full overlay redraw');
 assert(html.includes('cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpBuyColor,cfg.vpSellColor'), 'live overlay signature invalidates when sentiment visibility or styling changes');
-assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)") && html.includes("upd('vpHvnColor',this.value)") && html.includes("upd('vpLvnColor',this.value)") && html.includes("upd('vpGapColor',this.value)") && html.includes("upd('vpSupplyColor',this.value)") && html.includes("upd('vpDemandColor',this.value)"), 'Volume Profile tab exposes colour pickers for every profile component');
+assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)") && html.includes("upd('vpHvnColor',this.value)") && html.includes("upd('vpLvnColor',this.value)"), 'Volume Profile tab exposes colour pickers for remaining profile components');
 assert(html.includes('function detectVolumeProfileNodes') && html.includes('vpShowHvn') && html.includes('vpShowLvn') && html.includes('vpShowVaFill'), 'value-area fill and HVN/LVN features are implemented');
-assert(html.includes('function detectVolumeProfileGaps') && html.includes('vpShowProfileGaps') && html.includes('vpShowSupplyDemand') && html.includes('vpShowSentiment'), 'profile gaps, supply/demand zones and sentiment profile are implemented');
+assert(html.includes('vpShowSentiment'), 'sentiment profile remains available');
+const removedVpFields = ['vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor'];
+const obsoleteVpCleanup = html.match(/const obsoleteVpKeys=\[([^\]]*)\]/);
+assert(obsoleteVpCleanup, 'saved-config migration removes obsolete Volume Profile fields');
+for (const key of removedVpFields) {
+  const occurrences = html.match(new RegExp('\\b' + key + '\\b', 'g')) || [];
+  assert(occurrences.length===1 && obsoleteVpCleanup[1].includes("'" + key + "'"), key + ' exists only in cleanup for stored settings');
+}
+assert(!html.includes('function detectVolumeProfileGaps') && !html.includes('Supply &amp; Demand Zones') && !html.includes('Supply / Demand Threshold') && !html.includes('Gap Sensitivity') && !html.includes('<span>Profile Gaps</span>'), 'removed profile features have no calculation, rendering, or settings UI');
 assert(html.includes('Layer Buy/Sell Sentiment Behind VP') && html.includes('vpBuySellColumnOpacity'), 'buy/sell sentiment backing layer and opacity are configurable in the Volume Profile tab');
 assert(html.includes('Bar Buying/Selling Pressure') && html.includes('close>open'), 'both original DGT volume polarity methods are supported');
 assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
@@ -248,7 +254,7 @@ const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
-const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math,detectVolumeProfileNodes:detectNodes,detectVolumeProfileGaps:detectGaps});
+const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math,detectVolumeProfileNodes:detectNodes});
 let incrementalCache = null;
 const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
   Math,Number,clampNum,

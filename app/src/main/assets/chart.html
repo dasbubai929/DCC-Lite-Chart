@@ -450,7 +450,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 24, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpHvnColor: '#D7C7A5', vpLvnColor: '#8C9BAE', vpGapColor: '#C4B9A7', vpSupplyColor: '#8396B1', vpDemandColor: '#F7F7F7', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
+  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 24, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpHvnColor: '#D7C7A5', vpLvnColor: '#8C9BAE', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -519,10 +519,6 @@ if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
   if (!cfg.vpPocMode) cfg.vpPocMode = cfg.vpDisplayPoc === false ? 'None' : 'Developing POC';
   if (!cfg.vpPolarityMethod) cfg.vpPolarityMethod = 'Bar Polarity';
   if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
-  if (cfg.vpShowSupplyDemand === undefined) cfg.vpShowSupplyDemand = true;
-  if (cfg.vpShowProfileGaps === undefined) cfg.vpShowProfileGaps = true;
-  if (cfg.vpSupplyDemandThreshold === undefined) cfg.vpSupplyDemandThreshold = 15;
-  if (cfg.vpGapSensitivity === undefined) cfg.vpGapSensitivity = 7;
   saveConfig(); localStorage.setItem('dcc_vp_cleanup_v3','1');
 }
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
@@ -589,7 +585,7 @@ if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
   saveConfig();localStorage.setItem('dcc_muted_signal_palette_migration_v8','1');
 }
 // Remove any obsolete VP fields reintroduced by older saved backups or one-time palette migrations.
-const obsoleteVpKeys=['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor'];
+const obsoleteVpKeys=['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor'];
 if(obsoleteVpKeys.some(k=>Object.prototype.hasOwnProperty.call(cfg,k))){obsoleteVpKeys.forEach(k=>delete cfg[k]);saveConfig();}
 
 function loadSavedConfig() {
@@ -2466,17 +2462,7 @@ function detectVolumeProfileNodes(bins,maxVol,hvnRatio=0.35,lvnRatio=0.22,minGap
  const select=(nodes,descending)=>{nodes.sort((a,b)=>descending?b.volume-a.volume:a.volume-b.volume);const chosen=[];for(const node of nodes)if(chosen.every(x=>Math.abs(x.index-node.index)>=minGap))chosen.push(node);return chosen.sort((a,b)=>a.index-b.index);};
  return{hvn:select(hvn,true),lvn:select(lvn,false)};
 }
-function detectVolumeProfileGaps(bins,sensitivity=7){
- const n=bins.length,wing=Math.floor(n*clampNum(sensitivity,0,100,7)/100),gaps=[];
- if(wing<1)return gaps;
- for(let i=wing;i<n-wing;i++){
-  const v=bins[i];let lower=true;
-  for(let k=i-wing;k<=i+wing;k++){if(k!==i&&v>=bins[k]){lower=false;break;}}
-  if(lower&&v<=Math.max(...bins)*0.95)gaps.push({index:i,volume:v});
- }
- return gaps;
-}
-function finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3,gapSensitivity=7,supplyDemandThreshold=15){
+function finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3){
  const n=bins.length;let totalVol=0,maxVol=0,pocIdx=0;
  for(let j=0;j<n;j++){totalVol+=bins[j];if(bins[j]>maxVol){maxVol=bins[j];pocIdx=j;}}
  let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,0,100,68)/100;
@@ -2486,16 +2472,14 @@ function finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio=0.35,lvnRatio=0.2
   if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}
  }
  const nodes=detectVolumeProfileNodes(bins,maxVol,hvnRatio,lvnRatio,minGap);
- const gaps=detectVolumeProfileGaps(bins,gapSensitivity),supply=[],demand=[],threshold=maxVol*clampNum(supplyDemandThreshold,0,41,15)/100;
- for(let i=0;i<n;i++)if(maxVol>0&&bins[i]/maxVol<clampNum(supplyDemandThreshold,0,41,15)/100)(i>pocIdx?supply:demand).push({index:i,volume:bins[i]});
- return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh,hvn:nodes.hvn,lvn:nodes.lvn,gaps,supply,demand};
+ return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh,hvn:nodes.hvn,lvn:nodes.lvn};
 }
 function calculateBuySellSentimentColumn(buyVolume,sellVolume,maxVolume,width){
  const delta=(Number(buyVolume)||0)-(Number(sellVolume)||0);
  return{delta,width:maxVolume>0?Math.min(width,Math.abs(delta)/maxVolume*width):0};
 }
-function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey,hvnRatio=0.35,lvnRatio=0.22,minGap=3,gapSensitivity=7,supplyDemandThreshold=15){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);}
-function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3,gapSensitivity=7,supplyDemandThreshold=15){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap,gapSensitivity,supplyDemandThreshold);}
+function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey,hvnRatio=0.35,lvnRatio=0.22,minGap=3){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct,hvnRatio,lvnRatio,minGap);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType,hvnRatio,lvnRatio,minGap].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct,hvnRatio,lvnRatio,minGap);}
+function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap);}
 
 // OANDA's default daily candle boundary is 17:00 America/New_York.
 // Resolve the local wall-clock boundary to UTC on each date so DST is handled.
@@ -2735,7 +2719,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpShowSupplyDemand,cfg.vpSupplyDemandThreshold,cfg.vpShowProfileGaps,cfg.vpGapSensitivity,cfg.vpShowHvn,cfg.vpShowLvn,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpShowHvn,cfg.vpShowLvn,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2854,9 +2838,9 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || 'Bar Polarity', cfg.vpVaPercent, [cfg.vpMode,getActiveVolumeProfileSourceTf(),currentTf,currentSource].join(':'),clampNum(cfg.vpHvnThreshold,5,95,35)/100,clampNum(cfg.vpLvnThreshold,1,80,22)/100,clampNum(cfg.vpNodeMinGap,1,20,3),clampNum(cfg.vpGapSensitivity,0,100,7),clampNum(cfg.vpSupplyDemandThreshold,0,41,15));
+          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || 'Bar Polarity', cfg.vpVaPercent, [cfg.vpMode,getActiveVolumeProfileSourceTf(),currentTf,currentSource].join(':'),clampNum(cfg.vpHvnThreshold,5,95,35)/100,clampNum(cfg.vpLvnThreshold,1,80,22)/100,clampNum(cfg.vpNodeMinGap,1,20,3));
           const bins = profile.bins;
-          const { totalVol, pocIdx, vaLow, vaHigh, hvn, lvn, gaps, supply, demand } = profile;
+          const { totalVol, pocIdx, vaLow, vaHigh, hvn, lvn } = profile;
           const maxVol = Math.max(...bins);
           if (maxVol > 0 && totalVol > 0) {
             // Anchor the profile to the time coordinate of the final candle
@@ -2874,10 +2858,10 @@ function renderOverlayFrame() {
             const upBins = profile.upBins, downBins = profile.downBins;
             const upColor = cfg.vpBuyColor || '#F7F7F7', downColor = cfg.vpSellColor || '#8396B1';
             const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
-            const hvnColor = cfg.vpHvnColor || '#D7C7A5', lvnColor = cfg.vpLvnColor || '#8C9BAE', gapColor = cfg.vpGapColor || '#C4B9A7', supplyColor = cfg.vpSupplyColor || downColor, demandColor = cfg.vpDemandColor || upColor;
+            const hvnColor = cfg.vpHvnColor || '#D7C7A5', lvnColor = cfg.vpLvnColor || '#8C9BAE';
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
-            const hvnRows = new Set((hvn||[]).map(node=>node.index)), lvnRows = new Set((lvn||[]).map(node=>node.index)), gapRows = new Set((gaps||[]).map(node=>node.index)), supplyRows = new Set((supply||[]).map(node=>node.index)), demandRows = new Set((demand||[]).map(node=>node.index));
+            const hvnRows = new Set((hvn||[]).map(node=>node.index)), lvnRows = new Set((lvn||[]).map(node=>node.index));
             ctx.save();
             // DGT's sentiment profile is one signed buy-minus-sell histogram,
             // drawn on the opposite side of the main VP's central anchor.
@@ -2907,8 +2891,6 @@ function renderOverlayFrame() {
               const dpr=window.devicePixelRatio||1,barY=Math.round((Math.min(y1,y2)+(rowH-barH)/2)*dpr)/dpr,pixelBarH=Math.max(1/dpr,Math.round(barH*dpr)/dpr);
               const inValueArea=j>=vaLow&&j<=vaHigh;
               // Background structure is drawn first so the actual up/down volume remains visible.
-              if(cfg.vpShowSupplyDemand!==false&&(supplyRows.has(j)||demandRows.has(j))){ctx.globalAlpha=0.16;ctx.fillStyle=supplyRows.has(j)?supplyColor:demandColor;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
-              if(cfg.vpShowProfileGaps!==false&&gapRows.has(j)){ctx.globalAlpha=0.18;ctx.fillStyle=gapColor;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
               if(cfg.vpShowHvn!==false&&hvnRows.has(j)){ctx.globalAlpha=0.20;ctx.fillStyle=hvnColor;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
               if(cfg.vpShowLvn!==false&&lvnRows.has(j)){ctx.globalAlpha=0.20;ctx.fillStyle=lvnColor;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
               const upW=maxWidth*upBins[j]/maxVol,dnW=maxWidth*downBins[j]/maxVol;
@@ -3235,10 +3217,6 @@ function buildSettingsUI() {
       <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
       <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="48" max="140" value="${cfg.vpHistogramHeight??82}" onchange="upd('vpHistogramHeight',clampNum(this.value,48,140,82))"></div>
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
-      <div class="row"><span>Supply &amp; Demand Zones</span><input type="checkbox" ${cfg.vpShowSupplyDemand!==false?'checked':''} onchange="upd('vpShowSupplyDemand',this.checked)"></div>
-      <div class="row"><span>Supply / Demand Threshold (%)</span><input type="number" min="0" max="41" value="${cfg.vpSupplyDemandThreshold??15}" onchange="upd('vpSupplyDemandThreshold',clampNum(this.value,0,41,15))"></div>
-      <div class="row"><span>Profile Gaps</span><input type="checkbox" ${cfg.vpShowProfileGaps!==false?'checked':''} onchange="upd('vpShowProfileGaps',this.checked)"></div>
-      <div class="row"><span>Gap Sensitivity (%)</span><input type="number" min="0" max="100" value="${cfg.vpGapSensitivity??7}" onchange="upd('vpGapSensitivity',clampNum(this.value,0,100,7))"></div>
       <div class="row"><span>High Volume Nodes (HVN)</span><input type="checkbox" ${cfg.vpShowHvn!==false?'checked':''} onchange="upd('vpShowHvn',this.checked)"></div>
       <div class="row"><span>Low Volume Nodes (LVN)</span><input type="checkbox" ${cfg.vpShowLvn!==false?'checked':''} onchange="upd('vpShowLvn',this.checked)"></div>
       <div class="row"><span>HVN Threshold (% of peak)</span><input type="number" min="5" max="95" value="${cfg.vpHvnThreshold??35}" onchange="upd('vpHvnThreshold',clampNum(this.value,5,95,35))"></div>
@@ -3255,9 +3233,6 @@ function buildSettingsUI() {
       <div class="row"><span>VAL</span><div class="controls"><input aria-label="VAL colour" type="color" value="${cfg.vpValColor||'#8396B1'}" onchange="upd('vpValColor',this.value)"></div></div>
       <div class="row"><span>High Volume Nodes (HVN)</span><div class="controls"><input aria-label="HVN colour" type="color" value="${cfg.vpHvnColor||'#D7C7A5'}" onchange="upd('vpHvnColor',this.value)"></div></div>
       <div class="row"><span>Low Volume Nodes (LVN)</span><div class="controls"><input aria-label="LVN colour" type="color" value="${cfg.vpLvnColor||'#8C9BAE'}" onchange="upd('vpLvnColor',this.value)"></div></div>
-      <div class="row"><span>Profile Gaps</span><div class="controls"><input aria-label="Profile gap colour" type="color" value="${cfg.vpGapColor||'#C4B9A7'}" onchange="upd('vpGapColor',this.value)"></div></div>
-      <div class="row"><span>Supply Zones</span><div class="controls"><input aria-label="Supply colour" type="color" value="${cfg.vpSupplyColor||'#8396B1'}" onchange="upd('vpSupplyColor',this.value)"></div></div>
-      <div class="row"><span>Demand Zones</span><div class="controls"><input aria-label="Demand colour" type="color" value="${cfg.vpDemandColor||'#F7F7F7'}" onchange="upd('vpDemandColor',this.value)"></div></div>
     </div>
     <div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div>
 <div class="row"><span>Timeframe 2</span><select onchange="upd('tsmTf2',this.value)">${tfOpts.map(([v,l]) => `<option value="${v}" ${String(cfg.tsmTf2)===v?'selected':''}>${l}</option>`).join('')}</select></div>
