@@ -2744,6 +2744,37 @@ function calculateNonOverlappingVolumeProfileLayout(paneWidth,candleRightX,gap,d
   return{profileLeft:profileRight-width,profileRight,maxWidth:width,sideWidth:side,labelsX,rightEdge,scale};
 }
 
+// Reserve a responsive right-side VP lane by keeping the chart's visible
+// candle range one full bar-width to its left. This lets the user pan and zoom
+// freely without allowing candles to slide underneath the profile.
+let vpViewportClampActive=false;
+function constrainVolumeProfileViewport(){
+  if(vpViewportClampActive||!cfg||cfg.vpEnabled===false||!candles.length||!chartEl)return;
+  const ts=chart.timeScale(),range=ts.getVisibleLogicalRange();
+  if(!range||!Number.isFinite(range.from)||!Number.isFinite(range.to))return;
+  const priceAxisW=chart.priceScale('right').width()||54;
+  const paneW=Math.max(0,chartEl.clientWidth-priceAxisW);
+  if(paneW<150)return;
+  const x0=ts.logicalToCoordinate(range.to),x1=ts.logicalToCoordinate(range.to-1);
+  const barPx=Number.isFinite(x0)&&Number.isFinite(x1)?Math.max(2,Math.abs(x0-x1)):7;
+  const lookback=Math.max(1,clampNum(cfg.vpLookbackBars,1,100000,360));
+  const desiredWidth=Math.min(paneW*.48,Math.max(18,barPx*lookback*clampNum(cfg.vpBarLenMult,1,100,31)/100));
+  const desiredSide=cfg.vpShowSentiment!==false&&cfg.vpShowBuySellColumns!==false
+    ?Math.min(paneW*.48,desiredWidth*clampNum(cfg.vpSentimentWidthPct,10,120,100)/100):0;
+  const labelReserve=cfg.vpShowPriceLabels!==false?Math.max(44,30+(priceDec||2)*7):0;
+  const sentimentGap=desiredSide>0?4:0, labelGap=labelReserve>0?2*barPx+2:0;
+  const requested=desiredWidth+desiredSide+labelReserve+sentimentGap+labelGap+barPx+4;
+  const gutter=Math.min(paneW*.48,Math.max(30,requested));
+  const profileLeft=paneW-gutter;
+  const targetCandleCenter=profileLeft-barPx-(barPx/2);
+  const targetLogical=ts.coordinateToLogical(targetCandleCenter);
+  if(!Number.isFinite(targetLogical)||range.to<=targetLogical+.05)return;
+  const shift=targetLogical-range.to;
+  vpViewportClampActive=true;
+  try{ts.setVisibleLogicalRange({from:range.from+shift,to:targetLogical});}
+  finally{vpViewportClampActive=false;}
+}
+
 function getProfilePriceLabelX(profileRight, sentimentWidth, barWidth, showSentiment) {
   // Keep POC/VAH/VAL tags two chart bars clear of the sentiment histogram.
   return profileRight + (showSentiment ? 4 + sentimentWidth : 0) + 2 * barWidth + 2;
@@ -2947,14 +2978,12 @@ function renderOverlayFrame() {
           const { totalVol, pocIdx, vaLow, vaHigh } = profile;
           const maxVol = Math.max(...bins);
           if (maxVol > 0 && totalVol > 0) {
-            // The complete Volume Profile is confined to the candle-free gutter
-            // after the rightmost visible candle. The chart's Right Offset controls
-            // the reserved gutter; profile width and sentiment are scaled together
-            // if the available space is narrower than the requested geometry.
-            const visibleRightIndex = lr ? Math.max(0, Math.min(nLast, Math.floor(lr.to))) : nLast;
-            const visibleRightCenter = ts.logicalToCoordinate(visibleRightIndex);
+            // The viewport clamp reserves a responsive lane at the right edge.
+            // Anchor the profile immediately after the final visible candle, with
+            // exactly one candle-width of clear space between candle and profile.
+            const visibleRightCenter = lr ? ts.logicalToCoordinate(lr.to) : rawX;
             const candleRightX = Number.isFinite(visibleRightCenter) ? visibleRightCenter + barPx / 2 : rawX + barPx / 2;
-            const profileGap = Math.max(4, Math.min(8, barPx));
+            const profileGap = Math.max(1, barPx);
             const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);
             const desiredMaxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80);
@@ -3877,7 +3906,10 @@ window.refreshChartLayout = function() {
 // overlay animation frame. RAF coalescing prevents bursts during pinch/pan.
 if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
 const scheduleDrawingRender = () => renderDrawings();
-chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDrawingRender);
+chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+  constrainVolumeProfileViewport();
+  scheduleDrawingRender();
+});
 try {
   const priceScaleApi = candleSeries.priceScale();
   if (priceScaleApi && priceScaleApi.subscribeVisiblePriceRangeChange) {
