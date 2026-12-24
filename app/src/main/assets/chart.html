@@ -2404,16 +2404,16 @@ function detectVolumeProfileNodes(bins,maxVol,hvnRatio=0.35,lvnRatio=0.22,minGap
  const select=(nodes,descending)=>{nodes.sort((a,b)=>descending?b.volume-a.volume:a.volume-b.volume);const chosen=[];for(const node of nodes)if(chosen.every(x=>Math.abs(x.index-node.index)>=minGap))chosen.push(node);return chosen.sort((a,b)=>a.index-b.index);};
  return{hvn:select(hvn,true),lvn:select(lvn,false)};
 }
-function finishVolumeProfile(bins,upBins,downBins,pct){
+function finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3){
  const n=bins.length;let totalVol=0,maxVol=0,pocIdx=0;
  for(let j=0;j<n;j++){totalVol+=bins[j];if(bins[j]>maxVol){maxVol=bins[j];pocIdx=j;}}
  let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,5,95,68)/100;
  while(totalVol>0&&vaVol<target&&(vaLow>0||vaHigh<n-1)){const dn=vaLow>0?bins[vaLow-1]:-1,up=vaHigh<n-1?bins[vaHigh+1]:-1;if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}}
- const nodes=detectVolumeProfileNodes(bins,maxVol);
+ const nodes=detectVolumeProfileNodes(bins,maxVol,hvnRatio,lvnRatio,minGap);
  return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh,hvn:nodes.hvn,lvn:nodes.lvn};
 }
-function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct);}
-function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct);}
+function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey,hvnRatio=0.35,lvnRatio=0.22,minGap=3){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType,hvnRatio,lvnRatio,minGap].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct,hvnRatio,lvnRatio,minGap);}
+function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct,hvnRatio=0.35,lvnRatio=0.22,minGap=3){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct,hvnRatio,lvnRatio,minGap);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct);}
 
 // OANDA's default daily candle boundary is 17:00 America/New_York.
 // Resolve the local wall-clock boundary to UTC on each date so DST is handled.
@@ -2692,7 +2692,7 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, 'Both', cfg.vpVaPercent, [cfg.vpMode,cfg.vpSourceTf,currentSource].join(':'));
+          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, 'Both', cfg.vpVaPercent, [cfg.vpMode,cfg.vpSourceTf,currentSource].join(':'),clampNum(cfg.vpHvnThreshold,5,95,35)/100,clampNum(cfg.vpLvnThreshold,1,80,22)/100,clampNum(cfg.vpNodeMinGap,1,20,3));
           const bins = profile.bins;
           const { totalVol, pocIdx, vaLow, vaHigh, hvn, lvn } = profile;
           const maxVol = Math.max(...bins);
