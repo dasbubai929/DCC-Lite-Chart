@@ -403,7 +403,7 @@ assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-
 
 assert(html.includes('const lineStartX = startX;') && html.includes('startX = profileLeft'), 'POC retains its profile-edge default anchor while VA lines can supply the exchange-day start');
 assert(html.includes('const lineEndX = endX;'), 'profile level renderer supports chart-anchored line endpoints');
-assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1)'), 'VAH and VAL lines stop at profile edge with a one-device-pixel stroke, before sentiment and labels');
+assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1, vaSessionStartX)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1, vaSessionStartX)'), 'VAH and VAL lines start at exchange session open and stop at profile edge with a one-device-pixel stroke');
 assert(html.includes('const lineEndX = profileLabelX;') === false, 'no hard-coded extension of every level line through the sentiment profile to labels');
 assert(!html.includes('if (!Number.isFinite(y) || y < 0 || y > paneH) return;'), 'off-screen VP level lines are not suppressed by viewport bounds');
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'profile level lines span from their chart anchor to their configured endpoint');
@@ -506,4 +506,11 @@ assert(html.includes("if (selectedDrawHandle === 'p1' && touchInPane) drawHandle
 assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
 assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
+assert(html.includes('function getVolumeProfileRequiredLookbackBars()'), 'FRVP expands the shared source-history requirement to cover the loaded chart history');
+assert(html.includes('hasFrvp?candles.length:1'), 'FRVP uses the shared automatic source timeframe policy across its anchored range');
+assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars())'), 'FRVP source timeframe and history request are synchronized through the Android bridge');
+assert(html.includes('const frvpSourceReady = !activeFrvp || (vpSourceBars.length > 0 && Number(vpSourceBars[0].time) <= frvpStartTime);'), 'FRVP does not display a misleading partial profile while lower-timeframe history loads');
+assert(html.includes('if (!activeFrvp && !rangeChartBars.length) rangeChartBars = sample;'), 'FRVP never substitutes lower-timeframe candles for its anchored chart-candle price range');
+assert(html.includes('syncVolumeProfileSourceRequirement();'), 'source requirement refreshes after FRVP create, delete, restore and symbol load');
+
 
