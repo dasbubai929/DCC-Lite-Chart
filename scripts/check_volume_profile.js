@@ -182,14 +182,14 @@ const dgtFixture = [
   {time:3,open:108,high:111,low:103,close:110,volume:25}
 ];
 const dgtGeometry = calculateDgt(dgtFixture, 2, 82);
-assert(dgtGeometry && dgtGeometry.startIndex===1, 'DGT histogram applies the selected trailing lookback');
-near(dgtGeometry.pHSTv,112,1e-10,'DGT highest price in the selected window');
-near(dgtGeometry.pLSTv,101,1e-10,'DGT lowest price in the selected window');
-near(dgtGeometry.vHST,40,1e-10,'DGT highest volume in the selected window');
-near(dgtGeometry.pCHR,11/112,1e-10,'DGT pCHR price-range ratio');
-near(dgtGeometry.baselinePrice,101-101*(11/112)/20,1e-10,'DGT bottom baseline offset formula');
-near(dgtGeometry.dgtUnitPrice,Math.abs(dgtGeometry.baselinePrice)*(11/112)/3,1e-10,'DGT maximum histogram bar price height');
-near(dgtGeometry.maxColumnHeight,Math.abs(dgtGeometry.dgtUnitPrice)/11*82,1e-10,'DGT maximum volume height is scaled from price range into the bottom strip');
+assert(dgtGeometry && dgtGeometry.startIndex===1 && dgtGeometry.rangeStartIndex===2, 'DGT draws vpLN+1 bars while calculating its reference range from vpLN bars');
+near(dgtGeometry.pHSTv,111,1e-10,'DGT highest price in the vpLN reference window');
+near(dgtGeometry.pLSTv,103,1e-10,'DGT lowest price in the vpLN reference window');
+near(dgtGeometry.vHST,25,1e-10,'DGT highest volume in the vpLN reference window');
+near(dgtGeometry.pCHR,8/111,1e-10,'DGT pCHR price-range ratio');
+near(dgtGeometry.baselinePrice,103-103*(8/111)/20,1e-10,'DGT bottom baseline offset formula');
+near(dgtGeometry.dgtUnitPrice,Math.abs(dgtGeometry.baselinePrice)*(8/111)/3,1e-10,'DGT maximum histogram bar price height');
+near(dgtGeometry.maxColumnHeight,Math.abs(dgtGeometry.dgtUnitPrice)/8*82,1e-10,'DGT maximum volume height is scaled from price range into the bottom strip');
 assert(dgtGeometry.maxColumnHeight>0 && dgtGeometry.maxColumnHeight<82, 'DGT histogram columns fit inside the reserved pixel strip');
 const noVolume = calculateDgt([{time:1,high:2,low:1,volume:null}], 1, 82);
 assert(noVolume===null, 'empty volume history safely skips histogram rendering');
