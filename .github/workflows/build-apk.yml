@@ -47,6 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "beta-build-${{ github.run_number }}" "DCC-Lite-Chart-beta-${{ github.run_number }}.apk" \
+            --target "$GITHUB_SHA" \
             --title "DCC Lite Chart - Beta Build #${{ github.run_number }}" \
             --notes "Automated beta APK from beta branch.
 
