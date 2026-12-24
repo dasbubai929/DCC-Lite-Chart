@@ -2726,53 +2726,18 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
   context.restore();
 }
 
-function calculateNonOverlappingVolumeProfileLayout(paneWidth,candleRightX,gap,desiredWidth,desiredSideWidth,barPx,labelWidth,showSentiment){
-  const pane=Math.max(0,Number(paneWidth)||0), candleRight=Number(candleRightX), spacing=Math.max(0,Number(gap)||0);
-  const widthWanted=Math.max(0,Number(desiredWidth)||0), sideWanted=showSentiment?Math.max(0,Number(desiredSideWidth)||0):0;
-  const labels=Math.max(0,Number(labelWidth)||0), bar=Math.max(0,Number(barPx)||0);
-  if(!Number.isFinite(candleRight)||widthWanted<=0)return null;
-  const labelGap=labels>0?2*bar+2:0, sentimentGap=showSentiment&&sideWanted>0?4:0;
-  const available=pane-candleRight-spacing-2;
-  const fixedSpace=sentimentGap+labelGap+labels, variableSpace=widthWanted+sideWanted;
-  if(!(available>fixedSpace)||!(variableSpace>0))return null;
-  const scale=Math.min(1,(available-fixedSpace)/variableSpace);
-  const width=widthWanted*scale,side=sideWanted*scale;
-  const profileRight=candleRight+spacing+width;
+// Volume Profile is anchored to chart logical coordinates, never to the pane edge.
+// Its complete geometry therefore pans/zooms with candles and is naturally clipped
+// when the user moves it outside the viewport. No visible-range clamping is used.
+function calculateChartAnchoredVolumeProfileLayout(profileLeft,desiredWidth,desiredSideWidth,barPx,labelWidth,showSentiment){
+  const left=Number(profileLeft),width=Math.max(0,Number(desiredWidth)||0);
+  const side=showSentiment?Math.max(0,Number(desiredSideWidth)||0):0;
+  const bar=Math.max(0,Number(barPx)||0),labels=Math.max(0,Number(labelWidth)||0);
+  if(!Number.isFinite(left)||width<=0)return null;
+  const profileRight=left+width;
+  const labelGap=labels>0?2*bar+2:0;
   const labelsX=profileRight+(showSentiment&&side>0?4+side:0)+labelGap;
-  const rightEdge=labelsX+labels;
-  if(width<8||rightEdge>pane+0.5)return null;
-  return{profileLeft:profileRight-width,profileRight,maxWidth:width,sideWidth:side,labelsX,rightEdge,scale};
-}
-
-// Reserve a responsive right-side VP lane by keeping the chart's visible
-// candle range one full bar-width to its left. This lets the user pan and zoom
-// freely without allowing candles to slide underneath the profile.
-let vpViewportClampActive=false;
-function constrainVolumeProfileViewport(){
-  if(vpViewportClampActive||!cfg||cfg.vpEnabled===false||!candles.length||!chartEl)return;
-  const ts=chart.timeScale(),range=ts.getVisibleLogicalRange();
-  if(!range||!Number.isFinite(range.from)||!Number.isFinite(range.to))return;
-  const priceAxisW=chart.priceScale('right').width()||54;
-  const paneW=Math.max(0,chartEl.clientWidth-priceAxisW);
-  if(paneW<150)return;
-  const x0=ts.logicalToCoordinate(range.to),x1=ts.logicalToCoordinate(range.to-1);
-  const barPx=Number.isFinite(x0)&&Number.isFinite(x1)?Math.max(2,Math.abs(x0-x1)):7;
-  const lookback=Math.max(1,clampNum(cfg.vpLookbackBars,1,100000,360));
-  const desiredWidth=Math.min(paneW*.48,Math.max(18,barPx*lookback*clampNum(cfg.vpBarLenMult,1,100,31)/100));
-  const desiredSide=cfg.vpShowSentiment!==false&&cfg.vpShowBuySellColumns!==false
-    ?Math.min(paneW*.48,desiredWidth*clampNum(cfg.vpSentimentWidthPct,10,120,100)/100):0;
-  const labelReserve=cfg.vpShowPriceLabels!==false?Math.max(44,30+(priceDec||2)*7):0;
-  const sentimentGap=desiredSide>0?4:0, labelGap=labelReserve>0?2*barPx+2:0;
-  const requested=desiredWidth+desiredSide+labelReserve+sentimentGap+labelGap+barPx+4;
-  const gutter=Math.min(paneW*.48,Math.max(30,requested));
-  const profileLeft=paneW-gutter;
-  const targetCandleCenter=profileLeft-barPx-(barPx/2);
-  const targetLogical=ts.coordinateToLogical(targetCandleCenter);
-  if(!Number.isFinite(targetLogical)||range.to<=targetLogical+.05)return;
-  const shift=targetLogical-range.to;
-  vpViewportClampActive=true;
-  try{ts.setVisibleLogicalRange({from:range.from+shift,to:targetLogical});}
-  finally{vpViewportClampActive=false;}
+  return{profileLeft:left,profileRight,maxWidth:width,sideWidth:side,labelsX,rightEdge:labelsX+labels,scale:1};
 }
 
 function getProfilePriceLabelX(profileRight, sentimentWidth, barWidth, showSentiment) {
@@ -2978,12 +2943,19 @@ function renderOverlayFrame() {
           const { totalVol, pocIdx, vaLow, vaHigh } = profile;
           const maxVol = Math.max(...bins);
           if (maxVol > 0 && totalVol > 0) {
-            // The viewport clamp reserves a responsive lane at the right edge.
-            // Anchor the profile immediately after the final visible candle, with
-            // exactly one candle-width of clear space between candle and profile.
-            const visibleRightCenter = lr ? ts.logicalToCoordinate(lr.to) : rawX;
-            const candleRightX = Number.isFinite(visibleRightCenter) ? visibleRightCenter + barPx / 2 : rawX + barPx / 2;
-            const profileGap = Math.max(1, barPx);
+            // Anchor to the last chart candle included in this profile's data range.
+            // One full candle width separates that candle's right edge from the VP.
+            const profileRangeEndCandle = rangeChartBars[rangeChartBars.length - 1];
+            let profileRangeEndIndex = profileRangeEndCandle
+              ? candles.findIndex(c => Number(c.time) === Number(profileRangeEndCandle.time)) : -1;
+            if (profileRangeEndIndex < 0 && profileRangeEndCandle) {
+              let lo = 0, hi = candles.length;
+              while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= Number(profileRangeEndCandle.time)) lo = mid + 1; else hi = mid; }
+              profileRangeEndIndex = Math.max(0, lo - 1);
+            }
+            const profileRangeEndCenter = profileRangeEndIndex >= 0 ? ts.logicalToCoordinate(profileRangeEndIndex) : NaN;
+            const profileLeft = Number.isFinite(profileRangeEndCenter)
+              ? profileRangeEndCenter + barPx / 2 + barPx : NaN;
             const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);
             const desiredMaxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80);
@@ -2998,8 +2970,8 @@ function renderOverlayFrame() {
             const priceLabelReserve = cfg.vpShowPriceLabels !== false
               ? Math.max(...['POC','VAH','VAL'].map(name => Math.ceil(ctx.measureText(name + ' ' + Number(vpLow).toFixed(priceDec || 2)).width) + 6))
               : 0;
-            const profileLayout = calculateNonOverlappingVolumeProfileLayout(
-              paneW, candleRightX, profileGap, desiredMaxWidth, desiredSideWidth, barPx,
+            const profileLayout = calculateChartAnchoredVolumeProfileLayout(
+              profileLeft, desiredMaxWidth, desiredSideWidth, barPx,
               priceLabelReserve, desiredSideWidth > 0
             );
             if (profileLayout) {
@@ -3907,7 +3879,6 @@ window.refreshChartLayout = function() {
 if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
 const scheduleDrawingRender = () => renderDrawings();
 chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-  constrainVolumeProfileViewport();
   scheduleDrawingRender();
 });
 try {
