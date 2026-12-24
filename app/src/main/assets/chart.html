@@ -2500,7 +2500,41 @@ function calculateBuySellSentimentColumn(buyVolume,sellVolume,maxVolume,width,mi
  const bbp=2*buy-(buy+sell),rawWidth=maxVolume>0?Math.min(width,Math.abs(bbp)/maxVolume*width):0;
  return{delta:bbp,width:rawWidth>0?Math.min(width,Math.max(rawWidth,Number(minWidth)||0)):0};
 }
-function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct);}
+function getVolumeProfileHistoryFingerprint(sample){
+  // Historical bars are immutable during ordinary live ticks. Fingerprint all
+  // bars except the final, mutable candle so corrections to earlier candles
+  // invalidate the cache without sacrificing the incremental live update path.
+  let hash=2166136261;
+  for(let i=0;i<sample.length-1;i++){
+    const b=sample[i];
+    const values=[b.time,b.open,b.high,b.low,b.close,Number(b.volume)||0];
+    for(let j=0;j<values.length;j++){
+      const value=String(Number(values[j]));
+      for(let k=0;k<value.length;k++){hash^=value.charCodeAt(k);hash=Math.imul(hash,16777619);}
+      hash^=31;hash=Math.imul(hash,16777619);
+    }
+  }
+  return (hash>>>0).toString(36);
+}
+function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey){
+  if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);
+  const firstTime=Number(sample[0].time),last=sample[sample.length-1];
+  const historyFingerprint=getVolumeProfileHistoryFingerprint(sample);
+  const key=[cacheKey,firstTime,sample.length,historyFingerprint,low,high,rowCount,volumeType].join('|');
+  const old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);
+  if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){
+    if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){
+      addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);
+      addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);
+      old.lastSnapshot=snap;
+    }
+  }else{
+    const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);
+    for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);
+    incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};
+  }
+  return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct);
+}
 function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct);}
 
 // OANDA's default daily candle boundary is 17:00 America/New_York.
@@ -2931,7 +2965,7 @@ function renderOverlayFrame() {
             const profileAnchorX = Number.isFinite(profileAnchorTime) ? getChartTimeCoordinate(profileAnchorTime) : null;
             const profileRight = activeFrvp ? frvpRightX : (Number.isFinite(profileAnchorX) ? profileAnchorX + barPx * offsetBars : null);
             if (Number.isFinite(profileRight)) {
-            const profileRangeBars = Math.max(1, Math.round((Number(sample[sample.length-1].time)-Number(sample[0].time))/Math.max(1,getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf())))+1);
+            const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80);
             const upBins = profile.upBins, downBins = profile.downBins;
