@@ -85,10 +85,34 @@ const getSmartTf = vm.runInNewContext('(' + smartTfMatch[0] + ')',{String,clampN
 assert(getSmartTf(360,'M5')==='M1', 'smart LTF selects M1 for a 360-bar M5 profile when under the 5000-source-bar limit');
 assert(html.includes('value="Auto"') && html.includes("vpPocMode: 'Developing POC'"), 'Auto source and all POC modes are available');
 assert(!html.includes('Current candle body colours')&&!html.includes('Current chart theme colours'), 'VP settings contain no hardcoded palette instructions');
-assert(html.includes("const volumePane = chart.addPane(true)") && html.includes("volumePane.setHeight("), 'dedicated bottom volume pane is created with a controlled height');
-assert(html.includes("volumePane.addSeries(LightweightCharts.HistogramSeries"), 'volume pane uses a column histogram series');
-assert(html.includes("function buildChartVolumeHistogramData(bars)") && html.includes("syncChartVolumeHistogram(true)") && html.includes("syncChartVolumeHistogram(false)"), 'volume histogram is populated on history loads and incrementally updated on live ticks');
-assert(html.includes("Number.isFinite(Number(b.volume)) ? Number(b.volume) : 0"), 'volume histogram keeps all candle timestamps aligned when volume is missing');
+assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.includes("volumePane"), 'volume histogram does not create a fragile extra chart pane');
+assert(!inlineChartScript.includes("HistogramSeries") && !inlineChartScript.includes("syncChartVolumeHistogram"), 'separate Lightweight Charts histogram series has been removed');
+assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(bars, lookback, height)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'DGT histogram calculation and canvas renderer exist');
+assert(inlineChartScript.includes("const pCHR = (pHSTv - pLSTv)") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - 8"), 'DGT price-range, baseline offset and height normalisation are preserved');
+assert(inlineChartScript.includes("const count = Math.min(496") && inlineChartScript.includes("const vHST = 0") && inlineChartScript.includes("volume / geometry.vHST"), 'DGT lookback cap and highest-volume normalisation are preserved');
+assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, y, 2,"), 'histogram uses DGT two-pixel columns aligned to candle time coordinates');
+assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH)"), 'DGT histogram is rendered in the main chart overlay');
+assert(inlineChartScript.includes("getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions reserve histogram and time-axis space');
+assert(inlineChartScript.includes("DCC chart unhandled rejection:"), 'runtime diagnostics capture unhandled promise rejections');
+
+const dgtMatch = html.match(/function calculateDgtVolumeHistogram\\([\\s\\S]*?\\n\\}/);
+assert(dgtMatch, 'DGT histogram calculation helper can be isolated for deterministic tests');
+const calculateDgt = vm.runInNewContext('(' + dgtMatch[0] + ')', { Math, Number });
+const dgtFixture = [
+  {time:1,open:106,high:110,low:105,close:109,volume:12},
+  {time:2,open:109,high:112,low:101,close:108,volume:40},
+  {time:3,open:108,high:111,low:103,close:110,volume:25}
+];
+const dgtGeometry = calculateDgt(dgtFixture, 2, 82);
+assert(dgtGeometry && dgtGeometry.startIndex===1, 'DGT histogram applies the selected trailing lookback');
+near(dgtGeometry.pHSTv,112,1e-10,'DGT highest price in the selected window');
+near(dgtGeometry.pLSTv,101,1e-10,'DGT lowest price in the selected window');
+near(dgtGeometry.vHST,40,1e-10,'DGT highest volume in the selected window');
+near(dgtGeometry.pCHR,11/112,1e-10,'DGT pCHR price-range ratio');
+near(dgtGeometry.baselinePrice,101-101*(11/112)/20,1e-10,'DGT bottom baseline offset formula');
+assert(dgtGeometry.maxColumnHeight>0 && dgtGeometry.maxColumnHeight<82, 'DGT histogram columns fit inside the reserved pixel strip');
+const noVolume = calculateDgt([{time:1,high:2,low:1,volume:null}], 1, 82);
+assert(noVolume===null, 'empty volume history safely skips histogram rendering');
 assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
 assert(!html.includes('Value Area Fill') && !html.includes('vpShowVaFill!==false'), 'value-area background fill is excluded from settings and rendering');
 assert(html.includes("tablePosInput: 'Top Left'"), 'dashboard default avoids the lower volume pane');
