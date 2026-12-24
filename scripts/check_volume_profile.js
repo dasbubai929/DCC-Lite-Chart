@@ -123,7 +123,7 @@ assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 
 assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
 assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange({from:range.from+shift'), 'Volume Profile never clamps or shifts the chart viewport');
 assert(!inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout('), 'screen-space gutter layout is removed');
-assert(html.includes('rightOffset: 24') && html.includes('to: n + 24') && !html.includes('vpRightOffset') && !html.includes('Right Offset'), 'chart keeps a fixed navigation margin without an obsolete VP/bar-offset setting');
+assert(html.includes('rightOffset: 24') && html.includes('to: n + 24') && !html.includes("upd('vpRightOffset'") && !html.includes('<span>Right Offset</span>'), 'chart keeps a fixed navigation margin without an obsolete VP/bar-offset setting');
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
 const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
@@ -354,7 +354,7 @@ const sellSentiment = calculateSentimentColumn(30,70,100,20);
 assert(sellSentiment.delta===-40 && sellSentiment.width===8, 'sell sentiment is represented by one signed row bar');
 assert(calculateSentimentColumn(40,40,100,20).width===0, 'balanced buying and selling produce no duplicate sentiment bar');
 assert(calculateSentimentColumn(200,0,100,20).width===20, 'sentiment width stays within its backing column');
-assert(html.includes('cfg.vpShowSentiment !== false') && !html.includes('vpShowBuySellColumns') && html.includes('const sentimentLeft = profileRight + 4;'), 'one sentiment visibility setting controls the signed sentiment column');
+assert(html.includes('cfg.vpShowSentiment !== false') && !html.includes("cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns") && !html.includes("upd('vpShowBuySellColumns'") && html.includes('const sentimentLeft = profileRight + 4;'), 'one sentiment visibility setting controls the signed sentiment column');
 assert(html.includes('ctx.fillStyle=sentiment.delta>0?upColor:downColor;') && html.includes('ctx.fillRect(sentimentLeft,barY,sentiment.width,pixelBarH);'), 'one buy-or-sell colored bar is drawn per price row');
 assert(!html.includes('buyColumnLeft') && !html.includes('sellColumnLeft') && !html.includes('sentimentBase=profileRight-maxWidth'), 'redundant dual columns and the legacy foreground sentiment column are removed');
 assert((html.match(/ctx\.fillRect\(sentimentLeft,barY,sentiment\.width,pixelBarH\);/g)||[]).length===1, 'the back sentiment histogram has exactly one drawing call');
@@ -364,7 +364,7 @@ assert(html.indexOf('ctx.clearRect(0, 0, w, h);') < html.indexOf('// DGT\'s sent
 assert(html.includes('cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor'), 'live overlay signature invalidates when sentiment visibility, width or styling changes');
 assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)"), 'Volume Profile tab exposes colour pickers for remaining profile components');
 assert(!html.includes('detectVolumeProfileNodes') && !html.includes('High Volume Nodes') && !html.includes('Low Volume Nodes') && !html.includes('HVN Threshold') && !html.includes('LVN Threshold') && !html.includes('Node Separation'), 'HVN/LVN calculations and settings are fully removed');
-assert(html.includes('vpShowSentiment') && !html.includes('vpShowBuySellColumns'), 'sentiment profile remains available through one visibility control');
+assert(html.includes('vpShowSentiment') && !html.includes("upd('vpShowBuySellColumns'"), 'sentiment profile remains available through one visibility control');
 const removedVpFields = ['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor'];
 const removedNodeFields = ['vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
 const obsoleteVpCleanup = html.match(/const obsoleteVpKeys=\[([^\]]*)\]/);
