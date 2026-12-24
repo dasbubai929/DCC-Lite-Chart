@@ -470,6 +470,14 @@ assert(html.includes('getVolumeProfileHistoryFingerprint(sample)'),'incremental 
 
 console.log('Daily Volume Profile regression checks passed.');
 
+// The VP must be chart-coordinate anchored, pan/zoom with time scale, and never
+// manipulate the user's visible logical range to reserve a screen-space gutter.
+assert(html.includes('function calculateChartAnchoredVolumeProfileLayout('), 'VP uses chart-coordinate layout');
+assert(html.includes('profileRangeEndCenter + barPx / 2 + barPx'), 'VP keeps exactly one bar-width gap after its profile range');
+assert(!html.includes('constrainVolumeProfileViewport'), 'VP does not clamp or shift the chart viewport');
+assert(!html.includes('setVisibleLogicalRange({from:range.from+shift'), 'VP never forces a screen-space viewport reservation');
+assert(html.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'VP anchor follows chart logical coordinates while panning and zooming');
+
 // Fixed Range Volume Profile drawing integration.
 assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
 assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
