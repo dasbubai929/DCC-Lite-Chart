@@ -509,7 +509,7 @@ if (localStorage.getItem('dcc_vp_cleanup_v2') !== '1') {
 if (localStorage.getItem('dcc_vp_dgt_geometry_v1') !== '1') {
   // Upgrade legacy display defaults to DGT's 80% row geometry and full-strength
   // sentiment visibility. Explicit custom palette values are never modified.
-  if (cfg.vpBarThickness === undefined || cfg.vpBarThickness === 1) cfg.vpBarThickness = 80;
+  if (cfg.vpBarThickness === undefined || Number(cfg.vpBarThickness) <= 30) cfg.vpBarThickness = 80;
   if (cfg.vpBuySellColumnOpacity === undefined || cfg.vpBuySellColumnOpacity === 40) cfg.vpBuySellColumnOpacity = 100;
   if (cfg.vpSentimentWidthPct === undefined || cfg.vpSentimentWidthPct === 110) cfg.vpSentimentWidthPct = 100;
   if (cfg.vpSentimentMinWidthPct === undefined || cfg.vpSentimentMinWidthPct === 10) cfg.vpSentimentMinWidthPct = 0;
