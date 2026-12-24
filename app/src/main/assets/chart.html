@@ -2611,10 +2611,17 @@ function getVolumeProfileBuySellPalette() {
 
 function calculateDgtVolumeHistogram(bars, lookback, height) {
   if (!Array.isArray(bars) || !bars.length) return null;
-  const count = Math.min(496, Math.max(1, Math.floor(Number(lookback) || 360)), bars.length);
-  const startIndex = bars.length - count;
+  const requested = Math.max(1, Math.floor(Number(lookback) || 360));
+  // DGT first converts the input length to vpLN (input - 1), then uses
+  // vpLN bars for its highest/lowest/volume reference but draws vpLN + 1 bars.
+  const vpLn = bars.length - 1 < requested ? bars.length - 1 : requested - 1;
+  if (vpLn < 1) return null;
+  const rangeCount = Math.min(vpLn < 497 ? vpLn : 496, bars.length);
+  const drawCount = Math.min(vpLn + 1, 500, bars.length);
+  const startIndex = bars.length - drawCount;
+  const rangeStartIndex = bars.length - rangeCount;
   let pHSTv = -Infinity, pLSTv = Infinity, vHST = 0;
-  for (let i = startIndex; i < bars.length; i++) {
+  for (let i = rangeStartIndex; i < bars.length; i++) {
     const b = bars[i];
     if (!b) continue;
     const hi = Number(b.high), lo = Number(b.low);
@@ -2638,7 +2645,7 @@ function calculateDgtVolumeHistogram(bars, lookback, height) {
   // dedicated bottom strip; do not stretch the maximum-volume bar to full height.
   const dgtMaxHeightPx = Math.abs(dgtUnitPrice) / priceRange * stripHeight;
   return {
-    startIndex, pHSTv, pLSTv, vHST, pCHR, baselinePrice, dgtUnitPrice,
+    startIndex, rangeStartIndex, pHSTv, pLSTv, vHST, pCHR, baselinePrice, dgtUnitPrice,
     baselineOffsetPx,
     maxColumnHeight: Math.max(1, Math.min(stripHeight - baselineOffsetPx - 3, dgtMaxHeightPx))
   };
