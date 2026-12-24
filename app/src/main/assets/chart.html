@@ -444,7 +444,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 100, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 0, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 100, vpBarThickness: 80, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
+  vpMode: 'Anchored Daily', vpBuySellColumnOpacity: 100, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 0, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpLookbackBars: 360, vpNumBars: 100, vpBarThickness: 80, vpBarLenMult: 31, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowPriceLabels: true, vpHistogramHeight: 82, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -498,7 +498,7 @@ const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') 
 let cfg = loadSavedConfig();
 if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
  ['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
- Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpSourceTf:cfg.vpSourceTf||'M1',vpLookbackBars:360,vpNumBars:72,vpRightOffset:13,vpVaPercent:68});
+ Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpLookbackBars:360,vpNumBars:72,vpVaPercent:68});
  saveConfig();localStorage.setItem('dcc_vp_cleanup_v1','1');
 }
 if (localStorage.getItem('dcc_vp_cleanup_v2') !== '1') {
@@ -518,8 +518,7 @@ if (localStorage.getItem('dcc_vp_dgt_geometry_v1') !== '1') {
 }
 if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
   if (cfg.vpBarLenMult === 15) cfg.vpBarLenMult = 31;
-  if (cfg.vpRightOffset === 70) cfg.vpRightOffset = 13;
-  if (!cfg.vpPocMode) cfg.vpPocMode = cfg.vpDisplayPoc === false ? 'None' : 'Developing POC';
+  if (!cfg.vpPocMode) cfg.vpPocMode = 'Developing POC';
   if (!cfg.vpPolarityMethod) cfg.vpPolarityMethod = 'Bar Polarity';
   if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
   saveConfig(); localStorage.setItem('dcc_vp_cleanup_v3','1');
@@ -588,7 +587,7 @@ if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
   saveConfig();localStorage.setItem('dcc_muted_signal_palette_migration_v8','1');
 }
 // Remove any obsolete VP fields reintroduced by older saved backups or one-time palette migrations.
-const obsoleteVpKeys=['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
+const obsoleteVpKeys=['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
 if(obsoleteVpKeys.some(k=>Object.prototype.hasOwnProperty.call(cfg,k))){obsoleteVpKeys.forEach(k=>delete cfg[k]);saveConfig();}
 
 function loadSavedConfig() {
@@ -711,7 +710,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 50, 13)),
+    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: 24,
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -1637,7 +1636,7 @@ function applyCanvasSettings() {
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
     rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
-    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
+    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: 24 }
   });
 
   candleSeries.applyOptions({
@@ -2745,25 +2744,11 @@ function getProfilePriceLabelX(profileRight, sentimentWidth, barWidth, showSenti
   return profileRight + (showSentiment ? 4 + sentimentWidth : 0) + 2 * barWidth + 2;
 }
 
-function layoutProfilePriceLabels(labels, paneHeight, labelHeight = 12, gap = 2) {
-  const visible = labels
-    .filter(label => Number.isFinite(label.y) && label.y >= 6 && label.y <= paneHeight - 6)
-    .sort((a, b) => a.y - b.y);
-  if (!visible.length) return visible;
-
-  const minCenter = labelHeight / 2 + 2;
-  const maxCenter = Math.max(minCenter, paneHeight - labelHeight / 2 - 2);
-  const step = Math.min(labelHeight + gap, (maxCenter - minCenter) / Math.max(1, visible.length - 1));
-  let previousCenter = minCenter - step;
-  for (const label of visible) {
-    label.drawY = Math.max(minCenter, Math.min(maxCenter, label.y), previousCenter + step);
-    previousCenter = label.drawY;
-  }
-  const overflow = visible[visible.length - 1].drawY - maxCenter;
-  if (overflow > 0) visible.forEach(label => { label.drawY -= overflow; });
-  const underflow = minCenter - visible[0].drawY;
-  if (underflow > 0) visible.forEach(label => { label.drawY += underflow; });
-  return visible;
+function layoutProfilePriceLabels(labels) {
+  // Preserve the exact chart-price coordinate. The canvas clips naturally at
+  // the viewport; panning back restores the tag without re-anchoring it.
+  return labels.filter(label => Number.isFinite(label.x) && Number.isFinite(label.y))
+    .map(label => ({...label, drawY: label.y}));
 }
 
 function renderOverlayFrame() {
@@ -2806,7 +2791,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2964,7 +2949,7 @@ function renderOverlayFrame() {
             const upColor = vpPalette.buy, downColor = vpPalette.sell;
             const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
             const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 100);
-            const desiredSideWidth = cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false
+            const desiredSideWidth = cfg.vpShowSentiment !== false
               ? Math.min(paneW * 0.48, desiredMaxWidth * sentimentWidthPct / 100)
               : 0;
             const priceLabelReserve = cfg.vpShowPriceLabels !== false
@@ -3022,24 +3007,25 @@ function renderOverlayFrame() {
             ctx.globalAlpha = 1;
             // POC/VAH/VAL lines span from the selected profile window start
             // to the left edge of their corresponding profile columns.
+            const profileLabelX = getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0);
             const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
-              if (!Number.isFinite(y) || y < 0 || y > paneH) return;
-              const rowTopY = rowTop(rowIndex), rowBottomY = rowBottom(rowIndex);
-              if (!Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
+              const rowTopY = candleSeries.priceToCoordinate(price + step / 2);
+              const rowBottomY = candleSeries.priceToCoordinate(price - step / 2);
+              if (!Number.isFinite(y) || !Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
               const lineH = Math.max(1, rowH * rowFillPct / 100);
               const dpr = window.devicePixelRatio || 1;
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              // Keep POC/VAH/VAL segments inside the reserved profile gutter.
-              const lineStartX = profileRight - maxWidth;
-              const lineEndX = profileRight;
-              if (!Number.isFinite(lineStartX) || lineEndX <= lineStartX) return;
+              // Extend levels from the profile's chart anchor to the attached labels.
+              const lineStartX = profileLeft;
+              const lineEndX = profileLabelX;
+              if (!Number.isFinite(lineStartX) || !Number.isFinite(lineEndX) || lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
-            const pocMode = cfg.vpPocMode || (cfg.vpDisplayPoc ? 'Last (Line)' : 'None');
+            const pocMode = cfg.vpPocMode || 'Developing POC';
             if (pocMode === 'Last (Line)' && cfg.vpDisplayPoc !== false) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
             else if (pocMode === 'Developing POC') {
               const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf));
@@ -3053,7 +3039,7 @@ function renderOverlayFrame() {
               drawVpLine(vaLow, vpLow + vaLow * step, valColor);
             }
             if (cfg.vpShowPriceLabels !== false) {
-              const labelX = getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0);
+              const labelX = profileLabelX;
               const labels = [
                 { name: 'POC', price: vpLow + (pocIdx + 0.5) * step, color: pocColor },
                 { name: 'VAH', price: vpLow + (vaHigh + 1) * step, color: vahColor },
@@ -3102,18 +3088,10 @@ function renderOverlayFrame() {
       }
       ctx.textBaseline = 'middle';
       ctx.font = '600 9px sans-serif';
-      for (const it of layoutProfilePriceLabels(profileLabels, paneH)) {
+      for (const it of layoutProfilePriceLabels(profileLabels)) {
         const width = Math.ceil(ctx.measureText(it.text).width) + 6;
-        if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.x < 0 || it.x + width > paneW) continue;
-        if (Math.abs(it.drawY - it.y) > 1) {
-          ctx.globalAlpha = 0.85;
-          ctx.strokeStyle = it.col;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(it.x - 4, it.y);
-          ctx.lineTo(it.x - 2, it.drawY);
-          ctx.stroke();
-        }
+        if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) continue;
+        // Never hide or shift off-screen tags. The canvas clips naturally.
         ctx.globalAlpha = 0.92;
         ctx.fillStyle = cfg.cBg || '#ece1cd';
         ctx.fillRect(it.x - 2, it.drawY - 6, width, 12);
@@ -3328,8 +3306,7 @@ function buildSettingsUI() {
       <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,72))"></div>
       <div class="row"><span>Profile Row Fill (%)</span><input type="number" min="10" max="90" value="${cfg.vpBarThickness??80}" onchange="upd('vpBarThickness',clampNum(this.value,10,90,80))"></div>
       <div class="row"><span>Profile Width</span><input type="number" min="1" max="100" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,100,31))"></div>
-      <div class="row"><span>Right Offset</span><input type="number" min="0" max="50" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,50,13))"></div>
-      <div class="row"><span>Point of Control</span><select onchange="upd('vpPocMode',this.value)"><option value="None" ${cfg.vpPocMode==='None'?'selected':''}>None</option><option value="Developing POC" ${cfg.vpPocMode==='Developing POC'?'selected':''}>Developing POC</option><option value="Last (Line)" ${!cfg.vpPocMode||cfg.vpPocMode==='Last (Line)'?'selected':''}>Last (Line)</option></select></div>
+            <div class="row"><span>Point of Control</span><select onchange="upd('vpPocMode',this.value)"><option value="None" ${cfg.vpPocMode==='None'?'selected':''}>None</option><option value="Developing POC" ${cfg.vpPocMode==='Developing POC'?'selected':''}>Developing POC</option><option value="Last (Line)" ${!cfg.vpPocMode||cfg.vpPocMode==='Last (Line)'?'selected':''}>Last (Line)</option></select></div>
       <div class="row"><span>Value Area (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,0,100,68))"></div>
       <div class="row"><span>Show VAH / VAL</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
       <div class="row"><span>Level Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
@@ -3546,7 +3523,7 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' && window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(currentTf, clampNum(val,1,100000,360)); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); if (key === 'vpRightOffset') chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' && window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(currentTf, clampNum(val,1,100000,360)); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
@@ -3847,7 +3824,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
     if (previousRange && previousCount > 0 && sameChart) {
       const shift = n - previousCount;
       chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
-    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + Math.max(18, clampNum(cfg.vpRightOffset, 0, 400, 70)) });
+    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 24 });
     currentLivePrice = candles[n - 1].close;
   }
   loadDrawingsForSymbol(symbol);
