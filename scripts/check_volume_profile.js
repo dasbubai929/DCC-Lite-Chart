@@ -167,9 +167,23 @@ assert(profileResult.totalVol > 0 && profileResult.maxVol === 12,'profile expose
 
 const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
 assert(pocBuilderMatch, 'developing POC path builder exists');
-const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,Math,Number,Array});
-const developingPath = buildDevelopingPoc(directional,0,5,5,'Bar Polarity',10);
-assert(developingPath.length===2 && developingPath.every(p=>p.price>=0&&p.price<=5), 'developing POC tracks the cumulative profile through the selected range');
+const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,Math,Number,Array,performance:{now:()=>1000}});
+const developingChartBars = [
+  {time:100,open:1,high:4,low:0,close:3,volume:30},
+  {time:400,open:3,high:5,low:1,close:2,volume:70},
+  {time:700,open:2,high:5,low:1,close:4,volume:20}
+];
+const developingSourceBars = [
+  {time:100,open:1,high:4,low:0,close:3,volume:30},
+  {time:160,open:3,high:5,low:1,close:2,volume:70},
+  {time:400,open:2,high:5,low:1,close:4,volume:20}
+];
+const developingPath = buildDevelopingPoc(developingSourceBars,0,5,5,'Bar Polarity',developingChartBars,300);
+assert(developingPath.length===3 && developingPath[0].time===100 && developingPath[0].price===2 && developingPath[1].time===400 && developingPath[2].time===700, 'developing POC is accumulated from source candles and stepped at chart-timeframe boundaries like DGT');
+assert(developingPath.every(p=>p.price>=0&&p.price<=5), 'developing POC keeps DGT fixed profile price bins instead of expanding its range while progressing');
+assert(html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))') && html.includes('for (const b of rangeChartBars)'), 'DGT profile price range is taken from chart-timeframe bars, not the lower-timeframe source bars');
+assert(html.includes('buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||\\'Bar Polarity\\',rangeChartBars,getVolumeProfileTfSeconds(currentTf))'), 'developing POC receives grouped chart bars and the chart timeframe');
+assert(html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC recomputation is throttled between live source-candle changes to protect chart frame rate');
 const tfSecondsMatch = html.match(/function getVolumeProfileTfSeconds\([\s\S]*?\n\}/);
 const smartTfMatch = html.match(/function getSmartVolumeProfileTf\([\s\S]*?\n\}/);
 assert(tfSecondsMatch&&smartTfMatch, 'smart lower-timeframe selection helpers exist');
