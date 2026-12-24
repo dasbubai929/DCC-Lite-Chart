@@ -3029,7 +3029,7 @@ function renderOverlayFrame() {
             // POC/VAH/VAL lines span from the selected profile window start
             // to the left edge of their corresponding profile columns.
             const profileLabelX = getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0);
-            const drawVpLine = (rowIndex, price, color, endX = profileLabelX, strokePx = null, startX = profileLeft) => {
+            const drawVpLine = (rowIndex, price, color, endX = profileLabelX, strokePx = null, startX = profileLeft, thicknessScale = 1) => {
               const y = candleSeries.priceToCoordinate(price);
               const rowTopY = candleSeries.priceToCoordinate(price + step / 2);
               const rowBottomY = candleSeries.priceToCoordinate(price - step / 2);
@@ -3037,7 +3037,7 @@ function renderOverlayFrame() {
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
               const dpr = window.devicePixelRatio || 1;
               const baseLineH = strokePx == null ? Math.max(1, rowH * rowFillPct / 100) : strokePx / dpr;
-              const lineH = baseLineH * clampNum(arguments[6] ?? 1, 0.1, 1, 1);
+              const lineH = baseLineH * clampNum(thicknessScale, 0.1, 1, 1);
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
               // Keep each level chart-anchored; VA levels stop before the sentiment column.
