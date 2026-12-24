@@ -22,7 +22,7 @@ const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number, clam
 const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);
 if (!detectMatch) throw new Error('Volume Profile node detector not found');
 const detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });
-const gapMatch = html.match(/function detectVolumeProfileGaps\\([\\s\\S]*?\\n\\}/);
+const gapMatch = html.match(/function detectVolumeProfileGaps\([\s\S]*?\n\}/);
 if (!gapMatch) throw new Error('Volume Profile gap detector not found');
 const detectGaps = vm.runInNewContext('(' + gapMatch[0] + ')', { Math, clampNum });
 const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes, detectVolumeProfileGaps:detectGaps });
