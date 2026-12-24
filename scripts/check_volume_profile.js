@@ -400,8 +400,8 @@ const binanceDailyLive = [{time:epoch('2026-01-14T00:00:00Z'),open:1,high:1,low:
 updateLiveVolumeProfileCandle(binanceDailyLive,1.1,epoch('2026-01-15T00:00:30Z'),2,1.2,1.05,86400,'BINANCE');
 assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-15T00:00:00Z'),'live Binance daily source rolls at UTC midnight');
 
-assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime) : getChartTimeCoordinate(Number(sample[0].time));'), 'POC/VAH/VAL lines begin at the normal VP or FRVP selected profile range start');
-assert(html.includes('const vpColumnStartX = profileRight - rowWidth;'), 'each VP level line targets the left edge of its own profile column');
+assert(html.includes('const lineStartX = profileRight - maxWidth;'), 'POC/VAH/VAL segments are contained in the profile gutter instead of crossing candles');
+assert(html.includes('const lineEndX = profileRight;'), 'POC/VAH/VAL segments end at the right edge of the profile gutter');
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'POC/VAH/VAL lines span from the selected range start to their matching profile columns');
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
@@ -475,7 +475,7 @@ assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d =>
 assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
 assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
 assert(inlineChartScript.includes('const lineStartX = profileRight - maxWidth;') && inlineChartScript.includes('const lineEndX = profileRight;'), 'POC/VAH/VAL segments stay inside the candle-free profile gutter');
-assert(html.includes('const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime)'), 'FRVP POC/VAH/VAL lines start at the selected range boundary');
+assert(html.includes('const lineStartX = profileRight - maxWidth;') && html.includes('const lineEndX = profileRight;'), 'FRVP POC/VAH/VAL segments remain in the reserved gutter too');
 assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAWING_HANDLE_HIT_SLOP = 12;'), 'drawing stroke selection uses a tight tolerance with a separate endpoint-handle target');
 assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
 assert(html.includes('nearSegment(left,top,right,top)') && html.includes('nearSegment(right,top,right,bottom)'), 'rectangle selection is limited to its visible border strokes');
