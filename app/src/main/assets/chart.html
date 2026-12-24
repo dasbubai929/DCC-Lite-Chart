@@ -2733,9 +2733,9 @@ function calculateNonOverlappingVolumeProfileLayout(paneWidth,candleRightX,gap,d
   if(!Number.isFinite(candleRight)||widthWanted<=0)return null;
   const labelGap=labels>0?2*bar+2:0, sentimentGap=showSentiment&&sideWanted>0?4:0;
   const available=pane-candleRight-spacing-2;
-  const wantedTotal=widthWanted+sideWanted+sentimentGap+labelGap+labels;
-  if(!(available>0)||!(wantedTotal>0))return null;
-  const scale=Math.min(1,available/wantedTotal);
+  const fixedSpace=sentimentGap+labelGap+labels, variableSpace=widthWanted+sideWanted;
+  if(!(available>fixedSpace)||!(variableSpace>0))return null;
+  const scale=Math.min(1,(available-fixedSpace)/variableSpace);
   const width=widthWanted*scale,side=sideWanted*scale;
   const profileRight=candleRight+spacing+width;
   const labelsX=profileRight+(showSentiment&&side>0?4+side:0)+labelGap;
