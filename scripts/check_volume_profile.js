@@ -403,7 +403,7 @@ assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-
 
 assert(html.includes('const lineStartX = startX;') && html.includes('startX = profileLeft'), 'POC retains its profile-edge default anchor while VA lines can supply the exchange-day start');
 assert(html.includes('const lineEndX = endX;'), 'profile level renderer supports chart-anchored line endpoints');
-assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1, vaSessionStartX)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1, vaSessionStartX)'), 'VAH and VAL lines start at exchange session open and stop at profile edge with a one-device-pixel stroke');
+assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, null, vaSessionStartX, 0.9)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, null, vaSessionStartX, 0.9)'), 'VAH and VAL lines start at exchange session open, stop at profile edge, and use 90% of POC row-based thickness');
 assert(html.includes('const lineEndX = profileLabelX;') === false, 'no hard-coded extension of every level line through the sentiment profile to labels');
 assert(!html.includes('if (!Number.isFinite(y) || y < 0 || y > paneH) return;'), 'off-screen VP level lines are not suppressed by viewport bounds');
 assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'profile level lines span from their chart anchor to their configured endpoint');
