@@ -395,8 +395,8 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (selectedVpTf === 'D' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, 86400, currentSource);
   const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
   let newChartBar = false;
-  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
-  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
+  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); syncChartVolumeHistogram(false); }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); syncChartVolumeHistogram(false); newChartBar = true; }
   else return;
 
   currentLivePrice = price;
@@ -439,7 +439,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: true, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
+  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -453,7 +453,7 @@ const DEFAULT_CFG = {
   lblDailyOn: true, lblWeeklyOn: true, lblMonthlyOn: true,
   lblSizeTxt: 'Tiny', lblBgOn: true, avLabelOffset: 3, avLblGap: 4, avLblTolAtr: 0.35,
   enableADX: true, adxTF: '60', adxLen: 14, adxSmooth: 14, adxTrendThresh: 25.0,
-  showTable: true, tablePosInput: 'Bottom Center', dashboardSize: 'tiny',
+  showTable: true, tablePosInput: 'Top Left', dashboardSize: 'tiny',
   showTblMaBias: true, maBiasMode: 'Majority',
   biasUseMA1: true, biasUseMA2: true, biasUseMA3: true, biasUseMA4: true,
   showTblVwBias: true, vwBiasMode: 'Majority',
@@ -711,6 +711,29 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
   // Use the shared canvas label system for consistent price-scale styling.
   priceLineVisible: false, lastValueVisible: false
 });
+
+// Dedicated bottom pane for conventional chart-timeframe volume columns.
+// Keep it separate from the price scale and all price-chart overlays.
+const volumePane = chart.addPane(true);
+volumePane.setHeight(clampNum(cfg.vpHistogramHeight, 56, 140, 82));
+const volumeSeries = volumePane.addSeries(LightweightCharts.HistogramSeries, {
+  priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false,
+  base: 0, color: cfg.cUpBody || '#6D8F7A'
+});
+volumePane.priceScale('right').applyOptions({ visible: false, scaleMargins: { top: 0.12, bottom: 0 } });
+function buildChartVolumeHistogramData(bars) {
+  if (!Array.isArray(bars)) return [];
+  return bars.filter(b => b && Number.isFinite(Number(b.time)) && Number.isFinite(Number(b.volume)))
+    .map(b => ({ time: Number(b.time), value: Math.max(0, Number(b.volume)), color: hexToRgba(Number(b.close) >= Number(b.open) ? cfg.cUpBody : cfg.cDnBody, 0.72) }));
+}
+function syncChartVolumeHistogram(reset = false) {
+  const data = buildChartVolumeHistogramData(candles);
+  if (reset) volumeSeries.setData(data);
+  else if (data.length) volumeSeries.update(data[data.length - 1]);
+  volumeSeries.applyOptions({ priceFormat: { type: 'volume' } });
+  const targetHeight = clampNum(cfg.vpHistogramHeight, 56, 140, 82);
+  if (Math.abs(volumePane.getHeight() - targetHeight) > 1) volumePane.setHeight(targetHeight);
+}
 
 const maSeriesList = [
   chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
@@ -2065,14 +2088,15 @@ function renderTSMOverlay() {
   el.innerHTML='<table><thead><tr><th colspan="6" class="tsm-title">TREND STRENGTH MATRIX</th></tr><tr><th>TF</th><th>RSI</th><th>MACD</th><th>ADX</th><th>MA</th><th>Total</th></tr></thead><tbody>'+rows+'<tr><td colspan="5" class="tsm-title">Overall HTF</td><td class="'+overallClass+'">'+overall.toFixed(0)+'%</td></tr></tbody></table>';
   el.style.top='';el.style.bottom='';el.style.left='';el.style.right='';el.style.transform='';
   const pos=cfg.tsmDashPos||'Top Right';
+  const bottomSafe = Math.ceil(volumePane.getHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
   if(pos==='Top Left'){el.style.top='74px';el.style.left='8px';}
   else if(pos==='Top Center'){el.style.top='74px';el.style.left='50%';el.style.transform='translateX(-50%)';}
   else if(pos==='Top Right'){el.style.top='74px';el.style.right='62px';}
   else if(pos==='Middle Left'){el.style.top='50%';el.style.left='8px';el.style.transform='translateY(-50%)';}
   else if(pos==='Middle Right'){el.style.top='50%';el.style.right='62px';el.style.transform='translateY(-50%)';}
-  else if(pos==='Bottom Left'){el.style.bottom='28px';el.style.left='8px';}
-  else if(pos==='Bottom Center'){el.style.bottom='28px';el.style.left='50%';el.style.transform='translateX(-50%)';}
-  else {el.style.bottom='28px';el.style.right='62px';}
+  else if(pos==='Bottom Left'){el.style.bottom=bottomSafe;el.style.left='8px';}
+  else if(pos==='Bottom Center'){el.style.bottom=bottomSafe;el.style.left='50%';el.style.transform='translateX(-50%)';}
+  else {el.style.bottom=bottomSafe;el.style.right='62px';}
 }
 
 // Keep a snapshot per line series so live recalculations can patch only the tail.
@@ -2109,9 +2133,10 @@ function recalcAllDCC() {
   if (tbl) {
     tbl.style.display = cfg.showTable ? 'table' : 'none';
     tbl.style.top = ''; tbl.style.bottom = ''; tbl.style.left = ''; tbl.style.right = ''; tbl.style.transform = '';
-    if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = '28px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
-    else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = '28px'; tbl.style.left = '8px'; }
-    else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = '28px'; tbl.style.right = '62px'; }
+    const dashboardBottom = Math.ceil(volumePane.getHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
+    if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = dashboardBottom; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
+    else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = dashboardBottom; tbl.style.left = '8px'; }
+    else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = dashboardBottom; tbl.style.right = '62px'; }
     else if (cfg.tablePosInput === 'Top Left')     { tbl.style.top = '74px'; tbl.style.left = '8px'; }
     else if (cfg.tablePosInput === 'Top Right')    { tbl.style.top = '74px'; tbl.style.right = '62px'; }
     else if (cfg.tablePosInput === 'Middle Left')  { tbl.style.top = '50%'; tbl.style.left = '8px'; tbl.style.transform = 'translateY(-50%)'; }
@@ -2780,7 +2805,6 @@ function renderOverlayFrame() {
               const dpr=window.devicePixelRatio||1,barY=Math.round((Math.min(y1,y2)+(rowH-barH)/2)*dpr)/dpr,pixelBarH=Math.max(1/dpr,Math.round(barH*dpr)/dpr);
               const inValueArea=j>=vaLow&&j<=vaHigh;
               // Background structure is drawn first so the actual up/down volume remains visible.
-              if(inValueArea&&cfg.vpShowVaFill!==false){ctx.globalAlpha=0.12;ctx.fillStyle=cfg.cLines;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
               if(cfg.vpShowSupplyDemand!==false&&(supplyRows.has(j)||demandRows.has(j))){ctx.globalAlpha=0.16;ctx.fillStyle=supplyRows.has(j)?supplyColor:demandColor;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
               if(cfg.vpShowProfileGaps!==false&&gapRows.has(j)){ctx.globalAlpha=0.18;ctx.fillStyle=gapColor;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
               if(cfg.vpShowHvn!==false&&hvnRows.has(j)){ctx.globalAlpha=0.20;ctx.fillStyle=hvnColor;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
@@ -2827,6 +2851,28 @@ function renderOverlayFrame() {
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
               drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor);
               drawVpLine(vaLow, vpLow + vaLow * step, valColor);
+            }
+            // Compact profile price labels sit beside the profile, not over its bars.
+            if (cfg.vpShowPriceLabels !== false) {
+              const priceText = value => Number(value).toFixed(priceDec || 2);
+              const labelX = Math.max(2, Math.min(paneW - 78, profileRight + 4));
+              const labels = [
+                { name: 'POC', price: vpLow + (pocIdx + 0.5) * step, color: pocColor },
+                { name: 'VAH', price: vpLow + (vaHigh + 1) * step, color: vahColor },
+                { name: 'VAL', price: vpLow + vaLow * step, color: valColor }
+              ].map(item => ({ ...item, y: candleSeries.priceToCoordinate(item.price) })).filter(item => Number.isFinite(item.y));
+              labels.sort((a,b)=>a.y-b.y);
+              const minGap = 12;
+              for (let i=1;i<labels.length;i++) if(labels[i].y-labels[i-1].y<minGap) labels[i].y=labels[i-1].y+minGap;
+              ctx.save(); ctx.font='600 9px sans-serif'; ctx.textAlign='left'; ctx.textBaseline='middle';
+              for (const item of labels) {
+                if(item.y<7||item.y>paneH-7)continue;
+                const text = item.name+' '+priceText(item.price), width = Math.ceil(ctx.measureText(text).width)+6;
+                const x = Math.min(labelX, Math.max(2,paneW-width-2));
+                ctx.globalAlpha=0.92; ctx.fillStyle=cfg.cBg||'#ece1cd'; ctx.fillRect(x-2,item.y-6,width,12);
+                ctx.fillStyle=item.color; ctx.fillText(text,x+1,item.y);
+              }
+              ctx.restore();
             }
             const drawNodeLine = (node, color) => {
               const y = candleSeries.priceToCoordinate(vpLow + (node.index + 0.5) * step);
@@ -3091,7 +3137,8 @@ function buildSettingsUI() {
       <div class="grp-title">PROFILE CALCULATION</div>
       <div class="row"><span>Profile Polarity</span><select onchange="upd('vpPolarityMethod',this.value)"><option value="Bar Polarity" ${cfg.vpPolarityMethod!=='Bar Buying/Selling Pressure'?'selected':''}>Bar Polarity</option><option value="Bar Buying/Selling Pressure" ${cfg.vpPolarityMethod==='Bar Buying/Selling Pressure'?'selected':''}>Buying / Selling Pressure</option></select></div>
       <div class="grp-title">PROFILE FEATURES</div>
-      <div class="row"><span>Value Area Fill</span><input type="checkbox" ${cfg.vpShowVaFill!==false?'checked':''} onchange="upd('vpShowVaFill',this.checked)"></div>
+      <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
+      <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="56" max="140" value="${cfg.vpHistogramHeight??82}" onchange="upd('vpHistogramHeight',clampNum(this.value,56,140,82))"></div>
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
       <div class="row"><span>Supply &amp; Demand Zones</span><input type="checkbox" ${cfg.vpShowSupplyDemand!==false?'checked':''} onchange="upd('vpShowSupplyDemand',this.checked)"></div>
       <div class="row"><span>Supply / Demand Threshold (%)</span><input type="number" min="0" max="41" value="${cfg.vpSupplyDemandThreshold??15}" onchange="upd('vpSupplyDemandThreshold',clampNum(this.value,0,41,15))"></div>
@@ -3586,6 +3633,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
   candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
   candleSeries.setData(candles);
+  syncChartVolumeHistogram(true);
   // Re-assert configured candle palette after every symbol/timeframe data refresh.
   candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
   // Fit the new dataset once, then hand vertical scale control back to the user.
