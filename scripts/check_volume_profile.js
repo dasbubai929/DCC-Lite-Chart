@@ -11,7 +11,7 @@ assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('
 
 const match = html.match(/function buildVolumeProfileBins\([^\n]*\}/);
 const addMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
-const finishMatch = html.match(/function finishVolumeProfile\([^\n]*\}/);
+const finishMatch = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 if (!match || !addMatch || !finishMatch) throw new Error('Volume Profile core helpers not found in chart.html');
 
 const clampNum = (value, min, max, fallback) => {
@@ -19,7 +19,7 @@ const clampNum = (value, min, max, fallback) => {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
 const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number });
-const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math });
+const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);\nif (!detectMatch) throw new Error('Volume Profile node detector not found');\nconst detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });\nconst finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes });
 const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
 function assert(condition, message) {
@@ -32,8 +32,8 @@ function near(actual, expected, tolerance, message) {
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
 near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
 for (const row of uniform.bins) near(row, 10, 1e-8, 'uniform row allocation');
-near(uniform.upBins.reduce((a,b)=>a+b,0),100,1e-8,'bullish profile volume is allocated to up bins');
-near(uniform.downBins.reduce((a,b)=>a+b,0),0,1e-8,'bullish profile has no down volume');
+near(uniform.upBins.reduce((a,b)=>a+b,0),90,1e-8,'close-location buy estimate follows candle close position');
+near(uniform.downBins.reduce((a,b)=>a+b,0),10,1e-8,'close-location sell estimate is the remaining candle volume');
 
 const flat = build([{open:5,high:5,low:5,close:5,volume:25}], 0, 10, 10, 'Both', 70);
 near(flat.totalVol, 25, 1e-8, 'flat candle volume conservation');
@@ -53,6 +53,14 @@ const mixed = build([
 near(mixed.totalVol,100,1e-8,'mixed candle volume conservation');
 assert(mixed.pocIdx >= 0 && mixed.pocIdx < 8,'POC index bounds');
 assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area contains POC');
+
+const nodeFixture = [0,1,4,12,4,1,0,1,0.5,1,0,0.5,0,0,0];
+const nodeResult = finishProfile(nodeFixture,nodeFixture.map(v=>v*0.6),nodeFixture.map(v=>v*0.4),70,0.5,0.25,2);
+assert(nodeResult.hvn.some(n=>n.index===3),'HVN detector identifies a pronounced local volume peak');
+assert(nodeResult.lvn.some(n=>n.index===6),'LVN detector identifies a pronounced local volume trough');
+assert(nodeResult.vaLow <= nodeResult.pocIdx && nodeResult.vaHigh >= nodeResult.pocIdx,'value area contains POC');
+assert(nodeResult.totalVol > 0 && nodeResult.maxVol === 12,'profile exposes peak and total volume');
+
 console.log('Volume Profile regression checks passed.');
 
 
@@ -153,11 +161,11 @@ assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandl
 const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([^\n]*\}/);
 const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
 const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
-const finishMatch2 = html.match(/function finishVolumeProfile\([^\n]*\}/);
+const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
-const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math});
+const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math,detectVolumeProfileNodes:detectNodes});
 let incrementalCache = null;
 const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
   Math,Number,clampNum,
