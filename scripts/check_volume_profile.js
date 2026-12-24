@@ -22,6 +22,57 @@ const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number, clam
 const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math });
 const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
+// Independent transcription of DGT's source-row allocation and polarity rules.
+// This oracle deliberately uses the Pine loop/index formula rather than the
+// app's overlap implementation, so the two paths can be compared row by row.
+function buildDgtReference(sample, low, high, rowCount, volumeType, pct) {
+  const bins = new Array(rowCount).fill(0);
+  const upBins = new Array(rowCount).fill(0);
+  const downBins = new Array(rowCount).fill(0);
+  const step = (high - low) / rowCount;
+  for (const bar of sample) {
+    const hi = Number(bar.high), lo = Number(bar.low), vol = Number(bar.volume);
+    const range = Math.max(hi - lo, 0.01);
+    const isUp = String(volumeType).toLowerCase().includes('pressure')
+      ? (Number(bar.close) - lo) > (hi - Number(bar.close))
+      : Number(bar.close) > Number(bar.open);
+    const first = Math.max(Math.floor((lo - low) / step), 0);
+    const last = Math.min(Math.floor((hi - low) / step), rowCount - 1);
+    for (let i = first; i <= last; i++) {
+      const price = low + i * step;
+      let fraction;
+      if (lo >= price && hi > price + step) fraction = (price + step - lo) / range;
+      else if (hi <= price + step && lo < price) fraction = (hi - price) / range;
+      else if (lo >= price && hi <= price + step) fraction = 1;
+      else fraction = step / range;
+      const allocated = vol * fraction;
+      bins[i] += allocated;
+      if (isUp) upBins[i] += allocated;
+      else downBins[i] += allocated;
+    }
+  }
+  return finishProfile(bins, upBins, downBins, pct);
+}
+
+const dgtFixtures = [
+  {open:100,high:108,low:98,close:106,volume:73},
+  {open:106,high:111,low:101,close:103,volume:45},
+  {open:103,high:109,low:102,close:108,volume:29},
+  {open:108,high:110,low:104,close:104,volume:51}
+];
+for (const method of ['Bar Polarity','Bar Buying/Selling Pressure']) {
+  const appProfile = build(dgtFixtures,98,111,13,method,68);
+  const dgtProfile = buildDgtReference(dgtFixtures,98,111,13,method,68);
+  for (let i=0;i<13;i++) {
+    near(appProfile.bins[i],dgtProfile.bins[i],1e-8,'DGT row volume allocation matches app row '+i+' ('+method+')');
+    near(appProfile.upBins[i],dgtProfile.upBins[i],1e-8,'DGT buy volume matches app row '+i+' ('+method+')');
+    near(appProfile.downBins[i],dgtProfile.downBins[i],1e-8,'DGT sell volume matches app row '+i+' ('+method+')');
+  }
+  assert(appProfile.pocIdx===dgtProfile.pocIdx && appProfile.vaLow===dgtProfile.vaLow && appProfile.vaHigh===dgtProfile.vaHigh,
+    'DGT POC and 68% value-area boundaries match app ('+method+')');
+}
+
+
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
