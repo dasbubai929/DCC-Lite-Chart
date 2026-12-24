@@ -130,7 +130,7 @@ const profileLabelX = getProfilePriceLabelX(200,40,8,true);
 assert(profileLabelX===262 && profileLabelX-2-(200+4+40)===16, 'POC/VAH/VAL tags keep two chart bars between sentiment bars and label backgrounds');
 assert(getProfilePriceLabelX(300,40,16,true)-profileLabelX===116, 'profile labels move with their anchor and zoom with chart bar spacing');
 assert(inlineChartScript.includes('getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0)'), 'two-bar clearance starts after the widest rendered sentiment column');
-assert(html.includes('vpSentimentWidthPct: 100') && html.includes('Maximum Sentiment Width (% of VP Width)') && html.includes('maxWidth * sentimentWidthPct / 100'), 'sentiment width follows the full DGT profile-width scale');
+assert(html.includes('vpSentimentWidthPct: 100') && html.includes('Maximum Sentiment Width (% of VP Width)') && html.includes('desiredMaxWidth * sentimentWidthPct / 100'), 'sentiment width follows the full DGT profile-width scale before safe gutter fitting');
 assert(html.includes('vpSentimentMinWidthPct: 0') && html.includes('Minimum Visible Sentiment Width (% of VP Width)') && html.includes('sentimentMinWidth'), 'sentiment bars have no artificial minimum width');
 assert(html.includes('vpNumBars: 100') && html.includes('cfg.vpNumBars === 72) cfg.vpNumBars = 100'), 'profile defaults and migrates to DGT 100 price rows');
 assert(html.includes('const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80)') && html.includes('Profile Row Fill (%)') && html.includes('rowH*rowFillPct/100'), 'main profile rows use DGT 80% bin-height geometry');
