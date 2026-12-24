@@ -3008,19 +3008,19 @@ function renderOverlayFrame() {
             // POC/VAH/VAL lines span from the selected profile window start
             // to the left edge of their corresponding profile columns.
             const profileLabelX = getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0);
-            const drawVpLine = (rowIndex, price, color) => {
+            const drawVpLine = (rowIndex, price, color, endX = profileLabelX, strokePx = null) => {
               const y = candleSeries.priceToCoordinate(price);
               const rowTopY = candleSeries.priceToCoordinate(price + step / 2);
               const rowBottomY = candleSeries.priceToCoordinate(price - step / 2);
               if (!Number.isFinite(y) || !Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
-              const lineH = Math.max(1, rowH * rowFillPct / 100);
               const dpr = window.devicePixelRatio || 1;
+              const lineH = strokePx == null ? Math.max(1, rowH * rowFillPct / 100) : strokePx / dpr;
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              // Extend levels from the profile's chart anchor to the attached labels.
+              // Keep each level chart-anchored; VA levels stop before the sentiment column.
               const lineStartX = profileLeft;
-              const lineEndX = profileLabelX;
+              const lineEndX = endX;
               if (!Number.isFinite(lineStartX) || !Number.isFinite(lineEndX) || lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
@@ -3035,8 +3035,8 @@ function renderOverlayFrame() {
             }
             if (cfg.vpDisplayVaLines) {
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
-              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor);
-              drawVpLine(vaLow, vpLow + vaLow * step, valColor);
+              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1);
+              drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1);
             }
             if (cfg.vpShowPriceLabels !== false) {
               const labelX = profileLabelX;
