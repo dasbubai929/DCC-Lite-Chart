@@ -158,7 +158,7 @@ assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCou
 assert(html.includes('for (const b of rangeChartBars)') && html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))'), 'DGT profile range is fixed from the chart-timeframe OHLC range');
 assert(html.includes('let developingPocCache=null') && html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC is cached and throttled during live candle updates');
 assert(html.includes('const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);'), 'profile width uses chart-window bars consistently across source timeframes');
-assert(inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout(') && inlineChartScript.includes('const visibleRightIndex = lr ? Math.max(0, Math.min(nLast, Math.floor(lr.to))) : nLast;'), 'profile layout anchors to the rightmost visible candle and reserves a separate gutter');
+assert(inlineChartScript.includes('calculateChartAnchoredVolumeProfileLayout(') && inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile layout anchors to the selected profile range in chart logical coordinates');
 assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels, paneH)') && !inlineChartScript.includes('paneW - width - 2'), 'profile price tags remain attached to their chart-relative profile anchor');
 const profileLabelLayoutMatch = html.match(/function layoutProfilePriceLabels\([\s\S]*?\n\}/);
 assert(profileLabelLayoutMatch, 'crowded profile price tags can be separated without changing their horizontal anchor');
