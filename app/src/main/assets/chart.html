@@ -3036,7 +3036,8 @@ function renderOverlayFrame() {
               if (!Number.isFinite(y) || !Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
               const dpr = window.devicePixelRatio || 1;
-              const lineH = strokePx == null ? Math.max(1, rowH * rowFillPct / 100) : strokePx / dpr;
+              const baseLineH = strokePx == null ? Math.max(1, rowH * rowFillPct / 100) : strokePx / dpr;
+              const lineH = baseLineH * clampNum(arguments[6] ?? 1, 0.1, 1, 1);
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
               // Keep each level chart-anchored; VA levels stop before the sentiment column.
@@ -3064,8 +3065,8 @@ function renderOverlayFrame() {
                 ? getChartTimeCoordinate(vaSessionStart) : NaN;
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
               if (Number.isFinite(vaSessionStartX)) {
-                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, 1, vaSessionStartX);
-                drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, 1, vaSessionStartX);
+                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, profileRight, null, vaSessionStartX, 0.9);
+                drawVpLine(vaLow, vpLow + vaLow * step, valColor, profileRight, null, vaSessionStartX, 0.9);
               }
             }
             if (cfg.vpShowPriceLabels !== false) {
