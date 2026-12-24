@@ -2875,17 +2875,35 @@ function renderOverlayFrame() {
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             const hvnRows = new Set((hvn||[]).map(node=>node.index)), lvnRows = new Set((lvn||[]).map(node=>node.index)), gapRows = new Set((gaps||[]).map(node=>node.index)), supplyRows = new Set((supply||[]).map(node=>node.index)), demandRows = new Set((demand||[]).map(node=>node.index));
             ctx.save();
-            // DGT-inspired polarity layer: broader, low-opacity buy/sell columns
-            // are painted first, behind the crisp foreground profile histogram.
+            // Separate buy and sell profiles sit behind (to the left of) the
+            // main total-volume VP. Each side is scaled against its own peak,
+            // so these are two independent columns rather than a second copy
+            // of the combined VP histogram.
             if (cfg.vpShowBuySellColumns !== false) {
               const backOpacity = clampNum(cfg.vpBuySellColumnOpacity,0,100,24)/100;
-              const backWidth = Math.min(paneW*0.56, maxWidth*1.34);
-              // Offset the backing histogram to the left of the foreground VP.
-              // The rightmost 35% overlaps the main profile, so its opaque rows
-              // sit visually in front while the wider polarity columns remain
-              // clearly visible extending behind the profile's left edge.
-              const backRight = profileRight - maxWidth * 0.35;
+              const sideWidth = Math.min(paneW*0.17, maxWidth*0.42);
+              const columnGap = 3;
+              const profileLeft = profileRight - maxWidth;
+              const buyColumnRight = profileLeft - 4;
+              const sellColumnRight = buyColumnRight - sideWidth - columnGap;
+              const maxBuyVolume = Math.max(0,...upBins);
+              const maxSellVolume = Math.max(0,...downBins);
+              const dpr = window.devicePixelRatio || 1;
               for(let j=0;j<rowCount;j++){
+                const y1=rowTop(j),y2=rowBottom(j);
+                if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
+                const rowTopPx=Math.min(y1,y2),rowH=Math.max(1,Math.abs(y2-y1));
+                const inset=Math.min(1, rowH*0.08);
+                const barY=Math.round((rowTopPx+inset)*dpr)/dpr;
+                const pixelBarH=Math.max(1/dpr,Math.round(Math.max(1,rowH-2*inset)*dpr)/dpr);
+                const sellW=maxSellVolume>0?sideWidth*downBins[j]/maxSellVolume:0;
+                const buyW=maxBuyVolume>0?sideWidth*upBins[j]/maxBuyVolume:0;
+                ctx.globalAlpha=backOpacity;
+                if(sellW>0){ctx.fillStyle=downColor;ctx.fillRect(sellColumnRight-sellW,barY,sellW,pixelBarH);}
+                if(buyW>0){ctx.fillStyle=upColor;ctx.fillRect(buyColumnRight-buyW,barY,buyW,pixelBarH);}
+              }
+            }
+            for(let j=0;j<rowCount;j++){
                 const y1=rowTop(j),y2=rowBottom(j);
                 if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
                 const rowH=Math.max(1,Math.abs(y2-y1));
