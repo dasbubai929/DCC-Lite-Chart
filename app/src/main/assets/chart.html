@@ -439,7 +439,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpDisplayPoc: true, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpVaPercent: 68, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true,
+  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpDisplayPoc: true, vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: true, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2387,14 +2387,31 @@ chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = perf
 // source candle's contribution while its price range remains unchanged.
 let incrementalVpCache=null;
 function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,volumeType,sign=1){
- const hi=Number(b.high),lo=Number(b.low),vol=Math.max(0,Number(b.volume)||0)*sign;if(!Number.isFinite(hi)||!Number.isFinite(lo)||!vol||hi<lo||!(high>low))return;
- const bull=Number(b.close)>=Number(b.open);if((volumeType==='Bullish'&&!bull)||(volumeType==='Bearish'&&bull))return;const dest=bull?upBins:downBins,step=(high-low)/rowCount;
- if(hi===lo){const i=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step)));bins[i]+=vol;dest[i]+=vol;return;}
- const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1)),range=hi-lo;
- for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;dest[j]+=part;}}
+ const hi=Number(b.high),lo=Number(b.low),close=Number(b.close),vol=Math.max(0,Number(b.volume)||0)*sign;
+ if(!Number.isFinite(hi)||!Number.isFinite(lo)||!Number.isFinite(close)||!vol||hi<lo||!(high>low))return;
+ const step=(high-low)/rowCount,range=hi-lo,buyFraction=range>0?clampNum((close-lo)/range,0,1,0.5):0.5;
+ if(hi===lo){const i=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step)));bins[i]+=vol;upBins[i]+=vol*buyFraction;downBins[i]+=vol*(1-buyFraction);return;}
+ const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1));
+ for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;upBins[j]+=part*buyFraction;downBins[j]+=part*(1-buyFraction);}}
 }
 function snapshotVolumeProfileCandle(b){return b?{time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0}:null;}
-function finishVolumeProfile(bins,upBins,downBins,pct){const n=bins.length;let totalVol=0,maxVol=0,pocIdx=0;for(let j=0;j<n;j++){totalVol+=bins[j];if(bins[j]>maxVol){maxVol=bins[j];pocIdx=j;}}let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,5,95,68)/100;while(totalVol>0&&vaVol<target&&(vaLow>0||vaHigh<n-1)){const dn=vaLow>0?bins[vaLow-1]:-1,up=vaHigh<n-1?bins[vaHigh+1]:-1;if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}}return{bins,upBins,downBins,totalVol,pocIdx,vaLow,vaHigh};}
+function detectVolumeProfileNodes(bins,maxVol,hvnRatio=0.35,lvnRatio=0.22,minGap=3){
+ const hvn=[],lvn=[],n=bins.length;
+ for(let i=1;i<n-1;i++){const v=bins[i],left=bins[i-1],right=bins[i+1],neighborAvg=(left+right)/2;
+  if(v>0&&v>=left&&v>=right&&v>=maxVol*hvnRatio&&v>=neighborAvg*1.18)hvn.push({index:i,volume:v});
+  if(v<=left&&v<=right&&neighborAvg>0&&v<=maxVol*lvnRatio&&v<=neighborAvg*0.72)lvn.push({index:i,volume:v});
+ }
+ const select=(nodes,descending)=>{nodes.sort((a,b)=>descending?b.volume-a.volume:a.volume-b.volume);const chosen=[];for(const node of nodes)if(chosen.every(x=>Math.abs(x.index-node.index)>=minGap))chosen.push(node);return chosen.sort((a,b)=>a.index-b.index);};
+ return{hvn:select(hvn,true),lvn:select(lvn,false)};
+}
+function finishVolumeProfile(bins,upBins,downBins,pct){
+ const n=bins.length;let totalVol=0,maxVol=0,pocIdx=0;
+ for(let j=0;j<n;j++){totalVol+=bins[j];if(bins[j]>maxVol){maxVol=bins[j];pocIdx=j;}}
+ let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,5,95,68)/100;
+ while(totalVol>0&&vaVol<target&&(vaLow>0||vaHigh<n-1)){const dn=vaLow>0?bins[vaLow-1]:-1,up=vaHigh<n-1?bins[vaHigh+1]:-1;if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}}
+ const nodes=detectVolumeProfileNodes(bins,maxVol);
+ return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh,hvn:nodes.hvn,lvn:nodes.lvn};
+}
 function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);const firstTime=Number(sample[0].time),last=sample[sample.length-1],key=[cacheKey,firstTime,sample.length,low,high,rowCount,volumeType].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct);}
 function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct);}
 
@@ -2677,7 +2694,7 @@ function renderOverlayFrame() {
           const step = (vpHigh - vpLow) / rowCount;
           const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, 'Both', cfg.vpVaPercent, [cfg.vpMode,cfg.vpSourceTf,currentSource].join(':'));
           const bins = profile.bins;
-          const { totalVol, pocIdx, vaLow, vaHigh } = profile;
+          const { totalVol, pocIdx, vaLow, vaHigh, hvn, lvn } = profile;
           const maxVol = Math.max(...bins);
           if (maxVol > 0 && totalVol > 0) {
             // Anchor the profile to the time coordinate of the final candle
@@ -2692,11 +2709,28 @@ function renderOverlayFrame() {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
             const upBins = profile.upBins, downBins = profile.downBins;
-            const upColor = cfg.tableBull || '#718A80', downColor = cfg.tableBear || '#A47777';
+            const upColor = cfg.cUpBody, downColor = cfg.cDnBody;
+            const pocColor = cfg.cText, vahColor = cfg.cLines, valColor = cfg.cChCol;
+            const hvnColor = cfg.cText, lvnColor = cfg.cChCol;
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
+            const hvnRows = new Set((hvn||[]).map(node=>node.index)), lvnRows = new Set((lvn||[]).map(node=>node.index));
             ctx.save();
-            for(let j=0;j<rowCount;j++){if(!bins[j])continue;const y1=rowTop(j),y2=rowBottom(j);if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;const rowH=Math.max(1,Math.abs(y2-y1)),upW=maxWidth*upBins[j]/maxVol,dnW=maxWidth*downBins[j]/maxVol,barH=Math.max(1,Math.min(rowH,thickness)),dpr=window.devicePixelRatio||1,barY=Math.round((Math.min(y1,y2)+(rowH-barH)/2)*dpr)/dpr,pixelBarH=Math.max(1/dpr,Math.round(barH*dpr)/dpr);ctx.globalAlpha=0.78;if(dnW>0){ctx.fillStyle=downColor;ctx.fillRect(profileRight-upW-dnW,barY,dnW,pixelBarH);}if(upW>0){ctx.fillStyle=upColor;ctx.fillRect(profileRight-upW,barY,upW,pixelBarH);}}
+            for(let j=0;j<rowCount;j++){
+              if(!bins[j])continue;
+              const y1=rowTop(j),y2=rowBottom(j);
+              if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
+              const rowH=Math.max(1,Math.abs(y2-y1)),barH=Math.max(1,Math.min(rowH,thickness));
+              const dpr=window.devicePixelRatio||1,barY=Math.round((Math.min(y1,y2)+(rowH-barH)/2)*dpr)/dpr,pixelBarH=Math.max(1/dpr,Math.round(barH*dpr)/dpr);
+              const inValueArea=j>=vaLow&&j<=vaHigh;
+              if(inValueArea&&cfg.vpShowVaFill!==false){ctx.globalAlpha=0.13;ctx.fillStyle=cfg.cLines;ctx.fillRect(profileRight-maxWidth,Math.min(y1,y2),maxWidth,rowH);}
+              const upW=maxWidth*upBins[j]/maxVol,dnW=maxWidth*downBins[j]/maxVol;
+              ctx.globalAlpha=inValueArea?0.92:0.58;
+              if(dnW>0){ctx.fillStyle=downColor;ctx.fillRect(profileRight-upW-dnW,barY,dnW,pixelBarH);}
+              if(upW>0){ctx.fillStyle=upColor;ctx.fillRect(profileRight-upW,barY,upW,pixelBarH);}
+              if(cfg.vpShowHvn!==false&&hvnRows.has(j)){ctx.globalAlpha=0.9;ctx.fillStyle=hvnColor;ctx.fillRect(profileRight-maxWidth,barY,maxWidth,pixelBarH);}
+              if(cfg.vpShowLvn!==false&&lvnRows.has(j)){ctx.globalAlpha=0.9;ctx.fillStyle=lvnColor;ctx.fillRect(profileRight-maxWidth,barY,maxWidth,pixelBarH);}
+            }
             ctx.globalAlpha = 1;
             // POC/VAH/VAL lines span from the selected profile window start
             // to the left edge of their corresponding profile columns.
@@ -2720,12 +2754,20 @@ function renderOverlayFrame() {
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
-            if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A07842'); }
+            if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor); }
             if (cfg.vpDisplayVaLines) {
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
-              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, cfg.vpVahColor || '#788B9A');
-              drawVpLine(vaLow, vpLow + vaLow * step, cfg.vpValColor || '#A18D9B');
+              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor);
+              drawVpLine(vaLow, vpLow + vaLow * step, valColor);
             }
+            const drawNodeLine = (node, color) => {
+              const y = candleSeries.priceToCoordinate(vpLow + (node.index + 0.5) * step);
+              if (!Number.isFinite(y) || y < 0 || y > paneH) return;
+              ctx.globalAlpha = 0.9; ctx.fillStyle = color;
+              ctx.fillRect(profileRight-maxWidth,y-Math.max(0.5,thickness/2),maxWidth,Math.max(1,thickness));
+            };
+            if(cfg.vpShowHvn!==false) for(const node of hvn||[]) drawNodeLine(node,hvnColor);
+            if(cfg.vpShowLvn!==false) for(const node of lvn||[]) drawNodeLine(node,lvnColor);
             ctx.restore();
             }
           }
@@ -2968,9 +3010,15 @@ function buildSettingsUI() {
       <div class="row"><span>Value Area (%)</span><input type="number" min="5" max="95" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,5,95,68))"></div>
       <div class="row"><span>Show VAH / VAL</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
       <div class="row"><span>Level Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
-      <div class="grp-title">DCC PALETTE</div>
-      <div class="row"><span>Up / Down Volume</span><span style="color:var(--text-color)">Bull / Bear chart colours</span></div>
-      <div class="row"><span>POC / VAH / VAL</span><span style="color:var(--text-color)">DCC level colours</span></div>
+      <div class="grp-title">PROFILE FEATURES</div>
+      <div class="row"><span>Value Area Fill</span><input type="checkbox" \${cfg.vpShowVaFill!==false?'checked':''} onchange="upd('vpShowVaFill',this.checked)"></div>
+      <div class="row"><span>High Volume Nodes (HVN)</span><input type="checkbox" \${cfg.vpShowHvn!==false?'checked':''} onchange="upd('vpShowHvn',this.checked)"></div>
+      <div class="row"><span>Low Volume Nodes (LVN)</span><input type="checkbox" \${cfg.vpShowLvn!==false?'checked':''} onchange="upd('vpShowLvn',this.checked)"></div>
+      <div class="row"><span>HVN Threshold (% of peak)</span><input type="number" min="5" max="95" value="\${cfg.vpHvnThreshold??35}" onchange="upd('vpHvnThreshold',clampNum(this.value,5,95,35))"></div>
+      <div class="row"><span>LVN Threshold (% of peak)</span><input type="number" min="1" max="80" value="\${cfg.vpLvnThreshold??22}" onchange="upd('vpLvnThreshold',clampNum(this.value,1,80,22))"></div>
+      <div class="row"><span>Node Separation (rows)</span><input type="number" min="1" max="20" value="\${cfg.vpNodeMinGap??3}" onchange="upd('vpNodeMinGap',clampNum(this.value,1,20,3))"></div>
+      <div class="row"><span>Volume Colours</span><span style="color:var(--text-color)">Current candle body colours</span></div>
+      <div class="row"><span>Profile Levels</span><span style="color:var(--text-color)">Current chart theme colours</span></div>
     </div>
     <div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div>
 <div class="row"><span>Timeframe 2</span><select onchange="upd('tsmTf2',this.value)">${tfOpts.map(([v,l]) => `<option value="${v}" ${String(cfg.tsmTf2)===v?'selected':''}>${l}</option>`).join('')}</select></div>
