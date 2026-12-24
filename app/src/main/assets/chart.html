@@ -723,8 +723,8 @@ const volumeSeries = volumePane.addSeries(LightweightCharts.HistogramSeries, {
 volumePane.priceScale('right').applyOptions({ visible: false, scaleMargins: { top: 0.12, bottom: 0 } });
 function buildChartVolumeHistogramData(bars) {
   if (!Array.isArray(bars)) return [];
-  return bars.filter(b => b && Number.isFinite(Number(b.time)) && Number.isFinite(Number(b.volume)))
-    .map(b => ({ time: Number(b.time), value: Math.max(0, Number(b.volume)), color: hexToRgba(Number(b.close) >= Number(b.open) ? cfg.cUpBody : cfg.cDnBody, 0.72) }));
+  return bars.filter(b => b && Number.isFinite(Number(b.time)))
+    .map(b => ({ time: Number(b.time), value: Math.max(0, Number.isFinite(Number(b.volume)) ? Number(b.volume) : 0), color: hexToRgba(Number(b.close) >= Number(b.open) ? cfg.cUpBody : cfg.cDnBody, 0.72) }));
 }
 function syncChartVolumeHistogram(reset = false) {
   const data = buildChartVolumeHistogramData(candles);
