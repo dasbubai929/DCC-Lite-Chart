@@ -389,7 +389,7 @@ window.addEventListener('error', function(event) { try { console.error('DCC char
 window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
   updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, 60);
-  const selectedVpTf = String(cfg.vpSourceTf || 'M1').toUpperCase();
+  const selectedVpTf = getActiveVolumeProfileSourceTf();
   const selectedVpBars = getVolumeProfileSourceCandles();
   if (selectedVpTf !== 'M1' && selectedVpTf !== 'H1' && selectedVpTf !== 'D' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(selectedVpTf));
   if (selectedVpTf === 'D' && selectedVpBars !== candles) updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, 86400, currentSource);
@@ -2521,8 +2521,14 @@ function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickH
   }
 }
 
+function getSmartVolumeProfileTf(lookbackBars,chartTf){
+ const seconds=getVolumeProfileTfSeconds(chartTf),total=seconds*clampNum(lookbackBars,1,100000,360);
+ for(const tf of ['M1','M5','M15','M30','H1','H4','D']) if(total/getVolumeProfileTfSeconds(tf)<5000)return tf;
+ return String(chartTf||'M5').toUpperCase();
+}
+function getActiveVolumeProfileSourceTf(){const selected=String(cfg.vpSourceTf||'M1').toUpperCase();return selected==='AUTO'?getSmartVolumeProfileTf(cfg.vpLookbackBars,currentTf):selected;}
 function getVolumeProfileSourceCandles() {
-  const tf = String(cfg.vpSourceTf || 'M1').toUpperCase();
+  const tf = getActiveVolumeProfileSourceTf();
   if (tf === 'M1') return vpCandles;
   if (tf === currentTf) return candles;
   if (tf === 'M5') return m5Candles;
@@ -2611,7 +2617,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowSupplyDemand,cfg.vpSupplyDemandThreshold,cfg.vpShowProfileGaps,cfg.vpGapSensitivity,cfg.vpShowHvn,cfg.vpShowLvn,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpSourceTf,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpRightOffset,cfg.vpDisplayPoc,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpShowSupplyDemand,cfg.vpSupplyDemandThreshold,cfg.vpShowProfileGaps,cfg.vpGapSensitivity,cfg.vpShowHvn,cfg.vpShowLvn,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -2730,7 +2736,7 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || 'Bar Polarity', cfg.vpVaPercent, [cfg.vpMode,cfg.vpSourceTf,currentSource].join(':'),clampNum(cfg.vpHvnThreshold,5,95,35)/100,clampNum(cfg.vpLvnThreshold,1,80,22)/100,clampNum(cfg.vpNodeMinGap,1,20,3),clampNum(cfg.vpGapSensitivity,0,100,7),clampNum(cfg.vpSupplyDemandThreshold,0,41,15));
+          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || 'Bar Polarity', cfg.vpVaPercent, [cfg.vpMode,getActiveVolumeProfileSourceTf(),currentTf,currentSource].join(':'),clampNum(cfg.vpHvnThreshold,5,95,35)/100,clampNum(cfg.vpLvnThreshold,1,80,22)/100,clampNum(cfg.vpNodeMinGap,1,20,3),clampNum(cfg.vpGapSensitivity,0,100,7),clampNum(cfg.vpSupplyDemandThreshold,0,41,15));
           const bins = profile.bins;
           const { totalVol, pocIdx, vaLow, vaHigh, hvn, lvn, gaps, supply, demand } = profile;
           const maxVol = Math.max(...bins);
@@ -3059,7 +3065,7 @@ function buildSettingsUI() {
     <div class="tab-pane" id="pane-2">
       <div class="grp-title">PROFILE RANGE</div>
       <div class="row"><span>VP Type</span><select onchange="upd('vpMode',this.value)"><option value="Anchored Daily" ${cfg.vpMode==='Anchored Daily'?'selected':''}>Anchored Daily</option><option value="Look Back" ${cfg.vpMode==='Look Back'?'selected':''}>Lookback</option><option value="Visible Range" ${cfg.vpMode==='Visible Range'?'selected':''}>Visible Range</option></select></div>
-      <div class="row"><span>Source Timeframe</span><select onchange="upd('vpSourceTf',this.value)"><option value="M1" ${cfg.vpSourceTf==='M1'?'selected':''}>M1</option><option value="M5" ${cfg.vpSourceTf==='M5'?'selected':''}>M5</option><option value="M15" ${cfg.vpSourceTf==='M15'?'selected':''}>M15</option><option value="M30" ${cfg.vpSourceTf==='M30'?'selected':''}>M30</option><option value="H1" ${cfg.vpSourceTf==='H1'?'selected':''}>1H</option><option value="H4" ${cfg.vpSourceTf==='H4'?'selected':''}>4H</option><option value="D" ${cfg.vpSourceTf==='D'?'selected':''}>1D</option></select></div>
+      <div class="row"><span>Source Timeframe</span><select onchange="upd('vpSourceTf',this.value)"><option value="Auto" ${cfg.vpSourceTf==="Auto"?"selected":""}>Auto (Smart LTF)</option><option value="M1" ${cfg.vpSourceTf==='M1'?'selected':''}>M1</option><option value="M5" ${cfg.vpSourceTf==='M5'?'selected':''}>M5</option><option value="M15" ${cfg.vpSourceTf==='M15'?'selected':''}>M15</option><option value="M30" ${cfg.vpSourceTf==='M30'?'selected':''}>M30</option><option value="H1" ${cfg.vpSourceTf==='H1'?'selected':''}>1H</option><option value="H4" ${cfg.vpSourceTf==='H4'?'selected':''}>4H</option><option value="D" ${cfg.vpSourceTf==='D'?'selected':''}>1D</option></select></div>
       <div class="row"><span>Lookback Bars</span><input type="number" min="1" max="100000" value="${cfg.vpLookbackBars}" onchange="upd('vpLookbackBars',clampNum(this.value,1,100000,360))"></div>
       <div class="grp-title">PROFILE DISPLAY</div>
       <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,72))"></div>
