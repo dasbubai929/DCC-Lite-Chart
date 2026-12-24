@@ -384,10 +384,12 @@ assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pix
 assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
 
 const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([^\n]*\}/);
+const historyFingerprintMatch = html.match(/function getVolumeProfileHistoryFingerprint\([\s\S]*?\n\}/);
 const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
 const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
 const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
-assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
+assert(incrementalMatch && historyFingerprintMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
+const historyFingerprint = vm.runInNewContext('(' + historyFingerprintMatch[0] + ')', {Math,Number,String});
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
 const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math});
@@ -397,6 +399,7 @@ const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
   get incrementalVpCache(){return incrementalCache;},
   set incrementalVpCache(v){incrementalCache=v;},
   addVolumeProfileCandleToBins:addToBins,
+  getVolumeProfileHistoryFingerprint:historyFingerprint,
   snapshotVolumeProfileCandle:snapshot,
   finishVolumeProfile:finishIncremental
 });
