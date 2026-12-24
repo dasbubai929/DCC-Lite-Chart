@@ -2904,7 +2904,14 @@ function renderOverlayFrame() {
         // DGT fixes the profile price range from the selected chart-timeframe
         // bars, then distributes the lower-timeframe volume inside that range.
         let rangeChartBars = [];
-        if (sample.length && candles.length) {
+        if (activeFrvp && candles.length) {
+          // FRVP uses the exact chart candles selected by its two drawing anchors.
+          // Its lower-timeframe volume samples and every profile setting still use
+          // the same shared chart Volume Profile engine as Visible Range.
+          rangeChartBars = candles.filter(c =>
+            Number(c.time) >= frvpStartTime && Number(c.time) <= frvpEndTime
+          );
+        } else if (sample.length && candles.length) {
           const firstSourceTime = Number(sample[0].time), lastSourceTime = Number(sample[sample.length - 1].time);
           let lo = 0, hi = candles.length;
           while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= firstSourceTime) lo = mid + 1; else hi = mid; }
