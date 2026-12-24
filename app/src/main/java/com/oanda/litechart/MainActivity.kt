@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private var streamJob: Job? = null
     private var dataJob: Job? = null
     private var currentHistoryCount: Int = 10000
+    private var currentVpLookbackBars: Int = 360
+    private var currentVpSourceTf: String = "M1"
     private var streamKey = ""
     private var streamGen = 0
     private var loadedKey = ""
@@ -1088,6 +1090,18 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun setVolumeProfileAutoSource(chartTf: String, lookbackBars: Int) {
+                    val safeLookback = lookbackBars.coerceIn(1, 100000)
+                    runOnUiThread {
+                        if (chartTf != currentTf) return@runOnUiThread
+                        if (currentVpLookbackBars != safeLookback) {
+                            currentVpLookbackBars = safeLookback
+                            reloadFeed(false, currentHistoryCount)
+                        }
+                    }
+                }
+
+                @JavascriptInterface
                 fun pasteApiKey() {
                     runOnUiThread {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1134,6 +1148,17 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Data Feed ----------------
 
+    private fun resolveVolumeProfileSourceTf(chartTf: String, lookbackBars: Int): String {
+        val seconds = mapOf("M1" to 60, "M5" to 300, "M15" to 900, "M30" to 1800, "H1" to 3600, "H4" to 14400, "D" to 86400)
+        val chartSeconds = seconds[chartTf] ?: 300
+        val totalSeconds = chartSeconds.toDouble() * lookbackBars.coerceIn(1, 100000).toDouble()
+        for (candidate in listOf("M1", "M5", "M15", "M30", "H1", "H4", "D")) {
+            val candidateSeconds = seconds[candidate] ?: continue
+            if (totalSeconds / candidateSeconds.toDouble() < 5000.0) return candidate
+        }
+        return chartTf
+    }
+
     private fun reloadFeed(force: Boolean, historyCount: Int = currentHistoryCount) {
         if (!pageReady || markets.isEmpty()) return
         if (force) oanda.clearCache()
@@ -1145,7 +1170,10 @@ class MainActivity : AppCompatActivity() {
         val isLive = isLiveAccount()
         val isCrypto = oanda.isCryptoSymbol(instrument)
         val safeHistoryCount = historyCount.coerceIn(1, 100000)
-        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
+        val safeVpLookback = currentVpLookbackBars.coerceIn(1, 100000)
+        val vpSourceTf = resolveVolumeProfileSourceTf(tf, safeVpLookback)
+        currentVpSourceTf = vpSourceTf
+        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount|$vpSourceTf|$safeVpLookback"
         if (!force && key == loadedKey) return
         loadedKey = key
 
@@ -1158,7 +1186,7 @@ class MainActivity : AppCompatActivity() {
             var hasCachedBundle = false
 
             // Show the last complete chart bundle immediately while the provider refresh runs.
-            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount)
+            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
             if (cachedJson != null && isActive && loadedKey == key) {
                 hasCachedBundle = true
                 try {
@@ -1172,7 +1200,7 @@ class MainActivity : AppCompatActivity() {
                 syncAlertsToChart()
             }
 
-            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
             if (!isActive || loadedKey != key) return@launch
             res.onSuccess { json ->
                 try {
