@@ -450,7 +450,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
+  vpMode: 'Anchored Daily', vpShowBuySellColumns: true, vpBuySellColumnOpacity: 24, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpHvnColor: '#D7C7A5', vpLvnColor: '#8C9BAE', vpGapColor: '#C4B9A7', vpSupplyColor: '#8396B1', vpDemandColor: '#F7F7F7', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: false, vpShowPriceLabels: true, vpHistogramHeight: 82, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -2684,7 +2684,7 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
     const columnHeight = Math.min(geometry.maxColumnHeight,
       Math.max(1, geometry.maxColumnHeight * normalizedHeight));
     const y = Math.max(stripTop + 2, baselineY - columnHeight);
-    context.fillStyle = hexToRgba(Number(bar.close) >= Number(bar.open) ? cfg.cUpBody : cfg.cDnBody, 0.78);
+    context.fillStyle = hexToRgba(Number(bar.close) >= Number(bar.open) ? (cfg.vpBuyColor || '#F7F7F7') : (cfg.vpSellColor || '#8396B1'), 0.78);
     // DGT uses a fixed 2px line width for each candle's volume column.
     context.fillRect(Math.round(x) - 1, y, 2, Math.max(1, baselineY - y));
   }
@@ -2868,13 +2868,32 @@ function renderOverlayFrame() {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
             const upBins = profile.upBins, downBins = profile.downBins;
-            const upColor = cfg.cUpBody, downColor = cfg.cDnBody;
-            const pocColor = cfg.cText, vahColor = cfg.cLines, valColor = cfg.cChCol;
-            const hvnColor = cfg.cText, lvnColor = cfg.cChCol, gapColor = cfg.cLines, supplyColor = cfg.cDnBody, demandColor = cfg.cUpBody;
+            const upColor = cfg.vpBuyColor || '#F7F7F7', downColor = cfg.vpSellColor || '#8396B1';
+            const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
+            const hvnColor = cfg.vpHvnColor || '#D7C7A5', lvnColor = cfg.vpLvnColor || '#8C9BAE', gapColor = cfg.vpGapColor || '#C4B9A7', supplyColor = cfg.vpSupplyColor || downColor, demandColor = cfg.vpDemandColor || upColor;
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             const hvnRows = new Set((hvn||[]).map(node=>node.index)), lvnRows = new Set((lvn||[]).map(node=>node.index)), gapRows = new Set((gaps||[]).map(node=>node.index)), supplyRows = new Set((supply||[]).map(node=>node.index)), demandRows = new Set((demand||[]).map(node=>node.index));
             ctx.save();
+            // DGT-inspired polarity layer: broader, low-opacity buy/sell columns
+            // are painted first, behind the crisp foreground profile histogram.
+            if (cfg.vpShowBuySellColumns !== false) {
+              const backOpacity = clampNum(cfg.vpBuySellColumnOpacity,0,100,24)/100;
+              const backWidth = Math.min(paneW*0.56, maxWidth*1.34);
+              for(let j=0;j<rowCount;j++){
+                const y1=rowTop(j),y2=rowBottom(j);
+                if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
+                const rowH=Math.max(1,Math.abs(y2-y1));
+                const barH=Math.max(1,Math.min(rowH,thickness));
+                const dpr=window.devicePixelRatio||1;
+                const barY=Math.round((Math.min(y1,y2)+(rowH-barH)/2)*dpr)/dpr;
+                const pixelBarH=Math.max(1/dpr,Math.round(barH*dpr)/dpr);
+                const sellW=backWidth*downBins[j]/maxVol, buyW=backWidth*upBins[j]/maxVol;
+                ctx.globalAlpha=backOpacity;
+                if(sellW>0){ctx.fillStyle=downColor;ctx.fillRect(profileRight-sellW-buyW,barY,sellW,pixelBarH);}
+                if(buyW>0){ctx.fillStyle=upColor;ctx.fillRect(profileRight-buyW,barY,buyW,pixelBarH);}
+              }
+            }
             for(let j=0;j<rowCount;j++){
               const y1=rowTop(j),y2=rowBottom(j);
               if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
@@ -3229,6 +3248,20 @@ function buildSettingsUI() {
       <div class="row"><span>HVN Threshold (% of peak)</span><input type="number" min="5" max="95" value="${cfg.vpHvnThreshold??35}" onchange="upd('vpHvnThreshold',clampNum(this.value,5,95,35))"></div>
       <div class="row"><span>LVN Threshold (% of peak)</span><input type="number" min="1" max="80" value="${cfg.vpLvnThreshold??22}" onchange="upd('vpLvnThreshold',clampNum(this.value,1,80,22))"></div>
       <div class="row"><span>Node Separation (rows)</span><input type="number" min="1" max="20" value="${cfg.vpNodeMinGap??3}" onchange="upd('vpNodeMinGap',clampNum(this.value,1,20,3))"></div>
+      <div class="grp-title">BUY / SELL PROFILE COLUMNS</div>
+      <div class="row"><span>Layer Buy / Sell Columns Behind VP</span><input type="checkbox" ${cfg.vpShowBuySellColumns!==false?'checked':''} onchange="upd('vpShowBuySellColumns',this.checked)"></div>
+      <div class="row"><span>Background Column Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??24}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,24))"></div>
+      <div class="grp-title">VOLUME PROFILE COLOURS</div>
+      <div class="row"><span>Buy Volume / Up Histogram</span><div class="controls"><input aria-label="Buy volume colour" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
+      <div class="row"><span>Sell Volume / Down Histogram</span><div class="controls"><input aria-label="Sell volume colour" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
+      <div class="row"><span>POC</span><div class="controls"><input aria-label="POC colour" type="color" value="${cfg.vpPocColor||'#F7F7F7'}" onchange="upd('vpPocColor',this.value)"></div></div>
+      <div class="row"><span>VAH</span><div class="controls"><input aria-label="VAH colour" type="color" value="${cfg.vpVahColor||'#AEBBCB'}" onchange="upd('vpVahColor',this.value)"></div></div>
+      <div class="row"><span>VAL</span><div class="controls"><input aria-label="VAL colour" type="color" value="${cfg.vpValColor||'#8396B1'}" onchange="upd('vpValColor',this.value)"></div></div>
+      <div class="row"><span>High Volume Nodes (HVN)</span><div class="controls"><input aria-label="HVN colour" type="color" value="${cfg.vpHvnColor||'#D7C7A5'}" onchange="upd('vpHvnColor',this.value)"></div></div>
+      <div class="row"><span>Low Volume Nodes (LVN)</span><div class="controls"><input aria-label="LVN colour" type="color" value="${cfg.vpLvnColor||'#8C9BAE'}" onchange="upd('vpLvnColor',this.value)"></div></div>
+      <div class="row"><span>Profile Gaps</span><div class="controls"><input aria-label="Profile gap colour" type="color" value="${cfg.vpGapColor||'#C4B9A7'}" onchange="upd('vpGapColor',this.value)"></div></div>
+      <div class="row"><span>Supply Zones</span><div class="controls"><input aria-label="Supply colour" type="color" value="${cfg.vpSupplyColor||'#8396B1'}" onchange="upd('vpSupplyColor',this.value)"></div></div>
+      <div class="row"><span>Demand Zones</span><div class="controls"><input aria-label="Demand colour" type="color" value="${cfg.vpDemandColor||'#F7F7F7'}" onchange="upd('vpDemandColor',this.value)"></div></div>
     </div>
     <div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div>
 <div class="row"><span>Timeframe 2</span><select onchange="upd('tsmTf2',this.value)">${tfOpts.map(([v,l]) => `<option value="${v}" ${String(cfg.tsmTf2)===v?'selected':''}>${l}</option>`).join('')}</select></div>
