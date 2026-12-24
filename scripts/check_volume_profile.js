@@ -39,7 +39,7 @@ const profileLabelX = getProfilePriceLabelX(200,40,8,true);
 assert(profileLabelX===262 && profileLabelX-2-(200+4+40)===16, 'POC/VAH/VAL tags keep two chart bars between sentiment bars and label backgrounds');
 assert(getProfilePriceLabelX(300,40,16,true)-profileLabelX===116, 'profile labels move with their anchor and zoom with chart bar spacing');
 assert(inlineChartScript.includes('getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0)'), 'two-bar clearance starts after the widest rendered sentiment column');
-assert(html.includes('vpSentimentWidthPct: 100') && html.includes('Maximum Sentiment Width (% of VP Width)') && html.includes('maxWidth * sentimentWidthPct / 100'), 'sentiment width is adjustable up to the full main VP width');
+assert(html.includes('vpSentimentWidthPct: 110') && html.includes('Maximum Sentiment Width (% of VP Width)') && html.includes('maxWidth * sentimentWidthPct / 100'), 'sentiment width defaults slightly wider than the main VP width');
 assert(html.includes('vpSentimentMinWidthPct: 10') && html.includes('Minimum Visible Sentiment Width (% of VP Width)') && html.includes('sentimentMinWidth'), 'small non-zero sentiment bars have a configurable minimum visible width');
 assert(html.includes('const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 110)') && html.includes('max="120"') && html.includes('??110'), 'sentiment histogram can extend slightly wider than the main VP');
 assert(html.includes('const sentimentBarH=Math.max(1,Math.min(rowH,thickness))') && html.includes('rowH-sentimentBarH'), 'sentiment rows retain the thin VP bar thickness and stay vertically centered');
