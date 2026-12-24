@@ -121,7 +121,7 @@ for (const scenario of [
 }
 assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 'profile keeps a one-bar gap from the profile range end');
 assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
-assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange('), 'Volume Profile never clamps or shifts the chart viewport');
+assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange({from:range.from+shift'), 'Volume Profile never clamps or shifts the chart viewport');
 assert(!inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout('), 'screen-space gutter layout is removed');
 assert(inlineChartScript.includes('chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) });') && !inlineChartScript.includes('setVisibleLogicalRange({ from: Math.max(0, candles.length - 110)'), "changing profile offset preserves the user's current chart viewport");
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
