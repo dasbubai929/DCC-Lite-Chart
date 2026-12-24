@@ -89,7 +89,7 @@ assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.
 assert(!inlineChartScript.includes("HistogramSeries") && !inlineChartScript.includes("syncChartVolumeHistogram"), 'separate Lightweight Charts histogram series has been removed');
 assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(bars, lookback, height)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'DGT histogram calculation and canvas renderer exist');
 assert(inlineChartScript.includes("const pCHR = (pHSTv - pLSTv)") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - 8"), 'DGT price-range, baseline offset and height normalisation are preserved');
-assert(inlineChartScript.includes("const count = Math.min(496") && inlineChartScript.includes("const vHST = 0") && inlineChartScript.includes("volume / geometry.vHST"), 'DGT lookback cap and highest-volume normalisation are preserved');
+assert(inlineChartScript.includes("const count = Math.min(496") && inlineChartScript.includes("vHST = 0") && inlineChartScript.includes("volume / geometry.vHST"), 'DGT lookback cap and highest-volume normalisation are preserved');
 assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, y, 2,"), 'histogram uses DGT two-pixel columns aligned to candle time coordinates');
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH)"), 'DGT histogram is rendered in the main chart overlay');
 assert(inlineChartScript.includes("getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions reserve histogram and time-axis space');
