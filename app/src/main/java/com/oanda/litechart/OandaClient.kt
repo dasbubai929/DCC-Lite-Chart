@@ -436,13 +436,16 @@ class OandaClient(private val context: Context) {
                 if (idx > 0 && tf == granularity) mergeCandles(series, JSONArray(), 500) else series
             }
             val payload = JSONObject()
-            // Fetch only the automatically selected lower timeframe for the
-            // profile. DGT caps the estimated intrabars at strictly below 5,000.
+            // Fetch the one automatically selected profile source timeframe.
+            // The source request must cover the entire loaded chart history when
+            // FRVP is active; same-timeframe fallbacks can legitimately require
+            // more than 5,000 bars even though lower-timeframe selection targets
+            // fewer than 5,000 estimated intrabars.
             val secondsByTf = mapOf("M1" to 60, "M5" to 300, "M15" to 900, "M30" to 1800, "H1" to 3600, "H4" to 14400, "D" to 86400)
             val selectedVpTf = vpSourceTf.uppercase().takeIf { secondsByTf.containsKey(it) } ?: granularity
             val chartSeconds = secondsByTf[granularity] ?: 300
             val sourceSeconds = secondsByTf[selectedVpTf] ?: chartSeconds
-            val sourceCount = kotlin.math.ceil(chartSeconds.toDouble() * vpLookbackBars.coerceIn(1, 100000).toDouble() / sourceSeconds.toDouble()).toInt().plus(2).coerceIn(1, 5000)
+            val sourceCount = kotlin.math.ceil(chartSeconds.toDouble() * vpLookbackBars.coerceIn(1, 100000).toDouble() / sourceSeconds.toDouble()).toInt().plus(2).coerceIn(1, 100000)
             val vpAuto = try {
                 if (selectedVpTf == granularity) mergeCandles(results[0], JSONArray(), sourceCount)
                 else loadSeries(0, crypto, token, host, instrument, selectedVpTf, sourceCount)
