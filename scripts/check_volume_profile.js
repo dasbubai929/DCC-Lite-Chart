@@ -22,7 +22,10 @@ const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number, clam
 const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);
 if (!detectMatch) throw new Error('Volume Profile node detector not found');
 const detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });
-const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes });
+const gapMatch = html.match(/function detectVolumeProfileGaps\\([\\s\\S]*?\\n\\}/);
+if (!gapMatch) throw new Error('Volume Profile gap detector not found');
+const detectGaps = vm.runInNewContext('(' + gapMatch[0] + ')', { Math, clampNum });
+const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes, detectVolumeProfileGaps:detectGaps });
 const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
 function assert(condition, message) {
@@ -35,8 +38,8 @@ function near(actual, expected, tolerance, message) {
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
 near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
 for (const row of uniform.bins) near(row, 10, 1e-8, 'uniform row allocation');
-near(uniform.upBins.reduce((a,b)=>a+b,0),90,1e-8,'close-location buy estimate follows candle close position');
-near(uniform.downBins.reduce((a,b)=>a+b,0),10,1e-8,'close-location sell estimate is the remaining candle volume');
+near(uniform.upBins.reduce((a,b)=>a+b,0),100,1e-8,'bar polarity classifies a bullish candle as up volume');
+near(uniform.downBins.reduce((a,b)=>a+b,0),0,1e-8,'bar polarity classifies a bullish candle with no down volume');
 
 const flat = build([{open:5,high:5,low:5,close:5,volume:25}], 0, 10, 10, 'Both', 70);
 near(flat.totalVol, 25, 1e-8, 'flat candle volume conservation');
@@ -48,8 +51,11 @@ const directional = [
 ];
 const directionalProfile = build(directional,0,5,5,'Both',70);
 near(directionalProfile.totalVol,100,1e-8,'directional sample volume conservation');
-near(directionalProfile.upBins.reduce((a,b)=>a+b,0),40,1e-8,'buy-side estimate follows close location within each candle range');
-near(directionalProfile.downBins.reduce((a,b)=>a+b,0),60,1e-8,'sell-side estimate complements close-location buy estimate');
+near(directionalProfile.upBins.reduce((a,b)=>a+b,0),30,1e-8,'bar polarity classifies up candles using close greater than open');
+near(directionalProfile.downBins.reduce((a,b)=>a+b,0),70,1e-8,'bar polarity classifies down candles using close less than or equal to open');
+const pressure = build([{open:1,high:10,low:0,close:2,volume:50}],0,10,10,'Bar Buying/Selling Pressure',68);
+near(pressure.upBins.reduce((a,b)=>a+b,0),0,1e-8,'buying/selling pressure classifies a low-close candle as down volume even when close exceeds open');
+near(pressure.downBins.reduce((a,b)=>a+b,0),50,1e-8,'pressure method preserves full down-volume allocation');
 
 const mixed = build([
   {open:1,high:9,low:1,close:8,volume:80},
@@ -139,6 +145,8 @@ assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look 
 assert(html.includes('vpLookbackBars: 360, vpNumBars: 72') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use 360 bars, 72 rows and 68% value area');
 assert(html.includes('const upColor = cfg.cUpBody, downColor = cfg.cDnBody;') && html.includes('const pocColor = cfg.cText, vahColor = cfg.cLines, valColor = cfg.cChCol;'), 'VP colours inherit the active chart appearance palette without fixed VP colour codes');
 assert(html.includes('function detectVolumeProfileNodes') && html.includes('vpShowHvn') && html.includes('vpShowLvn') && html.includes('vpShowVaFill'), 'value-area fill and HVN/LVN features are implemented');
+assert(html.includes('function detectVolumeProfileGaps') && html.includes('vpShowProfileGaps') && html.includes('vpShowSupplyDemand') && html.includes('vpShowSentiment'), 'profile gaps, supply/demand zones and sentiment profile are implemented');
+assert(html.includes('Bar Buying/Selling Pressure') && html.includes('close>open'), 'both original DGT volume polarity methods are supported');
 assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
 for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
 assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
@@ -171,7 +179,7 @@ const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
-const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math,detectVolumeProfileNodes:detectNodes});
+const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math,detectVolumeProfileNodes:detectNodes,detectVolumeProfileGaps:detectGaps});
 let incrementalCache = null;
 const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
   Math,Number,clampNum,
