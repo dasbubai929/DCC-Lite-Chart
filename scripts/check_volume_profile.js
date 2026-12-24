@@ -72,13 +72,13 @@ assert(nodeResult.lvn.some(n=>n.index===6),'LVN detector identifies a pronounced
 assert(nodeResult.vaLow <= nodeResult.pocIdx && nodeResult.vaHigh >= nodeResult.pocIdx,'value area contains POC');
 assert(nodeResult.totalVol > 0 && nodeResult.maxVol === 12,'profile exposes peak and total volume');
 
-const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\\([\\s\\S]*?\\n\\}/);
+const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
 assert(pocBuilderMatch, 'developing POC path builder exists');
 const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,Math,Number,Array});
 const developingPath = buildDevelopingPoc(directional,0,5,5,'Bar Polarity',10);
 assert(developingPath.length===2 && developingPath.every(p=>p.price>=0&&p.price<=5), 'developing POC tracks the cumulative profile through the selected range');
-const tfSecondsMatch = html.match(/function getVolumeProfileTfSeconds\\([\\s\\S]*?\\n\\}/);
-const smartTfMatch = html.match(/function getSmartVolumeProfileTf\\([\\s\\S]*?\\n\\}/);
+const tfSecondsMatch = html.match(/function getVolumeProfileTfSeconds\([\s\S]*?\n\}/);
+const smartTfMatch = html.match(/function getSmartVolumeProfileTf\([\s\S]*?\n\}/);
 assert(tfSecondsMatch&&smartTfMatch, 'smart lower-timeframe selection helpers exist');
 const getTfSeconds = vm.runInNewContext('(' + tfSecondsMatch[0] + ')',{String});
 const getSmartTf = vm.runInNewContext('(' + smartTfMatch[0] + ')',{String,clampNum,getVolumeProfileTfSeconds:getTfSeconds});
