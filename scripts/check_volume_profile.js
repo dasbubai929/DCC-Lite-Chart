@@ -137,7 +137,8 @@ assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(ht
 
 assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
 assert(html.includes('vpLookbackBars: 360, vpNumBars: 72') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use 360 bars, 72 rows and 68% value area');
-assert(html.includes('cfg.tableBull || \'#718A80\'') && html.includes('cfg.tableBear || \'#A47777\''), 'up/down VP uses the DCC bullish/bearish palette');
+assert(html.includes('const upColor = cfg.cUpBody, downColor = cfg.cDnBody;') && html.includes('const pocColor = cfg.cText, vahColor = cfg.cLines, valColor = cfg.cChCol;'), 'VP colours inherit the active chart appearance palette without fixed VP colour codes');
+assert(html.includes('function detectVolumeProfileNodes') && html.includes('vpShowHvn') && html.includes('vpShowLvn') && html.includes('vpShowVaFill'), 'value-area fill and HVN/LVN features are implemented');
 assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
 for (const tf of ['M1','M5','M15','M30','H1','H4','D']) assert(html.includes('value=\"'+tf+'\"'), 'VP source timeframe '+tf+' is selectable');
 assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
