@@ -51,7 +51,27 @@ function buildDgtReference(sample, low, high, rowCount, volumeType, pct) {
       else downBins[i] += allocated;
     }
   }
-  return finishProfile(bins, upBins, downBins, pct);
+  return finishDgtReference(bins, upBins, downBins, pct);
+}
+
+function finishDgtReference(bins, upBins, downBins, pct) {
+  let totalVol = 0, maxVol = 0, pocIdx = 0;
+  for (let i = 0; i < bins.length; i++) {
+    totalVol += bins[i];
+    if (bins[i] > maxVol) { maxVol = bins[i]; pocIdx = i; }
+  }
+  let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
+  const target = Math.max(totalVol, 1e-10) * Number(pct) / 100;
+  let iterations = 0;
+  while (vaVol < target && iterations < bins.length * 2) {
+    iterations++;
+    if (vaLow === 0 && vaHigh === bins.length - 1) break;
+    const up = vaHigh < bins.length - 1 ? bins[vaHigh + 1] : 0;
+    const down = vaLow > 0 ? bins[vaLow - 1] : 0;
+    if (up >= down) { vaHigh++; vaVol += up; }
+    else { vaLow--; vaVol += down; }
+  }
+  return { bins, upBins, downBins, totalVol, maxVol, pocIdx, vaLow, vaHigh };
 }
 
 const dgtFixtures = [
