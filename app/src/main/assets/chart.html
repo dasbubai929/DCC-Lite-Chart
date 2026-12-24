@@ -134,33 +134,37 @@
 
     /* Mobile-Responsive DCC Settings Modal */
     #settings-modal {
-      display: none; position: absolute; top: 8px; bottom: 8px; left: 8px; right: 8px; z-index: 200;
-      background: #151D29; border: 1px solid rgba(224,210,184,.18); border-radius: 18px;
+      display: none; position: absolute;
+      top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom));
+      left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); z-index: 200;
+      background: #151D29; border: 1px solid rgba(224,210,184,.18); border-radius: 20px;
       flex-direction: column; color: #F1F3F6;
-      box-shadow: 0 18px 48px rgba(0,0,0,.48);
+      box-shadow: 0 18px 48px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.025);
       pointer-events: auto; overflow: hidden;
     }
-    #settings-modal .modal-header { padding: 24px 16px 14px; background: #1B2635; border-bottom: 1px solid rgba(224,210,184,.12); }
+    #settings-modal .modal-header { padding: 26px 16px 14px; background: #1B2635; border-bottom: 1px solid rgba(224,210,184,.12); }
     #settings-modal .modal-header h3 { font-size: 15px; letter-spacing: .35px; color: #E6D4AC; }
-    #settings-modal .tabs { gap: 3px; padding: 7px 9px 0; background: #111925; border-bottom: 1px solid rgba(224,210,184,.12); scrollbar-width: none; }
+    #settings-modal .tabs { gap: 6px; padding: 8px 10px; background: #111925; border-bottom: 1px solid rgba(224,210,184,.12); scrollbar-width: none; }
     #settings-modal .tabs::-webkit-scrollbar { display:none; }
-    #settings-modal .tab-btn { flex: 0 0 auto; min-height: 38px; padding: 0 13px; margin: 0 0 -1px; border: 1px solid transparent; border-radius: 9px 9px 0 0; font-size: 11px; color:#AAB4C2; }
-    #settings-modal .tab-btn.active { color:#F1E5C9; background:#263447; border-color:rgba(224,210,184,.14); border-bottom:2px solid #D9C49B; }
-    #settings-modal .settings-tools { padding: 10px 13px 8px; background:#151F2D; border-bottom:1px solid rgba(224,210,184,.10); }
-    #settings-modal #settings-search { min-height:40px; border-radius:10px; background:#101925; border:1px solid #344357; font-size:13px; }
-    #settings-modal #settings-guide { font-size:11px; color:#94A2B4; padding:7px 2px 0; }
-    #settings-modal .tab-body { padding: 13px 14px 24px; background:#151D29; font-size:12px; }
+    #settings-modal .tab-btn { flex: 0 0 auto; min-height: 40px; padding: 0 13px; margin: 0; border: 1px solid transparent; border-radius: 10px; font-size: 11px; color:#AAB4C2; }
+    #settings-modal .tab-btn.active { color:#F1E5C9; background:#263447; border-color:rgba(224,210,184,.20); box-shadow: inset 0 0 0 1px rgba(224,210,184,.035); }
+    #settings-modal .settings-tools { padding: 10px 13px; background:#151F2D; border-bottom:1px solid rgba(224,210,184,.10); }
+    #settings-modal #settings-search { min-height:42px; border-radius:11px; background:#101925; border:1px solid #344357; font-size:13px; }
+    #settings-modal #settings-search:focus-visible { outline:2px solid #D9C49B; outline-offset:2px; border-color:#D9C49B; }
+    #settings-modal #settings-guide { font-size:11px; color:#A5AFBE; padding:8px 2px 0; }
+    #settings-modal .tab-body { padding: 12px 14px max(24px, env(safe-area-inset-bottom)); background:#151D29; font-size:12px; }
     #settings-modal .grp-title { color:#D9C49B; font-size:10px; letter-spacing:.8px; margin:18px 0 7px; padding-bottom:7px; border-bottom:1px solid rgba(224,210,184,.15); }
     #settings-modal .grp-title:first-child { margin-top:2px; }
-    #settings-modal .row { min-height:44px; gap:10px; padding:7px 2px; border-bottom:1px solid rgba(255,255,255,.055); }
-    #settings-modal .row > span { flex:1 1 42%; min-width:115px; color:#D8DEE7; font-size:12px; line-height:1.35; }
-    #settings-modal .controls { justify-content:flex-end; gap:7px; }
-    #settings-modal select, #settings-modal input[type="number"], #settings-modal input[type="text"] { min-height:38px; border-radius:9px; background:#202D3E; border:1px solid #3A4A60; color:#F4F6F8; font-size:12px; }
+    #settings-modal .row { min-height:48px; gap:10px; padding:8px 2px; border-bottom:1px solid rgba(255,255,255,.06); }
+    #settings-modal .row > span { flex:1 1 42%; min-width:115px; color:#D8DEE7; font-size:12px; line-height:1.4; }
+    #settings-modal .controls { justify-content:flex-end; gap:8px; }
+    #settings-modal select, #settings-modal input[type="number"], #settings-modal input[type="text"] { min-height:40px; border-radius:10px; background:#202D3E; border:1px solid #3A4A60; color:#F4F6F8; font-size:12px; }
     #settings-modal input[type="number"] { width:62px; }
     #settings-modal input[type="text"] { width:92px; }
-    #settings-modal input[type="color"] { width:30px; height:28px; border-radius:7px; border:1px solid #526176; overflow:hidden; }
-    #settings-modal input[type="checkbox"] { accent-color:#D9C49B; width:17px; height:17px; }
-    #settings-modal .modal-actions button { min-height:38px; padding:0 13px; border-radius:9px; }
+    #settings-modal input[type="color"] { width:36px; height:36px; border-radius:9px; border:1px solid #526176; overflow:hidden; }
+    #settings-modal input[type="checkbox"] { accent-color:#D9C49B; width:18px; height:18px; }
+    #settings-modal .modal-actions { gap:8px; }
+    #settings-modal .modal-actions button { min-height:40px; min-width:56px; padding:0 14px; border-radius:10px; }
     #settings-modal .modal-actions button.primary { background:#D9C49B; color:#1C2633; }
     .modal-header {
       position: relative; display: flex; justify-content: space-between; align-items: center;
@@ -182,19 +186,19 @@
       background: var(--ui-accent); color: #202A37; font-weight: 700; border-color: var(--ui-accent);
     }
     .tabs {
-      display: flex; background: rgba(7,12,20,0.48); border-bottom: 1px solid var(--ui-border);
-      overflow-x: auto; scrollbar-width: thin; scrollbar-color: #526075 transparent; padding: 0 4px;
+      display: flex; gap: 5px; background: rgba(7,12,20,0.48); border-bottom: 1px solid var(--ui-border);
+      overflow-x: auto; scrollbar-width: thin; scrollbar-color: #526075 transparent; padding: 7px 8px;
     }
     .settings-tools { padding: 9px 10px 7px; background: rgba(7,12,20,0.22); border-bottom: 1px solid var(--ui-border); }
     #settings-search { width:100%; min-height:38px; border-radius:9px; border:1px solid #465366; background:#172231; color:#F3F4F6; padding:8px 11px; font-size:12px; }
     #settings-search::placeholder { color:#8793A5; }
     #settings-guide { color:#A5AFBE; font-size:10.5px; line-height:1.35; padding:6px 2px 0; }
     .tab-btn {
-      flex: 1 0 auto; padding: 9px 10px; background: transparent; border: none;
+      flex: 0 0 auto; padding: 0 12px; background: transparent; border: 1px solid transparent; border-radius: 9px;
       color: var(--ui-muted); font-size: 11px; font-weight: 600; white-space: nowrap; transition: color 120ms ease, background 120ms ease;
-      border-bottom: 2px solid transparent; min-height: 36px;
+      min-height: 40px;
     }
-    .tab-btn.active { color: var(--ui-accent); border-bottom-color: var(--ui-accent); background: rgba(230,212,172,0.07); }
+    .tab-btn.active { color: var(--ui-accent); border-color: rgba(230,212,172,0.18); background: rgba(230,212,172,0.08); }
     .tab-body {
       flex: 1; overflow-y: auto; padding: 10px; font-size: 11.5px;
       -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
@@ -223,9 +227,10 @@
       line-height: 1.2; color-scheme: dark;
     }
     select:focus-visible, input[type="number"]:focus-visible, input[type="text"]:focus-visible,
-    input[type="checkbox"]:focus-visible, button:focus-visible {
+    input[type="search"]:focus-visible, input[type="checkbox"]:focus-visible, button:focus-visible {
       outline: 2px solid var(--ui-accent); outline-offset: 2px;
     }
+    button:active:not(:disabled) { transform: scale(.98); }
     input[type="number"] { width: 52px; }
     input[type="text"] { width: 78px; }
     input[type="color"] {
@@ -238,6 +243,9 @@
     button:disabled { opacity: .35; }
     * { -webkit-tap-highlight-color: transparent; }
     body { user-select: none; -webkit-user-select: none; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
     #legend {
       position: absolute; top: 24px; left: 8px; z-index: 4; pointer-events: none;
       font-size: var(--symbol-info-font, 8px); line-height: 1.3; color: var(--text-color); max-width: calc(100% - 52px);
@@ -2338,6 +2346,65 @@ chartEl.addEventListener('pointerdown', () => { overlayInteractionUntil = perfor
 chartEl.addEventListener('pointermove', e => { if (e.buttons || e.pressure > 0) overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 chartEl.addEventListener('pointerup', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
 chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
+function buildVolumeProfileBins(sample, vpLow, vpHigh, rowCount, volumeType, vaPercent) {
+  const count = clampNum(rowCount, 1, 490, 100);
+  const step = (vpHigh - vpLow) / count;
+  const bins = new Array(count).fill(0);
+  const buyBins = new Array(count).fill(0);
+  const sellBins = new Array(count).fill(0);
+  if (!(step > 0) || !Number.isFinite(step)) {
+    return { bins, buyBins, sellBins, deltaBins: new Array(count).fill(0), totalVol: 0, pocIdx: 0, vaLow: 0, vaHigh: 0 };
+  }
+
+  for (const candle of sample) {
+    const high = Number(candle.high), low = Number(candle.low);
+    const volume = Math.max(0, Number(candle.volume) || 0);
+    if (!Number.isFinite(high) || !Number.isFinite(low) || !volume) continue;
+
+    const isBuy = Number(candle.close) > Number(candle.open);
+    if ((volumeType === 'Bullish' && !isBuy) || (volumeType === 'Bearish' && isBuy)) continue;
+
+    if (high <= low) {
+      const row = Math.max(0, Math.min(count - 1, Math.floor((low - vpLow) / step)));
+      bins[row] += volume;
+      (isBuy ? buyBins : sellBins)[row] += volume;
+      continue;
+    }
+
+    const first = Math.max(0, Math.min(count - 1, Math.floor((low - vpLow) / step)));
+    const last = Math.max(0, Math.min(count - 1, Math.ceil((high - vpLow) / step) - 1));
+    for (let row = first; row <= last; row++) {
+      const rowLow = vpLow + row * step;
+      const overlap = Math.max(0, Math.min(high, rowLow + step) - Math.max(low, rowLow));
+      if (!overlap) continue;
+      const rowVolume = volume * overlap / (high - low);
+      bins[row] += rowVolume;
+      (isBuy ? buyBins : sellBins)[row] += rowVolume;
+    }
+  }
+
+  let totalVol = 0, maxVol = 0, pocIdx = 0;
+  for (let row = 0; row < count; row++) {
+    totalVol += bins[row];
+    if (bins[row] > maxVol) { maxVol = bins[row]; pocIdx = row; }
+  }
+
+  let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
+  const targetVol = totalVol * clampNum(vaPercent, 0, 100, 70) / 100;
+  while (vaVol < targetVol && (vaLow > 0 || vaHigh < count - 1)) {
+    const down = vaLow > 0 ? bins[vaLow - 1] : -1;
+    const up = vaHigh < count - 1 ? bins[vaHigh + 1] : -1;
+    if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
+    else { vaLow--; vaVol += Math.max(0, down); }
+  }
+
+  return {
+    bins, buyBins, sellBins,
+    deltaBins: buyBins.map((volume, row) => volume - sellBins[row]),
+    totalVol, pocIdx, vaLow, vaHigh
+  };
+}
+
 function renderOverlayFrame() {
   const frameNow = performance.now();
   // During direct manipulation, render on every display animation frame.
@@ -2489,45 +2556,25 @@ function renderOverlayFrame() {
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const bins = new Array(rowCount).fill(0);
-          for (const b of sample) {
-            const hi = Number(b.high), lo = Number(b.low), vol = Math.max(0, Number(b.volume) || 0);
-            if (!(hi > lo) || !vol) continue;
-            const bullish = Number(b.close) >= Number(b.open);
-            if (cfg.vpVolumeType === 'Bullish' && !bullish) continue;
-            if (cfg.vpVolumeType === 'Bearish' && bullish) continue;
-            const first = Math.max(0, Math.min(rowCount - 1, Math.floor((lo - vpLow) / step)));
-            const last = Math.max(0, Math.min(rowCount - 1, Math.ceil((hi - vpLow) / step) - 1));
-            for (let j = first; j <= last; j++) {
-              const price = vpLow + j * step;
-              if (price >= lo && price < hi) bins[j] += vol;
-            }
-          }
-          let maxVol = 0, pocIdx = 0, totalVol = 0;
-          for (let j = 0; j < rowCount; j++) {
-            totalVol += bins[j];
-            if (bins[j] > maxVol) { maxVol = bins[j]; pocIdx = j; }
-          }
+          const profile = buildVolumeProfileBins(sample, vpLow, vpHigh, rowCount, cfg.vpVolumeType, cfg.vpVaPercent);
+          const { bins, buyBins, sellBins, deltaBins, totalVol, pocIdx, vaLow, vaHigh } = profile;
+          const maxVol = Math.max(...bins);
           if (maxVol > 0 && totalVol > 0) {
-            let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
-            const targetVol = totalVol * clampNum(cfg.vpVaPercent, 5, 95, 70) / 100;
-            while (vaVol < targetVol && (vaLow > 0 || vaHigh < rowCount - 1)) {
-              const down = vaLow > 0 ? bins[vaLow - 1] : -1;
-              const up = vaHigh < rowCount - 1 ? bins[vaHigh + 1] : -1;
-              if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
-              else { vaLow--; vaVol += Math.max(0, down); }
-            }
             // Anchor the profile to the time coordinate of the final candle
             // in its calculation range. This makes it behave like chart drawings:
             // it pans with its anchor candle and scales with the chart's bar spacing,
             // rather than being pinned to the pane/price-scale edge.
             const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
-            const profileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
-            if (Number.isFinite(profileRight)) {
+            const requestedProfileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
+            if (Number.isFinite(requestedProfileRight)) {
             const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
+            // Reserve room on the right so sentiment never overlaps the volume histogram or price scale.
+            const profileRight = Math.min(requestedProfileRight, paneW - maxWidth);
             const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
             const baseColor = cfg.vpBarColor || '#B7AA98';
             const vaColor = cfg.vpVaBarColor || '#8C9B83';
+            const buyColor = '#26a69a';
+            const sellColor = '#ef5350';
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             ctx.save();
@@ -2547,6 +2594,14 @@ function renderOverlayFrame() {
               const barY = Math.round(rawBarY * dpr) / dpr;
               const pixelBarH = Math.max(1 / dpr, Math.round(barH * dpr) / dpr);
               ctx.fillRect(profileRight - width, barY, width, pixelBarH);
+
+              const delta = deltaBins[j];
+              if (!delta) continue;
+              const sentimentWidth = maxWidth * Math.abs(delta) / maxVol;
+              if (sentimentWidth <= 0) continue;
+              ctx.globalAlpha = clampNum(cfg.vpBarOpacity,0,100,50)/100;
+              ctx.fillStyle = delta > 0 ? buyColor : sellColor;
+              ctx.fillRect(profileRight, barY, sentimentWidth, pixelBarH);
             }
             ctx.globalAlpha = 1;
             // Match the horizontal span of the Daily Open level: start at
