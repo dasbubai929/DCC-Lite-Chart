@@ -2986,7 +2986,9 @@ function renderOverlayFrame() {
             if(cfg.vpShowHvn!==false) for(const node of hvn||[]) drawNodeLine(node,hvnColor);
             if(cfg.vpShowLvn!==false) for(const node of lvn||[]) drawNodeLine(node,lvnColor);
             // DGT sentiment profile: signed buy-minus-sell volume, independently scaled beside the main profile.
-            if(cfg.vpShowSentiment!==false){
+            // The legacy signed sentiment histogram occupied the old foreground side of the VP.
+            // Keep it only as a fallback when the dedicated two-column BUY/SELL layer is disabled.
+            if(cfg.vpShowSentiment!==false && cfg.vpShowBuySellColumns===false){
               const sentimentBase=profileRight-maxWidth-5,sentimentScale=maxWidth*0.34;
               for(let j=0;j<rowCount;j++){
                 const signed=(upBins[j]||0)-(downBins[j]||0),w=Math.max(0,Math.abs(signed)/maxVol*sentimentScale);
