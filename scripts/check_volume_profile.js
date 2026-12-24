@@ -19,10 +19,7 @@ const clampNum = (value, min, max, fallback) => {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
 const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number, clampNum });
-const detectMatch = html.match(/function detectVolumeProfileNodes\([\s\S]*?\n\}/);
-if (!detectMatch) throw new Error('Volume Profile node detector not found');
-const detectNodes = vm.runInNewContext('(' + detectMatch[0] + ')', { Math });
-const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math, detectVolumeProfileNodes:detectNodes });
+const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math });
 const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
 function assert(condition, message) {
@@ -33,7 +30,7 @@ function near(actual, expected, tolerance, message) {
 }
 
 const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
-assert(!Object.hasOwn(uniform,'gaps') && !Object.hasOwn(uniform,'supply') && !Object.hasOwn(uniform,'demand'), 'profile results omit removed gap and zone data');
+assert(!Object.hasOwn(uniform,'gaps') && !Object.hasOwn(uniform,'supply') && !Object.hasOwn(uniform,'demand') && !Object.hasOwn(uniform,'hvn') && !Object.hasOwn(uniform,'lvn'), 'profile results omit removed gap, zone, and node data');
 near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
 for (const row of uniform.bins) near(row, 10, 1e-8, 'uniform row allocation');
 near(uniform.upBins.reduce((a,b)=>a+b,0),100,1e-8,'bar polarity classifies a bullish candle as up volume');
@@ -63,12 +60,9 @@ near(mixed.totalVol,100,1e-8,'mixed candle volume conservation');
 assert(mixed.pocIdx >= 0 && mixed.pocIdx < 8,'POC index bounds');
 assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area contains POC');
 
-const nodeFixture = [0,1,4,12,4,1,0,1,0.5,1,0,0.5,0,0,0];
-const nodeResult = finishProfile(nodeFixture,nodeFixture.map(v=>v*0.6),nodeFixture.map(v=>v*0.4),70,0.5,0.25,2);
-assert(nodeResult.hvn.some(n=>n.index===3),'HVN detector identifies a pronounced local volume peak');
-assert(nodeResult.lvn.some(n=>n.index===6),'LVN detector identifies a pronounced local volume trough');
-assert(nodeResult.vaLow <= nodeResult.pocIdx && nodeResult.vaHigh >= nodeResult.pocIdx,'value area contains POC');
-assert(nodeResult.totalVol > 0 && nodeResult.maxVol === 12,'profile exposes peak and total volume');
+const profileResult = finishProfile([0,1,4,12,4,1,0],[0,1,2,7,2,1,0],[0,0,2,5,2,0,0],70);
+assert(profileResult.vaLow <= profileResult.pocIdx && profileResult.vaHigh >= profileResult.pocIdx,'value area contains POC');
+assert(profileResult.totalVol > 0 && profileResult.maxVol === 12,'profile exposes peak and total volume');
 
 const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
 assert(pocBuilderMatch, 'developing POC path builder exists');
@@ -191,7 +185,7 @@ assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(ht
 assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
 assert(html.includes('vpLookbackBars: 360, vpNumBars: 72') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use 360 bars, 72 rows and 68% value area');
 assert(html.includes("vpBuyColor: '#F7F7F7'") && html.includes("vpSellColor: '#8396B1'"), 'buy/sell VP colours default to the DCC candle palette');
-assert(html.includes('const upColor = cfg.vpBuyColor') && html.includes('const pocColor = cfg.vpPocColor') && html.includes('const hvnColor = cfg.vpHvnColor'), 'all profile feature colours are independently configurable');
+assert(html.includes('const upColor = cfg.vpBuyColor') && html.includes('const pocColor = cfg.vpPocColor'), 'profile volume and POC colours are independently configurable');
 const sentimentColumnMatch = html.match(/function calculateBuySellSentimentColumn\([\s\S]*?\n\}/);
 assert(sentimentColumnMatch, 'DGT signed sentiment column calculation exists');
 const calculateSentimentColumn = vm.runInNewContext('(' + sentimentColumnMatch[0] + ')', { Math, Number });
@@ -209,13 +203,14 @@ const liveOverlayStart = html.indexOf('function renderLiveOverlayFrame()');
 assert(liveOverlayStart>0 && !html.slice(liveOverlayStart).includes('calculateBuySellSentimentColumn'), 'live price overlay does not redraw the profile sentiment layer');
 assert(html.indexOf('ctx.clearRect(0, 0, w, h);') < html.indexOf('// DGT\'s sentiment profile'), 'the profile canvas is cleared before each full overlay redraw');
 assert(html.includes('cfg.vpShowBuySellColumns,cfg.vpBuySellColumnOpacity,cfg.vpBuyColor,cfg.vpSellColor'), 'live overlay signature invalidates when sentiment visibility or styling changes');
-assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)") && html.includes("upd('vpHvnColor',this.value)") && html.includes("upd('vpLvnColor',this.value)"), 'Volume Profile tab exposes colour pickers for remaining profile components');
-assert(html.includes('function detectVolumeProfileNodes') && html.includes('vpShowHvn') && html.includes('vpShowLvn') && html.includes('vpShowVaFill'), 'value-area fill and HVN/LVN features are implemented');
+assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)"), 'Volume Profile tab exposes colour pickers for remaining profile components');
+assert(!html.includes('detectVolumeProfileNodes') && !html.includes('High Volume Nodes') && !html.includes('Low Volume Nodes') && !html.includes('HVN Threshold') && !html.includes('LVN Threshold') && !html.includes('Node Separation'), 'HVN/LVN calculations and settings are fully removed');
 assert(html.includes('vpShowSentiment'), 'sentiment profile remains available');
 const removedVpFields = ['vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor'];
+const removedNodeFields = ['vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
 const obsoleteVpCleanup = html.match(/const obsoleteVpKeys=\[([^\]]*)\]/);
 assert(obsoleteVpCleanup, 'saved-config migration removes obsolete Volume Profile fields');
-for (const key of removedVpFields) {
+for (const key of [...removedVpFields,...removedNodeFields]) {
   const occurrences = html.match(new RegExp('\\b' + key + '\\b', 'g')) || [];
   assert(occurrences.length===1 && obsoleteVpCleanup[1].includes("'" + key + "'"), key + ' exists only in cleanup for stored settings');
 }
@@ -235,6 +230,11 @@ updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1
 assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.098 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
 updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25,1.104,1.102);
 assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
+const h1Live = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
+updateLiveVolumeProfileCandle(h1Live,1.102,epoch('2026-01-15T12:30:00Z'),2.5,1.103,1.098,3600);
+assert(h1Live.length===1 && h1Live[0].close===1.102 && h1Live[0].volume===12.5,'live H1 profile source updates its current candle and volume');
+updateLiveVolumeProfileCandle(h1Live,1.103,epoch('2026-01-15T13:00:00Z'),1.25,1.104,1.102,3600);
+assert(h1Live.length===2 && h1Live[1].time===epoch('2026-01-15T13:00:00Z') && h1Live[1].volume===1.25,'live H1 profile source starts the next candle with live volume');
 const oandaDailyLive = [{time:epoch('2026-01-14T22:00:00Z'),open:1,high:1,low:1,close:1,volume:1}];
 updateLiveVolumeProfileCandle(oandaDailyLive,1.1,epoch('2026-01-15T22:00:30Z'),2,1.2,1.05,86400,'OANDA LIVE');
 assert(oandaDailyLive.length===2 && oandaDailyLive[1].time===epoch('2026-01-15T22:00:00Z'),'live OANDA daily source rolls at the DST-aware 17:00 New York boundary');
@@ -254,7 +254,7 @@ const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 assert(incrementalMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
-const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math,detectVolumeProfileNodes:detectNodes});
+const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math});
 let incrementalCache = null;
 const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
   Math,Number,clampNum,
@@ -270,13 +270,24 @@ const incrementalBars = [
 ];
 const firstIncremental = getIncremental(incrementalBars,0,10,10,'Both',70,'M5:Daily');
 const initialBins = firstIncremental.bins.slice();
-incrementalBars[1] = {...incrementalBars[1],high:6,close:5,volume:25};
+const initialUpBins = firstIncremental.upBins.slice(), initialDownBins = firstIncremental.downBins.slice();
+incrementalBars[1] = {...incrementalBars[1],high:6,close:2,volume:25};
 const updatedIncremental = getIncremental(incrementalBars,0,10,10,'Both',70,'M5:Daily');
 const fullAfterTick = build(incrementalBars,0,10,10,'Both',70);
-for (let i=0;i<10;i++) near(updatedIncremental.bins[i],fullAfterTick.bins[i],1e-8,'incremental live-bin update matches full rebuild');
+for (let i=0;i<10;i++) {
+  near(updatedIncremental.bins[i],fullAfterTick.bins[i],1e-8,'incremental live-bin update matches full rebuild');
+  near(updatedIncremental.upBins[i],fullAfterTick.upBins[i],1e-8,'incremental live buy-bin update matches full rebuild');
+  near(updatedIncremental.downBins[i],fullAfterTick.downBins[i],1e-8,'incremental live sell-bin update matches full rebuild');
+}
 assert(initialBins.some((v,i)=>Math.abs(v-updatedIncremental.bins[i])>1e-8),'live candle update changes only cached profile contribution');
+assert(initialUpBins.some((v,i)=>updatedIncremental.upBins[i]<v-1e-8) && initialDownBins.some((v,i)=>updatedIncremental.downBins[i]>v+1e-8),'a live candle polarity reversal moves volume from buy rows to sell rows');
 assert(html.includes('getIncrementalVolumeProfile(sample,'), 'render path uses cached incremental VP calculation');
-assert(html.includes('performance.now() - window.__dccVpInvalidateAt >= 100'), 'live overlay invalidation is throttled to at most 10 updates per second');
+const liveTickHandler = inlineChartScript.match(/window\.onLiveTick = function\([\s\S]*?\n};/);
+assert(liveTickHandler && !liveTickHandler[0].includes('__dccVpInvalidateAt') && liveTickHandler[0].includes('dataVer++;'), 'each live tick invalidates the overlay without a timer throttle');
+assert(liveTickHandler[0].includes('selectedVpBars !== vpCandles && selectedVpBars !== candles') && liveTickHandler[0].includes('updateLiveVolumeProfileCandle(h1Candles'), 'selected source bars and H1 bars update with live ticks');
+assert(liveTickHandler[0].includes('last.volume = Number(last.volume || 0) + liveVolumeDelta') && liveTickHandler[0].includes('volume: liveVolumeDelta'), 'live chart candles accumulate the feed volume delta');
+assert(liveTickHandler[0].includes("currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null"), 'live daily chart candles use the provider session boundary');
+assert(!liveTickHandler[0].includes('else return;'), 'live VP ticks are not discarded when chart candle timestamps are behind the stream');
 
 console.log('Daily Volume Profile regression checks passed.');
 
