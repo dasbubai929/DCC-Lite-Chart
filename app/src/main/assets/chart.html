@@ -439,7 +439,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Last (Line)', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: true, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
+  vpMode: 'Anchored Daily', vpSourceTf: 'M1', vpLookbackBars: 360, vpNumBars: 72, vpBarThickness: 1, vpBarLenMult: 31, vpRightOffset: 13, vpDisplayPoc: true, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowVaFill: true, vpShowHvn: true, vpShowLvn: true, vpHvnThreshold: 35, vpLvnThreshold: 22, vpNodeMinGap: 3, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true, vpShowSupplyDemand: true, vpSupplyDemandThreshold: 15, vpShowProfileGaps: true, vpGapSensitivity: 7,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -505,7 +505,7 @@ if (localStorage.getItem('dcc_vp_cleanup_v2') !== '1') {
 if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
   if (cfg.vpBarLenMult === 15) cfg.vpBarLenMult = 31;
   if (cfg.vpRightOffset === 70) cfg.vpRightOffset = 13;
-  if (!cfg.vpPocMode) cfg.vpPocMode = cfg.vpDisplayPoc === false ? 'None' : 'Last (Line)';
+  if (!cfg.vpPocMode) cfg.vpPocMode = cfg.vpDisplayPoc === false ? 'None' : 'Developing POC';
   if (!cfg.vpPolarityMethod) cfg.vpPolarityMethod = 'Bar Polarity';
   if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
   if (cfg.vpShowSupplyDemand === undefined) cfg.vpShowSupplyDemand = true;
