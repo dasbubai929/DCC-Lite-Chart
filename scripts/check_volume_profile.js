@@ -183,7 +183,7 @@ const developingPath = buildDevelopingPoc(developingSourceBars,0,5,5,'Bar Polari
 assert(developingPath.length===3 && developingPath[0].time===100 && developingPath[0].price===2 && developingPath[1].time===400 && developingPath[2].time===700, 'developing POC is accumulated from source candles and stepped at chart-timeframe boundaries like DGT');
 assert(developingPath.every(p=>p.price>=0&&p.price<=5), 'developing POC keeps DGT fixed profile price bins instead of expanding its range while progressing');
 assert(html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))') && html.includes('for (const b of rangeChartBars)'), 'DGT profile price range is taken from chart-timeframe bars, not the lower-timeframe source bars');
-assert(html.includes('buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||\\'Bar Polarity\\',rangeChartBars,getVolumeProfileTfSeconds(currentTf))'), 'developing POC receives grouped chart bars and the chart timeframe');
+assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC receives grouped chart bars and the chart timeframe');
 assert(html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC recomputation is throttled between live source-candle changes to protect chart frame rate');
 const tfSecondsMatch = html.match(/function getVolumeProfileTfSeconds\([\s\S]*?\n\}/);
 const smartTfMatch = html.match(/function getSmartVolumeProfileTf\([\s\S]*?\n\}/);
