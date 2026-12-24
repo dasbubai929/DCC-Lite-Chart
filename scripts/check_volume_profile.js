@@ -112,6 +112,7 @@ assert(getProfilePriceLabelX(300,40,16,true)-profileLabelX===116, 'profile label
 assert(inlineChartScript.includes('getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0)'), 'two-bar clearance starts after the widest rendered sentiment column');
 assert(html.includes('vpSentimentWidthPct: 100') && html.includes('Maximum Sentiment Width (% of VP Width)') && html.includes('maxWidth * sentimentWidthPct / 100'), 'sentiment width follows the full DGT profile-width scale');
 assert(html.includes('vpSentimentMinWidthPct: 0') && html.includes('Minimum Visible Sentiment Width (% of VP Width)') && html.includes('sentimentMinWidth'), 'sentiment bars have no artificial minimum width');
+assert(html.includes('vpNumBars: 100') && html.includes('cfg.vpNumBars === 72) cfg.vpNumBars = 100'), 'profile defaults and migrates to DGT 100 price rows');
 assert(html.includes('const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80)') && html.includes('Profile Row Fill (%)') && html.includes('rowH*rowFillPct/100'), 'main profile rows use DGT 80% bin-height geometry');
 assert(html.includes('Math.max(1, rowH * rowFillPct / 100)'), 'POC/VAH/VAL line thickness follows DGT row geometry');
 assert(html.includes('vpBuySellColumnOpacity: 100') && html.includes('vpSentimentMinWidthPct: 0'), 'DGT sentiment defaults have full palette opacity and no artificial minimum width');
