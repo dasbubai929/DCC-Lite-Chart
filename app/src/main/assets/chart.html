@@ -3021,7 +3021,6 @@ function renderOverlayFrame() {
             ctx.globalAlpha = 1;
             // POC/VAH/VAL lines span from the selected profile window start
             // to the left edge of their corresponding profile columns.
-            const vpRangeStartX = activeFrvp ? getChartTimeCoordinate(frvpStartTime) : getChartTimeCoordinate(Number(sample[0].time));
             const drawVpLine = (rowIndex, price, color) => {
               const y = candleSeries.priceToCoordinate(price);
               if (!Number.isFinite(y) || y < 0 || y > paneH) return;
@@ -3029,16 +3028,13 @@ function renderOverlayFrame() {
               if (!Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
               const lineH = Math.max(1, rowH * rowFillPct / 100);
-              const rowWidth = Math.max(1, maxWidth * bins[rowIndex] / maxVol);
-              const vpColumnStartX = profileRight - rowWidth;
               const dpr = window.devicePixelRatio || 1;
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              if (!Number.isFinite(vpRangeStartX) || !Number.isFinite(vpColumnStartX)) return;
               // Keep POC/VAH/VAL segments inside the reserved profile gutter.
               const lineStartX = profileRight - maxWidth;
               const lineEndX = profileRight;
-              if (lineEndX <= lineStartX) return;
+              if (!Number.isFinite(lineStartX) || lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
