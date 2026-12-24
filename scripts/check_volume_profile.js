@@ -110,7 +110,8 @@ assert(!html.includes('Current candle body colours')&&!html.includes('Current ch
 assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.includes("volumePane"), 'volume histogram does not create a fragile extra chart pane');
 assert(!inlineChartScript.includes("HistogramSeries") && !inlineChartScript.includes("syncChartVolumeHistogram"), 'separate Lightweight Charts histogram series has been removed');
 assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(bars, lookback, height)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'DGT histogram calculation and canvas renderer exist');
-assert(inlineChartScript.includes("const pCHR = (pHSTv - pLSTv)") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - 8"), 'DGT price-range, baseline offset and height normalisation are preserved');
+assert(inlineChartScript.includes("const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - 8") && inlineChartScript.includes('Math.abs(dgtUnitPrice) / priceRange * stripHeight'), 'DGT price-range, baseline offset and proportional histogram height are preserved');
+assert(inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell'), 'bottom histogram follows DGT strict up-bar polarity; dojis are down volume');
 assert(inlineChartScript.includes("const count = Math.min(496") && inlineChartScript.includes("vHST = 0") && inlineChartScript.includes("volume / geometry.vHST"), 'DGT lookback cap and highest-volume normalisation are preserved');
 assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, y, 2,"), 'histogram uses DGT two-pixel columns aligned to candle time coordinates');
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH)"), 'DGT histogram is rendered in the main chart overlay');
@@ -136,6 +137,8 @@ near(dgtGeometry.pLSTv,101,1e-10,'DGT lowest price in the selected window');
 near(dgtGeometry.vHST,40,1e-10,'DGT highest volume in the selected window');
 near(dgtGeometry.pCHR,11/112,1e-10,'DGT pCHR price-range ratio');
 near(dgtGeometry.baselinePrice,101-101*(11/112)/20,1e-10,'DGT bottom baseline offset formula');
+near(dgtGeometry.dgtUnitPrice,Math.abs(dgtGeometry.baselinePrice)*(11/112)/3,1e-10,'DGT maximum histogram bar price height');
+near(dgtGeometry.maxColumnHeight,Math.abs(dgtGeometry.dgtUnitPrice)/11*82,1e-10,'DGT maximum volume height is scaled from price range into the bottom strip');
 assert(dgtGeometry.maxColumnHeight>0 && dgtGeometry.maxColumnHeight<82, 'DGT histogram columns fit inside the reserved pixel strip');
 const noVolume = calculateDgt([{time:1,high:2,low:1,volume:null}], 1, 82);
 assert(noVolume===null, 'empty volume history safely skips histogram rendering');
@@ -215,7 +218,7 @@ assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(ht
 assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
 assert(html.includes('vpLookbackBars: 360, vpNumBars: 72') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use 360 bars, 72 rows and 68% value area');
 assert(html.includes("vpBuyColor: '#F7F7F7'") && html.includes("vpSellColor: '#8396B1'"), 'buy/sell VP colours default to the DCC candle palette');
-assert(html.includes('const upColor = cfg.vpBuyColor') && html.includes('const pocColor = cfg.vpPocColor'), 'profile volume and POC colours are independently configurable');
+assert(html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell') && html.includes('const pocColor = cfg.vpPocColor'), 'profile buy/sell master colours and independent POC colour are configurable');
 const sentimentColumnMatch = html.match(/function calculateBuySellSentimentColumn\([\s\S]*?\n\}/);
 assert(sentimentColumnMatch, 'DGT signed sentiment column calculation exists');
 const calculateSentimentColumn = vm.runInNewContext('(' + sentimentColumnMatch[0] + ')', { Math, Number });
