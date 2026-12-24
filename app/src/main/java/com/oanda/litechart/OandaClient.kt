@@ -43,18 +43,18 @@ class OandaClient(private val context: Context) {
     private val bundleCacheMaxBytes = 12L * 1024L * 1024L
     private var bundleCacheBytes = 0L
 
-    private fun bundleCacheKey(isLive: Boolean, instrument: String, granularity: String, historyCount: Int): String {
+    private fun bundleCacheKey(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, vpSourceTf: String, vpLookbackBars: Int): String {
         val provider = if (isCryptoSymbol(instrument)) "BINANCE" else if (isLive) "OANDA-LIVE" else "OANDA-PRACTICE"
-        return "$provider|$instrument|$granularity|$historyCount"
+        return "$provider|$instrument|$granularity|$historyCount|VP:$vpSourceTf:$vpLookbackBars"
     }
 
-    fun loadCachedBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int): String? {
-        val key = bundleCacheKey(isLive, instrument, granularity, historyCount)
+    fun loadCachedBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, vpSourceTf: String, vpLookbackBars: Int): String? {
+        val key = bundleCacheKey(isLive, instrument, granularity, historyCount, vpSourceTf, vpLookbackBars)
         return synchronized(bundleCache) { bundleCache[key] }
     }
 
-    private fun rememberBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, value: String) {
-        val key = bundleCacheKey(isLive, instrument, granularity, historyCount)
+    private fun rememberBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, vpSourceTf: String, vpLookbackBars: Int, value: String) {
+        val key = bundleCacheKey(isLive, instrument, granularity, historyCount, vpSourceTf, vpLookbackBars)
         val sizeBytes = value.length.toLong() * 2L
         if (sizeBytes > bundleCacheMaxBytes) return
         synchronized(bundleCache) {
@@ -407,7 +407,9 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         granularity: String,
-        historyCount: Int = 10000
+        historyCount: Int = 10000,
+        vpSourceTf: String = "M1",
+        vpLookbackBars: Int = 360
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val crypto = isCryptoSymbol(instrument)
@@ -434,17 +436,22 @@ class OandaClient(private val context: Context) {
                 if (idx > 0 && tf == granularity) mergeCandles(series, JSONArray(), 500) else series
             }
             val payload = JSONObject()
-            // Dedicated fixed M1 source for Volume Profile. It is independent of
-            // the chart timeframe; reuse the main request when already on M1.
-            // 2,000 bars cover a full provider session plus a warm-up buffer.
-            val vpM1 = try {
-                if (granularity == "M1" && historyCount >= 2000) mergeCandles(results[0], JSONArray(), 2000)
-                else loadSeries(0, crypto, token, host, instrument, "M1", 2000)
+            // Fetch only the automatically selected lower timeframe for the
+            // profile. DGT caps the estimated intrabars at strictly below 5,000.
+            val secondsByTf = mapOf("M1" to 60, "M5" to 300, "M15" to 900, "M30" to 1800, "H1" to 3600, "H4" to 14400, "D" to 86400)
+            val selectedVpTf = vpSourceTf.uppercase().takeIf { secondsByTf.containsKey(it) } ?: granularity
+            val chartSeconds = secondsByTf[granularity] ?: 300
+            val sourceSeconds = secondsByTf[selectedVpTf] ?: chartSeconds
+            val sourceCount = kotlin.math.ceil(chartSeconds.toDouble() * vpLookbackBars.coerceIn(1, 100000).toDouble() / sourceSeconds.toDouble()).toInt().plus(2).coerceIn(1, 5000)
+            val vpAuto = try {
+                if (selectedVpTf == granularity) mergeCandles(results[0], JSONArray(), sourceCount)
+                else loadSeries(0, crypto, token, host, instrument, selectedVpTf, sourceCount)
             } catch (_: Exception) {
-                JSONArray()
+                if (selectedVpTf == granularity) results[0] else JSONArray()
             }
             payload.put("main", results[0])
-            payload.put("vpM1", vpM1)
+            payload.put("vpAuto", if (vpAuto.length() > 0) vpAuto else if (selectedVpTf == granularity) results[0] else JSONArray())
+            payload.put("vpAutoTf", selectedVpTf)
             payload.put("m5", results[1])
             payload.put("m15", results[2])
             payload.put("m30", results[3])
@@ -452,7 +459,7 @@ class OandaClient(private val context: Context) {
             payload.put("h4", results[5])
             payload.put("d1", results[6])
             val json = payload.toString()
-            rememberBundle(isLive, instrument, granularity, historyCount.coerceIn(1, 100000), json)
+            rememberBundle(isLive, instrument, granularity, historyCount.coerceIn(1, 100000), selectedVpTf, vpLookbackBars.coerceIn(1, 100000), json)
             Result.success(json)
         } catch (e: Exception) {
             Result.failure(e)
