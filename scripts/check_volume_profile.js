@@ -36,9 +36,12 @@ const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
 const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
 const profileLabelX = getProfilePriceLabelX(200,40,8,true);
-assert(profileLabelX===286 && profileLabelX-2-(200+4+40)===40, 'POC/VAH/VAL tags keep five chart bars between sentiment bars and label backgrounds');
+assert(profileLabelX===262 && profileLabelX-2-(200+4+40)===16, 'POC/VAH/VAL tags keep two chart bars between sentiment bars and label backgrounds');
 assert(getProfilePriceLabelX(300,40,16,true)-profileLabelX===140, 'profile labels move with their anchor and zoom with chart bar spacing');
-assert(inlineChartScript.includes('getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0)'), 'five-bar clearance starts after the widest rendered sentiment column');
+assert(inlineChartScript.includes('getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0)'), 'two-bar clearance starts after the widest rendered sentiment column');
+assert(html.includes('vpSentimentWidthPct: 70') && html.includes('Sentiment Width (% of VP Width)') && html.includes('maxWidth * sentimentWidthPct / 100'), 'sentiment width is adjustable from 10% to 100% of the main VP width');
+assert(html.includes('buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||\'Bar Polarity\',sample.length)'), 'developing POC path retains every selected source candle, including M1 history');
+assert(html.includes('getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf())'), 'profile width uses the selected VP source timeframe rather than the chart timeframe');
 assert(inlineChartScript.includes('const profileRight = activeFrvp ? frvpRightX :') && !inlineChartScript.includes('getProfileRightEdgeAnchor'), 'profile keeps its original chart/time anchor without shifting to reserve pane-edge labels');
 assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels, paneH)') && !inlineChartScript.includes('paneW - width - 2'), 'profile price tags remain attached to their chart-relative profile anchor');
 const profileLabelLayoutMatch = html.match(/function layoutProfilePriceLabels\([\s\S]*?\n\}/);
