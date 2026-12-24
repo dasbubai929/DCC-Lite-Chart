@@ -2726,6 +2726,24 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
   context.restore();
 }
 
+function calculateNonOverlappingVolumeProfileLayout(paneWidth,candleRightX,gap,desiredWidth,desiredSideWidth,barPx,labelWidth,showSentiment){
+  const pane=Math.max(0,Number(paneWidth)||0), candleRight=Number(candleRightX), spacing=Math.max(0,Number(gap)||0);
+  const widthWanted=Math.max(0,Number(desiredWidth)||0), sideWanted=showSentiment?Math.max(0,Number(desiredSideWidth)||0):0;
+  const labels=Math.max(0,Number(labelWidth)||0), bar=Math.max(0,Number(barPx)||0);
+  if(!Number.isFinite(candleRight)||widthWanted<=0)return null;
+  const labelGap=labels>0?2*bar+2:0, sentimentGap=showSentiment&&sideWanted>0?4:0;
+  const available=pane-candleRight-spacing-2;
+  const wantedTotal=widthWanted+sideWanted+sentimentGap+labelGap+labels;
+  if(!(available>0)||!(wantedTotal>0))return null;
+  const scale=Math.min(1,available/wantedTotal);
+  const width=widthWanted*scale,side=sideWanted*scale;
+  const profileRight=candleRight+spacing+width;
+  const labelsX=profileRight+(showSentiment&&side>0?4+side:0)+labelGap;
+  const rightEdge=labelsX+labels;
+  if(width<8||rightEdge>pane+0.5)return null;
+  return{profileLeft:profileRight-width,profileRight,maxWidth:width,sideWidth:side,labelsX,rightEdge,scale};
+}
+
 function getProfilePriceLabelX(profileRight, sentimentWidth, barWidth, showSentiment) {
   // Keep POC/VAH/VAL tags two chart bars clear of the sentiment histogram.
   return profileRight + (showSentiment ? 4 + sentimentWidth : 0) + 2 * barWidth + 2;
@@ -2929,27 +2947,38 @@ function renderOverlayFrame() {
           const { totalVol, pocIdx, vaLow, vaHigh } = profile;
           const maxVol = Math.max(...bins);
           if (maxVol > 0 && totalVol > 0) {
-            // Anchor the profile to the time coordinate of the final candle
-            // in its calculation range so it pans and zooms with the chart.
-            const offsetBars = cfg.vpMode === 'Visible Range' ? 1 : clampNum(cfg.vpRightOffset, 0, 400, 70);
-            const frvpRightX = activeFrvp ? getChartTimeCoordinate(frvpEndTime) : null;
-            const profileAnchorX = Number.isFinite(profileAnchorTime) ? getChartTimeCoordinate(profileAnchorTime) : null;
-            const profileRight = activeFrvp ? frvpRightX : (Number.isFinite(profileAnchorX) ? profileAnchorX + barPx * offsetBars : null);
-            if (Number.isFinite(profileRight)) {
+            // The complete Volume Profile is confined to the candle-free gutter
+            // after the rightmost visible candle. The chart's Right Offset controls
+            // the reserved gutter; profile width and sentiment are scaled together
+            // if the available space is narrower than the requested geometry.
+            const visibleRightIndex = lr ? Math.max(0, Math.min(nLast, Math.floor(lr.to))) : nLast;
+            const visibleRightCenter = ts.logicalToCoordinate(visibleRightIndex);
+            const candleRightX = Number.isFinite(visibleRightCenter) ? visibleRightCenter + barPx / 2 : rawX + barPx / 2;
+            const profileGap = Math.max(4, Math.min(8, barPx));
             const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);
-            const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
+            const desiredMaxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
             const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80);
             const upBins = profile.upBins, downBins = profile.downBins;
             const vpPalette = getVolumeProfileBuySellPalette();
             const upColor = vpPalette.buy, downColor = vpPalette.sell;
             const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
             const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 100);
-            const sentimentMinWidth = maxWidth * clampNum(cfg.vpSentimentMinWidthPct, 0, 50, 0) / 100;
-            // Sentiment width is independently adjustable as a percentage of
-            // the main profile width, while staying inside the visible pane.
-            const sideWidth = cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false
-              ? Math.min(paneW * 0.48, maxWidth * sentimentWidthPct / 100)
+            const desiredSideWidth = cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns !== false
+              ? Math.min(paneW * 0.48, desiredMaxWidth * sentimentWidthPct / 100)
               : 0;
+            const priceLabelReserve = cfg.vpShowPriceLabels !== false
+              ? Math.max(...['POC','VAH','VAL'].map(name => Math.ceil(ctx.measureText(name + ' ' + Number(vpLow).toFixed(priceDec || 2)).width) + 6))
+              : 0;
+            const profileLayout = calculateNonOverlappingVolumeProfileLayout(
+              paneW, candleRightX, profileGap, desiredMaxWidth, desiredSideWidth, barPx,
+              priceLabelReserve, desiredSideWidth > 0
+            );
+            if (profileLayout) {
+            const profileRight = profileLayout.profileRight;
+            const maxWidth = profileLayout.maxWidth;
+            const sideWidth = profileLayout.sideWidth;
+
+            const sentimentMinWidth = maxWidth * clampNum(cfg.vpSentimentMinWidthPct, 0, 50, 0) / 100;
             const maxSentimentWidth = sideWidth
               ? Math.max(0, ...upBins.map((up, index) => calculateBuySellSentimentColumn(up, downBins[index], maxVol, sideWidth, sentimentMinWidth).width))
               : 0;
@@ -3006,8 +3035,9 @@ function renderOverlayFrame() {
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
               if (!Number.isFinite(vpRangeStartX) || !Number.isFinite(vpColumnStartX)) return;
-              const lineStartX = Math.min(vpRangeStartX, vpColumnStartX);
-              const lineEndX = Math.max(vpRangeStartX, vpColumnStartX);
+              // Keep POC/VAH/VAL segments inside the reserved profile gutter.
+              const lineStartX = profileRight - maxWidth;
+              const lineEndX = profileRight;
               if (lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
               ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
@@ -3519,7 +3549,7 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' && window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(currentTf, clampNum(val,1,100000,360)); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' && window.AndroidBridge && AndroidBridge.setVolumeProfileAutoSource) AndroidBridge.setVolumeProfileAutoSource(currentTf, clampNum(val,1,100000,360)); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); if (key === 'vpRightOffset') chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
