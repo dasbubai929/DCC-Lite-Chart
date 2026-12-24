@@ -2873,7 +2873,7 @@ function renderOverlayFrame() {
             const upBins = profile.upBins, downBins = profile.downBins;
             const upColor = cfg.vpBuyColor || '#F7F7F7', downColor = cfg.vpSellColor || '#8396B1';
             const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
-            const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 100, 100);
+            const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 110);
             const sentimentMinWidth = maxWidth * clampNum(cfg.vpSentimentMinWidthPct, 0, 50, 10) / 100;
             // Sentiment width is independently adjustable as a percentage of
             // the main profile width, while staying inside the visible pane.
@@ -2896,9 +2896,11 @@ function renderOverlayFrame() {
                 const y1=rowTop(j),y2=rowBottom(j);
                 if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
                 const rowTopPx=Math.min(y1,y2),rowH=Math.max(1,Math.abs(y2-y1));
-                const inset=Math.min(1, rowH*0.08);
-                const barY=Math.round((rowTopPx+inset)*dpr)/dpr;
-                const pixelBarH=Math.max(1/dpr,Math.round(Math.max(1,rowH-2*inset)*dpr)/dpr);
+                // Keep sentiment rows as thin as the main VP bars; only their
+                // horizontal histogram length is independently widened.
+                const sentimentBarH=Math.max(1,Math.min(rowH,thickness));
+                const barY=Math.round((rowTopPx+(rowH-sentimentBarH)/2)*dpr)/dpr;
+                const pixelBarH=Math.max(1/dpr,Math.round(sentimentBarH*dpr)/dpr);
                 const sentiment=calculateBuySellSentimentColumn(upBins[j],downBins[j],maxVol,sideWidth,sentimentMinWidth);
                 if(!sentiment.width)continue;
                 ctx.globalAlpha=backOpacity;
@@ -3244,7 +3246,7 @@ function buildSettingsUI() {
       <div class="grp-title">BUY / SELL SENTIMENT</div>
       <div class="row"><span>Layer Buy/Sell Sentiment Behind VP</span><input type="checkbox" ${cfg.vpShowBuySellColumns!==false?'checked':''} onchange="upd('vpShowBuySellColumns',this.checked)"></div>
       <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??40}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,40))"></div>
-      <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="100" step="5" value="${cfg.vpSentimentWidthPct??100}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,100,100))"></div>
+      <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="120" step="5" value="${cfg.vpSentimentWidthPct??110}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,120,110))"></div>
       <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct??10}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,10))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
       <div class="row"><span>Buy Volume / Up Histogram</span><div class="controls"><input aria-label="Buy volume colour" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
