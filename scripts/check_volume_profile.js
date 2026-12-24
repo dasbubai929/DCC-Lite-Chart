@@ -207,7 +207,7 @@ const getTfSeconds = vm.runInNewContext('(' + tfSecondsMatch[0] + ')',{String});
 const getSmartTf = vm.runInNewContext('(' + smartTfMatch[0] + ')',{String,clampNum,getVolumeProfileTfSeconds:getTfSeconds});
 assert(getSmartTf(360,'M5')==='M1', 'smart LTF selects M1 for a 360-bar M5 profile when under the 5000-source-bar limit');
 assert(!html.includes('<span>Source Timeframe</span>') && html.includes('function getActiveVolumeProfileSourceTf(){return getSmartVolumeProfileTf(cfg.vpLookbackBars,currentTf);}'), 'Volume Profile source timeframe is automatic and has no manual settings control');
-assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(tf, clampNum(cfg.vpLookbackBars,1,100000,360))') && html.includes('payload.put("vpAutoTf", selectedVpTf)'), 'automatic source timeframe and lookback are synchronized with the native data loader');
+assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(tf, clampNum(cfg.vpLookbackBars,1,100000,360))') && html.includes('bundle.vpAutoTf === getSmartVolumeProfileTf(cfg.vpLookbackBars, currentTf)'), 'automatic source timeframe and lookback are synchronized with the native data loader');
 assert(html.includes("vpPocMode: 'Developing POC'"), 'all POC modes remain available');
 assert(!html.includes('Current candle body colours')&&!html.includes('Current chart theme colours'), 'VP settings contain no hardcoded palette instructions');
 assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.includes("volumePane"), 'volume histogram does not create a fragile extra chart pane');
