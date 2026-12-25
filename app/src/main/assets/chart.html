@@ -32,139 +32,166 @@
     a#tv-attr-logo, a[href*="tradingview"] { display: none !important; opacity: 0 !important; pointer-events: none !important; }
 
     #tz-badge {
-      position: absolute; top: 6px; left: 8px; z-index: 4;
-      background: color-mix(in srgb, var(--bg-color) 85%, transparent); color: var(--text-color);
-      font-size: 10px; padding: 3px 7px; border-radius: 6px;
-      border: 1px solid var(--scale-border-color, var(--line-color)); pointer-events: none;
+      position: absolute; top: 7px; left: 8px; z-index: 4;
+      background: color-mix(in srgb, var(--bg-color) 76%, transparent); color: var(--text-color);
+      font-size: 9.5px; font-weight: 600; letter-spacing: .03em; padding: 3px 8px; border-radius: 99px;
+      border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      pointer-events: none;
     }
 
-    /* Snap-to-Live Arrow Button (Bottom-Right next to price scale) */
+    /* Snap-to-Live Arrow Button (dynamically positioned above bottom histogram) */
     #snap-live-btn {
-      display: none; position: absolute; bottom: 32px; right: 64px; z-index: 25;
+      display: none; position: absolute; bottom: 94px; right: 62px; z-index: 25;
       width: 34px; height: 34px; border-radius: 50%;
-      background: rgba(26, 29, 36, 0.92); color: #E0D2B8;
-      border: 1px solid #4A5160; box-shadow: 0 3px 10px rgba(0,0,0,0.35);
-      align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
-      cursor: pointer;
+      background: rgba(20, 27, 38, 0.90); color: #E6D4AC;
+      border: 1px solid rgba(230, 212, 172, 0.30);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.08);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      align-items: center; justify-content: center;
+      cursor: pointer; transition: transform 130ms ease, background 130ms ease;
+      animation: uiPopIn 180ms cubic-bezier(.2,.78,.22,1) both;
     }
-    #snap-live-btn:active { transform: scale(0.92); }
+    #snap-live-btn svg { width: 16px; height: 16px; display: block; }
+    #snap-live-btn:active { transform: scale(0.89); background: rgba(32, 43, 59, 0.96); }
 
-    /* Minimal centered drawing-tool popup */
+    /* Clean frosted drawing-tool dock */
     #draw-popup-overlay {
       display: none; position: absolute; inset: 0; z-index: 100;
       align-items: center; justify-content: center;
-      background: rgba(0,0,0,0.58); padding: 16px;
+      background: rgba(6, 10, 18, 0.56); padding: 16px;
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
     }
-    #draw-popup-overlay.open { display: flex; }
+    #draw-popup-overlay.open { display: flex; animation: uiFadeIn 150ms ease both; }
     #draw-popup {
-      display: flex; flex-direction: row; align-items: center; justify-content: center;
-      gap: 10px; padding: 12px; border-radius: 14px;
-      background: linear-gradient(155deg, #202A39 0%, #121925 100%); border: 1px solid var(--ui-border);
-      box-shadow: 0 16px 42px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.05);
+      display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center;
+      width: min(352px, 100%); gap: 8px; padding: 12px; border-radius: 18px;
+      background: linear-gradient(160deg, rgba(31,42,58,0.96) 0%, rgba(17,24,36,0.96) 100%);
+      border: 1px solid rgba(230,212,172,0.22);
+      box-shadow: 0 22px 54px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08);
+      animation: uiPopIn 210ms cubic-bezier(.2,.78,.22,1) both;
     }
     .d-btn {
-      width: 58px; height: 54px; flex: 0 0 auto; border-radius: 10px;
-      border: 1px solid rgba(230,212,172,0.18); background: #263244; color: var(--ui-accent);
-      box-shadow: 0 2px 7px rgba(0,0,0,0.18); transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
-      font-size: 23px; font-weight: 600; display: flex;
+      width: 60px; height: 56px; flex: 0 0 auto; border-radius: 12px;
+      border: 1px solid rgba(230,212,172,0.16); background: rgba(38,50,68,0.88); color: var(--ui-accent);
+      box-shadow: 0 3px 10px rgba(0,0,0,0.20), inset 0 1px 0 rgba(255,255,255,0.05);
+      transition: transform 110ms ease, background 130ms ease, border-color 130ms ease, color 130ms ease;
+      font-size: 10px; font-weight: 600; letter-spacing: .01em; display: flex; flex-direction: column; gap: 4px;
       align-items: center; justify-content: center;
     }
-    .d-btn.active { background: var(--ui-accent); color: #171A20; border-color: var(--ui-accent); }
-    .d-btn.danger { color: #F87171; }
-    .d-btn:active { transform: scale(0.94); }
+    .d-btn svg { width: 19px; height: 19px; display: block; flex: 0 0 auto; }
+    .d-btn span { font-size: 9px; line-height: 1; opacity: .88; }
+    .d-btn.active {
+      background: var(--ui-accent); color: #141A24; border-color: var(--ui-accent);
+      box-shadow: 0 6px 16px rgba(230,212,172,0.28);
+    }
+    .d-btn.danger { color: #F28B8F; }
+    .d-btn:active { transform: scale(0.92); }
     #draw-manage {
       display: none; position: absolute; top: 96px; left: 8px; z-index: 26;
-      flex-direction: column; gap: 5px; padding: 5px;
-      background: rgba(17,23,34,0.96); border: 1px solid var(--ui-border);
-      border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,0.34); backdrop-filter: blur(14px);
+      flex-direction: column; gap: 4px; padding: 5px;
+      background: rgba(17,23,34,0.92); border: 1px solid rgba(230,212,172,0.20);
+      border-radius: 13px; box-shadow: 0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.06);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     }
-    #draw-manage.visible { display: flex; }
-    #draw-manage .d-btn { width: 34px; height: 34px; font-size: 15px; background: transparent; border: 0; }
-    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:flex-start; justify-content:center; padding:12px 18px; background:rgba(0,0,0,.62); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
-    #draw-custom-overlay.open { display:flex; }
-    #draw-custom-modal { width:min(320px,100%); max-height:calc(100% - 24px); min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; display:flex; flex-direction:column; gap:13px; margin:auto 0; padding:16px; border-radius:14px; color:#E5E7EB; background:linear-gradient(155deg,#202A39 0%,#121925 100%); border:1px solid var(--ui-border); box-shadow:0 16px 42px rgba(0,0,0,.5); }
-    .draw-custom-head { display:flex; align-items:center; justify-content:space-between; color:var(--ui-accent); font-size:14px; }
-    .draw-custom-head button { border:0; background:transparent; color:#E5E7EB; font-size:24px; }
-    #draw-custom-modal label { display:flex; flex-direction:column; gap:6px; font-size:12px; color:#D1D5DB; }
-    #draw-custom-modal input:not([type=checkbox]), #draw-custom-modal select { box-sizing:border-box; width:100%; min-height:38px; border-radius:8px; border:1px solid #465366; background:#182231; color:#F3F4F6; padding:7px 9px; font-size:14px; }
-    #draw-custom-modal input[type=color] { padding:3px; }
-    #draw-custom-modal .draw-check { flex-direction:row; align-items:center; }
-    #draw-custom-modal .draw-check input { width:18px; height:18px; }
-    .draw-custom-actions { display:flex; justify-content:flex-end; gap:8px; }
-    .draw-custom-actions button { border:1px solid #465366; border-radius:8px; min-height:36px; padding:7px 14px; color:#E5E7EB; background:#263244; font-size:12px; font-weight:600; }
-    .draw-custom-actions button.primary { background:var(--ui-accent); color:#171A20; border-color:var(--ui-accent); font-weight:700; }
+    #draw-manage.visible { display: flex; animation: uiSlideInLeft 190ms cubic-bezier(.2,.78,.22,1) both; }
+    #draw-manage .d-btn { width: 34px; height: 34px; padding: 0; border-radius: 9px; background: transparent; border: 0; box-shadow: none; }
+    #draw-manage .d-btn svg { width: 17px; height: 17px; }
+    #draw-manage .d-btn:active { background: rgba(230,212,172,0.14); }
+    #draw-manage .d-btn.danger:active { background: rgba(242,139,143,0.16); }
+    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:flex-start; justify-content:center; padding:12px 18px; background:rgba(6,10,18,.62); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
+    #draw-custom-overlay.open { display:flex; animation: uiFadeIn 150ms ease both; }
+    #draw-custom-modal { width:min(324px,100%); max-height:calc(100% - 24px); min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; display:flex; flex-direction:column; gap:12px; margin:auto 0; padding:16px; border-radius:16px; color:#E5E7EB; background:linear-gradient(160deg,rgba(31,42,58,0.98) 0%,rgba(17,24,36,0.98) 100%); border:1px solid rgba(230,212,172,0.20); box-shadow:0 22px 54px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,0.07); animation: uiPopIn 210ms cubic-bezier(.2,.78,.22,1) both; }
+    .draw-custom-head { display:flex; align-items:center; justify-content:space-between; color:var(--ui-accent); font-size:14px; letter-spacing:.01em; }
+    .draw-custom-head button { width:30px; height:30px; border-radius:8px; border:0; background:rgba(255,255,255,0.06); color:#E5E7EB; font-size:20px; display:flex; align-items:center; justify-content:center; transition:transform 110ms ease, background 120ms ease; }
+    .draw-custom-head button:active { transform:scale(0.90); background:rgba(255,255,255,0.12); }
+    #draw-custom-modal label { display:flex; flex-direction:column; gap:5px; font-size:11.5px; color:#CBD5E1; }
+    #draw-custom-modal input:not([type=checkbox]), #draw-custom-modal select { box-sizing:border-box; width:100%; min-height:38px; border-radius:9px; border:1px solid #3B495E; background:#152030; color:#F3F4F6; padding:7px 10px; font-size:13.5px; transition:border-color 120ms ease; }
+    #draw-custom-modal input[type=color] { padding:3px; height:38px; }
+    #draw-custom-modal .draw-check { flex-direction:row; align-items:center; gap:8px; }
+    #draw-custom-modal .draw-check input { width:18px; height:18px; accent-color:var(--ui-accent); }
+    .draw-custom-actions { display:flex; justify-content:flex-end; gap:8px; padding-top:4px; }
+    .draw-custom-actions button { border:1px solid #3E4C61; border-radius:9px; min-height:38px; padding:7px 15px; color:#E5E7EB; background:#232F41; font-size:12px; font-weight:600; transition:transform 110ms ease, background 120ms ease; }
+    .draw-custom-actions button:active { transform:scale(0.94); }
+    .draw-custom-actions button.primary { background:var(--ui-accent); color:#141A24; border-color:var(--ui-accent); font-weight:700; }
     #draw-tools-list { display: flex; flex-direction: row; gap: 10px; }
 
     #draw-hint {
       display: none; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28;
-      background: rgba(23, 26, 32, 0.92); color: #E0D2B8; font-size: 10.5px; font-weight: 600;
-      padding: 4px 10px; border-radius: 12px; border: 1px solid #3B4252; pointer-events: none;
+      background: rgba(17, 23, 34, 0.90); color: #E6D4AC; font-size: 10.5px; font-weight: 600;
+      padding: 5px 12px; border-radius: 99px; border: 1px solid rgba(230,212,172,0.28);
+      box-shadow: 0 8px 22px rgba(0,0,0,0.34); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      pointer-events: none; white-space: nowrap;
+      animation: uiHintIn 180ms cubic-bezier(.2,.78,.22,1) both;
     }
+
+    @keyframes uiFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes uiPopIn { from { opacity: 0; transform: scale(0.94) translateY(5px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    @keyframes uiSlideInLeft { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes uiHintIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
     /* Mobile-Responsive DCC Table */
     #dcc-table {
-      position: absolute; z-index: 5; border-collapse: collapse; font-size: 9px;
-      max-width: calc(100% - 64px);
-      box-shadow: 0 2px 10px rgba(0,0,0,0.1); pointer-events: none;
-      border: 1px solid #8C7F6A;
+      position: absolute; z-index: 5; border-collapse: separate; border-spacing: 0; font-size: 9px;
+      max-width: calc(100% - 64px); border-radius: 7px; overflow: hidden;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.22); pointer-events: none;
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(140,127,106,0.55); font-variant-numeric: tabular-nums;
     }
     #dcc-table td {
-      padding: var(--dashboard-cell-y, 1px) var(--dashboard-cell-x, 2px); border: 1px solid #9E917B;
-      font-size: var(--dashboard-font, 7px); font-weight: 600; line-height: 1.12;
+      padding: var(--dashboard-cell-y, 2px) var(--dashboard-cell-x, 4px); border: 1px solid #9E917B;
+      font-size: var(--dashboard-font, 7px); font-weight: 600; line-height: 1.16;
     }
-    #dcc-table td.lbl { white-space: nowrap; }
+    #dcc-table td.lbl { white-space: nowrap; letter-spacing: .02em; }
     #dcc-table td.val { word-break: break-word; }
-    #dcc-table td.bull { color: #4F7965 !important; font-weight: 700; }
-    #dcc-table td.bear { color: #A35C62 !important; font-weight: 700; }
+    #dcc-table td.bull { color: #4F9B75 !important; font-weight: 700; }
+    #dcc-table td.bear { color: #C86E74 !important; font-weight: 700; }
 
     #tsm-overlay {
       display:none; position:absolute; z-index:6; min-width:190px; max-width:calc(100% - 76px);
-      border:1px solid #8C7F6A; border-radius:5px; overflow:hidden; pointer-events:none;
-      background:rgba(236,225,205,.96); color:#2f3e46; box-shadow:0 3px 12px rgba(0,0,0,.22);
-      font-size:10px; line-height:1.3;
+      border:1px solid rgba(140,127,106,0.55); border-radius:7px; overflow:hidden; pointer-events:none;
+      background:rgba(236,225,205,.96); color:#2f3e46; box-shadow:0 8px 24px rgba(0,0,0,.28);
+      backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+      font-size:10px; line-height:1.3; font-variant-numeric:tabular-nums;
     }
-    #tsm-overlay.visible { display:block; }
+    #tsm-overlay.visible { display:block; animation: uiFadeIn 180ms ease both; }
     #tsm-overlay table { width:100%; border-collapse:collapse; }
-    #tsm-overlay th,#tsm-overlay td { padding:var(--dashboard-cell-y, 1px) var(--dashboard-cell-x, 2px); border:1px solid #9E917B; text-align:center; white-space:nowrap; font-size:var(--dashboard-font, 7px); }
+    #tsm-overlay th,#tsm-overlay td { padding:var(--dashboard-cell-y, 2px) var(--dashboard-cell-x, 4px); border:1px solid #9E917B; text-align:center; white-space:nowrap; font-size:var(--dashboard-font, 7px); }
     #tsm-overlay th { background:#707A80; color:#fff; font-weight:700; }
-    #tsm-overlay .tsm-bull { color:#4F7965; font-weight:800; }
-    #tsm-overlay .tsm-bear { color:#A35C62; font-weight:800; }
+    #tsm-overlay .tsm-bull { color:#4F9B75; font-weight:800; }
+    #tsm-overlay .tsm-bear { color:#C86E74; font-weight:800; }
     #tsm-overlay .tsm-neutral { color:#6D7A80; font-weight:700; }
-    #tsm-overlay .tsm-title { text-align:left; font-weight:800; background:#E0D2B8; }
+    #tsm-overlay .tsm-title { text-align:left; font-weight:800; background:#E0D2B8; letter-spacing:.03em; }
 
     /* Mobile-Responsive DCC Settings Modal */
     #settings-modal {
-      display: none; position: absolute;
-      top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom));
-      left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); z-index: 200;
-      background: #151D29; border: 1px solid rgba(224,210,184,.18); border-radius: 20px;
+      display: none; position: absolute; top: 8px; bottom: 8px; left: 8px; right: 8px; z-index: 200;
+      background: #151D29; border: 1px solid rgba(224,210,184,.18); border-radius: 18px;
       flex-direction: column; color: #F1F3F6;
-      box-shadow: 0 18px 48px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.025);
+      box-shadow: 0 18px 48px rgba(0,0,0,.48);
       pointer-events: auto; overflow: hidden;
     }
-    #settings-modal .modal-header { padding: 26px 16px 14px; background: #1B2635; border-bottom: 1px solid rgba(224,210,184,.12); }
+    #settings-modal .modal-header { padding: 24px 16px 14px; background: #1B2635; border-bottom: 1px solid rgba(224,210,184,.12); }
     #settings-modal .modal-header h3 { font-size: 15px; letter-spacing: .35px; color: #E6D4AC; }
-    #settings-modal .tabs { gap: 6px; padding: 8px 10px; background: #111925; border-bottom: 1px solid rgba(224,210,184,.12); scrollbar-width: none; }
+    #settings-modal .tabs { gap: 3px; padding: 7px 9px 0; background: #111925; border-bottom: 1px solid rgba(224,210,184,.12); scrollbar-width: none; }
     #settings-modal .tabs::-webkit-scrollbar { display:none; }
-    #settings-modal .tab-btn { flex: 0 0 auto; min-height: 40px; padding: 0 13px; margin: 0; border: 1px solid transparent; border-radius: 10px; font-size: 11px; color:#AAB4C2; }
-    #settings-modal .tab-btn.active { color:#F1E5C9; background:#263447; border-color:rgba(224,210,184,.20); box-shadow: inset 0 0 0 1px rgba(224,210,184,.035); }
-    #settings-modal .settings-tools { padding: 10px 13px; background:#151F2D; border-bottom:1px solid rgba(224,210,184,.10); }
-    #settings-modal #settings-search { min-height:42px; border-radius:11px; background:#101925; border:1px solid #344357; font-size:13px; }
-    #settings-modal #settings-search:focus-visible { outline:2px solid #D9C49B; outline-offset:2px; border-color:#D9C49B; }
-    #settings-modal #settings-guide { font-size:11px; color:#A5AFBE; padding:8px 2px 0; }
-    #settings-modal .tab-body { padding: 12px 14px max(24px, env(safe-area-inset-bottom)); background:#151D29; font-size:12px; }
+    #settings-modal .tab-btn { flex: 0 0 auto; min-height: 38px; padding: 0 13px; margin: 0 0 -1px; border: 1px solid transparent; border-radius: 9px 9px 0 0; font-size: 11px; color:#AAB4C2; }
+    #settings-modal .tab-btn.active { color:#F1E5C9; background:#263447; border-color:rgba(224,210,184,.14); border-bottom:2px solid #D9C49B; }
+    #settings-modal .settings-tools { padding: 10px 13px 8px; background:#151F2D; border-bottom:1px solid rgba(224,210,184,.10); }
+    #settings-modal #settings-search { min-height:40px; border-radius:10px; background:#101925; border:1px solid #344357; font-size:13px; }
+    #settings-modal #settings-guide { font-size:11px; color:#94A2B4; padding:7px 2px 0; }
+    #settings-modal .tab-body { padding: 13px 14px 24px; background:#151D29; font-size:12px; }
     #settings-modal .grp-title { color:#D9C49B; font-size:10px; letter-spacing:.8px; margin:18px 0 7px; padding-bottom:7px; border-bottom:1px solid rgba(224,210,184,.15); }
     #settings-modal .grp-title:first-child { margin-top:2px; }
-    #settings-modal .row { min-height:48px; gap:10px; padding:8px 2px; border-bottom:1px solid rgba(255,255,255,.06); }
-    #settings-modal .row > span { flex:1 1 42%; min-width:115px; color:#D8DEE7; font-size:12px; line-height:1.4; }
-    #settings-modal .controls { justify-content:flex-end; gap:8px; }
-    #settings-modal select, #settings-modal input[type="number"], #settings-modal input[type="text"] { min-height:40px; border-radius:10px; background:#202D3E; border:1px solid #3A4A60; color:#F4F6F8; font-size:12px; }
+    #settings-modal .row { min-height:44px; gap:10px; padding:7px 2px; border-bottom:1px solid rgba(255,255,255,.055); }
+    #settings-modal .row > span { flex:1 1 42%; min-width:115px; color:#D8DEE7; font-size:12px; line-height:1.35; }
+    #settings-modal .controls { justify-content:flex-end; gap:7px; }
+    #settings-modal select, #settings-modal input[type="number"], #settings-modal input[type="text"] { min-height:38px; border-radius:9px; background:#202D3E; border:1px solid #3A4A60; color:#F4F6F8; font-size:12px; }
     #settings-modal input[type="number"] { width:62px; }
     #settings-modal input[type="text"] { width:92px; }
-    #settings-modal input[type="color"] { width:36px; height:36px; border-radius:9px; border:1px solid #526176; overflow:hidden; }
-    #settings-modal input[type="checkbox"] { accent-color:#D9C49B; width:18px; height:18px; }
-    #settings-modal .modal-actions { gap:8px; }
-    #settings-modal .modal-actions button { min-height:40px; min-width:56px; padding:0 14px; border-radius:10px; }
+    #settings-modal input[type="color"] { width:30px; height:28px; border-radius:7px; border:1px solid #526176; overflow:hidden; }
+    #settings-modal input[type="checkbox"] { accent-color:#D9C49B; width:17px; height:17px; }
+    #settings-modal .modal-actions button { min-height:38px; padding:0 13px; border-radius:9px; }
     #settings-modal .modal-actions button.primary { background:#D9C49B; color:#1C2633; }
     .modal-header {
       position: relative; display: flex; justify-content: space-between; align-items: center;
@@ -186,19 +213,19 @@
       background: var(--ui-accent); color: #202A37; font-weight: 700; border-color: var(--ui-accent);
     }
     .tabs {
-      display: flex; gap: 5px; background: rgba(7,12,20,0.48); border-bottom: 1px solid var(--ui-border);
-      overflow-x: auto; scrollbar-width: thin; scrollbar-color: #526075 transparent; padding: 7px 8px;
+      display: flex; background: rgba(7,12,20,0.48); border-bottom: 1px solid var(--ui-border);
+      overflow-x: auto; scrollbar-width: thin; scrollbar-color: #526075 transparent; padding: 0 4px;
     }
     .settings-tools { padding: 9px 10px 7px; background: rgba(7,12,20,0.22); border-bottom: 1px solid var(--ui-border); }
     #settings-search { width:100%; min-height:38px; border-radius:9px; border:1px solid #465366; background:#172231; color:#F3F4F6; padding:8px 11px; font-size:12px; }
     #settings-search::placeholder { color:#8793A5; }
     #settings-guide { color:#A5AFBE; font-size:10.5px; line-height:1.35; padding:6px 2px 0; }
     .tab-btn {
-      flex: 0 0 auto; padding: 0 12px; background: transparent; border: 1px solid transparent; border-radius: 9px;
+      flex: 1 0 auto; padding: 9px 10px; background: transparent; border: none;
       color: var(--ui-muted); font-size: 11px; font-weight: 600; white-space: nowrap; transition: color 120ms ease, background 120ms ease;
-      min-height: 40px;
+      border-bottom: 2px solid transparent; min-height: 36px;
     }
-    .tab-btn.active { color: var(--ui-accent); border-color: rgba(230,212,172,0.18); background: rgba(230,212,172,0.08); }
+    .tab-btn.active { color: var(--ui-accent); border-bottom-color: var(--ui-accent); background: rgba(230,212,172,0.07); }
     .tab-body {
       flex: 1; overflow-y: auto; padding: 10px; font-size: 11.5px;
       -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
@@ -227,10 +254,9 @@
       line-height: 1.2; color-scheme: dark;
     }
     select:focus-visible, input[type="number"]:focus-visible, input[type="text"]:focus-visible,
-    input[type="search"]:focus-visible, input[type="checkbox"]:focus-visible, button:focus-visible {
+    input[type="checkbox"]:focus-visible, button:focus-visible {
       outline: 2px solid var(--ui-accent); outline-offset: 2px;
     }
-    button:active:not(:disabled) { transform: scale(.98); }
     input[type="number"] { width: 52px; }
     input[type="text"] { width: 78px; }
     input[type="color"] {
@@ -243,55 +269,142 @@
     button:disabled { opacity: .35; }
     * { -webkit-tap-highlight-color: transparent; }
     body { user-select: none; -webkit-user-select: none; }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-    }
     #legend {
-      position: absolute; top: 24px; left: 8px; z-index: 4; pointer-events: none;
-      font-size: var(--symbol-info-font, 8px); line-height: 1.3; color: var(--text-color); max-width: calc(100% - 52px);
-      font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(255,255,255,0.5);
+      position: absolute; top: 27px; left: 8px; z-index: 4; pointer-events: none;
+      font-size: var(--symbol-info-font, 8px); line-height: 1.32; color: var(--text-color); max-width: calc(100% - 56px);
+      font-variant-numeric: tabular-nums;
+      border: 0; border-radius: 0; padding: 0;
     }
-    #legend .sym { font-weight: 700; font-size: var(--symbol-name-font, 9px); }
-    #legend { border: 0; border-radius: 0; padding: 0; }
-    #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; }
+    #legend .sym { font-weight: 700; font-size: var(--symbol-name-font, 9px); letter-spacing: .01em; }
+    #legend .lab { color: var(--ch-color); margin: 0 2px 0 6px; opacity: .82; }
     #legend .lab:first-child { margin-left: 0; }
-    #legend .up { color: #718A80; font-weight: 600; }
-    #legend .dn { color: #A47777; font-weight: 600; }
-    #legend .tm { display: block; color: var(--ch-color); font-size: var(--symbol-date-font, 7px); }
+    #legend .up { color: #4F9B75; font-weight: 600; }
+    #legend .dn { color: #C86E74; font-weight: 600; }
+    #legend .tm { display: block; color: var(--ch-color); font-size: var(--symbol-date-font, 7px); opacity: .78; }
     #loader {
-      position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
-      flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-      background: color-mix(in srgb, var(--bg-color) 80%, transparent);
+      position: absolute; inset: 0; z-index: 40; display: none; pointer-events: none;
+      align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--bg-color) 62%, transparent), color-mix(in srgb, var(--bg-color) 86%, transparent));
+      backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
+      opacity: 0; transition: opacity .22s cubic-bezier(.22,.72,.2,1);
     }
-    #loader.on { display: flex; }
-    #loader .spin {
-      width: 30px; height: 30px; border-radius: 50%;
-      border: 3px solid color-mix(in srgb, var(--text-color) 18%, transparent); border-top-color: var(--text-color);
-      animation: spin .75s linear infinite;
+    #loader.on { display: flex; opacity: 1; }
+    #loader.closing { display: flex; opacity: 0; }
+    #loader.closing .progress-card { transform: translateY(4px) scale(.98); opacity: 0; }
+    #loader .progress-card {
+      width: min(86vw, 318px); box-sizing: border-box;
+      padding: 16px 17px 14px; border-radius: 18px;
+      border: 1px solid color-mix(in srgb, var(--line-color) 55%, transparent);
+      background: color-mix(in srgb, var(--bg-color) 93%, var(--text-color) 7%);
+      box-shadow: 0 18px 48px rgba(0,0,0,.38), inset 0 1px 0 color-mix(in srgb, var(--text-color) 10%, transparent);
+      transform: translateY(0) scale(1);
+      transition: transform .22s cubic-bezier(.22,.72,.2,1), opacity .22s ease, border-color .25s ease;
     }
-    #loader .txt {
-      max-width: min(86vw, 340px); text-align:center; line-height:1.4;
-      font-size: 11px; color: var(--text-color); background: color-mix(in srgb, var(--bg-color) 94%, transparent);
-      padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line-color);
-      box-shadow: 0 8px 24px rgba(0,0,0,.24);
+    #loader.on:not(.closing) .progress-card { animation: loaderCardIn .26s cubic-bezier(.2,.78,.22,1) both; }
+    #loader .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+    #loader .loader-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    #loader .loader-status-icon {
+      width: 28px; height: 28px; flex: 0 0 28px; border-radius: 99px;
+      display: flex; align-items: center; justify-content: center;
+      background: color-mix(in srgb, var(--text-color) 10%, transparent);
+      border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+      position: relative; transition: background .25s ease, border-color .25s ease;
     }
-    #loader .progress-card { width:min(86vw,340px); box-sizing:border-box; padding:14px 16px; border:1px solid var(--line-color); border-radius:14px; background:color-mix(in srgb,var(--bg-color) 97%,transparent); box-shadow:0 10px 30px rgba(0,0,0,.28); }
-    #loader .progress-head { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:11px; color:var(--text-color); margin-bottom:9px; }
-    #loader .progress-track { height:7px; width:100%; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--text-color) 16%,transparent); position:relative; }
-    #loader .progress-fill { height:100%; width:0%; border-radius:99px; background:var(--text-color); transition:width .55s cubic-bezier(.22,.72,.2,1); position:relative; overflow:hidden; }
-    #loader.loading:not(.preparing) .progress-track::after { content:""; position:absolute; top:0; bottom:0; left:-34%; width:34%; border-radius:99px; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--text-color) 82%,transparent),transparent); animation:loaderSweepTrack 1.35s ease-in-out infinite; }
-    #loader.preparing .progress-fill::after { content:""; position:absolute; inset:0; width:42%; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--bg-color) 72%,transparent),transparent); animation:loaderSweep 1.15s ease-in-out infinite; }
-    #loader .progress-detail { margin-top:9px; text-align:center; font-size:10px; color:color-mix(in srgb,var(--text-color) 76%,transparent); font-variant-numeric:tabular-nums; letter-spacing:.1px; }
-    #loader .progress-card { transition:transform .22s ease, opacity .22s ease; }
-    #loader.on .progress-card { animation:loaderCardIn .28s cubic-bezier(.2,.75,.25,1) both; }
-    @keyframes loaderSweep { 0% { transform:translateX(-115%); } 100% { transform:translateX(250%); } }
-    @keyframes loaderSweepTrack { 0% { left:-34%; } 100% { left:100%; } }
-    @keyframes loaderCardIn { from { opacity:0; transform:translateY(7px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
-    #loader.error .progress-card { display:none; }
-    #loader.error .spin { display:none; }
-    #loader.error .txt { color:#E7A0A4; border-color:rgba(210,112,120,.45); }
-    #loader.loading .txt { color:var(--text-color); }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    #loader .loader-pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--text-color);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 45%, transparent);
+      animation: loaderPulse 1.55s ease-out infinite;
+    }
+    #loader .loader-glyph { display: none; width: 14px; height: 14px; }
+    #loader.done .loader-status-icon { background: rgba(79,155,117,.16); border-color: rgba(79,155,117,.5); color: #4F9B75; }
+    #loader.done .loader-pulse-dot { display: none; }
+    #loader.done .loader-glyph-ok { display: block; }
+    #loader.error .progress-card { border-color: rgba(217,120,126,.48); }
+    #loader.error .loader-status-icon { background: rgba(217,120,126,.16); border-color: rgba(217,120,126,.5); color: #D9787E; }
+    #loader.error .loader-pulse-dot { display: none; }
+    #loader.error .loader-glyph-err { display: block; }
+    #loader .loader-titles { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    #loader-txt {
+      font-size: 12.5px; font-weight: 600; color: var(--text-color); letter-spacing: -.01em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #loader.error #loader-txt { color: #E7A0A4; }
+    #loader-phase {
+      font-size: 10px; color: color-mix(in srgb, var(--text-color) 62%, transparent);
+      letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #loader-pct {
+      font-size: 20px; font-weight: 700; line-height: 1; letter-spacing: -.03em;
+      color: var(--text-color); font-variant-numeric: tabular-nums; flex: 0 0 auto;
+    }
+    #loader.done #loader-pct { color: #4F9B75; }
+    #loader.error #loader-pct { display: none; }
+    #loader .progress-track {
+      height: 5px; width: 100%; overflow: hidden; border-radius: 99px;
+      background: color-mix(in srgb, var(--text-color) 13%, transparent); position: relative;
+    }
+    #loader .progress-fill {
+      height: 100%; width: 0%; border-radius: 99px; position: relative; overflow: hidden;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--text-color) 72%, transparent), var(--text-color));
+      transition: width .16s linear, background .25s ease;
+    }
+    #loader.done .progress-fill { background: linear-gradient(90deg, #438965, #63B58C); }
+    #loader.error .progress-fill { background: #C86E74; width: 100% !important; opacity: .55; }
+    #loader.loading:not(.done):not(.error) .progress-fill::after {
+      content: ""; position: absolute; inset: 0; width: 46%;
+      background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg-color) 65%, transparent), transparent);
+      animation: loaderSweep 1.25s ease-in-out infinite;
+    }
+    #loader .loader-steps {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      margin: 11px 0 10px;
+    }
+    #loader .loader-step {
+      display: flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 500;
+      letter-spacing: .03em; text-transform: uppercase;
+      color: color-mix(in srgb, var(--text-color) 42%, transparent);
+      transition: color .2s ease;
+    }
+    #loader .loader-step::before {
+      content: ""; width: 6px; height: 6px; border-radius: 50%;
+      background: color-mix(in srgb, var(--text-color) 20%, transparent);
+      transition: background .2s ease, box-shadow .2s ease;
+    }
+    #loader .loader-step.active { color: var(--text-color); }
+    #loader .loader-step.active::before {
+      background: var(--text-color);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-color) 16%, transparent);
+    }
+    #loader .loader-step.done { color: #4F9B75; }
+    #loader .loader-step.done::before { background: #4F9B75; }
+    #loader.error .loader-steps { opacity: .4; }
+    #loader .loader-step-line { flex: 1; height: 1px; background: color-mix(in srgb, var(--text-color) 12%, transparent); }
+    #loader .progress-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--text-color) 9%, transparent);
+    }
+    #loader .progress-detail {
+      font-size: 10px; color: color-mix(in srgb, var(--text-color) 66%, transparent);
+      font-variant-numeric: tabular-nums; letter-spacing: .01em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+    }
+    #loader.error .progress-detail { white-space: normal; line-height: 1.38; color: color-mix(in srgb, #E7A0A4 90%, var(--text-color)); }
+    #loader-elapsed {
+      font-size: 10px; font-weight: 600; color: color-mix(in srgb, var(--text-color) 52%, transparent);
+      font-variant-numeric: tabular-nums; flex: 0 0 auto;
+    }
+    #loader.error #loader-elapsed { display: none; }
+    @keyframes loaderSweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(240%); } }
+    @keyframes loaderCardIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 42%, transparent); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
+    @media (prefers-reduced-motion: reduce) {
+      #loader, #loader .progress-card, #loader .progress-fill,
+      #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage,
+      #draw-custom-overlay, #draw-custom-modal, #draw-hint, #tsm-overlay, .d-btn {
+        transition: none !important; animation: none !important;
+      }
+      #loader .loader-pulse-dot, #loader .progress-fill::after { animation: none !important; }
+    }
   </style>
   <script src="lightweight-charts.js"></script>
 </head>
@@ -300,29 +413,84 @@
   <div id="tz-badge">UTC+5:30 IST</div>
   <div id="legend"></div>
   <div id="draw-hint"></div>
-  <div id="loader"><div class="spin" id="spin"></div><div class="progress-card"><div class="progress-head"><span id="loader-txt">Loading market data…</span><strong id="loader-pct">0%</strong></div><div class="progress-track"><div class="progress-fill" id="loader-fill"></div></div><div class="progress-detail" id="loader-detail">Preparing candle history…</div></div></div>
+  <div id="loader" role="status" aria-live="polite">
+    <div class="progress-card">
+      <div class="progress-head">
+        <div class="loader-brand">
+          <div class="loader-status-icon" aria-hidden="true">
+            <span class="loader-pulse-dot"></span>
+            <svg class="loader-glyph loader-glyph-ok" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4 6.4 11.6 12.8 4.8"/></svg>
+            <svg class="loader-glyph loader-glyph-err" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v3.6M8 11h.01"/></svg>
+          </div>
+          <div class="loader-titles">
+            <span id="loader-txt">Loading market data…</span>
+            <span id="loader-phase">Connecting to market feed…</span>
+          </div>
+        </div>
+        <strong id="loader-pct">0%</strong>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="loader-fill"></div></div>
+      <div class="loader-steps" aria-hidden="true">
+        <span class="loader-step active" id="loader-step-feed">Feed</span>
+        <span class="loader-step-line"></span>
+        <span class="loader-step" id="loader-step-calc">Indicators</span>
+        <span class="loader-step-line"></span>
+        <span class="loader-step" id="loader-step-draw">Render</span>
+      </div>
+      <div class="progress-foot">
+        <span class="progress-detail" id="loader-detail">Preparing candle history…</span>
+        <span id="loader-elapsed">0.0s</span>
+      </div>
+    </div>
+  </div>
   <div id="chart"></div>
   <canvas id="overlay"></canvas>
   <canvas id="live-overlay"></canvas>
   <canvas id="draw-canvas"></canvas>
 
   <!-- Snap-to-live arrow button -->
-  <div id="snap-live-btn" title="Jump to current candle">&#xBB;</div>
+  <div id="snap-live-btn" title="Jump to current candle" role="button" aria-label="Jump to current candle">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 3.5 8.7 8l-4.5 4.5"/><path d="M8.8 3.5 13.3 8l-4.5 4.5"/></svg>
+  </div>
 
-  <!-- Clean drawing tool popup: icon-only tool boxes -->
+  <!-- Clean drawing tool dock: crisp SVG icons + micro-labels -->
   <div id="draw-popup-overlay">
     <div id="draw-popup">
-      <button class="d-btn" data-tool="trend" title="Trendline" aria-label="Trendline">&#x2571;</button>
-      <button class="d-btn" data-tool="hline" title="Horizontal Line" aria-label="Horizontal Line">&#x2500;</button>
-      <button class="d-btn" data-tool="rect" title="Rectangle" aria-label="Rectangle">&#x25AD;</button>
-      <button class="d-btn" data-tool="fib" title="Fibonacci Retracement" aria-label="Fibonacci Retracement">ƒ</button>
+      <button class="d-btn" data-tool="trend" title="Trendline" aria-label="Trendline">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19 20 5"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/></svg>
+        <span>Trend</span>
+      </button>
+      <button class="d-btn" data-tool="hline" title="Horizontal Line" aria-label="Horizontal Line">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h18"/><circle cx="12" cy="12" r="2.2"/></svg>
+        <span>H-Line</span>
+      </button>
+      <button class="d-btn" data-tool="rect" title="Rectangle" aria-label="Rectangle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg>
+        <span>Box</span>
+      </button>
+      <button class="d-btn" data-tool="fib" title="Fibonacci Retracement" aria-label="Fibonacci Retracement">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 5h16M4 10h16M4 15h16M4 19h16" opacity=".88"/><path d="M6 19 18 5" stroke-dasharray="2 2"/></svg>
+        <span>Fib</span>
+      </button>
+      <button class="d-btn" data-tool="frvp" title="Fixed Range Volume Profile" aria-label="Fixed Range Volume Profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M19 4v16" opacity=".45"/><path d="M19 8h-5M19 12h-9M19 16h-6"/></svg>
+        <span>FRVP</span>
+      </button>
     </div>
   </div>
   <div id="draw-manage">
-    <button class="d-btn" id="btn-draw-undo" title="Undo Last" aria-label="Undo">&#x21A9;</button>
-    <button class="d-btn" id="btn-draw-redo" title="Redo Last" aria-label="Redo">&#x21AA;</button>
-    <button class="d-btn" id="btn-draw-customize" title="Customize Selected" aria-label="Customize selected drawing">&#x2699;</button>
-    <button class="d-btn danger" id="btn-draw-del" title="Delete Selected" aria-label="Delete selected drawing">&#x1F5D1;</button>
+    <button class="d-btn" id="btn-draw-undo" title="Undo Last" aria-label="Undo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
+    </button>
+    <button class="d-btn" id="btn-draw-redo" title="Redo Last" aria-label="Redo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a5 5 0 0 0 0 10h2"/></svg>
+    </button>
+    <button class="d-btn" id="btn-draw-customize" title="Customize Selected" aria-label="Customize selected drawing">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="17" cy="17" r="1.8"/></svg>
+    </button>
+    <button class="d-btn danger" id="btn-draw-del" title="Delete Selected" aria-label="Delete selected drawing">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/></svg>
+    </button>
   </div>
   <div id="draw-custom-overlay">
     <div id="draw-custom-modal">
@@ -392,6 +560,49 @@
 </div>
 
 <script>
+window.addEventListener('error', function(event) {
+  try {
+    const err = event && event.error;
+    console.error('DCC chart startup error:', event && event.message, event && event.filename, event && event.lineno, event && event.colno, err && err.stack);
+  } catch (_) {}
+});
+window.addEventListener('unhandledrejection', function(event) {
+  try {
+    const reason = event && event.reason;
+    console.error('DCC chart unhandled rejection:', reason && reason.stack ? reason.stack : reason);
+  } catch (_) {}
+});
+window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
+  if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
+  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf()), getActiveVolumeProfileSourceTf() === 'D' ? currentSource : undefined);
+  const selectedVpTf = getActiveVolumeProfileSourceTf();
+  const selectedVpBars = getVolumeProfileSourceCandles();
+  if (selectedVpBars !== vpCandles && selectedVpBars !== candles) {
+    updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(selectedVpTf), selectedVpTf === 'D' ? currentSource : undefined);
+  }
+  if (h1Candles !== selectedVpBars) updateLiveVolumeProfileCandle(h1Candles, price, epochSec, volumeDelta, hi, lo, 3600);
+  currentLivePrice = price;
+  const liveVolumeDelta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
+  const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price);
+  const dailyBounds = currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null;
+  const bucket = dailyBounds ? dailyBounds.start : Math.floor(epochSec / tfSeconds) * tfSeconds;
+  const last = candles[candles.length - 1];
+  let newChartBar = false;
+  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = Number(last.volume || 0) + liveVolumeDelta; candleSeries.update(last); }
+  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: liveVolumeDelta }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
+
+  // The animation-frame loop coalesces rapid feed ticks to the display refresh rate.
+  dataVer++;
+  // Kotlin already receives every stream tick directly; avoid a redundant
+  // synchronous JavaScript-to-Android bridge call on the chart thread.
+
+  if (!crosshairActive) updateLegend(null, false);
+  // Keep price/candle updates immediate, but do expensive historical indicator
+  // work only when a new chart-timeframe candle starts (and on settings changes).
+  if (newChartBar) { dataVer++; scheduleRecalc(80); }
+};
+
+
 const tzList = [
     'Asia/Tehran', 'Asia/Dubai', 'Asia/Muscat', 'Asia/Kabul', 'Asia/Ashgabat',
     'Asia/Almaty', 'Asia/Karachi', 'Asia/Colombo', 'Asia/Kolkata', 'Asia/Kathmandu',
@@ -408,7 +619,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpUseVisibleRange: false, vpLookbackDepth: 288, vpNumBars: 100, vpBarThickness: 1, vpBarLenMult: 15, vpRightOffset: 70, vpVolumeType: 'Both', vpBarColor: '#B2B5BE', vpBarOpacity: 80, vpDisplayPoc: true, vpPocLineThickness: 1, vpPocLineColor: '#A07842', vpPocOpacity: 80, vpDisplayVa: true, vpVaPercent: 70, vpVaBarColor: '#B2B5BE', vpVaBarOpacity: 80, vpVahColor: '#788B9A', vpValColor: '#A18D9B', vpVaLineOpacity: 80, vpDisplayVaLines: true, vpVaLinesThickness: 1,
+  vpMode: 'Anchored Daily', vpBuySellColumnOpacity: 100, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 0, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpLookbackBars: 360, vpNumBars: 100, vpBarThickness: 80, vpBarLenMult: 31, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowPriceLabels: true, vpHistogramScale: 4, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -422,7 +633,7 @@ const DEFAULT_CFG = {
   lblDailyOn: true, lblWeeklyOn: true, lblMonthlyOn: true,
   lblSizeTxt: 'Tiny', lblBgOn: true, avLabelOffset: 3, avLblGap: 4, avLblTolAtr: 0.35,
   enableADX: true, adxTF: '60', adxLen: 14, adxSmooth: 14, adxTrendThresh: 25.0,
-  showTable: true, tablePosInput: 'Bottom Center', dashboardSize: 'tiny',
+  showTable: true, tablePosInput: 'Top Left', dashboardSize: 'tiny',
   showTblMaBias: true, maBiasMode: 'Majority',
   biasUseMA1: true, biasUseMA2: true, biasUseMA3: true, biasUseMA4: true,
   showTblVwBias: true, vwBiasMode: 'Majority',
@@ -437,7 +648,6 @@ const DEFAULT_CFG = {
   showRangeOutline: false, outlineTransp: 75, sessHistLimit: 4,
   enableLevels: true, showDailyOpen: true, styDO: 'Dotted', widDO: 1,
   showPDLvl: true, styPDLvl: 'Dotted', widPDLvl: 1,
-  labOffset: 9, labSpacing: 10, labTolATR: 0.5,
   cuDaily: '#A07842', cuPD: '#788B9A',
   cuTokyo: '#A18B78', cuLondon: '#8996A4', cuNY: '#A58A62', cuSydney: '#9B8297',
   cSwH: '#A47777', cSwL: '#718A80', cHH: '#A47777', cLL: '#718A80',
@@ -454,16 +664,46 @@ const DEFAULT_CFG = {
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
   cGridOpacity: 0, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#9598A1', cVwapColor: '#8C8174', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
+  vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: '#2962FF',
   timezone: 'Asia/Kolkata'
 };
 
 // User-provided DCC-Lite-Chart backup is the canonical baseline for new installs and Reset.
-Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpUseVisibleRange":false,"vpLookbackDepth":288,"vpNumBars":100,"vpBarThickness":1,"vpBarLenMult":15,"vpRightOffset":50,"vpVolumeType":"Both","vpBarColor":"#8396B1","vpBarOpacity":100,"vpDisplayPoc":true,"vpPocLineThickness":1,"vpPocLineColor":"#EBD2A0","vpPocOpacity":75,"vpDisplayVa":true,"vpVaPercent":70,"vpVaBarColor":"#8396B1","vpVaBarOpacity":75,"vpVahColor":"#9BB0CC","vpValColor":"#B89DB5","vpVaLineOpacity":75,"vpDisplayVaLines":true,"vpVaLinesThickness":1,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"maBiasMode":"Majority","biasUseMA1":true,"biasUseMA2":true,"biasUseMA3":true,"biasUseMA4":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","londonAutoDST":true,"enableNY":true,"nyName":"New York","nyTime":"0800-1700","nyAutoDST":true,"enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","sydneyAutoDST":true,"enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","tsmTf1":"60","enableVP":true,"vpTf":"15","profLb":120,"profRows":48,"profW":40,"profOff":8,"showPoc":true,"showLvlRows":true,"enableSR":false,"swingLen":4,"srchAtr":0.85,"nodeMin":0.15,"evidMin":0.35,"pullMax":0.6,"scoreMin":45,"maxLvl":8,"mergeAtr":0.25,"breakAtr":0.12,"srLvlStyle":"Dashed","widSR":1,"showRaw":false,"showEdge":true});
-const hadSavedConfigBeforeBaseline = !!localStorage.getItem('dcc_ma_vwap_cfg_v8');
-
+Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":1,"vpBarLenMult":15,"vpPocOpacity":75,"vpVaPercent":68,"vpVaLineOpacity":75,"vpDisplayVaLines":true,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"maBiasMode":"Majority","biasUseMA1":true,"biasUseMA2":true,"biasUseMA3":true,"biasUseMA4":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","londonAutoDST":true,"enableNY":true,"nyName":"New York","nyTime":"0800-1700","nyAutoDST":true,"enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","sydneyAutoDST":true,"enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","tsmTf1":"60","showPoc":true,"showLvlRows":true,"enableSR":false,"swingLen":4,"srchAtr":0.85,"nodeMin":0.15,"evidMin":0.35,"pullMax":0.6,"scoreMin":45,"maxLvl":8,"mergeAtr":0.25,"breakAtr":0.12,"srLvlStyle":"Dashed","widSR":1,"showRaw":false,"showEdge":true});
+const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;
 let cfg = loadSavedConfig();
+if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
+ ['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
+ Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpLookbackBars:360,vpNumBars:72,vpVaPercent:68});
+ saveConfig();localStorage.setItem('dcc_vp_cleanup_v1','1');
+}
+if (localStorage.getItem('dcc_vp_cleanup_v2') !== '1') {
+  ['vpPocLineColor','vpVahColor','vpValColor','vpBarColor','vpBarOpacity','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
+  saveConfig();
+  localStorage.setItem('dcc_vp_cleanup_v2','1');
+}
+if (localStorage.getItem('dcc_vp_dgt_geometry_v1') !== '1') {
+  // Upgrade legacy display defaults to DGT's 80% row geometry and full-strength
+  // sentiment visibility. Explicit custom palette values are never modified.
+  if (cfg.vpBarThickness === undefined || Number(cfg.vpBarThickness) <= 30) cfg.vpBarThickness = 80;
+  if (cfg.vpNumBars === undefined || cfg.vpNumBars === 72) cfg.vpNumBars = 100;
+  if (cfg.vpBuySellColumnOpacity === undefined || cfg.vpBuySellColumnOpacity === 40) cfg.vpBuySellColumnOpacity = 100;
+  if (cfg.vpSentimentWidthPct === undefined || cfg.vpSentimentWidthPct === 110) cfg.vpSentimentWidthPct = 100;
+  if (cfg.vpSentimentMinWidthPct === undefined || cfg.vpSentimentMinWidthPct === 10) cfg.vpSentimentMinWidthPct = 0;
+  saveConfig(); localStorage.setItem('dcc_vp_dgt_geometry_v1','1');
+}
+if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
+  if (cfg.vpBarLenMult === 15) cfg.vpBarLenMult = 31;
+  if (!cfg.vpPocMode) cfg.vpPocMode = 'Developing POC';
+  if (!cfg.vpPolarityMethod) cfg.vpPolarityMethod = 'Bar Polarity';
+  if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
+  saveConfig(); localStorage.setItem('dcc_vp_cleanup_v3','1');
+}
+if (cfg.vpHistogramScale === undefined) {
+  cfg.vpHistogramScale = 4;
+}
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
-  Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', vpPocLineColor:'#A07842', vpVahColor:'#8C9B83', vpValColor:'#B77C70', vpBarColor:'#B7AA98', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
+  Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
   ['ma1','ma3'].forEach(k => cfg[k].col='#A66B45');
   ['ma2','ma4'].forEach(k => { cfg[k].len=20; cfg[k].col='#654541'; });
   ['cDyO','cDyH','cDyL','cWkO','cWkH','cWkL','cMoO','cMoH','cMoL'].forEach(k => cfg[k]='#8A7560');
@@ -494,12 +734,12 @@ if(localStorage.getItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(c
   });
   saveConfig();localStorage.setItem('dcc_vwap_palette_migration_v4','1');
 }
-if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,vpBarColor:'#B2B5BE',vpBarOpacity:65,vpVaBarColor:'#B2B5BE',vpVaBarOpacity:65,vpPocLineColor:'#A07842',vpVahColor:'#788B9A',vpValColor:'#A18D9B',cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
+if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
 
 if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
   Object.assign(cfg,{
     cBg:'#DDD8CE',
-    vpBarOpacity:80,vpVaBarOpacity:80,vpPocOpacity:80,vpVaLineOpacity:80,
+    vpPocOpacity:80,vpVaLineOpacity:80,
     vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,
     vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,
     vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,
@@ -525,6 +765,9 @@ if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
   Object.assign(cfg,{tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100});
   saveConfig();localStorage.setItem('dcc_muted_signal_palette_migration_v8','1');
 }
+// Remove any obsolete VP fields reintroduced by older saved backups or one-time palette migrations.
+const obsoleteVpKeys=['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
+if(obsoleteVpKeys.some(k=>Object.prototype.hasOwnProperty.call(cfg,k))){obsoleteVpKeys.forEach(k=>delete cfg[k]);saveConfig();}
 
 function loadSavedConfig() {
   try {
@@ -544,6 +787,7 @@ function loadSavedConfig() {
       // Retire legacy size controls after migrating their values to Appearance.
       delete merged.tblTextInput;
       delete merged.cTxtSize;
+      ['vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP'].forEach(key => delete merged[key]);
       // Migrate saved three-timeframe app settings to the JOAT four-frame model.
       if (parsed.tsmTf1 !== undefined && parsed.tsmTf4 === undefined) {
         merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = '1D';
@@ -645,7 +889,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)),
+    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: 24,
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -656,6 +900,20 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
   priceLineVisible: false, lastValueVisible: false
 });
 
+// Keep comfortable breathing room below the active range low for the
+// free-moving chart-anchored histogram, without reserving a pinned pixel strip.
+function applyBottomHistogramScaleMargin() {
+  const timeAxis = chart.timeScale().height() || 24;
+  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.16 } });
+  const snap = document.getElementById('snap-live-btn');
+  if (snap) snap.style.bottom = Math.ceil(timeAxis + 10) + 'px';
+}
+applyBottomHistogramScaleMargin();
+
+// DGT-style volume histogram height scale (1 = shortest, 10 = tallest).
+function getHistogramHeightScale() {
+  return Math.round(clampNum(cfg.vpHistogramScale, 1, 10, 4));
+}
 const maSeriesList = [
   chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
   chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
@@ -838,6 +1096,8 @@ let activeDrawTool = null;
 let drawings = [];
 let draftDrawing = null;
 let selectedDrawIdx = -1;
+let selectedDrawTouch = null;
+let selectedDrawHandle = null;
 let drawingUndoStack = [];
 let drawingRedoStack = [];
 const DRAW_HISTORY_LIMIT = 100;
@@ -853,11 +1113,14 @@ function recordDrawingHistory() {
 function restoreDrawingSnapshot(snapshot) {
   drawings = cloneDrawingsFrom(snapshot);
   selectedDrawIdx = -1;
+  selectedDrawTouch = null;
+  selectedDrawHandle = null;
   drawPointerState = null;
   drawCanvas.classList.remove('editing-active');
   updateSelectedUI();
   saveDrawingsForSymbol();
   renderDrawings();
+  syncVolumeProfileSourceRequirement();
 }
 function cloneDrawingsFrom(snapshot) {
   return JSON.parse(JSON.stringify(snapshot));
@@ -888,11 +1151,18 @@ function loadDrawingsForSymbol(sym) {
   } catch (e) {
     drawings = [];
   }
+  if (Array.isArray(drawings)) {
+    const frvp = drawings.filter(d => d && d.type === 'frvp');
+    if (frvp.length > 1) drawings = drawings.filter(d => d.type !== 'frvp').concat(frvp.slice(-1));
+  }
   selectedDrawIdx = -1;
+  selectedDrawTouch = null;
+  selectedDrawHandle = null;
   drawingUndoStack = [];
   drawingRedoStack = [];
   updateSelectedUI();
   renderDrawings();
+  syncVolumeProfileSourceRequirement();
 }
 
 function saveDrawingsForSymbol() {
@@ -1016,6 +1286,8 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
 });
 function updateSelectedUI() {
   drawManage.classList.toggle('visible', selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length);
+  const selected = drawings[selectedDrawIdx];
+  document.getElementById('btn-draw-customize').style.display = selected && selected.type === 'frvp' ? 'none' : '';
   document.getElementById('btn-draw-undo').disabled = drawingUndoStack.length === 0;
   document.getElementById('btn-draw-redo').disabled = drawingRedoStack.length === 0;
   document.getElementById('btn-draw-undo').style.opacity = drawingUndoStack.length ? '1' : '0.35';
@@ -1034,7 +1306,7 @@ function setActiveTool(tool) {
     drawHint.style.display = 'block';
     drawHint.textContent = tool === 'hline'
       ? 'Tap chart to place Horizontal Line'
-      : `Tap start point, then end point for ${tool === 'fib' ? 'Fibonacci Retracement' : tool.toUpperCase()}`;
+      : ('Tap start point, then end point for ' + (tool === 'fib' ? 'Fibonacci Retracement' : tool === 'frvp' ? 'Fixed Range Volume Profile' : tool.toUpperCase()));
   } else {
     drawCanvas.classList.remove('drawing-active');
     drawCanvas.classList.toggle('editing-active', selectedDrawIdx >= 0);
@@ -1069,10 +1341,13 @@ btnDelSelected.addEventListener('click', () => {
     recordDrawingHistory();
     drawings.splice(selectedDrawIdx, 1);
     selectedDrawIdx = -1;
+    selectedDrawTouch = null;
+    selectedDrawHandle = null;
     drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     saveDrawingsForSymbol();
     renderDrawings();
+    syncVolumeProfileSourceRequirement();
   }
 });
 
@@ -1114,17 +1389,51 @@ function getCanvasPoint(e) {
   const r = drawCanvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
+// Selection follows the visible stroke, not a large invisible box around it.
+// A small 6 px tolerance keeps finger input practical while avoiding nearby-line
+// and empty-space selections. Endpoint handles have a separate, slightly larger
+// target so they remain usable without making the whole drawing sensitive.
+const DRAWING_HIT_SLOP = 6;
+const DRAWING_HANDLE_HIT_SLOP = 12;
 function pointHitsDrawing(d, x, y) {
   const a = anchorToScreen(d.p1);
   if (!a) return false;
-  if (d.type === 'hline') return Math.abs(y - a.y) <= 14;
+  const paneW = Math.max(0, chartEl.clientWidth - (chart.priceScale('right').width() || 54));
+  const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
+  const tol = DRAWING_HIT_SLOP + Math.max(0, (Number(d.lineWidth) || 1.5) / 2);
+  const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;
+  if (d.type === 'hline') return x >= 0 && x <= paneW && nearSegment(0,a.y,paneW,a.y);
   const b = anchorToScreen(d.p2);
   if (!b) return false;
-  if (d.type === 'rect') {
-    return x >= Math.min(a.x,b.x)-8 && x <= Math.max(a.x,b.x)+8 &&
-           y >= Math.min(a.y,b.y)-8 && y <= Math.max(a.y,b.y)+8;
+  if (d.type === 'frvp') {
+    const x1 = Math.max(0,Math.min(a.x,b.x)), x2 = Math.min(paneW,Math.max(a.x,b.x));
+    return y >= 0 && y <= paneH && (Math.abs(x-x1) <= tol || Math.abs(x-x2) <= tol);
   }
-  return pointToSegDist(x,y,a.x,a.y,b.x,b.y) <= 16;
+  if (d.type === 'rect') {
+    const left=Math.min(a.x,b.x), right=Math.max(a.x,b.x), top=Math.min(a.y,b.y), bottom=Math.max(a.y,b.y);
+    return nearSegment(left,top,right,top) || nearSegment(right,top,right,bottom) ||
+      nearSegment(right,bottom,left,bottom) || nearSegment(left,bottom,left,top) ||
+      (!!d.showMidline && nearSegment(left,(a.y+b.y)/2,right,(a.y+b.y)/2));
+  }
+  if (d.type === 'fib') {
+    const xStart=Math.max(0,Math.min(a.x,b.x));
+    const xEnd=d.extendRight===false?Math.max(a.x,b.x):paneW;
+    if (d.showTrend!==false && nearSegment(a.x,a.y,b.x,b.y)) return true;
+    return fibLevels(d).some(lv=>{
+      if(lv.visible===false || !Number.isFinite(Number(lv.value))) return false;
+      const ratio=fibRatio(d,lv.value);
+      const price=d.p1.price+(d.p2.price-d.p1.price)*ratio;
+      const levelY=candleSeries.priceToCoordinate(price);
+      return levelY!=null && nearSegment(xStart,levelY,xEnd,levelY);
+    });
+  }
+  if (d.type === 'gann') {
+    const dx=b.x-a.x, dy=b.y-a.y;
+    const scale=dx!==0?(paneW-a.x)/dx:1;
+    const mult=scale>0?Math.max(1,scale):1;
+    return [0.25,0.5,1,2,4].some(r=>nearSegment(a.x,a.y,a.x+dx*mult,a.y+(dy*r)*mult));
+  }
+  return nearSegment(a.x,a.y,b.x,b.y);
 }
 function shiftAnchor(anchor, bars, priceDelta) {
   const idx = candles.findIndex(c => c.time === anchor.time);
@@ -1144,6 +1453,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
       recordDrawingHistory();
       drawings.push(applyDrawingTemplate('hline',{ type: 'hline', p1: anchor }));
       selectedDrawIdx = drawings.length - 1;
+      selectedDrawTouch = {x,y};
       drawCanvas.classList.add('editing-active');
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
@@ -1168,6 +1478,8 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   }
   if (hitIndex < 0) {
     selectedDrawIdx = -1;
+    selectedDrawTouch = null;
+    selectedDrawHandle = null;
     drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     renderDrawings();
@@ -1175,17 +1487,26 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   }
   const selectionChanged = selectedDrawIdx !== hitIndex;
   selectedDrawIdx = hitIndex;
+  const previousHandleTouch = selectedDrawTouch;
   const d = drawings[hitIndex], a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
+  selectedDrawTouch = {x,y};
   updateSelectedUI();
   drawCanvas.classList.add('editing-active');
   if (!a) { renderDrawings(); return; }
   let mode = null;
   if (d.type === 'hline') {
-    if (Math.abs(y-a.y) <= 18) mode = 'move-p1';
+    if (Math.abs(y-a.y) <= 18) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
   } else if (b) {
-    if (Math.hypot(x-a.x,y-a.y) <= 18) mode = 'move-p1';
-    else if (Math.hypot(x-b.x,y-b.y) <= 18) mode = 'move-p2';
-    else if (pointHitsDrawing(d,x,y)) mode = 'move-shape';
+    const hitP1 = previousHandleTouch && selectedDrawHandle === 'p1' && Math.hypot(x-previousHandleTouch.x,y-previousHandleTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
+    const hitP2 = previousHandleTouch && selectedDrawHandle === 'p2' && Math.hypot(x-previousHandleTouch.x,y-previousHandleTouch.y) <= DRAWING_HANDLE_HIT_SLOP;
+    if (hitP1 || (!hitP2 && Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP)) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
+    else if (hitP2 || Math.hypot(x-b.x,y-b.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p2'; selectedDrawHandle = 'p2'; }
+    else if (pointHitsDrawing(d,x,y)) {
+      // Touching a visible stroke grabs the nearest real anchor handle rather than moving the whole shape.
+      if (d.type === 'frvp') selectedDrawHandle = Math.abs(x-a.x) <= Math.abs(x-b.x) ? 'p1' : 'p2';
+      else selectedDrawHandle = Math.hypot(x-a.x,y-a.y) <= Math.hypot(x-b.x,y-b.y) ? 'p1' : 'p2';
+      mode = selectedDrawHandle === 'p1' ? 'move-p1' : 'move-p2';
+    }
   }
   renderDrawings();
   if (!mode) return;
@@ -1193,6 +1514,7 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   recordDrawingHistory();
   drawCanvas.setPointerCapture(e.pointerId);
   const anchor = screenToAnchor(x,y);
+  selectedDrawTouch = {x,y};
   drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null, selectionChanged };
 });
 drawCanvas.addEventListener('pointermove', (e) => {
@@ -1200,6 +1522,7 @@ drawCanvas.addEventListener('pointermove', (e) => {
   const {x,y} = getCanvasPoint(e), a = screenToAnchor(x,y);
   if (!a) return;
   const st = drawPointerState;
+  if (st.mode !== 'create-first' && st.mode !== 'create-second') selectedDrawTouch = {x,y};
   if (st.mode === 'create-first' || st.mode === 'create-second') {
     if (Math.hypot(x-st.startX,y-st.startY) > 3) st.moved = true;
     if (draftDrawing) draftDrawing.p2 = a;
@@ -1228,12 +1551,14 @@ function finishDrawingPointer(e) {
     if (st.mode === 'create-second' || st.moved) {
       if (draftDrawing) {
         recordDrawingHistory();
+        if (draftDrawing.type === 'frvp') drawings = drawings.filter(d => d.type !== 'frvp');
         drawings.push(draftDrawing);
         selectedDrawIdx = drawings.length - 1;
       }
       updateSelectedUI();
       draftDrawing = null;
       saveDrawingsForSymbol();
+      syncVolumeProfileSourceRequirement();
       setActiveTool(null);
     } else if (draftDrawing) {
       drawHint.textContent = 'Tap or drag the second point';
@@ -1246,7 +1571,7 @@ function finishDrawingPointer(e) {
       const now = Date.now(), pt = getCanvasPoint(e);
       if (lastDrawingTap.index === selectedDrawIdx && now - lastDrawingTap.time < 380 && Math.hypot(pt.x-lastDrawingTap.x, pt.y-lastDrawingTap.y) < 24) {
         drawPointerState = null;
-        openDrawingCustomization();
+        if (d && d.type !== 'frvp') openDrawingCustomization();
         lastDrawingTap = { index:-1, time:0, x:0, y:0 };
         return;
       }
@@ -1265,25 +1590,11 @@ chart.subscribeClick(param => {
   const { x, y } = param.point;
   let found = -1;
   for (let i = drawings.length - 1; i >= 0; i--) {
-    const d = drawings[i];
-    const s1 = anchorToScreen(d.p1);
-    if (!s1) continue;
-    if (d.type === 'hline') {
-      if (Math.abs(y - s1.y) <= 14) { found = i; break; }
-    } else {
-      const s2 = anchorToScreen(d.p2);
-      if (!s2) continue;
-      if (d.type === 'rect') {
-        const minX = Math.min(s1.x, s2.x) - 10, maxX = Math.max(s1.x, s2.x) + 10;
-        const minY = Math.min(s1.y, s2.y) - 10, maxY = Math.max(s1.y, s2.y) + 10;
-        if (x >= minX && x <= maxX && y >= minY && y <= maxY) { found = i; break; }
-      } else {
-        const dist = pointToSegDist(x, y, s1.x, s1.y, s2.x, s2.y);
-        if (dist <= 16) { found = i; break; }
-      }
-    }
+    if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }
   }
   selectedDrawIdx = found;
+  selectedDrawTouch = found >= 0 ? {x,y} : null;
+  selectedDrawHandle = null;
   updateSelectedUI();
   drawCanvas.classList.toggle('editing-active', found >= 0 && !activeDrawTool);
   drawManage.classList.toggle('visible', found >= 0);
@@ -1298,15 +1609,20 @@ function pointToSegDist(px, py, x1, y1, x2, y2) {
 }
 
 function drawHandle(c, x, y) {
+  c.save();
+  c.fillStyle = 'rgba(230, 212, 172, 0.28)';
+  c.beginPath();
+  c.arc(x, y, 8.5, 0, Math.PI * 2);
+  c.fill();
   c.fillStyle = '#FFFFFF';
-  c.strokeStyle = '#654541';
+  c.strokeStyle = '#1E2736';
   c.lineWidth = 2;
   c.beginPath();
   c.arc(x, y, 4.5, 0, Math.PI * 2);
   c.fill();
   c.stroke();
+  c.restore();
 }
-
 let drawingRenderRaf = 0;
 function renderDrawings() {
   if (drawingRenderRaf) return;
@@ -1355,7 +1671,7 @@ function renderDrawingsNow() {
       dctx.lineTo(paneW, s1.y);
       dctx.stroke();
 
-      if (isSelected) drawHandle(dctx, paneW / 2, s1.y);
+      if (isSelected) drawHandle(dctx, selectedDrawTouch ? Math.max(0,Math.min(paneW,selectedDrawTouch.x)) : paneW / 2, s1.y);
       return;
     }
 
@@ -1379,6 +1695,14 @@ function renderDrawingsNow() {
         dctx.lineTo(left + rw, (s1.y + s2.y) / 2);
         dctx.stroke();
       }
+    } else if (d.type === 'frvp') {
+      const x1 = Math.max(0, Math.min(s1.x, s2.x)), x2 = Math.min(paneW, Math.max(s1.x, s2.x));
+      dctx.save(); dctx.fillStyle = 'rgba(120,130,144,0.035)';
+      dctx.fillRect(x1, 0, Math.max(0,x2-x1), paneH);
+      dctx.strokeStyle = hexToRgba('#7C8290', isSelected ? 0.95 : 0.55);
+      dctx.lineWidth = isSelected ? 1.4 : 1; dctx.setLineDash([5,4]);
+      dctx.beginPath(); dctx.moveTo(x1,0); dctx.lineTo(x1,paneH); dctx.moveTo(x2,0); dctx.lineTo(x2,paneH); dctx.stroke();
+      dctx.restore();
     } else if (d.type === 'fib') {
       const lvls=fibLevels(d).filter(lv=>lv.visible!==false && Number.isFinite(Number(lv.value)));
       const lineDash=d.levelStyle==='dotted'?[1,3]:d.levelStyle==='dashed'?[6,4]:[];
@@ -1443,8 +1767,11 @@ function renderDrawingsNow() {
     }
 
     if (isSelected) {
-      drawHandle(dctx, s1.x, s1.y);
-      drawHandle(dctx, s2.x, s2.y);
+      const touchInPane = selectedDrawTouch && selectedDrawTouch.x >= 0 && selectedDrawTouch.x <= paneW && selectedDrawTouch.y >= 0 && selectedDrawTouch.y <= paneH;
+      if (selectedDrawHandle === 'p1' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
+      else drawHandle(dctx, s1.x, s1.y);
+      if (selectedDrawHandle === 'p2' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
+      else drawHandle(dctx, s2.x, s2.y);
     }
   });
 
@@ -1497,7 +1824,7 @@ function applyCanvasSettings() {
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
     rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
-    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: Math.max(24, clampNum(cfg.vpRightOffset, 0, 400, 70)) }
+    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: 24 }
   });
 
   candleSeries.applyOptions({
@@ -1512,7 +1839,7 @@ function applyCanvasSettings() {
   if (badge) badge.textContent = `${currentSource || 'LIVE'} - ${tzName}`;
 }
 
-let candles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
+let candles = [], vpCandles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
 let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
 let tsmResult = null, sqzResult = null;
@@ -1536,33 +1863,7 @@ function parseSessionRange(str) {
 }
 
 const zoneMinCache = new Map();
-const zoneMinuteSeriesCache = new Map();
-function getMinutesInZone(fmt, epochSec, index = -1) {
-  if (index >= 0) {
-    let series = zoneMinuteSeriesCache.get(fmt);
-    if (!series) {
-      series = { times: [], values: [] };
-      zoneMinuteSeriesCache.set(fmt, series);
-    }
-    if (series.times[index] === epochSec) return series.values[index];
-    if (index < series.times.length) {
-      series.times.length = index;
-      series.values.length = index;
-    }
-    try {
-      const parts = fmt.formatToParts(new Date(epochSec * 1000));
-      const hour = parseInt(parts.find(p => p.type === 'hour').value, 10) % 24;
-      const minute = parseInt(parts.find(p => p.type === 'minute').value, 10);
-      series.times[index] = epochSec;
-      series.values[index] = hour * 60 + minute;
-      return series.values[index];
-    } catch (e) {
-      series.times[index] = epochSec;
-      series.values[index] = 0;
-      return 0;
-    }
-  }
-
+function getMinutesInZone(fmt, epochSec) {
   let cache = zoneMinCache.get(fmt);
   if (!cache) { cache = new Map(); zoneMinCache.set(fmt, cache); }
   let v = cache.get(epochSec);
@@ -1571,7 +1872,7 @@ function getMinutesInZone(fmt, epochSec, index = -1) {
       const parts = fmt.formatToParts(new Date(epochSec * 1000));
       v = (parseInt(parts.find(p => p.type === 'hour').value, 10) % 24) * 60 + parseInt(parts.find(p => p.type === 'minute').value, 10);
     } catch(e) { v = 0; }
-    if (cache.size >= 30000) cache.delete(cache.keys().next().value);
+    if (cache.size > 30000) cache.clear();
     cache.set(epochSec, v);
   }
   return v;
@@ -1885,11 +2186,26 @@ function calcSQZ(){
  return {psi,previous:values.length>n?psi:50};
 }
 
-function marketDaySpec(symbol) {
+function marketDaySpec(symbol, sourceTag) {
   const sym = String(symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (sym === 'BTCUSD' || sym === 'ETHUSD' || sym === 'BTCUSDT' || sym === 'ETHUSDT') return { zone: 'UTC', hour: 0 };
-  if (sym === 'US30' || sym === 'US30USD' || sym === 'US100' || sym === 'US100USD' || sym === 'NAS100USD' || sym === 'US500' || sym === 'US500USD' || sym === 'SPX500USD' || sym === 'XAUUSD' || sym === 'USOIL' || sym === 'WTICOUSD') return { zone: 'America/New_York', hour: 18 };
+  const source = String(sourceTag || '').toUpperCase();
+  // Use the same provider-defined daily boundaries as Anchored Daily Volume
+  // Profile: Binance UTC midnight; OANDA 17:00 New York (DST-aware).
+  if (source.includes('BINANCE') || /^(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|LTC|LINK|AVAX|DOT|TRX|BCH|TON|USDT|USDC)/.test(sym)) {
+    return { zone: 'UTC', hour: 0 };
+  }
   return { zone: 'America/New_York', hour: 17 };
+}
+function marketTradingDateParts(epochSec, spec) {
+  const hourBucket = Math.floor(Number(epochSec) / 3600);
+  const key = spec.zone + ':' + spec.hour + ':' + hourBucket;
+  const cache = marketTradingDateParts.cache || (marketTradingDateParts.cache = new Map());
+  if (cache.has(key)) return cache.get(key);
+  const p = zonedParts(epochSec, spec.zone);
+  const result = p.hour < spec.hour ? shiftLocalDate(p.year, p.month, p.day, -1) : { year: p.year, month: p.month, day: p.day };
+  if (cache.size > 4096) cache.clear();
+  cache.set(key, result);
+  return result;
 }
 const zonedFormatterCache = new Map();
 function zonedParts(epochSec, zone) {
@@ -1925,41 +2241,21 @@ function marketDayStart(epochSec, spec) {
   if (epochSec < start) { const prev = shiftLocalDate(p.year, p.month, p.day, -1); start = localDateEpoch(prev.year, prev.month, prev.day, spec.hour, spec.zone); }
   return start;
 }
-const marketDayKeyCache = new Map();
-function getMarketDayKey(index, epochSec, spec) {
-  const cacheKey = `${spec.zone}|${spec.hour}`;
-  let cache = marketDayKeyCache.get(cacheKey);
-  if (!cache) {
-    cache = { times: [], keys: [] };
-    marketDayKeyCache.set(cacheKey, cache);
-  }
-  if (cache.times[index] === epochSec) return cache.keys[index];
-  if (index < cache.times.length) {
-    cache.times.length = index;
-    cache.keys.length = index;
-  }
-  const p = zonedParts(epochSec, spec.zone);
-  const d = p.hour < spec.hour ? shiftLocalDate(p.year, p.month, p.day, -1) : p;
-  const key = d.year * 10000 + d.month * 100 + d.day;
-  cache.times[index] = epochSec;
-  cache.keys[index] = key;
-  return key;
-}
-function buildMarketDailyLevels(bars, symbol) {
+function buildMarketDailyLevels(bars, symbol, sourceTag) {
   if (!bars || !bars.length) return { today: null, previous: null };
-  const spec = marketDaySpec(symbol);
-  const todayKey = getMarketDayKey(bars.length - 1, bars[bars.length - 1].time, spec);
-  const lastDate = {
-    year: Math.floor(todayKey / 10000),
-    month: Math.floor((todayKey % 10000) / 100),
-    day: todayKey % 100
-  };
+  const spec = marketDaySpec(symbol, sourceTag);
+  const lastDate = marketTradingDateParts(bars[bars.length - 1].time, spec);
+  const todayKey = lastDate.year * 10000 + lastDate.month * 100 + lastDate.day;
   const prevDate = shiftLocalDate(lastDate.year, lastDate.month, lastDate.day, -1);
   const prevKey = prevDate.year * 10000 + prevDate.month * 100 + prevDate.day;
   const todayStart = localDateEpoch(lastDate.year, lastDate.month, lastDate.day, spec.hour, spec.zone);
   let today = null, previous = null;
+  // Derive each candle's market-day key with one cached timezone conversion.
+  // Avoid calling marketDayStart/localDateEpoch (multiple Intl conversions)
+  // for every historical candle on large M1 datasets.
   for (let i = 0; i < bars.length; i++) {
-    const b = bars[i], key = getMarketDayKey(i, b.time, spec);
+    const b = bars[i], d = marketTradingDateParts(b.time, spec);
+    const key = d.year * 10000 + d.month * 100 + d.day;
     if (key === todayKey) {
       if (!today) today = { open:b.open, startT:todayStart };
     } else if (key === prevKey) {
@@ -1987,20 +2283,20 @@ function renderTSMOverlay() {
   el.innerHTML='<table><thead><tr><th colspan="6" class="tsm-title">TREND STRENGTH MATRIX</th></tr><tr><th>TF</th><th>RSI</th><th>MACD</th><th>ADX</th><th>MA</th><th>Total</th></tr></thead><tbody>'+rows+'<tr><td colspan="5" class="tsm-title">Overall HTF</td><td class="'+overallClass+'">'+overall.toFixed(0)+'%</td></tr></tbody></table>';
   el.style.top='';el.style.bottom='';el.style.left='';el.style.right='';el.style.transform='';
   const pos=cfg.tsmDashPos||'Top Right';
+  const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';
   if(pos==='Top Left'){el.style.top='74px';el.style.left='8px';}
   else if(pos==='Top Center'){el.style.top='74px';el.style.left='50%';el.style.transform='translateX(-50%)';}
   else if(pos==='Top Right'){el.style.top='74px';el.style.right='62px';}
   else if(pos==='Middle Left'){el.style.top='50%';el.style.left='8px';el.style.transform='translateY(-50%)';}
   else if(pos==='Middle Right'){el.style.top='50%';el.style.right='62px';el.style.transform='translateY(-50%)';}
-  else if(pos==='Bottom Left'){el.style.bottom='28px';el.style.left='8px';}
-  else if(pos==='Bottom Center'){el.style.bottom='28px';el.style.left='50%';el.style.transform='translateX(-50%)';}
-  else {el.style.bottom='28px';el.style.right='62px';}
+  else if(pos==='Bottom Left'){el.style.bottom=bottomSafe;el.style.left='8px';}
+  else if(pos==='Bottom Center'){el.style.bottom=bottomSafe;el.style.left='50%';el.style.transform='translateX(-50%)';}
+  else {el.style.bottom=bottomSafe;el.style.right='62px';}
 }
 
 // Keep a snapshot per line series so live recalculations can patch only the tail.
 // Fall back to setData whenever history, point count, or an earlier value changes.
 const lineSeriesSnapshots = new WeakMap();
-let cachedPeriodKeys = null;
 function applyLineSeriesData(series, points) {
   const next = Array.isArray(points) ? points : [];
   const prev = lineSeriesSnapshots.get(series);
@@ -2032,9 +2328,10 @@ function recalcAllDCC() {
   if (tbl) {
     tbl.style.display = cfg.showTable ? 'table' : 'none';
     tbl.style.top = ''; tbl.style.bottom = ''; tbl.style.left = ''; tbl.style.right = ''; tbl.style.transform = '';
-    if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = '28px'; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
-    else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = '28px'; tbl.style.left = '8px'; }
-    else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = '28px'; tbl.style.right = '62px'; }
+    const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';
+    if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = dashboardBottom; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
+    else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = dashboardBottom; tbl.style.left = '8px'; }
+    else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = dashboardBottom; tbl.style.right = '62px'; }
     else if (cfg.tablePosInput === 'Top Left')     { tbl.style.top = '74px'; tbl.style.left = '8px'; }
     else if (cfg.tablePosInput === 'Top Right')    { tbl.style.top = '74px'; tbl.style.right = '62px'; }
     else if (cfg.tablePosInput === 'Middle Left')  { tbl.style.top = '50%'; tbl.style.left = '8px'; tbl.style.transform = 'translateY(-50%)'; }
@@ -2082,7 +2379,7 @@ function recalcAllDCC() {
       const state = sessionStates[k], s = state.s;
       let act = false;
       if (state.enabled) {
-        const mins = getMinutesInZone(state.fmt, bar.time, i);
+        const mins = getMinutesInZone(state.fmt, bar.time);
         act = state.startM <= state.endM
           ? (mins >= state.startM && mins < state.endM)
           : (mins >= state.startM || mins < state.endM);
@@ -2160,40 +2457,13 @@ function recalcAllDCC() {
   let dyO = 0, dyH = 0, dyL = 0, dyHiV = -Infinity, dyLoV = Infinity, lastDay = -1;
   let wkO = 0, wkH = 0, wkL = 0, wkHiV = -Infinity, wkLoV = Infinity, lastWk = -1;
   let moO = 0, moH = 0, moL = 0, moHiV = -Infinity, moLoV = Infinity, lastMo = '';
-  let calendarTimezone = cfg.timezone || 'Asia/Kolkata', monthDateFormatter;
-  try { monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: calendarTimezone, year: 'numeric', month: '2-digit', day: '2-digit' }); }
-  catch (_) {
-    calendarTimezone = 'Asia/Kolkata';
-    monthDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: calendarTimezone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  }
-  if (!cachedPeriodKeys || cachedPeriodKeys.timezone !== calendarTimezone) {
-    cachedPeriodKeys = { timezone: calendarTimezone, times: [], days: [], weeks: [], months: [] };
-  }
-  const periodKeyCache = cachedPeriodKeys;
-
+  const avwapMarketSpec = marketDaySpec(currentSymbol, currentSource);
   for (let i = 0; i < candles.length; i++) {
-    const t = candles[i].time;
-    if (periodKeyCache.times[i] !== t) {
-      if (i < periodKeyCache.times.length) {
-        periodKeyCache.times.length = i;
-        periodKeyCache.days.length = i;
-        periodKeyCache.weeks.length = i;
-        periodKeyCache.months.length = i;
-      }
-      const parts = monthDateFormatter.formatToParts(new Date(t * 1000));
-      let localYear = 0, localMonth = 0, localDay = 0;
-      for (let p = 0; p < parts.length; p++) {
-        const part = parts[p];
-        if (part.type === 'year') localYear = Number(part.value);
-        else if (part.type === 'month') localMonth = Number(part.value);
-        else if (part.type === 'day') localDay = Number(part.value);
-      }
-      periodKeyCache.times[i] = t;
-      periodKeyCache.days[i] = localYear * 10000 + localMonth * 100 + localDay;
-      periodKeyCache.weeks[i] = Math.floor((Date.UTC(localYear, localMonth - 1, localDay) + 3 * 86400000) / (7 * 86400000));
-      periodKeyCache.months[i] = localYear * 100 + localMonth;
-    }
-    const dayKey = periodKeyCache.days[i], wkKey = periodKeyCache.weeks[i], moKey = periodKeyCache.months[i];
+    // Daily, weekly and monthly anchors follow the active data provider's
+    // trading calendar, not the user's chart-display timezone.
+    const marketDate = marketTradingDateParts(candles[i].time, avwapMarketSpec);
+    const localYear = marketDate.year, localMonth = marketDate.month, localDay = marketDate.day;
+    const dayKey = localYear * 10000 + localMonth * 100 + localDay, wkKey = Math.floor((Date.UTC(localYear, localMonth - 1, localDay) + 3 * 86400000) / (7 * 86400000)), moKey = localYear * 100 + localMonth;
     if (dayKey !== lastDay) { lastDay = dayKey; dyO = i; dyH = i; dyL = i; dyHiV = candles[i].high; dyLoV = candles[i].low; }
     else { if (candles[i].high > dyHiV) { dyHiV = candles[i].high; dyH = i; } if (candles[i].low < dyLoV) { dyLoV = candles[i].low; dyL = i; } }
     if (wkKey !== lastWk) { lastWk = wkKey; wkO = i; wkH = i; wkL = i; wkHiV = candles[i].high; wkLoV = candles[i].low; }
@@ -2260,7 +2530,7 @@ function recalcAllDCC() {
 
   keyLevels = [];
   if (cfg.enableLevels) {
-    const levels = buildMarketDailyLevels(candles, currentSymbol);
+    const levels = buildMarketDailyLevels(candles, currentSymbol, currentSource);
     const dec = close > 50 ? 2 : 5;
     if (cfg.showDailyOpen && levels.today) keyLevels.push({ name: `DO ${levels.today.open.toFixed(dec)}`, price: levels.today.open, col: cfg.cuDaily, sty: cfg.styDO, wid: cfg.widDO, startT: levels.today.startT });
     if (cfg.showPDLvl && levels.previous) {
@@ -2342,67 +2612,420 @@ let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
 let overlayInteractionUntil = 0;
 // Spend extra redraw budget only while the user is actively manipulating the chart.
-chartEl.addEventListener('pointerdown', () => { overlayInteractionUntil = performance.now() + 1200; }, { passive:true });
-chartEl.addEventListener('pointermove', e => { if (e.buttons || e.pressure > 0) overlayInteractionUntil = performance.now() + 180; }, { passive:true });
-chartEl.addEventListener('pointerup', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
-chartEl.addEventListener('pointercancel', () => { overlayInteractionUntil = performance.now() + 180; }, { passive:true });
-function buildVolumeProfileBins(sample, vpLow, vpHigh, rowCount, volumeType, vaPercent) {
-  const count = clampNum(rowCount, 1, 490, 100);
-  const step = (vpHigh - vpLow) / count;
-  const bins = new Array(count).fill(0);
-  const buyBins = new Array(count).fill(0);
-  const sellBins = new Array(count).fill(0);
-  if (!(step > 0) || !Number.isFinite(step)) {
-    return { bins, buyBins, sellBins, deltaBins: new Array(count).fill(0), totalVol: 0, pocIdx: 0, vaLow: 0, vaHigh: 0 };
+const boostOverlayFrames = (ms) => { const until = performance.now() + ms; if (until > overlayInteractionUntil) overlayInteractionUntil = until; };
+chartEl.addEventListener('pointerdown', () => boostOverlayFrames(1200), { passive:true });
+chartEl.addEventListener('pointermove', e => { if (e.buttons || e.pressure > 0) boostOverlayFrames(260); }, { passive:true });
+chartEl.addEventListener('pointerup', () => boostOverlayFrames(260), { passive:true });
+chartEl.addEventListener('pointercancel', () => boostOverlayFrames(260), { passive:true });
+chartEl.addEventListener('touchstart', () => boostOverlayFrames(1200), { passive:true });
+chartEl.addEventListener('touchmove', () => boostOverlayFrames(320), { passive:true });
+chartEl.addEventListener('touchend', () => boostOverlayFrames(260), { passive:true });
+chartEl.addEventListener('touchcancel', () => boostOverlayFrames(260), { passive:true });
+chartEl.addEventListener('wheel', () => boostOverlayFrames(320), { passive:true });
+// Build a price-by-activity histogram from OHLCV candles.
+// A candle only gives aggregate activity for its full high-low range, so
+// distribute that activity proportionally by the overlap with each price
+// row. This conserves each candle's total volume/tick count.
+// Incremental VP cache: keep historical rows intact and replace only the live
+// source candle's contribution while its price range remains unchanged.
+let incrementalVpCache=null;
+function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,volumeType,sign=1){
+ const hi=Number(b.high),lo=Number(b.low),open=Number(b.open),close=Number(b.close),vol=Math.max(0,Number(b.volume)||0)*sign;
+ if(!Number.isFinite(hi)||!Number.isFinite(lo)||!Number.isFinite(close)||!Number.isFinite(open)||!vol||hi<lo||!(high>low))return;
+ const step=(high-low)/rowCount,range=Math.max(hi-lo,Number.EPSILON);
+ // Match DGT's two polarity methods: candle direction or close-location buying pressure.
+ const isUp=String(volumeType||'Polarity').toLowerCase().includes('pressure')
+   ? (close-lo)>(hi-close)
+   : close>open;
+ const buyFraction=isUp?1:0;
+ if(hi===lo){const i=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step)));bins[i]+=vol;upBins[i]+=vol*buyFraction;downBins[i]+=vol*(1-buyFraction);return;}
+ const first=Math.max(0,Math.min(rowCount-1,Math.floor((lo-low)/step))),last=Math.max(0,Math.min(rowCount-1,Math.ceil((hi-low)/step)-1));
+ for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;upBins[j]+=part*buyFraction;downBins[j]+=part*(1-buyFraction);}}
+}
+let developingPocCache=null;
+function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,chartBars,chartTfSeconds){
+ const empty=[];if(!sample.length||!Array.isArray(chartBars)||!chartBars.length||rowCount<1||!(high>low))return empty;
+ const first=sample[0],last=sample[sample.length-1],firstChart=chartBars[0],lastChart=chartBars[chartBars.length-1];
+ const historyFingerprint=getVolumeProfileHistoryFingerprint(sample);
+ const key=[Number(first.time),sample.length,historyFingerprint,Number(last.time),Number(low),Number(high),rowCount,volumeType,Number(firstChart.time),chartBars.length,Number(lastChart.time),Number(chartTfSeconds)||300].join('|');
+ const snapshot=[Number(last.open),Number(last.high),Number(last.low),Number(last.close),Number(last.volume)||0].join(':');
+ const now=typeof performance!=='undefined'?performance.now():Date.now();
+ if(developingPocCache&&developingPocCache.key===key){
+  if(developingPocCache.snapshot===snapshot)return developingPocCache.points;
+  // Keep the live developing POC responsive without rebuilding it on every
+  // display frame while the same lower-timeframe candle is being updated.
+  if(now-developingPocCache.updatedAt<150)return developingPocCache.points;
+ }
+ const points=[],bins=new Array(rowCount).fill(0),up=new Array(rowCount).fill(0),down=new Array(rowCount).fill(0);
+ const step=(high-low)/rowCount,sourceSeconds=Math.max(1,Number(chartTfSeconds)||300);
+ let sourceIndex=0,started=false;
+ for(let i=0;i<chartBars.length&&sourceIndex<sample.length;i++){
+  const chartBar=chartBars[i],start=Number(chartBar.time);
+  const nextStart=i+1<chartBars.length?Number(chartBars[i+1].time):start+sourceSeconds;
+  if(!Number.isFinite(start)||!Number.isFinite(nextStart)||nextStart<=start)continue;
+  while(sourceIndex<sample.length&&Number(sample[sourceIndex].time)<start)sourceIndex++;
+  const groupStart=sourceIndex;
+  while(sourceIndex<sample.length&&Number(sample[sourceIndex].time)<nextStart){
+   addVolumeProfileCandleToBins(bins,up,down,sample[sourceIndex],low,high,rowCount,volumeType,1);
+   sourceIndex++;
   }
-
-  for (const candle of sample) {
-    const high = Number(candle.high), low = Number(candle.low);
-    const volume = Math.max(0, Number(candle.volume) || 0);
-    if (!Number.isFinite(high) || !Number.isFinite(low) || !volume) continue;
-
-    const isBuy = Number(candle.close) > Number(candle.open);
-    if ((volumeType === 'Bullish' && !isBuy) || (volumeType === 'Bearish' && isBuy)) continue;
-
-    if (high <= low) {
-      const row = Math.max(0, Math.min(count - 1, Math.floor((low - vpLow) / step)));
-      bins[row] += volume;
-      (isBuy ? buyBins : sellBins)[row] += volume;
-      continue;
+  if(sourceIndex===groupStart)continue;
+  if(!started){
+   const midpoint=(Number(chartBar.high)+Number(chartBar.low))/2;
+   if(Number.isFinite(midpoint))points.push({time:start,price:midpoint});
+   started=true;
+  }
+  let max=-1,pocIndex=0;
+  for(let j=0;j<rowCount;j++)if(bins[j]>max){max=bins[j];pocIndex=j;}
+  if(max>0)points.push({time:nextStart,price:low+(pocIndex+0.5)*step});
+ }
+ developingPocCache={key,snapshot,updatedAt:now,points};
+ return points;
+}
+function snapshotVolumeProfileCandle(b){return b?{time:Number(b.time),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)||0}:null;}
+function finishVolumeProfile(bins,upBins,downBins,pct){
+ const n=bins.length;let totalVol=0,maxVol=0,pocIdx=0;
+ for(let j=0;j<n;j++){totalVol+=bins[j];if(bins[j]>maxVol){maxVol=bins[j];pocIdx=j;}}
+ let vaLow=pocIdx,vaHigh=pocIdx,vaVol=bins[pocIdx],target=totalVol*clampNum(pct,0,100,68)/100;
+ // DGT value-area expansion: begin at POC, then add the larger adjacent row until target volume is reached.
+ while(totalVol>0&&vaVol<target&&(vaLow>0||vaHigh<n-1)){
+  const dn=vaLow>0?bins[vaLow-1]:-1,up=vaHigh<n-1?bins[vaHigh+1]:-1;
+  if(up>=dn){vaHigh++;vaVol+=Math.max(0,up);}else{vaLow--;vaVol+=Math.max(0,dn);}
+ }
+ return{bins,upBins,downBins,totalVol,maxVol,pocIdx,vaLow,vaHigh};
+}
+function calculateBuySellSentimentColumn(buyVolume,sellVolume,maxVolume,width,minWidth=0){
+ const buy=Math.max(0,Number(buyVolume)||0),sell=Math.max(0,Number(sellVolume)||0);
+ // DGT sentiment: bbp = 2 * buy - total, algebraically equal to buy - sell.
+ const bbp=2*buy-(buy+sell),rawWidth=maxVolume>0?Math.min(width,Math.abs(bbp)/maxVolume*width):0;
+ return{delta:bbp,width:rawWidth>0?Math.min(width,Math.max(rawWidth,Number(minWidth)||0)):0};
+}
+function getVolumeProfileHistoryFingerprint(sample){
+  // Historical bars are immutable during ordinary live ticks. Fingerprint all
+  // bars except the final, mutable candle so corrections to earlier candles
+  // invalidate the cache without sacrificing the incremental live update path.
+  let hash=2166136261;
+  for(let i=0;i<sample.length-1;i++){
+    const b=sample[i];
+    const values=[b.time,b.open,b.high,b.low,b.close,Number(b.volume)||0];
+    for(let j=0;j<values.length;j++){
+      const value=String(Number(values[j]));
+      for(let k=0;k<value.length;k++){hash^=value.charCodeAt(k);hash=Math.imul(hash,16777619);}
+      hash^=31;hash=Math.imul(hash,16777619);
     }
-
-    const first = Math.max(0, Math.min(count - 1, Math.floor((low - vpLow) / step)));
-    const last = Math.max(0, Math.min(count - 1, Math.ceil((high - vpLow) / step) - 1));
-    for (let row = first; row <= last; row++) {
-      const rowLow = vpLow + row * step;
-      const overlap = Math.max(0, Math.min(high, rowLow + step) - Math.max(low, rowLow));
-      if (!overlap) continue;
-      const rowVolume = volume * overlap / (high - low);
-      bins[row] += rowVolume;
-      (isBuy ? buyBins : sellBins)[row] += rowVolume;
-    }
   }
+  return (hash>>>0).toString(36);
+}
+function getIncrementalVolumeProfile(sample,low,high,rowCount,volumeType,pct,cacheKey){if(!sample.length||!(high>low))return finishVolumeProfile(new Array(rowCount).fill(0),new Array(rowCount).fill(0),new Array(rowCount).fill(0),pct);const firstTime=Number(sample[0].time),last=sample[sample.length-1],historyFingerprint=getVolumeProfileHistoryFingerprint(sample),key=[cacheKey,firstTime,sample.length,historyFingerprint,low,high,rowCount,volumeType].join('|'),old=incrementalVpCache,snap=snapshotVolumeProfileCandle(last);if(old&&old.baseKey===key&&old.lastSnapshot&&old.lastSnapshot.time===snap.time){if(Object.keys(snap).some(k=>snap[k]!==old.lastSnapshot[k])){addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,old.lastSnapshot,low,high,rowCount,volumeType,-1);addVolumeProfileCandleToBins(old.bins,old.upBins,old.downBins,snap,low,high,rowCount,volumeType,1);old.lastSnapshot=snap;}}else{const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);incrementalVpCache={baseKey:key,bins,upBins,downBins,lastSnapshot:snap};}return finishVolumeProfile(incrementalVpCache.bins,incrementalVpCache.upBins,incrementalVpCache.downBins,pct);}
+function buildVolumeProfileBins(sample,low,high,rowCount,volumeType,pct){const bins=new Array(rowCount).fill(0),upBins=new Array(rowCount).fill(0),downBins=new Array(rowCount).fill(0);if(!(high>low)||rowCount<1)return finishVolumeProfile(bins,upBins,downBins,pct);for(const bar of sample)addVolumeProfileCandleToBins(bins,upBins,downBins,bar,low,high,rowCount,volumeType,1);return finishVolumeProfile(bins,upBins,downBins,pct);}
 
-  let totalVol = 0, maxVol = 0, pocIdx = 0;
-  for (let row = 0; row < count; row++) {
-    totalVol += bins[row];
-    if (bins[row] > maxVol) { maxVol = bins[row]; pocIdx = row; }
+// OANDA's default daily candle boundary is 17:00 America/New_York.
+// Resolve the local wall-clock boundary to UTC on each date so DST is handled.
+function getOandaDailySessionStart(epochSec) {
+  const sec = Number(epochSec);
+  const hourBucket = Math.floor(sec / 3600);
+  const cache = getOandaDailySessionStart.cache || (getOandaDailySessionStart.cache = new Map());
+  if (cache.has(hourBucket)) return cache.get(hourBucket);
+  const formatter = getOandaDailySessionStart.formatter ||
+    (getOandaDailySessionStart.formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }));
+  const parts = formatter.formatToParts(new Date(sec * 1000));
+  const local = {};
+  for (const part of parts) if (part.type !== 'literal') local[part.type] = Number(part.value);
+  let localDate = Date.UTC(local.year, local.month - 1, local.day);
+  if (local.hour < 17) localDate -= 86400000;
+  const sessionDate = new Date(localDate);
+  const targetWallTime = Date.UTC(sessionDate.getUTCFullYear(), sessionDate.getUTCMonth(), sessionDate.getUTCDate(), 17, 0, 0);
+  let guess = targetWallTime;
+  for (let i = 0; i < 3; i++) {
+    const boundaryParts = formatter.formatToParts(new Date(guess));
+    const boundaryLocal = {};
+    for (const part of boundaryParts) if (part.type !== 'literal') boundaryLocal[part.type] = Number(part.value);
+    const representedUtc = Date.UTC(boundaryLocal.year, boundaryLocal.month - 1, boundaryLocal.day,
+      boundaryLocal.hour, boundaryLocal.minute, boundaryLocal.second);
+    const correction = targetWallTime - representedUtc;
+    if (!correction) break;
+    guess += correction;
   }
+  const result = Math.floor(guess / 1000);
+  if (cache.size > 2048) cache.clear();
+  cache.set(hourBucket, result);
+  return result;
+}
 
-  let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
-  const targetVol = totalVol * clampNum(vaPercent, 0, 100, 70) / 100;
-  while (vaVol < targetVol && (vaLow > 0 || vaHigh < count - 1)) {
-    const down = vaLow > 0 ? bins[vaLow - 1] : -1;
-    const up = vaHigh < count - 1 ? bins[vaHigh + 1] : -1;
-    if (up > down) { vaHigh++; vaVol += Math.max(0, up); }
-    else { vaLow--; vaVol += Math.max(0, down); }
+function getDailyVolumeProfileSessionBounds(epochSec, sourceTag) {
+  const isBinance = String(sourceTag || '').toUpperCase().includes('BINANCE');
+  const sec = Number(epochSec);
+  if (isBinance) {
+    const start = Math.floor(sec / 86400) * 86400;
+    return { start, end: start + 86400 };
   }
+  const last = getDailyVolumeProfileSessionBounds.lastOanda;
+  if (last && sec >= last.start && sec < last.end) return last;
+  const start = getOandaDailySessionStart(sec);
+  const end = getOandaDailySessionStart(start + 36 * 3600);
+  const bounds = { start, end };
+  getDailyVolumeProfileSessionBounds.lastOanda = bounds;
+  return bounds;
+}
 
+function getDailyVolumeProfileStartIndex(bars, sourceTag) {
+  if (!bars || !bars.length) return 0;
+  const sessionStart = getDailyVolumeProfileSessionBounds(Number(bars[bars.length - 1].time), sourceTag).start;
+  let lo = 0, hi = bars.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (Number(bars[mid].time) < sessionStart) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+// Apply streamed trades/ticks to a VP source candle so its buy/sell rows stay live.
+function updateLiveVolumeProfileCandle(bars, price, epochSec, volumeDelta, tickHigh, tickLow, timeframeSeconds = 60, sourceTag) {
+  if (!Array.isArray(bars) || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
+  const seconds = Math.max(60, Number(timeframeSeconds) || 60);
+  const dailyBounds = seconds === 86400 && typeof getDailyVolumeProfileSessionBounds === 'function' ? getDailyVolumeProfileSessionBounds(epochSec, sourceTag || (typeof currentSource !== 'undefined' ? currentSource : '')) : null;
+  const bucket = dailyBounds ? dailyBounds.start : Math.floor(epochSec / seconds) * seconds;
+  const delta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
+  const last = bars[bars.length - 1];
+  const high = Number.isFinite(Number(tickHigh)) ? Math.max(price, Number(tickHigh)) : price;
+  const low = Number.isFinite(Number(tickLow)) ? Math.min(price, Number(tickLow)) : price;
+  if (!last || bucket > Number(last.time)) {
+    bars.push({ time: bucket, open: price, high, low, close: price, volume: delta });
+  } else if (bucket === Number(last.time)) {
+    last.high = Math.max(Number(last.high), high);
+    last.low = Math.min(Number(last.low), low);
+    last.close = price;
+    last.volume = Number(last.volume || 0) + delta;
+  }
+}
+
+function getSmartVolumeProfileTf(lookbackBars,chartTf){
+ const seconds=getVolumeProfileTfSeconds(chartTf),total=seconds*clampNum(lookbackBars,1,100000,360);
+ for(const tf of ['M1','M5','M15','M30','H1','H4','D']) if(total/getVolumeProfileTfSeconds(tf)<5000)return tf;
+ return String(chartTf||'M5').toUpperCase();
+}
+function getVolumeProfileRequiredLookbackBars(){
+ const hasFrvp=Array.isArray(drawings)&&drawings.some(d=>d&&d.type==='frvp'&&d.p1&&d.p2);
+ if(hasFrvp)return Math.max(1,candles.length||clampNum(cfg.vpLookbackBars,1,100000,360));
+ if(cfg.vpMode==='Anchored Daily'){
+  const tfSec=Math.max(60,getVolumeProfileTfSeconds(currentTf));
+  // 90,000s covers a full 25-hour DST fall-back day plus one chart bar buffer.
+  return Math.max(1,Math.ceil(90000/tfSec)+1);
+ }
+ if(cfg.vpMode==='Visible Range'){
+  const lr=(typeof chart!=='undefined'&&chart&&chart.timeScale)?chart.timeScale().getVisibleLogicalRange():null;
+  if(lr&&candles.length){
+   const visibleFrom=Math.max(0,Math.floor(lr.from));
+   return Math.max(1,candles.length-visibleFrom);
+  }
+ }
+ return Math.max(1,clampNum(cfg.vpLookbackBars,1,100000,360));
+}
+function syncVolumeProfileSourceRequirement(){
+ if(window.AndroidBridge&&AndroidBridge.setVolumeProfileAutoSource&&currentTf){
+  AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars());
+ }
+}
+function getActiveVolumeProfileSourceTf(){return getSmartVolumeProfileTf(getVolumeProfileRequiredLookbackBars(),currentTf);}
+function getVolumeProfileSourceCandles() { return vpCandles; }
+function getVolumeProfileTfSeconds(tf) {
+  return ({M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D:86400})[String(tf || 'M1').toUpperCase()] || 60;
+}
+function selectVolumeProfileCandles(bars, sourceTag, mode, visibleStart, visibleEnd, lookbackBars, chartBars) {
+  if (!Array.isArray(bars) || !bars.length) return [];
+  if (mode === 'Visible Range') {
+    const from = Number.isFinite(visibleStart) ? visibleStart : Number(bars[0].time);
+    const to = Number.isFinite(visibleEnd) ? visibleEnd : Number(bars[bars.length - 1].time);
+    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) <= to);
+  }
+  if (mode === 'Look Back') {
+    const rangeBars = Array.isArray(chartBars) && chartBars.length ? chartBars : bars;
+    const count = clampNum(lookbackBars, 1, 100000, 360);
+    const startBar = rangeBars[Math.max(0, rangeBars.length - count)];
+    const endBar = rangeBars[rangeBars.length - 1];
+    if (!startBar || !endBar) return [];
+    const chartStep = (typeof currentTf !== 'undefined' && typeof getVolumeProfileTfSeconds === 'function') ? getVolumeProfileTfSeconds(currentTf) : 300;
+    const from = Number(startBar.time), to = Number(endBar.time) + Math.max(1, chartStep);
+    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) < to);
+  }
+  return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
+}
+function getChartTimeCoordinate(epochSec) {
+  if (!candles.length || !Number.isFinite(Number(epochSec))) return null;
+  const target = Number(epochSec);
+  let lo = 0, hi = candles.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) < target) lo = mid + 1; else hi = mid; }
+  let logical;
+  if (lo <= 0) logical = 0;
+  else if (lo >= candles.length) logical = candles.length - 1;
+  else {
+    const before = Number(candles[lo - 1].time), after = Number(candles[lo].time);
+    const fraction = after > before ? (target - before) / (after - before) : 0;
+    logical = (lo - 1) + Math.max(0, Math.min(1, fraction));
+  }
+  return chart.timeScale().logicalToCoordinate(logical);
+}
+
+// Translate the DGT Pine histogram's price-space normalisation into a compact
+// pixel strip while preserving its relative volume ratios and lookback rules.
+// DGT source: pHSTv/pLSTv over vpLN (capped at 496), vHST, pCHR,
+// vhVO=1/20 and vhHT=11-8. The strip is clipped to the main chart pane.
+// One master buy/sell palette shared by the Volume Profile, sentiment layer,
+// and bottom volume histogram. Keep all three visualisations colour-synchronised.
+function getVolumeProfileBuySellPalette() {
   return {
-    bins, buyBins, sellBins,
-    deltaBins: buyBins.map((volume, row) => volume - sellBins[row]),
-    totalVol, pocIdx, vaLow, vaHigh
+    buy: cfg.vpBuyColor || '#F7F7F7',
+    sell: cfg.vpSellColor || '#8396B1'
   };
+}
+
+function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHigh) {
+  if (!Array.isArray(rangeBars) || !rangeBars.length) return null;
+  let pHSTv = Number.isFinite(Number(anchorHigh)) ? Number(anchorHigh) : -Infinity;
+  let pLSTv = Number.isFinite(Number(anchorLow)) ? Number(anchorLow) : Infinity;
+  const needHigh = !Number.isFinite(pHSTv), needLow = !Number.isFinite(pLSTv);
+  let vHST = 0;
+  for (let i = 0; i < rangeBars.length; i++) {
+    const b = rangeBars[i];
+    if (!b) continue;
+    if (needHigh) { const hi = Number(b.high); if (Number.isFinite(hi)) pHSTv = Math.max(pHSTv, hi); }
+    if (needLow) { const lo = Number(b.low); if (Number.isFinite(lo)) pLSTv = Math.min(pLSTv, lo); }
+    const vol = Math.max(0, Number.isFinite(Number(b.volume)) ? Number(b.volume) : 0);
+    if (vol > vHST) vHST = vol;
+  }
+  if (!Number.isFinite(pHSTv) || !Number.isFinite(pLSTv) || pHSTv <= pLSTv || !(vHST > 0)) return null;
+  const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0;
+  const vhVO = 1 / 20;
+  const safeScale = Math.max(1, Math.min(10, Math.round(Number(heightScale) || 4)));
+  // DGT Height scale formula: 1 = shortest (divisor 10), 8 = DGT default (divisor 3), 10 = tallest (divisor 1).
+  const vhHT = 11 - safeScale;
+  const baselinePrice = pLSTv - pLSTv * pCHR * vhVO;
+  const dgtUnitPrice = Math.abs(baselinePrice) * pCHR / vhHT;
+  if (!Number.isFinite(dgtUnitPrice) || dgtUnitPrice <= 0) return null;
+  // Keep DGT geometry fields intact; drawDgtVolumeHistogram renders TradingView-style
+  // at the bottom of the chart pane while panning/zooming horizontally with candles.
+  const bottomAnchorPrice = baselinePrice - dgtUnitPrice;
+  return {
+    pHSTv, pLSTv, vHST, pCHR, vhVO, vhHT, heightScale: safeScale,
+    baselinePrice, dgtUnitPrice, bottomAnchorPrice
+  };
+}
+
+function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, rangeBars, anchorLow, anchorHigh) {
+  if (!feedReady || paneWidth <= 0 || paneHeight <= 24 || !Array.isArray(rangeBars) || !rangeBars.length) return;
+  const geometry = calculateDgtVolumeHistogram(rangeBars, getHistogramHeightScale(), anchorLow, anchorHigh);
+  if (!geometry) return;
+  const baselineY = paneHeight - 2;
+  const heightFrac = 0.02 + geometry.heightScale * 0.02;
+  const maxColumnHeight = Math.max(8, Math.round(paneHeight * heightFrac));
+  const firstX = timeScale.timeToCoordinate(Number(rangeBars[0].time));
+  const lastX = timeScale.timeToCoordinate(Number(rangeBars[rangeBars.length - 1].time));
+  context.save();
+  // Subtle baseline strictly under the active Volume Profile's candle range.
+  if (Number.isFinite(firstX) && Number.isFinite(lastX) && lastX >= firstX) {
+    context.strokeStyle = hexToRgba(cfg.cLines || '#8A8A8A', 0.24);
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(Math.round(firstX) - 1, Math.round(baselineY) + 0.5);
+    context.lineTo(Math.round(lastX) + 1, Math.round(baselineY) + 0.5);
+    context.stroke();
+  }
+  const palette = getVolumeProfileBuySellPalette();
+  for (let i = 0; i < rangeBars.length; i++) {
+    const bar = rangeBars[i];
+    if (!bar || !Number.isFinite(Number(bar.time))) continue;
+    const x = timeScale.timeToCoordinate(Number(bar.time));
+    if (!Number.isFinite(x) || x < -2 || x > paneWidth + 2) continue;
+    const volume = Math.max(0, Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0);
+    if (volume <= 0) continue;
+    const ratio = Math.min(1, volume / geometry.vHST);
+    const barH = Math.max(1, maxColumnHeight * ratio);
+    const topPx = baselineY - barH;
+    // DGT Bar Polarity: close > open is up; equal or lower closes are down.
+    context.fillStyle = hexToRgba(Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell, 0.78);
+    // DGT uses a fixed 2px line width anchored to each candle's exact time coordinate.
+    context.fillRect(Math.round(x) - 1, topPx, 2, barH);
+  }
+  if (cfg.vpShowVolumeMa !== false) {
+    const maLen = Math.max(1, Math.round(clampNum(cfg.vpVolumeMaLength, 1, 500, 21)));
+    // Warm up the rolling SMA from full chart history when rangeBars is a contiguous tail/slice of candles.
+    const targetStart = Number(rangeBars[0].time);
+    let lo = 0, hi = candles.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) < targetStart) lo = mid + 1; else hi = mid; }
+    const aligned = lo < candles.length && Number(candles[lo].time) === targetStart && (candles.length - lo) >= rangeBars.length;
+    const maValues = aligned
+      ? calculateDgtVolumeHistogramMa(candles, lo, maLen)
+      : calculateDgtVolumeHistogramMa(rangeBars, 0, maLen);
+    context.strokeStyle = cfg.vpVolumeMaColor || '#2962FF';
+    context.lineWidth = 1;
+    context.beginPath();
+    let started = false;
+    for (let i = 0; i < rangeBars.length; i++) {
+      const maVal = maValues[i];
+      const bar = rangeBars[i];
+      if (maVal == null || !bar || !Number.isFinite(Number(bar.time))) { started = false; continue; }
+      const x = timeScale.timeToCoordinate(Number(bar.time));
+      if (!Number.isFinite(x)) { started = false; continue; }
+      const ratio = Math.min(1, Math.max(0, maVal / geometry.vHST));
+      const maY = baselineY - maxColumnHeight * ratio;
+      if (!Number.isFinite(maY)) { started = false; continue; }
+      if (!started) { context.moveTo(x, maY); started = true; }
+      else context.lineTo(x, maY);
+    }
+    context.stroke();
+  }
+  context.restore();
+}
+
+function calculateDgtVolumeHistogramMa(bars, startIndex, length) {
+  const out = [];
+  if (!Array.isArray(bars) || !bars.length) return out;
+  const len = Math.max(1, Math.round(Number(length) || 21));
+  const begin = Math.max(0, Math.min(bars.length, Math.floor(Number(startIndex) || 0)));
+  const volAt = idx => {
+    const v = bars[idx] ? Number(bars[idx].volume) : 0;
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  let sum = 0, count = 0;
+  const warmStart = Math.max(0, begin - len + 1);
+  for (let i = warmStart; i < begin; i++) { sum += volAt(i); count++; }
+  for (let i = begin; i < bars.length; i++) {
+    sum += volAt(i);
+    count++;
+    if (count > len) { sum -= volAt(i - len); count--; }
+    out.push(count === len ? sum / len : null);
+  }
+  return out;
+}
+
+// Volume Profile is anchored to chart logical coordinates, never to the pane edge.
+// Its complete geometry therefore pans/zooms with candles and is naturally clipped
+// when the user moves it outside the viewport. No visible-range clamping is used.
+function calculateChartAnchoredVolumeProfileLayout(profileLeft,desiredWidth,desiredSideWidth,barPx,labelWidth,showSentiment){
+  const left=Number(profileLeft),width=Math.max(0,Number(desiredWidth)||0);
+  const side=showSentiment?Math.max(0,Number(desiredSideWidth)||0):0;
+  const bar=Math.max(0,Number(barPx)||0),labels=Math.max(0,Number(labelWidth)||0);
+  if(!Number.isFinite(left)||width<=0)return null;
+  const profileRight=left+width;
+  const labelGap=labels>0?2*bar+2:0;
+  const labelsX=profileRight+(showSentiment&&side>0?4+side:0)+labelGap;
+  return{profileLeft:left,profileRight,maxWidth:width,sideWidth:side,labelsX,rightEdge:labelsX+labels,scale:1};
+}
+
+function getProfilePriceLabelX(profileRight, sentimentWidth, barWidth, showSentiment) {
+  // Keep POC/VAH/VAL tags two chart bars clear of the sentiment histogram.
+  return profileRight + (showSentiment ? 4 + sentimentWidth : 0) + 2 * barWidth + 2;
+}
+
+function layoutProfilePriceLabels(labels) {
+  // Preserve the exact chart-price coordinate. The canvas clips naturally at
+  // the viewport; panning back restores the tag without re-anchoring it.
+  return labels.filter(label => Number.isFinite(label.x) && Number.isFinite(label.y))
+    .map(label => ({...label, drawY: label.y}));
 }
 
 function renderOverlayFrame() {
@@ -2445,8 +3068,8 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpUseVisibleRange, cfg.vpLookbackDepth, cfg.vpNumBars, cfg.vpBarThickness, cfg.vpBarLenMult, cfg.vpRightOffset, cfg.vpVolumeType, cfg.vpBarColor, cfg.vpDisplayPoc, cfg.vpPocLineThickness, cfg.vpPocLineColor, cfg.vpDisplayVa, cfg.vpVaPercent, cfg.vpVaBarColor, cfg.vpDisplayVaLines, cfg.vpVaLinesThickness].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpBarOpacity, cfg.vpPocOpacity, cfg.vpVaBarOpacity, cfg.vpLineOpacity].join('|');
+    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
 
@@ -2512,6 +3135,7 @@ function renderOverlayFrame() {
       groups.sort((a, b) => a.price - b.price);
 
       const items = [];
+      const profileLabels = [];
       let prevP = null, run = 0;
       const tolVw = Math.max(atr * (Number(cfg.avLblTolAtr) || 0.35), tick);
       const vwLane = Math.max((Number(cfg.avLabelOffset) || 3) * barPx, 8);
@@ -2530,109 +3154,218 @@ function renderOverlayFrame() {
       const klLane = Math.max((Number(cfg.labOffset) || 9) * barPx, vwLane + 30);
       const klGap = (Number(cfg.labSpacing) || 10) * barPx;
       prevP = null; run = 0;
-
       for (const k of kls) {
         const w = Math.ceil(ctx.measureText(k.name).width) + 6;
         if (prevP !== null && Math.abs(k.price - prevP) <= tolKl) run++; else run = 0;
-        const rel = klLane + (run * klGap);
+        const rel = klLane + run * klGap;
         prevP = k.price;
-        items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel: rel, w, col: k.col });
+        items.push({ text: k.name, y: candleSeries.priceToCoordinate(k.price), rel, w, col: k.col });
       }
 
-      // Native Volume Profile: distribute each candle's volume across every
-      // price row intersected by its high-low range, then derive POC and VA.
+      // Select the requested source series and profile window.
+      let histBars = null, histLow = NaN, histHigh = NaN;
       if (candles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
-        const rangeStart = cfg.vpUseVisibleRange ? visibleFrom : Math.max(0, candles.length - clampNum(cfg.vpLookbackDepth, 10, 3000, 288));
-        const rangeEnd = cfg.vpUseVisibleRange ? Math.max(rangeStart, visibleTo) : nLast;
-        const sample = candles.slice(rangeStart, rangeEnd + 1);
+        const visibleStartTime = candles[Math.min(nLast, visibleFrom)]?.time;
+        const visibleEndTime = candles[Math.max(0, visibleTo)]?.time;
+        const vpSourceBars = getVolumeProfileSourceCandles();
+        const activeFrvp = drawings.find(d => d && d.type === 'frvp' && d.p1 && d.p2);
+        const frvpStartTime = activeFrvp ? Math.min(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
+        const frvpEndTime = activeFrvp ? Math.max(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
+        const frvpEndIndex = activeFrvp ? candles.findIndex(c => Number(c.time) === frvpEndTime) : -1;
+        const frvpSampleEndTime = activeFrvp ? (frvpEndIndex >= 0 && candles[frvpEndIndex + 1] ? Number(candles[frvpEndIndex + 1].time) - 1 : frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1) : null;
+        const frvpSourceReady = !activeFrvp || (vpSourceBars.length > 0 && Number(vpSourceBars[0].time) <= frvpStartTime);
+        const sample = activeFrvp
+          ? (frvpSourceReady ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime) : [])
+          : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars, candles);
+        const profileAnchorTime = sample.length ? Number(sample[sample.length - 1].time) : null;
+        // DGT fixes the profile price range from the selected chart-timeframe
+        // bars, then distributes the lower-timeframe volume inside that range.
+        let rangeChartBars = [];
+        if (activeFrvp && candles.length) {
+          // FRVP uses the exact chart candles selected by its two drawing anchors.
+          // Its lower-timeframe volume samples and every profile setting still use
+          // the same shared chart Volume Profile engine as Visible Range.
+          rangeChartBars = candles.filter(c =>
+            Number(c.time) >= frvpStartTime && Number(c.time) <= frvpEndTime
+          );
+        } else if (sample.length && candles.length) {
+          const firstSourceTime = Number(sample[0].time), lastSourceTime = Number(sample[sample.length - 1].time);
+          let lo = 0, hi = candles.length;
+          while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= firstSourceTime) lo = mid + 1; else hi = mid; }
+          const startIndex = Math.max(0, lo - 1);
+          lo = startIndex; hi = candles.length;
+          while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= lastSourceTime) lo = mid + 1; else hi = mid; }
+          rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo));
+        }
+        if (!activeFrvp && !rangeChartBars.length) rangeChartBars = sample;
         let vpHigh = -Infinity, vpLow = Infinity;
-        for (const b of sample) {
+        for (const b of rangeChartBars) {
           const hi = Number(b.high), lo = Number(b.low);
           if (Number.isFinite(hi)) vpHigh = Math.max(vpHigh, hi);
           if (Number.isFinite(lo)) vpLow = Math.min(vpLow, lo);
         }
+        if (rangeChartBars.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
+          histBars = rangeChartBars;
+          histLow = vpLow;
+          histHigh = vpHigh;
+        }
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
           const step = (vpHigh - vpLow) / rowCount;
-          const profile = buildVolumeProfileBins(sample, vpLow, vpHigh, rowCount, cfg.vpVolumeType, cfg.vpVaPercent);
-          const { bins, buyBins, sellBins, deltaBins, totalVol, pocIdx, vaLow, vaHigh } = profile;
+          const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || 'Bar Polarity', cfg.vpVaPercent, [cfg.vpMode,getActiveVolumeProfileSourceTf(),currentTf,currentSource].join(':'));
+          const bins = profile.bins;
+          const { totalVol, pocIdx, vaLow, vaHigh } = profile;
           const maxVol = Math.max(...bins);
           if (maxVol > 0 && totalVol > 0) {
-            // Anchor the profile to the time coordinate of the final candle
-            // in its calculation range. This makes it behave like chart drawings:
-            // it pans with its anchor candle and scales with the chart's bar spacing,
-            // rather than being pinned to the pane/price-scale edge.
-            const offsetBars = clampNum(cfg.vpRightOffset, 0, 400, 70);
-            const requestedProfileRight = typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(rangeEnd + offsetBars) : null;
-            if (Number.isFinite(requestedProfileRight)) {
-            const maxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * clampNum(cfg.vpBarLenMult, 1, 50, 15)));
-            // Reserve room on the right so sentiment never overlaps the volume histogram or price scale.
-            const profileRight = Math.min(requestedProfileRight, paneW - maxWidth);
-            const thickness = clampNum(cfg.vpBarThickness, 1, 30, 1);
-            const baseColor = cfg.vpBarColor || '#B7AA98';
-            const vaColor = cfg.vpVaBarColor || '#8C9B83';
-            const buyColor = '#26a69a';
-            const sellColor = '#ef5350';
+            // Anchor to the last chart candle included in this profile's data range.
+            // One full candle width separates that candle's right edge from the VP.
+            const profileRangeEndCandle = rangeChartBars[rangeChartBars.length - 1];
+            let profileRangeEndIndex = profileRangeEndCandle
+              ? candles.findIndex(c => Number(c.time) === Number(profileRangeEndCandle.time)) : -1;
+            if (profileRangeEndIndex < 0 && profileRangeEndCandle) {
+              let lo = 0, hi = candles.length;
+              while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) <= Number(profileRangeEndCandle.time)) lo = mid + 1; else hi = mid; }
+              profileRangeEndIndex = Math.max(0, lo - 1);
+            }
+            const profileRangeEndCenter = profileRangeEndIndex >= 0 ? ts.logicalToCoordinate(profileRangeEndIndex) : NaN;
+            const profileLeft = Number.isFinite(profileRangeEndCenter)
+              ? profileRangeEndCenter + barPx / 2 + barPx : NaN;
+            const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);
+            const desiredMaxWidth = Math.min(paneW * 0.48, Math.max(18, barPx * profileRangeBars * clampNum(cfg.vpBarLenMult, 1, 100, 31) / 100));
+            const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80);
+            const upBins = profile.upBins, downBins = profile.downBins;
+            const vpPalette = getVolumeProfileBuySellPalette();
+            const upColor = vpPalette.buy, downColor = vpPalette.sell;
+            const pocColor = cfg.vpPocColor || '#F7F7F7', vahColor = cfg.vpVahColor || '#AEBBCB', valColor = cfg.vpValColor || '#8396B1';
+            const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 100);
+            const desiredSideWidth = cfg.vpShowSentiment !== false
+              ? Math.min(paneW * 0.48, desiredMaxWidth * sentimentWidthPct / 100)
+              : 0;
+            const priceLabelReserve = cfg.vpShowPriceLabels !== false
+              ? Math.max(...['POC','VAH','VAL'].map(name => Math.ceil(ctx.measureText(name + ' ' + Number(vpLow).toFixed(priceDec || 2)).width) + 6))
+              : 0;
+            const profileLayout = calculateChartAnchoredVolumeProfileLayout(
+              profileLeft, desiredMaxWidth, desiredSideWidth, barPx,
+              priceLabelReserve, desiredSideWidth > 0
+            );
+            if (profileLayout) {
+            const profileRight = profileLayout.profileRight;
+            const maxWidth = profileLayout.maxWidth;
+            const sideWidth = profileLayout.sideWidth;
+
+            const sentimentMinWidth = maxWidth * clampNum(cfg.vpSentimentMinWidthPct, 0, 50, 0) / 100;
+            const maxSentimentWidth = sideWidth
+              ? Math.max(0, ...upBins.map((up, index) => calculateBuySellSentimentColumn(up, downBins[index], maxVol, sideWidth, sentimentMinWidth).width))
+              : 0;
             const rowTop = j => candleSeries.priceToCoordinate(vpLow + (j + 1) * step);
             const rowBottom = j => candleSeries.priceToCoordinate(vpLow + j * step);
             ctx.save();
-            ctx.globalAlpha = clampNum(cfg.vpBarOpacity,0,100,50)/100;
-            for (let j = 0; j < rowCount; j++) {
-              if (!bins[j]) continue;
-              const y1 = rowTop(j), y2 = rowBottom(j);
-              if (!Number.isFinite(y1) || !Number.isFinite(y2)) continue;
-              const rowH = Math.max(1, Math.abs(y2 - y1));
-              const width = Math.max(1, maxWidth * bins[j] / maxVol);
-              const isPoc = j === pocIdx, inVa = cfg.vpDisplayVa && j >= vaLow && j <= vaHigh;
-              ctx.globalAlpha = (clampNum(cfg.vpBarOpacity,0,100,50)/100) * (isPoc ? clampNum(cfg.vpPocOpacity,0,100,100)/100 : (inVa ? clampNum(cfg.vpVaBarOpacity,0,100,50)/100 : 1));
-              ctx.fillStyle = isPoc ? (cfg.vpPocLineColor || '#A07842') : (inVa ? vaColor : baseColor);
-              const barH = Math.max(1, Math.min(rowH, thickness));
+            // DGT's sentiment profile is one signed buy-minus-sell histogram,
+            // drawn on the opposite side of the main VP's central anchor.
+            if (cfg.vpShowSentiment !== false) {
+              const backOpacity = clampNum(cfg.vpBuySellColumnOpacity,0,100,100)/100;
+              const sentimentLeft = profileRight + 4;
               const dpr = window.devicePixelRatio || 1;
-              const rawBarY = Math.min(y1, y2) + (rowH - barH) / 2;
-              const barY = Math.round(rawBarY * dpr) / dpr;
-              const pixelBarH = Math.max(1 / dpr, Math.round(barH * dpr) / dpr);
-              ctx.fillRect(profileRight - width, barY, width, pixelBarH);
-
-              const delta = deltaBins[j];
-              if (!delta) continue;
-              const sentimentWidth = maxWidth * Math.abs(delta) / maxVol;
-              if (sentimentWidth <= 0) continue;
-              ctx.globalAlpha = clampNum(cfg.vpBarOpacity,0,100,50)/100;
-              ctx.fillStyle = delta > 0 ? buyColor : sellColor;
-              ctx.fillRect(profileRight, barY, sentimentWidth, pixelBarH);
+              for(let j=0;j<rowCount;j++){
+                const y1=rowTop(j),y2=rowBottom(j);
+                if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
+                const rowTopPx=Math.min(y1,y2),rowH=Math.max(1,Math.abs(y2-y1));
+                // Keep sentiment rows as thin as the main VP bars; only their
+                // horizontal histogram length is independently widened.
+                const sentimentBarH=Math.max(1,rowH*rowFillPct/100);
+                const barY=Math.round((rowTopPx+(rowH-sentimentBarH)/2)*dpr)/dpr;
+                const pixelBarH=Math.max(1/dpr,Math.round(sentimentBarH*dpr)/dpr);
+                const sentiment=calculateBuySellSentimentColumn(upBins[j],downBins[j],maxVol,sideWidth,sentimentMinWidth);
+                if(!sentiment.width)continue;
+                ctx.globalAlpha=backOpacity;
+                ctx.fillStyle=sentiment.delta>0?upColor:downColor;
+                ctx.fillRect(sentimentLeft,barY,sentiment.width,pixelBarH);
+              }
+            }
+            for(let j=0;j<rowCount;j++){
+              const y1=rowTop(j),y2=rowBottom(j);
+              if(!Number.isFinite(y1)||!Number.isFinite(y2))continue;
+              const rowH=Math.max(1,Math.abs(y2-y1)),barH=Math.max(1,rowH*rowFillPct/100);
+              const dpr=window.devicePixelRatio||1,barY=Math.round((Math.min(y1,y2)+(rowH-barH)/2)*dpr)/dpr,pixelBarH=Math.max(1/dpr,Math.round(barH*dpr)/dpr);
+              const inValueArea=j>=vaLow&&j<=vaHigh;
+              const upW=maxWidth*upBins[j]/maxVol,dnW=maxWidth*downBins[j]/maxVol;
+              ctx.globalAlpha=inValueArea?0.92:0.58;
+              if(dnW>0){ctx.fillStyle=downColor;ctx.fillRect(profileRight-upW-dnW,barY,dnW,pixelBarH);}
+              if(upW>0){ctx.fillStyle=upColor;ctx.fillRect(profileRight-upW,barY,upW,pixelBarH);}
             }
             ctx.globalAlpha = 1;
-            // Match the horizontal span of the Daily Open level: start at
-            // today's DO anchor and extend through the latest candle.
-            const dailyOpenLevel = keyLevels.find(level => String(level.name || '').startsWith('DO '));
-            const vpLineStartX = dailyOpenLevel ? (ts.timeToCoordinate(dailyOpenLevel.startT) ?? 0) : 0;
-            // Match the Daily Open span and the actual rendered profile-row thickness.
-            const drawVpLine = (rowIndex, price, color) => {
+            // POC/VAH/VAL lines span from the selected profile window start
+            // to the left edge of their corresponding profile columns.
+            const profileLabelX = getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0);
+            const drawVpLine = (rowIndex, price, color, endX = profileLabelX, strokePx = null, startX = profileLeft, thicknessScale = 1) => {
               const y = candleSeries.priceToCoordinate(price);
-              if (!Number.isFinite(y) || y < 0 || y > paneH) return;
-              const rowTopY = rowTop(rowIndex), rowBottomY = rowBottom(rowIndex);
-              if (!Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
+              const rowTopY = candleSeries.priceToCoordinate(price + step / 2);
+              const rowBottomY = candleSeries.priceToCoordinate(price - step / 2);
+              if (!Number.isFinite(y) || !Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
-              const lineH = Math.max(1, Math.min(rowH, thickness));
               const dpr = window.devicePixelRatio || 1;
+              const baseLineH = strokePx == null ? Math.max(1, rowH * rowFillPct / 100) : strokePx / dpr;
+              const lineH = baseLineH * clampNum(thicknessScale, 0.1, 1, 1);
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
               const lineY = Math.round((y - pixelLineH / 2) * dpr) / dpr;
-              const rowVolume = bins[rowIndex] || 0;
-              const rowWidth = maxVol > 0 ? maxWidth * rowVolume / maxVol : 0;
-              const vpColumnStartX = profileRight - Math.max(1, rowWidth);
-              const fiveBarGap = 5 * Math.max(2, barPx);
-              const levelEndX = vpColumnStartX - fiveBarGap;
-              if (levelEndX <= vpLineStartX) return;
+              // Keep each level chart-anchored; VA levels stop just before their profile row bar.
+              const lineStartX = startX;
+              const lineEndX = endX;
+              if (!Number.isFinite(lineStartX) || !Number.isFinite(lineEndX) || lineEndX <= lineStartX) return;
               ctx.fillStyle = color;
-              ctx.fillRect(vpLineStartX, lineY, levelEndX - vpLineStartX, pixelLineH);
+              ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);
             };
-            if (cfg.vpDisplayPoc) { ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, cfg.vpPocLineColor || '#A07842'); }
-            if (cfg.vpDisplayVaLines && cfg.vpDisplayVa) {
+            const isAnchoredDaily = !activeFrvp && cfg.vpMode === 'Anchored Daily';
+            const vaSessionStart = isAnchoredDaily && profileAnchorTime != null
+              ? getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start : null;
+            const rangeStartTime = rangeChartBars.length ? Number(rangeChartBars[0].time) : null;
+            const levelStartX = isAnchoredDaily
+              ? (vaSessionStart != null ? getChartTimeCoordinate(vaSessionStart) : NaN)
+              : (rangeStartTime != null ? getChartTimeCoordinate(rangeStartTime) : NaN);
+            const pocMode = cfg.vpPocMode || 'Developing POC';
+            if (pocMode === 'Last (Line)') {
+              ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100;
+              if (Number.isFinite(levelStartX)) {
+                drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor, profileRangeEndCenter, null, levelStartX, 1);
+              }
+            }
+            else if (pocMode === 'Developing POC') {
+              const path = buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf));
+              ctx.globalAlpha = clampNum(cfg.vpPocOpacity,0,100,100)/100; ctx.strokeStyle=pocColor; ctx.lineWidth=2; ctx.beginPath();
+              let started=false;for(const point of path){const x=getChartTimeCoordinate(point.time),y=candleSeries.priceToCoordinate(point.price);if(!Number.isFinite(x)||!Number.isFinite(y))continue;if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}
+              if(started)ctx.stroke();
+            }
+            if (cfg.vpDisplayVaLines) {
+              // VAH/VAL span from the exchange-defined day open (Anchored Daily)
+              // or profile range start (Look Back, Visible Range, FRVP) and stop
+              // 4px before the left edge of their exact VP column bar.
+              const vaLineGap = 4;
+              const vahBarLeft = profileRight - maxWidth * ((upBins[vaHigh] || 0) + (downBins[vaHigh] || 0)) / maxVol;
+              const valBarLeft = profileRight - maxWidth * ((upBins[vaLow] || 0) + (downBins[vaLow] || 0)) / maxVol;
               ctx.globalAlpha = clampNum(cfg.vpVaLineOpacity,0,100,100)/100;
-              drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, cfg.vpVahColor || '#8C9B83');
-              drawVpLine(vaLow, vpLow + vaLow * step, cfg.vpValColor || '#B77C70');
+              if (Number.isFinite(levelStartX)) {
+                drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, vahBarLeft - vaLineGap, null, levelStartX, 0.9);
+                drawVpLine(vaLow, vpLow + vaLow * step, valColor, valBarLeft - vaLineGap, null, levelStartX, 0.9);
+              }
+            }
+            if (cfg.vpShowPriceLabels !== false) {
+              const labelX = profileLabelX;
+              const labels = [
+                { name: 'POC', price: vpLow + (pocIdx + 0.5) * step, color: pocColor },
+                { name: 'VAH', price: vpLow + (vaHigh + 1) * step, color: vahColor },
+                { name: 'VAL', price: vpLow + vaLow * step, color: valColor }
+              ];
+              for (const item of labels) {
+                const text = item.name + ' ' + Number(item.price).toFixed(priceDec || 2);
+                profileLabels.push({
+                  text,
+                  x: labelX,
+                  y: candleSeries.priceToCoordinate(item.price),
+                  col: item.color
+                });
+              }
             }
             ctx.restore();
             }
@@ -2640,19 +3373,44 @@ function renderOverlayFrame() {
         }
       }
 
-      // Top-most label pass: session names, VWAP labels and key-level labels.
-      // This pass is deliberately last so no chart overlay can paint over labels.
+      if (histBars) {
+        drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh);
+      }
+
+      // Top-most label pass: chart-anchored session, VWAP, key-level and VP labels.
+      // Rendered as crisp rounded pill badges with a hairline accent border.
+      const fillRoundBadge = (c, bx, by, bw, bh, br, bgColor, borderColor) => {
+        const r = Math.min(br, bw / 2, bh / 2);
+        c.beginPath();
+        c.moveTo(bx + r, by);
+        c.lineTo(bx + bw - r, by);
+        c.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
+        c.lineTo(bx + bw, by + bh - r);
+        c.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
+        c.lineTo(bx + r, by + bh);
+        c.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
+        c.lineTo(bx, by + r);
+        c.quadraticCurveTo(bx, by, bx + r, by);
+        c.closePath();
+        c.fillStyle = bgColor;
+        c.fill();
+        if (borderColor) {
+          c.strokeStyle = borderColor;
+          c.lineWidth = 0.75;
+          c.stroke();
+        }
+      };
       ctx.save();
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.font = '600 9px sans-serif';
       for (const it of rangeLabels) {
         if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 6 || it.y > paneH - 2) continue;
-        const w = Math.ceil(ctx.measureText(it.text).width) + 8;
+        const w = Math.ceil(ctx.measureText(it.text).width) + 10;
         if (it.x + w / 2 < 0 || it.x - w / 2 > paneW) continue;
-        ctx.fillStyle = cfg.cBg || '#ece1cd';
-        ctx.fillRect(it.x - w / 2, it.y - 7, w, 12);
+        fillRoundBadge(ctx, it.x - w / 2, it.y - 7.5, w, 13, 4, hexToRgba(cfg.cBg || '#ece1cd', 0.90), hexToRgba(it.col || '#8C8174', 0.36));
         ctx.fillStyle = it.col;
-        ctx.fillText(it.text, it.x, it.y + 2);
+        ctx.fillText(it.text, it.x, it.y - 0.5);
       }
       ctx.textAlign = 'left';
       ctx.font = `700 ${lblSize} sans-serif`;
@@ -2660,10 +3418,20 @@ function renderOverlayFrame() {
         if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
         const x = rawX + it.rel;
         if (x + it.w < 0 || x > paneW) continue;
-        ctx.fillStyle = cfg.cBg || '#ece1cd';
-        ctx.fillRect(x - 2, it.y - 6, it.w, 11);
+        fillRoundBadge(ctx, x - 3, it.y - 6, it.w + 2, 12, 3.5, hexToRgba(cfg.cBg || '#ece1cd', 0.92), hexToRgba(it.col || '#8C8174', 0.38));
         ctx.fillStyle = it.col;
-        ctx.fillText(it.text, x, it.y + 3);
+        ctx.fillText(it.text, x, it.y + 0.5);
+      }
+      ctx.textBaseline = 'middle';
+      ctx.font = '600 9px sans-serif';
+      for (const it of layoutProfilePriceLabels(profileLabels)) {
+        const width = Math.ceil(ctx.measureText(it.text).width) + 8;
+        if (!Number.isFinite(it.x) || !Number.isFinite(it.y)) continue;
+        // Never hide or shift off-screen tags. The canvas clips naturally.
+        ctx.globalAlpha = 0.94;
+        fillRoundBadge(ctx, it.x - 3, it.drawY - 6.5, width, 13, 3.5, hexToRgba(cfg.cBg || '#ece1cd', 0.94), hexToRgba(it.col || '#8C8174', 0.45));
+        ctx.fillStyle = it.col;
+        ctx.fillText(it.text, it.x + 1, it.drawY);
       }
       ctx.restore();
 
@@ -2863,24 +3631,36 @@ function buildSettingsUI() {
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
     </div>
     <div class="tab-pane" id="pane-2">
-      <div class="grp-title">LOOKBACK PERIOD</div>
-      <div class="row"><span>Use Visible Range</span><input type="checkbox" ${cfg.vpUseVisibleRange ? 'checked' : ''} onchange="upd('vpUseVisibleRange',this.checked)"></div>
-      <div class="row"><span>Fixed Range Lookback Depth [10–3000]</span><input type="number" min="10" max="3000" value="${cfg.vpLookbackDepth}" onchange="upd('vpLookbackDepth',clampNum(this.value,10,3000,288))"></div>
-      <div class="grp-title">VOLUME BARS</div>
-      <div class="row"><span>Number of Volume Bars [10–490]</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
-      <div class="row"><span>Bar Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpBarThickness}" onchange="upd('vpBarThickness',clampNum(this.value,1,30,1))"></div>
-      <div class="row"><span>Bar Length Multiplier [1–50]</span><input type="number" min="1" max="50" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,50,15))"></div>
-      <div class="row"><span>Right Offset [0–400]</span><input type="number" min="0" max="400" value="${cfg.vpRightOffset}" onchange="upd('vpRightOffset',clampNum(this.value,0,400,70))"></div>
-      <div class="row"><span>Volume Type</span><select onchange="upd('vpVolumeType',this.value)"><option ${cfg.vpVolumeType==='Both'?'selected':''}>Both</option><option ${cfg.vpVolumeType==='Bullish'?'selected':''}>Bullish</option><option ${cfg.vpVolumeType==='Bearish'?'selected':''}>Bearish</option></select></div>
-      <div class="grp-title">PROFILE COLOURS & OPACITY</div><div class="row"><span>Volume Profile Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpBarColor}" onchange="upd('vpBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpBarOpacity}" onchange="upd('vpBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>Value Area Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpVaBarColor}" onchange="upd('vpVaBarColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaBarOpacity}" onchange="upd('vpVaBarOpacity',clampNum(this.value,0,100,65))"></div></div><div class="row"><span>POC Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpPocLineColor}" onchange="upd('vpPocLineColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpPocOpacity}" onchange="upd('vpPocOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>VAH Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpVahColor}" onchange="upd('vpVahColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>VAL Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vpValColor}" onchange="upd('vpValColor',this.value)"><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,100))"></div></div>
-      <div class="grp-title">POINT OF CONTROL</div>
-      <div class="row"><span>Display Point of Control (PoC)</span><input type="checkbox" ${cfg.vpDisplayPoc?'checked':''} onchange="upd('vpDisplayPoc',this.checked)"></div>
-      <div class="row"><span>PoC Line Thickness [1–30]</span><input type="number" min="1" max="30" value="${cfg.vpPocLineThickness}" onchange="upd('vpPocLineThickness',clampNum(this.value,1,30,1))"></div>
-      <div class="grp-title">VALUE AREA</div>
-      <div class="row"><span>Display Value Area</span><input type="checkbox" ${cfg.vpDisplayVa?'checked':''} onchange="upd('vpDisplayVa',this.checked)"></div>
-      <div class="row"><span>Value Area Percentage [5–95]</span><input type="number" min="5" max="95" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,5,95,70))"></div>
-      <div class="row"><span>Display Value Area Lines</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
-      <div class="row"><span>Value Area Lines Thickness [1–20]</span><input type="number" min="1" max="20" value="${cfg.vpVaLinesThickness}" onchange="upd('vpVaLinesThickness',clampNum(this.value,1,20,1))"></div>
+      <div class="grp-title">PROFILE RANGE</div>
+      <div class="row"><span>VP Type</span><select onchange="upd('vpMode',this.value)"><option value="Anchored Daily" ${cfg.vpMode==='Anchored Daily'?'selected':''}>Anchored Daily</option><option value="Look Back" ${cfg.vpMode==='Look Back'?'selected':''}>Lookback</option><option value="Visible Range" ${cfg.vpMode==='Visible Range'?'selected':''}>Visible Range</option></select></div>
+      <div class="row"><span>Lookback Bars</span><input type="number" min="1" max="100000" value="${cfg.vpLookbackBars}" onchange="upd('vpLookbackBars',clampNum(this.value,1,100000,360))"></div>
+      <div class="grp-title">PROFILE DISPLAY</div>
+      <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,72))"></div>
+      <div class="row"><span>Profile Row Fill (%)</span><input type="number" min="10" max="90" value="${cfg.vpBarThickness??80}" onchange="upd('vpBarThickness',clampNum(this.value,10,90,80))"></div>
+      <div class="row"><span>Profile Width</span><input type="number" min="1" max="100" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,100,31))"></div>
+            <div class="row"><span>Point of Control</span><select onchange="upd('vpPocMode',this.value)"><option value="None" ${cfg.vpPocMode==='None'?'selected':''}>None</option><option value="Developing POC" ${cfg.vpPocMode==='Developing POC'?'selected':''}>Developing POC</option><option value="Last (Line)" ${!cfg.vpPocMode||cfg.vpPocMode==='Last (Line)'?'selected':''}>Last (Line)</option></select></div>
+      <div class="row"><span>Value Area (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,0,100,68))"></div>
+      <div class="row"><span>Show VAH / VAL</span><input type="checkbox" ${cfg.vpDisplayVaLines?'checked':''} onchange="upd('vpDisplayVaLines',this.checked)"></div>
+      <div class="row"><span>Level Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaLineOpacity}" onchange="upd('vpVaLineOpacity',clampNum(this.value,0,100,80))"></div>
+      <div class="grp-title">PROFILE CALCULATION</div>
+      <div class="row"><span>Profile Polarity</span><select onchange="upd('vpPolarityMethod',this.value)"><option value="Bar Polarity" ${cfg.vpPolarityMethod!=='Bar Buying/Selling Pressure'?'selected':''}>Bar Polarity</option><option value="Bar Buying/Selling Pressure" ${cfg.vpPolarityMethod==='Bar Buying/Selling Pressure'?'selected':''}>Buying / Selling Pressure</option></select></div>
+      <div class="grp-title">PROFILE FEATURES</div>
+      <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
+      <div class="row"><span>Volume Histogram Height (1–10)</span><input type="number" min="1" max="10" step="1" value="${cfg.vpHistogramScale??4}" onchange="const v=Math.round(clampNum(this.value,1,10,4));this.value=v;upd('vpHistogramScale',v)"></div>
+      <div class="row"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
+      <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength??21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
+      <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${cfg.vpVolumeMaColor||'#2962FF'}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
+      <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
+      <div class="grp-title">BUY / SELL SENTIMENT</div>
+      <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??100}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,100))"></div>
+      <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="120" step="5" value="${cfg.vpSentimentWidthPct??100}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,120,100))"></div>
+      <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct??0}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,0))"></div>
+      <div class="grp-title">VOLUME PROFILE COLOURS</div>
+      <div class="row"><span>Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master buy colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
+      <div class="row"><span>Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master sell colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
+      <div class="row"><span>POC</span><div class="controls"><input aria-label="POC colour" type="color" value="${cfg.vpPocColor||'#F7F7F7'}" onchange="upd('vpPocColor',this.value)"></div></div>
+      <div class="row"><span>VAH</span><div class="controls"><input aria-label="VAH colour" type="color" value="${cfg.vpVahColor||'#AEBBCB'}" onchange="upd('vpVahColor',this.value)"></div></div>
+      <div class="row"><span>VAL</span><div class="controls"><input aria-label="VAL colour" type="color" value="${cfg.vpValColor||'#8396B1'}" onchange="upd('vpValColor',this.value)"></div></div>
     </div>
     <div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div>
 <div class="row"><span>Timeframe 2</span><select onchange="upd('tsmTf2',this.value)">${tfOpts.map(([v,l]) => `<option value="${v}" ${String(cfg.tsmTf2)===v?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -3077,13 +3857,13 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpRightOffset') { chart.timeScale().applyOptions({ rightOffset: Math.max(24, clampNum(val, 0, 400, 70)) }); if (candles.length) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 110), to: candles.length + Math.max(18, clampNum(val, 0, 400, 70)) }); } scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
   'Moving Averages: chart and higher-timeframe averages, style and bias.',
   'VWAPs: anchored, session, swing and higher-timeframe VWAPs.',
-  'Volume Profile: visible-range or fixed-range volume, POC and value area.',
+  'Volume Profile: automatic lower-timeframe selection with Anchored Daily, Look Back and Visible Range profiles.',
   'Trend Strength: TSM, ADX and Squeeze settings.',
   'Dashboard: choose which status panels and values appear on the chart.',
   'Sessions & Levels: trading hours, session ranges and key price levels.',
@@ -3157,6 +3937,7 @@ window.toggleSettingsPanel = function() {
   }, 0));
 };
 window.closeSettingsModal = function() {
+  if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
   const modal = document.getElementById('settings-modal');
   if (!modal || modal.style.display === 'none') return;
   modal.style.transition = 'transform 190ms cubic-bezier(.22,.7,.25,1)';
@@ -3211,59 +3992,191 @@ window.closeSettingsModal = function() {
   header.addEventListener('pointercancel', finishDrag);
 })();
 
-let feedReady = false, loaderTimer = null, recalcTimer = null, recalcDue = 0, dataVer = 0, priceDec = 2, crosshairActive = false;
+let feedReady = false, loaderTimer = null, loaderHideTimer = null, loaderTicker = null, recalcTimer = null, recalcDue = 0, dataVer = 0, priceDec = 2, crosshairActive = false;
+const loaderState = { active: false, startedAt: 0, stageStartedAt: 0, stage: 'idle', floorPct: 0, ceilPct: 72, milestonePct: 0, displayedPct: 0 };
 
+function setLoaderSteps(activeStage) {
+  const feedEl = document.getElementById('loader-step-feed');
+  const calcEl = document.getElementById('loader-step-calc');
+  const drawEl = document.getElementById('loader-step-draw');
+  if (!feedEl || !calcEl || !drawEl) return;
+  [feedEl, calcEl, drawEl].forEach(el => el.classList.remove('active', 'done'));
+  if (activeStage === 'feed') {
+    feedEl.classList.add('active');
+  } else if (activeStage === 'calc') {
+    feedEl.classList.add('done');
+    calcEl.classList.add('active');
+  } else if (activeStage === 'done') {
+    feedEl.classList.add('done');
+    calcEl.classList.add('done');
+    drawEl.classList.add('done');
+  }
+}
+function renderLoaderBar(pct) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const pctEl = document.getElementById('loader-pct');
+  const fillEl = document.getElementById('loader-fill');
+  if (pctEl) pctEl.textContent = Math.round(clamped) + '%';
+  if (fillEl) fillEl.style.width = clamped.toFixed(2) + '%';
+}
+function stopLoaderTicker() {
+  if (loaderTicker) { clearInterval(loaderTicker); loaderTicker = null; }
+}
+function tickLoaderProgress() {
+  if (!loaderState.active || loaderState.stage === 'done' || loaderState.stage === 'error') return;
+  const now = performance.now();
+  const totalSec = Math.max(0, (now - loaderState.startedAt) / 1000);
+  const stageSec = Math.max(0, (now - loaderState.stageStartedAt) / 1000);
+  const tau = loaderState.stage === 'calc' ? 0.65 : 2.6;
+  const timeTarget = loaderState.floorPct + (loaderState.ceilPct - loaderState.floorPct) * (1 - Math.exp(-stageSec / tau));
+  const target = Math.min(loaderState.ceilPct, Math.max(loaderState.milestonePct, timeTarget));
+  if (target > loaderState.displayedPct) {
+    const step = Math.max(0.18, (target - loaderState.displayedPct) * 0.28);
+    loaderState.displayedPct = Math.min(loaderState.ceilPct, Math.min(target, loaderState.displayedPct + step));
+  }
+  renderLoaderBar(loaderState.displayedPct);
+  const elapsedEl = document.getElementById('loader-elapsed');
+  if (elapsedEl) elapsedEl.textContent = totalSec.toFixed(1) + 's';
+}
+function startLoaderTicker() {
+  stopLoaderTicker();
+  loaderTicker = setInterval(tickLoaderProgress, 80);
+}
+function formatLoaderTitle(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return 'Loading chart';
+  const cleaned = raw.replace(/^Loading\s+/i, '').replace(/\s+candles[….]+$/i, '').replace(/[….]+$/g, '').trim();
+  return cleaned || raw;
+}
 function showLoader(text) {
-  const loader = document.getElementById('loader');
-  loader.classList.remove('error','preparing'); loader.classList.add('loading','on');
-  document.getElementById('spin').style.display = 'none';
-  document.getElementById('loader-txt').textContent = text || 'Loading market data…';
-  setLoadingProgress(0, 1, 'Downloading candle history…');
-  const pct = document.getElementById('loader-pct');
-  if (pct) pct.textContent = '…';
   clearTimeout(loaderTimer);
+  clearTimeout(loaderHideTimer);
+  const loader = document.getElementById('loader');
+  if (loader) loader.classList.remove('error', 'done', 'closing');
+  if (loader) loader.classList.add('loading', 'on');
+  const titleEl = document.getElementById('loader-txt');
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  const elapsedEl = document.getElementById('loader-elapsed');
+  if (titleEl) titleEl.textContent = formatLoaderTitle(text);
+  if (phaseEl) phaseEl.textContent = 'Downloading market history…';
+  if (detailEl) detailEl.textContent = 'Connecting to feed…';
+  if (elapsedEl) elapsedEl.textContent = '0.0s';
+  const now = performance.now();
+  loaderState.active = true;
+  loaderState.startedAt = now;
+  loaderState.stageStartedAt = now;
+  loaderState.stage = 'feed';
+  loaderState.floorPct = 3;
+  loaderState.ceilPct = 72;
+  loaderState.milestonePct = 3;
+  loaderState.displayedPct = 3;
+  setLoaderSteps('feed');
+  renderLoaderBar(3);
+  startLoaderTicker();
 }
 function setLoadingProgress(done, total, detail) {
   const safeTotal = Math.max(1, Number(total) || 1);
   const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
-  const pct = Math.max(0, Math.min(100, safeDone / safeTotal * 100));
-  const pctEl = document.getElementById('loader-pct'), fill = document.getElementById('loader-fill'), detailEl = document.getElementById('loader-detail');
-  if (pctEl) pctEl.textContent = Math.floor(pct) + '%';
-  if (fill) fill.style.width = pct.toFixed(2) + '%';
-  if (detailEl) detailEl.textContent = detail || (Math.round(safeDone).toLocaleString() + ' / ' + Math.round(safeTotal).toLocaleString() + ' candles');
+  const detailEl = document.getElementById('loader-detail');
+  if (detailEl && detail) detailEl.textContent = detail;
+  if (!loaderState.active || loaderState.stage === 'error') return;
+  if (loaderState.stage === 'done' || (safeDone >= safeTotal && safeTotal === 100 && loaderState.stage !== 'feed')) {
+    loaderState.displayedPct = 100;
+    renderLoaderBar(100);
+    return;
+  }
+  const ratio = safeDone / safeTotal;
+  const mapped = loaderState.stage === 'calc'
+    ? 74 + ratio * 20
+    : 3 + ratio * 69;
+  if (mapped > loaderState.milestonePct) loaderState.milestonePct = Math.min(loaderState.ceilPct, mapped);
+  if (loaderState.milestonePct > loaderState.displayedPct) {
+    loaderState.displayedPct = Math.min(loaderState.ceilPct, loaderState.milestonePct);
+    renderLoaderBar(loaderState.displayedPct);
+  }
 }
 window.updateLoadingProgress = function(done, total, detail) { setLoadingProgress(done, total, detail); };
 window.prepareChartLoading = function(detail) {
   const loader = document.getElementById('loader');
-  loader.classList.add('preparing');
-  document.getElementById('loader-txt').textContent = 'Preparing chart…';
-  setLoadingProgress(68, 100, detail || 'Building candles, indicators and chart layout…');
+  if (loader) { loader.classList.remove('error', 'done', 'closing'); loader.classList.add('loading', 'on'); }
+  if (!loaderState.active) {
+    const now = performance.now();
+    loaderState.active = true;
+    loaderState.startedAt = now;
+    loaderState.displayedPct = 74;
+    startLoaderTicker();
+  }
+  loaderState.stage = 'calc';
+  loaderState.stageStartedAt = performance.now();
+  loaderState.floorPct = Math.max(loaderState.displayedPct, 74);
+  loaderState.ceilPct = 95;
+  loaderState.milestonePct = Math.max(loaderState.milestonePct, 76);
+  loaderState.displayedPct = Math.max(loaderState.displayedPct, 76);
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  if (phaseEl) phaseEl.textContent = 'Computing indicators & profile…';
+  if (detailEl) detailEl.textContent = detail || 'Building candles, VWAPs and Volume Profile…';
+  setLoaderSteps('calc');
+  renderLoaderBar(loaderState.displayedPct);
 };
 window.completeChartLoading = function() {
+  clearTimeout(loaderTimer);
+  clearTimeout(loaderHideTimer);
+  stopLoaderTicker();
   const loader = document.getElementById('loader');
-  loader.classList.remove('preparing');
-  document.getElementById('loader-txt').textContent = 'Chart ready';
-  setLoadingProgress(100, 100, 'Finalizing chart display…');
-  setTimeout(hideLoader, 320);
+  if (!loader || !loader.classList.contains('on')) { loaderState.active = false; loaderState.stage = 'idle'; return; }
+  const totalSec = loaderState.startedAt ? Math.max(0, (performance.now() - loaderState.startedAt) / 1000) : 0;
+  loaderState.stage = 'done';
+  loaderState.displayedPct = 100;
+  loader.classList.remove('loading', 'error', 'closing');
+  loader.classList.add('done', 'on');
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  const elapsedEl = document.getElementById('loader-elapsed');
+  if (phaseEl) phaseEl.textContent = 'Ready';
+  if (detailEl) detailEl.textContent = candles.length ? candles.length.toLocaleString() + ' candles loaded' : 'Chart ready';
+  if (elapsedEl && totalSec > 0) elapsedEl.textContent = totalSec.toFixed(1) + 's';
+  setLoaderSteps('done');
+  renderLoaderBar(100);
+  loaderTimer = setTimeout(hideLoader, 300);
 };
 function hideLoader() {
   clearTimeout(loaderTimer);
+  stopLoaderTicker();
+  loaderState.active = false;
+  loaderState.stage = 'idle';
   const loader = document.getElementById('loader');
-  loader.classList.remove('on','loading','error','preparing');
-  setLoadingProgress(0, 1, 'Ready');
+  if (!loader || !loader.classList.contains('on')) return;
+  loader.classList.add('closing');
+  clearTimeout(loaderHideTimer);
+  loaderHideTimer = setTimeout(() => {
+    loader.classList.remove('on', 'closing', 'loading', 'error', 'done');
+    loaderState.displayedPct = 0;
+    loaderState.milestonePct = 0;
+    renderLoaderBar(0);
+  }, 240);
 }
 window.beginLoading = function(text) {
-  currentSource = String(text || '').split('·')[0].trim();
-  feedReady = false; showLoader(text || 'Loading candles…');
+  feedReady = false;
+  showLoader(text || 'Loading candles…');
 };
 window.endLoading = hideLoader;
 window.feedError = function(message) {
   clearTimeout(loaderTimer);
+  clearTimeout(loaderHideTimer);
+  stopLoaderTicker();
+  loaderState.active = false;
+  loaderState.stage = 'error';
   const loader = document.getElementById('loader');
-  loader.classList.remove('loading'); loader.classList.add('error','on');
-  document.getElementById('spin').style.display = 'none';
-  document.getElementById('loader-txt').textContent = 'Unable to load candles';
-  document.getElementById('loader-detail').textContent = String(message || 'Check connection and API settings') + ' · Tap Reload to try again';
+  if (loader) { loader.classList.remove('loading', 'done', 'closing'); loader.classList.add('error', 'on'); }
+  const titleEl = document.getElementById('loader-txt');
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  if (titleEl) titleEl.textContent = 'Unable to load candles';
+  if (phaseEl) phaseEl.textContent = 'Check connection or API settings';
+  if (detailEl) detailEl.textContent = String(message || 'Network request failed') + ' · Tap Reload to retry';
+  setLoaderSteps('error');
   loaderTimer = setTimeout(hideLoader, 9000);
 };
 
@@ -3314,11 +4227,50 @@ chart.subscribeCrosshairMove(param => {
   renderDrawings();
 });
 
+function sameCandleArrayData(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const fields = ['time', 'open', 'high', 'low', 'close', 'volume'];
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i], right = b[i];
+    if (!left || !right) return false;
+    for (const field of fields) {
+      const x = field === 'volume' ? Number(left[field] || 0) : Number(left[field]);
+      const y = field === 'volume' ? Number(right[field] || 0) : Number(right[field]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x !== y) return false;
+    }
+  }
+  return true;
+}
+let loadedVpAutoTf = '';
+function sameBundleData(bundle) {
+  return !!bundle &&
+    sameCandleArrayData(bundle.main, candles) &&
+    bundle.vpAutoTf === getActiveVolumeProfileSourceTf() &&
+    sameCandleArrayData(bundle.vpAuto, vpCandles) &&
+    sameCandleArrayData(bundle.m5, m5Candles) &&
+    sameCandleArrayData(bundle.m15, m15Candles) &&
+    sameCandleArrayData(bundle.m30, m30Candles) &&
+    sameCandleArrayData(bundle.h1, h1Candles) &&
+    sameCandleArrayData(bundle.h4, h4Candles) &&
+    sameCandleArrayData(bundle.d1, d1Candles);
+}
+
 window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport) {
   const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
+  // A cache-first paint followed by an identical provider response does not need
+  // another full candle setData(), indicator pass, or drawing reload.
+  if (sameChart && sameBundleData(bundle)) {
+    currentSource = sourceTag;
+    feedReady = true;
+    window.completeChartLoading();
+    return;
+  }
   const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
   currentSource = sourceTag;
-  candles = bundle.main || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
+  developingPocCache = null;
+  incrementalVpCache = null;
+  loadedVpAutoTf = bundle.vpAutoTf || '';
+  candles = bundle.main || []; vpCandles = bundle.vpAuto || bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   resetAnchoredVwapCache();
   sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
@@ -3340,13 +4292,15 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
     if (previousRange && previousCount > 0 && sameChart) {
       const shift = n - previousCount;
       chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
-    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + Math.max(18, clampNum(cfg.vpRightOffset, 0, 400, 70)) });
+    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 24 });
     currentLivePrice = candles[n - 1].close;
   }
   loadDrawingsForSymbol(symbol);
+  syncVolumeProfileSourceRequirement();
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+    applyBottomHistogramScaleMargin();
     // The initial auto-fit is complete. Disable continuous auto-scale so vertical
     // touch-drag and manual price-range adjustments remain under user control.
     chart.priceScale('right').applyOptions({ autoScale: false });
@@ -3357,6 +4311,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
 window.refreshChartLayout = function() {
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+    applyBottomHistogramScaleMargin();
     // Do not re-enable autoScale on layout refresh: preserve manual vertical range.
     // setData is not repeated here: the candle series already owns the full
     // history. Updating only the latest bar avoids a second 35k-point rebuild.
@@ -3364,34 +4319,33 @@ window.refreshChartLayout = function() {
     renderDrawings(); scheduleRecalc(40);
   });
 };
-window.onLiveTick = function(price, epochSec, hi, lo) {
-  if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
-  const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price), bucket = Math.floor(epochSec / tfSeconds) * tfSeconds, last = candles[candles.length - 1];
-  let newChartBar = false;
-  if (bucket === last.time) { last.high = Math.max(last.high, h); last.low = Math.min(last.low, l); last.close = price; last.volume = (last.volume || 1) + 1; candleSeries.update(last); }
-  else if (bucket > last.time) { const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: 1 }; candles.push(nextBar); candleSeries.update(nextBar); newChartBar = true; }
-  else return;
-
-  currentLivePrice = price;
-  // Kotlin already receives every stream tick directly; avoid a redundant
-  // synchronous JavaScript-to-Android bridge call on the chart thread.
-
-  if (h1Candles.length) {
-    const hBucket = Math.floor(epochSec / 3600) * 3600, hLast = h1Candles[h1Candles.length - 1];
-    if (hBucket === hLast.time) { hLast.high = Math.max(hLast.high, h); hLast.low = Math.min(hLast.low, l); hLast.close = price; }
-    else if (hBucket > hLast.time) h1Candles.push({ time: hBucket, open: price, high: h, low: l, close: price, volume: 1 });
-  }
-  if (!crosshairActive) updateLegend(null, false);
-  // Keep price/candle updates immediate, but do expensive historical indicator
-  // work only when a new chart-timeframe candle starts (and on settings changes).
-  if (newChartBar) { dataVer++; scheduleRecalc(80); }
-};
 
 // Redraw drawings only when their coordinate system changes, not on every
 // overlay animation frame. RAF coalescing prevents bursts during pinch/pan.
 if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
 const scheduleDrawingRender = () => renderDrawings();
-chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDrawingRender);
+let visibleVpSyncTimer = null;
+function scheduleVisibleRangeVpSync() {
+  if (cfg.vpMode !== 'Visible Range' || !feedReady || !candles.length) return;
+  if (Array.isArray(drawings) && drawings.some(d => d && d.type === 'frvp' && d.p1 && d.p2)) return;
+  if (visibleVpSyncTimer) clearTimeout(visibleVpSyncTimer);
+  visibleVpSyncTimer = setTimeout(() => {
+    visibleVpSyncTimer = null;
+    const lr = chart.timeScale().getVisibleLogicalRange();
+    if (!lr || !candles.length) return;
+    const visibleFrom = Math.max(0, Math.floor(lr.from));
+    const visibleStartTime = Number(candles[visibleFrom]?.time);
+    const vpCoversStart = vpCandles.length > 0 && Number.isFinite(visibleStartTime) && Number(vpCandles[0].time) <= visibleStartTime;
+    const activeTf = getActiveVolumeProfileSourceTf();
+    if (!vpCoversStart || (loadedVpAutoTf && loadedVpAutoTf !== activeTf)) {
+      syncVolumeProfileSourceRequirement();
+    }
+  }, 450);
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+  scheduleDrawingRender();
+  scheduleVisibleRangeVpSync();
+});
 try {
   const priceScaleApi = candleSeries.priceScale();
   if (priceScaleApi && priceScaleApi.subscribeVisiblePriceRangeChange) {
@@ -3400,6 +4354,7 @@ try {
 } catch (e) {}
 new ResizeObserver(() => {
   chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+  applyBottomHistogramScaleMargin();
   renderDrawings();
 }).observe(chartEl);
 window.addEventListener('orientationchange', () => setTimeout(renderDrawings, 80), { passive: true });

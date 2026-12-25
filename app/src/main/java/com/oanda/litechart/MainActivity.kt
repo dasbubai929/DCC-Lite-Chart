@@ -9,9 +9,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -20,11 +24,12 @@ import android.text.TextWatcher
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.animation.ValueAnimator
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -51,9 +56,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var statusDot: View
+    private var statusPulseAnimator: ObjectAnimator? = null
     private lateinit var symbolBtn: TextView
-    private lateinit var alertBtn: TextView
-    private lateinit var reloadBtn: TextView
+    private lateinit var alertBtn: FrameLayout
+    private lateinit var alertBadgeTv: TextView
+    private lateinit var reloadBtn: ImageButton
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
     private val oanda by lazy { OandaClient(applicationContext) }
@@ -61,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     private var streamJob: Job? = null
     private var dataJob: Job? = null
     private var currentHistoryCount: Int = 10000
+    private var currentVpLookbackBars: Int = 360
+    private var currentVpSourceTf: String = "M1"
     private var streamKey = ""
     private var streamGen = 0
     private var loadedKey = ""
@@ -78,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private var lastFlush = 0L
     private var tkHi = 0.0
     private var tkLo = 0.0
+    private var tkVolume = 0.0
     private var tkHas = false
 
     private val alertReceiver = object : BroadcastReceiver() {
@@ -99,6 +109,80 @@ class MainActivity : AppCompatActivity() {
             setColor(Color.parseColor(color))
             if (strokeColor != null) setStroke(dp(1), Color.parseColor(strokeColor))
         }
+    }
+
+    private fun ripplePill(color: String, radiusDp: Int, strokeColor: String? = null, rippleColor: String = "#33E6D4AC"): RippleDrawable {
+        val content = pill(color, radiusDp, strokeColor)
+        val mask = pill("#FFFFFF", radiusDp)
+        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleColor)), content, mask)
+    }
+
+    private fun showTimeframeSheet() {
+        val dialog = BottomSheetDialog(this)
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = pill("#151D29", 18, "#2A3648")
+            setPadding(dp(16), dp(12), dp(16), dp(22))
+        }
+        val handle = View(this).apply {
+            background = pill("#4A5668", 3)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        }
+        val title = TextView(this).apply {
+            text = "Timeframe"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#E6D4AC"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        timeframes.forEachIndexed { index, tf ->
+            val selected = tf == currentTf
+            val chip = TextView(this).apply {
+                text = tf
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (selected) "#141A24" else "#D8DEE7"))
+                gravity = Gravity.CENTER
+                minHeight = dp(42)
+                background = ripplePill(
+                    if (selected) "#E6D4AC" else "#202B3B",
+                    10,
+                    if (selected) "#E6D4AC" else "#344154"
+                )
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    if (index > 0) leftMargin = dp(6)
+                }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    selectTimeframe(tf)
+                    dialog.dismiss()
+                }
+            }
+            row.addView(chip)
+        }
+        sheet.addView(handle)
+        sheet.addView(title)
+        sheet.addView(row)
+        dialog.setContentView(sheet)
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        dialog.show()
     }
 
     private fun js(code: String) {
@@ -578,8 +662,8 @@ class MainActivity : AppCompatActivity() {
         for (i in 0 until arr.length()) {
             if (arr.getJSONObject(i).getString("symbol") == curSym) count++
         }
-        alertBtn.text = if (count > 0) "\uD83D\uDD14$count" else "\uD83D\uDD14"
-        alertBtn.setTextColor(Color.parseColor(if (count > 0) "#E0D2B8" else "#D1D5DB"))
+        alertBadgeTv.text = if (count > 9) "9+" else count.toString()
+        alertBadgeTv.visibility = if (count > 0) View.VISIBLE else View.GONE
     }
 
     private fun syncAlertsToChart() {
@@ -868,18 +952,15 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- UI Setup ----------------
 
-    private fun styledPillButton(label: String, bg: String, fg: String): TextView {
-        return TextView(this).apply {
-            text = label
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(fg))
-            background = pill(bg, 9, "#344154")
+    private fun styledIconButton(iconRes: Int, bg: String = "#1D2736", stroke: String = "#2E3B4E"): ImageButton {
+        return ImageButton(this).apply {
+            setImageResource(iconRes)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = ripplePill(bg, 10, stroke)
             minimumWidth = dp(40)
-            minimumHeight = dp(42)
-            setPadding(0, 0, 0, 0)
-            gravity = Gravity.CENTER
-            elevation = dp(1).toFloat()
+            minimumHeight = dp(40)
+            isFocusable = true
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
     }
 
@@ -891,75 +972,81 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#121417"))
+            setBackgroundColor(Color.parseColor("#101620"))
             fitsSystemWindows = true
         }
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(7), dp(7), dp(7), dp(7))
-            setBackgroundColor(Color.parseColor("#101722"))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setBackgroundColor(Color.parseColor("#111722"))
+            elevation = dp(4).toFloat()
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
-                rightMargin = dp(9)
-                leftMargin = dp(3)
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                rightMargin = dp(8)
+                leftMargin = dp(2)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#D39B58"))
             }
             contentDescription = "Market data connecting"
-            elevation = dp(1).toFloat()
+        }
+        statusPulseAnimator = ObjectAnimator.ofFloat(statusDot, View.ALPHA, 1f, 0.42f).apply {
+            duration = 1400L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
         }
 
         symbolBtn = TextView(this).apply {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F3F4F7"))
-            background = pill("#202B3B", 10, "#344154")
-            setPadding(dp(11), dp(6), dp(9), dp(6))
+            background = ripplePill("#1D2736", 10, "#2E3B4E")
+            setPadding(dp(11), dp(6), dp(10), dp(6))
             maxLines = 1
+            maxWidth = dp(128)
             ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                rightMargin = dp(6)
+            minHeight = dp(40)
+            gravity = Gravity.CENTER
+            contentDescription = "Select market and watchlist"
+            isFocusable = true
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showSymbolBottomSheet()
             }
-            setOnClickListener { showSymbolBottomSheet() }
         }
 
         timeframeBtn = TextView(this).apply {
-            textSize = 12f
+            textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#E8D9B8"))
+            setTextColor(Color.parseColor("#E6D4AC"))
             gravity = Gravity.CENTER
             text = "$currentTf  ▾"
-            background = pill("#202B3B", 9, "#3A4659")
-            setPadding(dp(11), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(dp(62), dp(42)).apply {
-                rightMargin = dp(5)
+            background = ripplePill("#1D2736", 10, "#3A4659")
+            setPadding(dp(10), dp(6), dp(9), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(62), dp(40)).apply {
+                leftMargin = dp(6)
+                rightMargin = dp(6)
             }
             contentDescription = "Select chart timeframe"
             setOnClickListener {
-                val menu = PopupMenu(this@MainActivity, this)
-                timeframes.forEach { tf -> menu.menu.add(tf) }
-                menu.setOnMenuItemClickListener { item ->
-                    selectTimeframe(item.title.toString())
-                    true
-                }
-                menu.show()
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showTimeframeSheet()
             }
         }
 
-        reloadBtn = styledPillButton("🔄", "#202B3B", "#E0D2B8").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(4) }
+        reloadBtn = styledIconButton(R.drawable.ic_reload).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
             contentDescription = "Reload chart data"
             setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                it.animate().rotationBy(360f).setDuration(420L).setInterpolator(DecelerateInterpolator()).start()
                 if (pageReady) {
                     js("window.beginLoading('Refreshing candles…');")
                     reloadFeed(true)
@@ -967,36 +1054,78 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#E0D2B8").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(4) }
+        alertBadgeTv = TextView(this).apply {
+            textSize = 9f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#141A24"))
+            background = pill("#E6D4AC", 9)
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), 0)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(15),
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = dp(2)
+                rightMargin = dp(2)
+            }
+        }
+
+        alertBtn = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
+            background = ripplePill("#1D2736", 10, "#2E3B4E")
+            isClickable = true
+            isFocusable = true
             contentDescription = "Price alerts"
-            setOnClickListener { showAlertDialog() }
+            val bellIcon = ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_bell)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            }
+            addView(bellIcon)
+            addView(alertBadgeTv)
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showAlertDialog()
+            }
         }
 
-        val dccBtn = styledPillButton("⚙️", "#202B3B", "#E0D2B8").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(4) }
+        val dccBtn = styledIconButton(R.drawable.ic_settings).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
             contentDescription = "DCC Settings"
-            setOnClickListener { js("window.toggleSettingsPanel();") }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                js("window.toggleSettingsPanel();")
+            }
         }
 
-        val apiBtn = styledPillButton("✏️", "#202B3B", "#E0D2B8").apply {
+        val apiBtn = styledIconButton(R.drawable.ic_draw).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             contentDescription = "Drawing tools"
-            setOnClickListener { js("window.openDrawingPopup();") }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                js("window.openDrawingPopup();")
+            }
+        }
+
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
 
         topBar.addView(statusDot)
         topBar.addView(symbolBtn)
         topBar.addView(timeframeBtn)
+        topBar.addView(spacer)
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
         topBar.addView(dccBtn)
         topBar.addView(apiBtn)
+
+        val topDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+            setBackgroundColor(Color.parseColor("#232F40"))
+        }
 
         val intentSym = intent?.getStringExtra("open_symbol")
         val lastSym = intentSym ?: (prefs().getString("last_symbol", "") ?: "")
@@ -1086,6 +1215,18 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun setVolumeProfileAutoSource(chartTf: String, lookbackBars: Int) {
+                    val safeLookback = lookbackBars.coerceIn(1, 100000)
+                    runOnUiThread {
+                        if (chartTf != currentTf) return@runOnUiThread
+                        if (currentVpLookbackBars != safeLookback) {
+                            currentVpLookbackBars = safeLookback
+                            reloadFeed(false, currentHistoryCount)
+                        }
+                    }
+                }
+
+                @JavascriptInterface
                 fun pasteApiKey() {
                     runOnUiThread {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1115,6 +1256,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(topBar)
+        root.addView(topDivider)
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1132,6 +1274,17 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Data Feed ----------------
 
+    private fun resolveVolumeProfileSourceTf(chartTf: String, lookbackBars: Int): String {
+        val seconds = mapOf("M1" to 60, "M5" to 300, "M15" to 900, "M30" to 1800, "H1" to 3600, "H4" to 14400, "D" to 86400)
+        val chartSeconds = seconds[chartTf] ?: 300
+        val totalSeconds = chartSeconds.toDouble() * lookbackBars.coerceIn(1, 100000).toDouble()
+        for (candidate in listOf("M1", "M5", "M15", "M30", "H1", "H4", "D")) {
+            val candidateSeconds = seconds[candidate] ?: continue
+            if (totalSeconds / candidateSeconds.toDouble() < 5000.0) return candidate
+        }
+        return chartTf
+    }
+
     private fun reloadFeed(force: Boolean, historyCount: Int = currentHistoryCount) {
         if (!pageReady || markets.isEmpty()) return
         if (force) oanda.clearCache()
@@ -1143,18 +1296,51 @@ class MainActivity : AppCompatActivity() {
         val isLive = isLiveAccount()
         val isCrypto = oanda.isCryptoSymbol(instrument)
         val safeHistoryCount = historyCount.coerceIn(1, 100000)
-        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
+        val safeVpLookback = currentVpLookbackBars.coerceIn(1, 100000)
+        val vpSourceTf = resolveVolumeProfileSourceTf(tf, safeVpLookback)
+        currentVpSourceTf = vpSourceTf
+        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount|$vpSourceTf|$safeVpLookback"
         if (!force && key == loadedKey) return
         loadedKey = key
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Downloading main and six auxiliary timeframes…');")
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, 8, 'Fetching market series…');")
 
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
-            delay(40)
-            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount)
+            var hasCachedBundle = false
+
+            // Show the last complete chart bundle immediately while the provider refresh runs.
+            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
+            if (cachedJson != null && isActive && loadedKey == key) {
+                hasCachedBundle = true
+                try {
+                    val cachedMain = JSONObject(cachedJson).getJSONArray("main")
+                    if (cachedMain.length() > 0) {
+                        latestKnownPrice = cachedMain.getJSONObject(cachedMain.length() - 1).getDouble("close")
+                    }
+                } catch (_: Exception) {}
+                val cachedCall = "window.loadDccBundle($cachedJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                webView.evaluateJavascript(cachedCall, null)
+                syncAlertsToChart()
+            }
+
+            val res = oanda.fetchBundle(
+                token, isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback,
+                onProgress = { done, total, detail ->
+                    if (!hasCachedBundle && isActive && loadedKey == key) {
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed || loadedKey != key) return@runOnUiThread
+                            webView.evaluateJavascript(
+                                "window.updateLoadingProgress && window.updateLoadingProgress($done, $total, ${JSONObject.quote(detail)});",
+                                null
+                            )
+                        }
+                    }
+                }
+            )
+            if (!isActive || loadedKey != key) return@launch
             res.onSuccess { json ->
                 try {
                     val rootObj = JSONObject(json)
@@ -1164,17 +1350,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.prepareChartLoading && window.prepareChartLoading('History downloaded · Preparing candles, indicators and chart layout…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.prepareChartLoading && window.prepareChartLoading('Updating candles, VWAPs and Volume Profile…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->
-                loadedKey = ""
-                runOnUiThread {
-                    (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
-                    statusDot.contentDescription = "Market data offline"
+                if (!hasCachedBundle) {
+                    if (loadedKey == key) loadedKey = ""
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
+                        statusDot.contentDescription = "Market data offline"
+                    }
+                    webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
+                    Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
                 }
-                webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
-                Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -1189,6 +1378,7 @@ class MainActivity : AppCompatActivity() {
         streamGen += 1
         val gen = streamGen
         tkHas = false
+        tkVolume = 0.0
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
             while (isActive) {
@@ -1206,9 +1396,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     },
-                    onTick = { price, epochSec ->
+                    onTick = { price, epochSec, volumeDelta ->
                         if (gen == streamGen) {
                             latestKnownPrice = price
+                            tkVolume += volumeDelta
                             if (!tkHas) {
                                 tkHi = price
                                 tkLo = price
@@ -1222,11 +1413,13 @@ class MainActivity : AppCompatActivity() {
                                 lastFlush = now
                                 val hi = tkHi
                                 val lo = tkLo
+                                val volume = tkVolume
                                 tkHas = false
+                                tkVolume = 0.0
                                 runOnUiThread {
                                     if (gen == streamGen) {
                                         webView.evaluateJavascript(
-                                            "window.onLiveTick($price, $epochSec, $hi, $lo);", null
+                                            "if (typeof window.onLiveTick === 'function') { window.onLiveTick($price, $epochSec, $hi, $lo, $volume); } else { console.error('DCC live-tick handler unavailable'); }", null
                                         )
                                     }
                                 }
@@ -1328,6 +1521,8 @@ class MainActivity : AppCompatActivity() {
         } finally { pendingBackupJson = null }
     }
     override fun onDestroy() {
+        statusPulseAnimator?.cancel()
+        statusPulseAnimator = null
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
         streamJob?.cancel()
         dataJob?.cancel()

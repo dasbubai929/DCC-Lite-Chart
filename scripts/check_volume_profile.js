@@ -1,53 +1,566 @@
-const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
-
 const html = fs.readFileSync('app/src/main/assets/chart.html', 'utf8');
-const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-assert(inlineScript, 'inline chart script exists');
-new vm.Script(inlineScript, { filename: 'chart.html:inline-script' });
+const inlineChartScript = html.split('<script>')[1]?.split('</script>')[0];
+assert(inlineChartScript, 'inline chart script exists');
+new vm.Script(inlineChartScript, { filename: 'chart.html:inline-script' });
+assert(inlineChartScript.indexOf('window.onLiveTick = function') < inlineChartScript.indexOf('const tzList'), 'live tick bridge is registered before chart initialization');
+const savedConfigGuard = "const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;";
+assert(inlineChartScript.includes(savedConfigGuard), 'first-launch baseline guard is declared from saved config before migrations');
+assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('let cfg = loadSavedConfig()'), 'saved-config existence is captured before config migrations');
 
-const match = html.match(/function buildVolumeProfileBins\([\s\S]*?\n}\n/);
-assert(match, 'Volume Profile bin builder exists');
+const match = html.match(/function buildVolumeProfileBins\([^\n]*\}/);
+const addMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
+const finishMatch = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
+if (!match || !addMatch || !finishMatch) throw new Error('Volume Profile core helpers not found in chart.html');
+
 const clampNum = (value, min, max, fallback) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
-const build = vm.runInNewContext(`(${match[0]})`, { clampNum, Math });
+const addBins = vm.runInNewContext('(' + addMatch[0] + ')', { Math, Number, clampNum });
+const finishProfile = vm.runInNewContext('(' + finishMatch[0] + ')', { clampNum, Math });
+const build = vm.runInNewContext('(' + match[0] + ')', { clampNum, addVolumeProfileCandleToBins:addBins, finishVolumeProfile:finishProfile });
 
-function near(actual, expected, message) {
-  assert(Math.abs(actual - expected) < 1e-8, `${message}: expected ${expected}, got ${actual}`);
+// Independent transcription of DGT's source-row allocation and polarity rules.
+// This oracle deliberately uses the Pine loop/index formula rather than the
+// app's overlap implementation, so the two paths can be compared row by row.
+function buildDgtReference(sample, low, high, rowCount, volumeType, pct) {
+  const bins = new Array(rowCount).fill(0);
+  const upBins = new Array(rowCount).fill(0);
+  const downBins = new Array(rowCount).fill(0);
+  const step = (high - low) / rowCount;
+  for (const bar of sample) {
+    const hi = Number(bar.high), lo = Number(bar.low), vol = Number(bar.volume);
+    const range = Math.max(hi - lo, 0.01);
+    const isUp = String(volumeType).toLowerCase().includes('pressure')
+      ? (Number(bar.close) - lo) > (hi - Number(bar.close))
+      : Number(bar.close) > Number(bar.open);
+    const first = Math.max(Math.floor((lo - low) / step), 0);
+    const last = Math.min(Math.floor((hi - low) / step), rowCount - 1);
+    for (let i = first; i <= last; i++) {
+      const price = low + i * step;
+      let fraction;
+      if (lo >= price && hi > price + step) fraction = (price + step - lo) / range;
+      else if (hi <= price + step && lo < price) fraction = (hi - price) / range;
+      else if (lo >= price && hi <= price + step) fraction = 1;
+      else fraction = step / range;
+      const allocated = vol * fraction;
+      bins[i] += allocated;
+      if (isUp) upBins[i] += allocated;
+      else downBins[i] += allocated;
+    }
+  }
+  return finishDgtReference(bins, upBins, downBins, pct);
 }
+
+function finishDgtReference(bins, upBins, downBins, pct) {
+  let totalVol = 0, maxVol = 0, pocIdx = 0;
+  for (let i = 0; i < bins.length; i++) {
+    totalVol += bins[i];
+    if (bins[i] > maxVol) { maxVol = bins[i]; pocIdx = i; }
+  }
+  let vaLow = pocIdx, vaHigh = pocIdx, vaVol = bins[pocIdx];
+  const target = Math.max(totalVol, 1e-10) * Number(pct) / 100;
+  let iterations = 0;
+  while (vaVol < target && iterations < bins.length * 2) {
+    iterations++;
+    if (vaLow === 0 && vaHigh === bins.length - 1) break;
+    const up = vaHigh < bins.length - 1 ? bins[vaHigh + 1] : 0;
+    const down = vaLow > 0 ? bins[vaLow - 1] : 0;
+    if (up >= down) { vaHigh++; vaVol += up; }
+    else { vaLow--; vaVol += down; }
+  }
+  return { bins, upBins, downBins, totalVol, maxVol, pocIdx, vaLow, vaHigh };
+}
+
+const dgtFixtures = [
+  {open:100,high:108,low:98,close:106,volume:73},
+  {open:106,high:111,low:101,close:103,volume:45},
+  {open:103,high:109,low:102,close:108,volume:29},
+  {open:108,high:110,low:104,close:104,volume:51}
+];
+for (const method of ['Bar Polarity','Bar Buying/Selling Pressure']) {
+  const appProfile = build(dgtFixtures,98,111,13,method,68);
+  const dgtProfile = buildDgtReference(dgtFixtures,98,111,13,method,68);
+  for (let i=0;i<13;i++) {
+    near(appProfile.bins[i],dgtProfile.bins[i],1e-8,'DGT row volume allocation matches app row '+i+' ('+method+')');
+    near(appProfile.upBins[i],dgtProfile.upBins[i],1e-8,'DGT buy volume matches app row '+i+' ('+method+')');
+    near(appProfile.downBins[i],dgtProfile.downBins[i],1e-8,'DGT sell volume matches app row '+i+' ('+method+')');
+  }
+  assert(appProfile.pocIdx===dgtProfile.pocIdx && appProfile.vaLow===dgtProfile.vaLow && appProfile.vaHigh===dgtProfile.vaHigh,
+    'DGT POC and 68% value-area boundaries match app ('+method+')');
+}
+
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function near(actual, expected, tolerance, message) {
+  assert(Math.abs(actual - expected) <= tolerance, message + ': expected ' + expected + ', got ' + actual);
+}
+
+assert(inlineChartScript.includes('const x = rawX + it.rel;') && inlineChartScript.includes('items.push({ text: k.name'), 'DO/PDH/PDL tags move with the latest chart candle instead of the pane edge');
+assert(inlineChartScript.includes('ctx.lineTo(rawX, y)') && !inlineChartScript.includes('rightEdgeLabels'), 'key-level lines and labels share a chart-relative endpoint');
+assert(html.includes('KL Lane Offset / Gap')&&html.includes('${cfg.labOffset}')&&html.includes("Number(cfg.labOffset) || 9"), 'chart-relative key-level spacing controls remain available');
+const layoutMatch = html.match(/function calculateChartAnchoredVolumeProfileLayout\([\s\S]*?\n\}/);
+assert(layoutMatch, 'chart-anchored Volume Profile layout helper exists');
+const calculateProfileLayout = vm.runInNewContext('(' + layoutMatch[0] + ')', { Math, Number });
+for (const scenario of [
+  {left:120,width:180,side:150,bar:7,labels:84,sentiment:true},
+  {left:260,width:180,side:150,bar:5,labels:90,sentiment:true},
+  {left:500,width:260,side:220,bar:10,labels:100,sentiment:true},
+  {left:220,width:120,side:0,bar:6,labels:0,sentiment:false},
+  {left:900,width:180,side:150,bar:7,labels:84,sentiment:true}
+]) {
+  const layout = calculateProfileLayout(scenario.left,scenario.width,scenario.side,scenario.bar,scenario.labels,scenario.sentiment);
+  assert(layout && Math.abs(layout.profileLeft-scenario.left)<1e-8, 'profile left edge remains attached to its chart coordinate');
+  assert(Math.abs(layout.profileRight-(scenario.left+scenario.width))<1e-8, 'profile width remains stable when viewport space is tight');
+  const expectedRightEdge = scenario.left + scenario.width + (scenario.sentiment && scenario.side > 0 ? 4 + scenario.side : 0) + (scenario.labels > 0 ? 2 * scenario.bar + 2 + scenario.labels : 0);
+  assert(Math.abs(layout.rightEdge-expectedRightEdge)<1e-8, 'sentiment and price labels remain grouped with the profile when enabled, without adding phantom width when disabled');
+}
+assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 'profile keeps a one-bar gap from the profile range end');
+assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
+assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange({from:range.from+shift'), 'Volume Profile never clamps or shifts the chart viewport');
+assert(!inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout('), 'screen-space gutter layout is removed');
+assert(html.includes('rightOffset: 24') && html.includes('to: n + 24') && !html.includes("upd('vpRightOffset'") && !html.includes('<span>Right Offset</span>'), 'chart keeps a fixed navigation margin without an obsolete VP/bar-offset setting');
+const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
+assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
+const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
+const profileLabelX = getProfilePriceLabelX(200,40,8,true);
+assert(profileLabelX===262 && profileLabelX-2-(200+4+40)===16, 'POC/VAH/VAL tags keep two chart bars between sentiment bars and label backgrounds');
+assert(getProfilePriceLabelX(300,40,16,true)-profileLabelX===116, 'profile labels move with their anchor and zoom with chart bar spacing');
+assert(inlineChartScript.includes('getProfilePriceLabelX(profileRight, maxSentimentWidth, barPx, sideWidth > 0)'), 'two-bar clearance starts after the widest rendered sentiment column');
+assert(html.includes('vpSentimentWidthPct: 100') && html.includes('Maximum Sentiment Width (% of VP Width)') && html.includes('desiredMaxWidth * sentimentWidthPct / 100'), 'sentiment width follows the full DGT profile-width scale before safe gutter fitting');
+assert(html.includes('vpSentimentMinWidthPct: 0') && html.includes('Minimum Visible Sentiment Width (% of VP Width)') && html.includes('sentimentMinWidth'), 'sentiment bars have no artificial minimum width');
+assert(html.includes('vpNumBars: 100') && html.includes('cfg.vpNumBars === 72) cfg.vpNumBars = 100'), 'profile defaults and migrates to DGT 100 price rows');
+assert(html.includes('const rowFillPct = clampNum(cfg.vpBarThickness, 10, 90, 80)') && html.includes('Profile Row Fill (%)') && html.includes('rowH*rowFillPct/100'), 'main profile rows use DGT 80% bin-height geometry');
+assert(html.includes('Math.max(1, rowH * rowFillPct / 100)'), 'POC/VAH/VAL line thickness follows DGT row geometry');
+assert(html.includes('vpBuySellColumnOpacity: 100') && html.includes('vpSentimentMinWidthPct: 0'), 'DGT sentiment defaults have full palette opacity and no artificial minimum width');
+const sentimentMatch = html.match(/function calculateBuySellSentimentColumn\([\s\S]*?\n\}/);
+assert(sentimentMatch && sentimentMatch[0].includes('2*buy-(buy+sell)') && sentimentMatch[0].includes('Math.abs(bbp)/maxVolume*width'), 'sentiment uses DGT signed buy-pressure delta and proportional width');
+const calculateSentiment = vm.runInNewContext('(' + sentimentMatch[0] + ')', {Math,Number});
+const positiveSentiment = calculateSentiment(75,25,100,120,0);
+const negativeSentiment = calculateSentiment(25,75,100,120,0);
+const balancedSentiment = calculateSentiment(50,50,100,120,0);
+near(positiveSentiment.delta,50,1e-10,'DGT sentiment positive buy-minus-sell delta');
+near(positiveSentiment.width,60,1e-10,'DGT sentiment width scales by absolute imbalance / maximum row volume');
+near(negativeSentiment.delta,-50,1e-10,'DGT sentiment negative buy-minus-sell delta');
+near(negativeSentiment.width,60,1e-10,'DGT negative sentiment width uses absolute imbalance');
+near(balancedSentiment.width,0,1e-10,'balanced buy/sell row has zero DGT sentiment width');
+assert(html.includes('function getVolumeProfileBuySellPalette()') && html.includes('buy: cfg.vpBuyColor') && html.includes('sell: cfg.vpSellColor'), 'Volume Profile defines one master buy/sell colour palette');
+assert(html.includes('const palette = getVolumeProfileBuySellPalette()') && html.includes('palette.buy : palette.sell'), 'bottom volume histogram uses the master Volume Profile buy/sell colours');
+assert(html.includes('const vpPalette = getVolumeProfileBuySellPalette()') && html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell'), 'profile and buy/sell sentiment use the same master Volume Profile colours');
+assert(html.includes('Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)') && html.includes('Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)'), 'settings clearly identify the shared master buy/sell colour controls');
+assert(html.includes('const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 100)') && html.includes('max="120"') && html.includes('??100'), 'sentiment histogram uses the DGT-equivalent profile width by default');
+assert(html.includes('const sentimentBarH=Math.max(1,rowH*rowFillPct/100)') && html.includes('rowH-sentimentBarH'), 'sentiment rows use the same DGT 80% bin-height geometry and stay vertically centered');
+assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC uses chart-timeframe grouping over the selected lower-timeframe source candles');
+assert(html.includes('for (const b of rangeChartBars)') && html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))'), 'DGT profile range is fixed from the chart-timeframe OHLC range');
+assert(html.includes('let developingPocCache=null') && html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC is cached and throttled during live candle updates');
+assert(html.includes('const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);'), 'profile width uses chart-window bars consistently across source timeframes');
+assert(inlineChartScript.includes('calculateChartAnchoredVolumeProfileLayout(') && inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile layout anchors to the selected profile range in chart logical coordinates');
+assert(inlineChartScript.includes('layoutProfilePriceLabels(profileLabels)') && !inlineChartScript.includes('paneW - width - 2') && !inlineChartScript.includes('it.x + width > paneW'), 'profile price tags remain chart-anchored and are not hidden at viewport edges');
+const profileLabelLayoutMatch = html.match(/function layoutProfilePriceLabels\([\s\S]*?\n\}/);
+assert(profileLabelLayoutMatch, 'crowded profile price tags can be separated without changing their horizontal anchor');
+const layoutProfilePriceLabels = vm.runInNewContext('(' + profileLabelLayoutMatch[0] + ')', { Math, Number });
+const profileLabelLayout = layoutProfilePriceLabels([{x:-40,y:-25},{x:120,y:6},{x:120,y:7},{x:120,y:94},{x:120,y:125}]);
+assert(profileLabelLayout.length===5 && profileLabelLayout.every(label=>label.drawY===label.y), 'POC/VAH/VAL tags preserve exact price coordinates even outside the viewport');
+assert(profileLabelLayout[0].x===-40 && profileLabelLayout[0].drawY===-25 && profileLabelLayout[4].drawY===125, 'off-screen profile labels remain chart-anchored and naturally clipped');
+
+const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
+assert(!Object.hasOwn(uniform,'gaps') && !Object.hasOwn(uniform,'supply') && !Object.hasOwn(uniform,'demand') && !Object.hasOwn(uniform,'hvn') && !Object.hasOwn(uniform,'lvn'), 'profile results omit removed gap, zone, and node data');
+near(uniform.totalVol, 100, 1e-8, 'uniform candle volume conservation');
+for (const row of uniform.bins) near(row, 10, 1e-8, 'uniform row allocation');
+near(uniform.upBins.reduce((a,b)=>a+b,0),100,1e-8,'bar polarity classifies a bullish candle as up volume');
+near(uniform.downBins.reduce((a,b)=>a+b,0),0,1e-8,'bar polarity classifies a bullish candle with no down volume');
+
+const flat = build([{open:5,high:5,low:5,close:5,volume:25}], 0, 10, 10, 'Both', 70);
+near(flat.totalVol, 25, 1e-8, 'flat candle volume conservation');
+near(flat.bins[5], 25, 1e-8, 'flat candle correct price row');
 
 const directional = [
   {open:1,high:4,low:0,close:3,volume:30},
   {open:3,high:5,low:1,close:2,volume:70}
 ];
-const profile = build(directional, 0, 5, 5, 'Both', 70);
-near(profile.totalVol, 100, 'total volume is conserved');
-near(profile.buyBins.reduce((sum, volume) => sum + volume, 0), 30, 'buy volume is tracked independently');
-near(profile.sellBins.reduce((sum, volume) => sum + volume, 0), 70, 'sell volume is tracked independently');
-near(profile.deltaBins[2], -10, 'sentiment is signed per price row');
-near(build(directional, 0, 5, 5, 'Bullish', 70).totalVol, 30, 'bullish filter remains effective');
-near(build(directional, 0, 5, 5, 'Bearish', 70).totalVol, 70, 'bearish filter remains effective');
-
-const uniform = build([{open:1,high:10,low:0,close:9,volume:100}], 0, 10, 10, 'Both', 70);
-near(uniform.totalVol, 100, 'uniform candle volume is conserved');
-uniform.bins.forEach(volume => near(volume, 10, 'uniform candle volume is distributed evenly'));
-const flat = build([{open:5,high:5,low:5,close:5,volume:25}], 0, 10, 10, 'Both', 70);
-near(flat.totalVol, 25, 'flat candle volume is conserved');
-near(flat.bins[5], 25, 'flat candle is assigned to its price row');
+const directionalProfile = build(directional,0,5,5,'Both',70);
+near(directionalProfile.totalVol,100,1e-8,'directional sample volume conservation');
+near(directionalProfile.upBins.reduce((a,b)=>a+b,0),30,1e-8,'bar polarity classifies up candles using close greater than open');
+near(directionalProfile.downBins.reduce((a,b)=>a+b,0),70,1e-8,'bar polarity classifies down candles using close less than or equal to open');
+const pressure = build([{open:1,high:10,low:0,close:2,volume:50}],0,10,10,'Bar Buying/Selling Pressure',68);
+near(pressure.upBins.reduce((a,b)=>a+b,0),0,1e-8,'buying/selling pressure classifies a low-close candle as down volume even when close exceeds open');
+near(pressure.downBins.reduce((a,b)=>a+b,0),50,1e-8,'pressure method preserves full down-volume allocation');
 
 const mixed = build([
   {open:1,high:9,low:1,close:8,volume:80},
   {open:4,high:5,low:4,close:4.5,volume:20}
 ], 1, 9, 8, 'Both', 70);
-near(mixed.totalVol, 100, 'mixed candle volume is conserved');
-assert(mixed.pocIdx >= 0 && mixed.pocIdx < 8, 'POC index is in range');
-assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx, 'value area contains POC');
+near(mixed.totalVol,100,1e-8,'mixed candle volume conservation');
+assert(mixed.pocIdx >= 0 && mixed.pocIdx < 8,'POC index bounds');
+assert(mixed.vaLow <= mixed.pocIdx && mixed.vaHigh >= mixed.pocIdx,'value area contains POC');
 
-const renderSource = html.slice(html.indexOf('function renderOverlayFrame()'));
-assert(renderSource.indexOf('ctx.clearRect(0, 0, w, h);') < renderSource.indexOf('buildVolumeProfileBins(sample'), 'changed renders clear old profile columns before drawing');
-assert((renderSource.match(/ctx\.fillRect\(profileRight, barY, sentimentWidth, pixelBarH\);/g) || []).length === 1, 'sentiment renders once beside the histogram baseline');
-assert(renderSource.includes('Math.min(requestedProfileRight, paneW - maxWidth)'), 'profile placement reserves space for the sentiment column');
+const profileResult = finishProfile([0,1,4,12,4,1,0],[0,1,2,7,2,1,0],[0,0,2,5,2,0,0],70);
+assert(profileResult.vaLow <= profileResult.pocIdx && profileResult.vaHigh >= profileResult.pocIdx,'value area contains POC');
+assert(profileResult.totalVol > 0 && profileResult.maxVol === 12,'profile exposes peak and total volume');
+
+const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
+const historyFpMatch = html.match(/function getVolumeProfileHistoryFingerprint\([\s\S]*?\n\}/);
+assert(pocBuilderMatch && historyFpMatch, 'developing POC path builder and history fingerprint helper exist');
+const historyFp = vm.runInNewContext('(' + historyFpMatch[0] + ')', {String,Number,Math});
+const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,getVolumeProfileHistoryFingerprint:historyFp,Math,Number,Array,performance:{now:()=>1000},developingPocCache:null});
+const developingChartBars = [
+  {time:100,open:1,high:4,low:0,close:3,volume:30},
+  {time:400,open:3,high:5,low:1,close:2,volume:70},
+  {time:700,open:2,high:5,low:1,close:4,volume:20}
+];
+const developingSourceBars = [
+  {time:100,open:1,high:4,low:0,close:3,volume:30},
+  {time:160,open:3,high:5,low:1,close:2,volume:70},
+  {time:400,open:2,high:5,low:1,close:4,volume:20}
+];
+const developingPath = buildDevelopingPoc(developingSourceBars,0,5,5,'Bar Polarity',developingChartBars,300);
+assert(developingPath.length===3 && developingPath[0].time===100 && developingPath[0].price===2 && developingPath[1].time===400 && developingPath[2].time===700, 'developing POC is accumulated from source candles and stepped at chart-timeframe boundaries like DGT');
+assert(developingPath.every(p=>p.price>=0&&p.price<=5), 'developing POC keeps DGT fixed profile price bins instead of expanding its range while progressing');
+const mutatedHistorySource = [
+  {time:100,open:1,high:1,low:0,close:0.5,volume:5000},
+  {time:160,open:3,high:5,low:1,close:2,volume:70},
+  {time:400,open:2,high:5,low:1,close:4,volume:20}
+];
+const mutatedPath = buildDevelopingPoc(mutatedHistorySource,0,5,5,'Bar Polarity',developingChartBars,300);
+assert(mutatedPath[1].price !== developingPath[1].price, 'developing POC cache invalidates when historical candle OHLC/volume changes');
+assert(html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))') && html.includes('for (const b of rangeChartBars)'), 'DGT profile price range is taken from chart-timeframe bars, not the lower-timeframe source bars');
+assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC receives grouped chart bars and the chart timeframe');
+assert(html.includes('if(now-developingPocCache.updatedAt<150)return developingPocCache.points'), 'developing POC recomputation is throttled between live source-candle changes to protect chart frame rate');
+const tfSecondsMatch = html.match(/function getVolumeProfileTfSeconds\([\s\S]*?\n\}/);
+const smartTfMatch = html.match(/function getSmartVolumeProfileTf\([\s\S]*?\n\}/);
+assert(tfSecondsMatch&&smartTfMatch, 'smart lower-timeframe selection helpers exist');
+const getTfSeconds = vm.runInNewContext('(' + tfSecondsMatch[0] + ')',{String});
+const getSmartTf = vm.runInNewContext('(' + smartTfMatch[0] + ')',{String,clampNum,getVolumeProfileTfSeconds:getTfSeconds});
+assert(getSmartTf(360,'M5')==='M1', 'smart LTF selects M1 for a 360-bar M5 profile when under the 5000-source-bar limit');
+assert(!html.includes('<span>Source Timeframe</span>') && html.includes('function getActiveVolumeProfileSourceTf(){return getSmartVolumeProfileTf(getVolumeProfileRequiredLookbackBars(),currentTf);}'), 'Volume Profile source timeframe is automatic and has no manual settings control');
+assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars())') && html.includes('getSmartVolumeProfileTf(getVolumeProfileRequiredLookbackBars(),currentTf)'), 'automatic source timeframe and complete FRVP history requirement are synchronized with the native data loader');
+assert(html.includes("vpPocMode: 'Developing POC'"), 'all POC modes remain available');
+assert(!html.includes('Current candle body colours')&&!html.includes('Current chart theme colours'), 'VP settings contain no hardcoded palette instructions');
+assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.includes("volumePane"), 'volume histogram does not create a fragile extra chart pane');
+assert(!inlineChartScript.includes("HistogramSeries") && !inlineChartScript.includes("syncChartVolumeHistogram"), 'separate Lightweight Charts histogram series has been removed');
+assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHigh)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'free-moving DGT histogram calculation and canvas renderer exist');
+assert(inlineChartScript.includes("const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - safeScale;"), 'DGT price-range, baseline offset and 1-10 height scale formula are preserved');
+assert(inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell'), 'bottom histogram follows DGT strict up-bar polarity; dojis are down volume');
+assert(inlineChartScript.includes("volume / geometry.vHST") && inlineChartScript.includes('const bottomAnchorPrice = baselinePrice - dgtUnitPrice;'), 'DGT geometry computes upright bar unit height normalized by peak volume');
+assert(!inlineChartScript.includes('histogramBottomAnchorPrice'), 'histogram no longer floats with a captured price coordinate');
+assert(inlineChartScript.includes('const baselineY = paneHeight - 2;') && inlineChartScript.includes('const heightFrac = 0.02 + geometry.heightScale * 0.02;') && inlineChartScript.includes('const maxColumnHeight = Math.max(8, Math.round(paneHeight * heightFrac));'), 'histogram anchors cleanly to the bottom edge of the chart pane with height controlled by the 1-10 scale');
+assert(inlineChartScript.includes('const barH = Math.max(1, maxColumnHeight * ratio);') && inlineChartScript.includes('const topPx = baselineY - barH;') && inlineChartScript.includes('const maY = baselineY - maxColumnHeight * ratio;'), 'bars and Volume MA share the TradingView-style bottom-edge baseline while panning and zooming horizontally with candles');
+assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, topPx, 2, barH);"), 'histogram uses DGT two-pixel columns anchored to candle time coordinates');
+assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh)"), 'free-moving histogram renders over the active Volume Profile range and price anchor');
+assert(inlineChartScript.includes('histBars = rangeChartBars;') && inlineChartScript.includes('histLow = vpLow;') && inlineChartScript.includes('histHigh = vpHigh;'), 'histogram range tracks Anchored Daily, Visible Range, Look Back, and FRVP');
+assert(inlineChartScript.includes("const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';") && inlineChartScript.includes("const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';"), 'bottom dashboards sit cleanly above the time axis without a dead strip offset');
+assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.08, bottom: 0.16 }"), 'price scale keeps clean breathing room below the active range low without reserving a pinned strip');
+assert(inlineChartScript.includes("if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin()"), 'changing histogram scale updates chart layout cleanly');
+assert(inlineChartScript.includes("clampNum(cfg.vpHistogramScale, 1, 10, 4)"), 'histogram height uses DGT 1-10 scale with compact default 4');
+assert(inlineChartScript.includes('function tickLoaderProgress()') && inlineChartScript.includes('loader-elapsed'), 'loading overlay smoothly tracks elapsed time and progress');
+assert(!html.includes('#loader.error .progress-card { display:none; }'), 'error state keeps the loading card visible');
+assert(inlineChartScript.includes("DCC chart unhandled rejection:"), 'runtime diagnostics capture unhandled promise rejections');
+
+const dgtStart = html.indexOf('function calculateDgtVolumeHistogram(');
+const dgtEnd = html.indexOf('\n}', dgtStart);
+const dgtSource = dgtStart >= 0 && dgtEnd > dgtStart ? html.slice(dgtStart, dgtEnd + 2) : '';
+assert(dgtSource, 'DGT histogram calculation helper can be isolated for deterministic tests');
+const calculateDgt = vm.runInNewContext('(' + dgtSource + ')', { Math, Number, Array });
+const dgtFixture = [
+  {time:1,open:106,high:110,low:105,close:109,volume:12},
+  {time:2,open:109,high:112,low:101,close:108,volume:40},
+  {time:3,open:108,high:111,low:103,close:110,volume:25}
+];
+const dgtCompact = calculateDgt(dgtFixture, 4, 101, 112);
+const dgtDefault = calculateDgt(dgtFixture, 8, 101, 112);
+const dgtTall = calculateDgt(dgtFixture, 10, 101, 112);
+assert(dgtCompact && dgtDefault && dgtTall, 'free-moving histogram computes geometry across height scale values');
+near(dgtDefault.pHSTv,112,1e-10,'histogram uses active VP high anchor');
+near(dgtDefault.pLSTv,101,1e-10,'histogram uses active VP low anchor');
+near(dgtDefault.vHST,40,1e-10,'histogram normalizes by peak volume in active range');
+near(dgtDefault.pCHR,11/112,1e-10,'DGT pCHR price-range ratio');
+near(dgtDefault.baselinePrice,101-101*(11/112)/20,1e-10,'peak bar sits below vpLow by DGT offset');
+near(dgtDefault.dgtUnitPrice,Math.abs(dgtDefault.baselinePrice)*(11/112)/3,1e-10,'DGT height=8 matches divisor 3');
+near(dgtDefault.bottomAnchorPrice,dgtDefault.baselinePrice - dgtDefault.dgtUnitPrice,1e-10,'bars stand upright below baselinePrice');
+assert(dgtCompact.dgtUnitPrice < dgtDefault.dgtUnitPrice && dgtDefault.dgtUnitPrice < dgtTall.dgtUnitPrice, 'DGT 1-10 scale increases bar height monotonically');
+assert(dgtDefault.baselinePrice < 101, 'histogram peak stays strictly below vpLow without colliding with candles');
+const noVolume = calculateDgt([{time:1,high:2,low:1,volume:null}], 4, 1, 2);
+assert(noVolume===null, 'empty volume history safely skips histogram rendering');
+assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
+assert(!html.includes('Value Area Fill') && !html.includes('vpShowVaFill!==false'), 'value-area background fill is excluded from settings and rendering');
+assert(html.includes("tablePosInput: 'Top Left'"), 'dashboard default avoids the lower volume pane');
+assert(html.includes("Volume Histogram Height (1–10)"), 'settings UI exposes DGT 1-10 Volume Histogram Height scale');
 console.log('Volume Profile regression checks passed.');
+
+
+
+const boundsMatch = html.match(/function getDailyVolumeProfileSessionBounds\([\s\S]*?\n}\n/);
+const startMatch = html.match(/function getDailyVolumeProfileStartIndex\([\s\S]*?\n}\n/);
+const sampleMatch = html.match(/function selectVolumeProfileCandles\([\s\S]*?\n}\n/);
+const liveMatch = html.match(/function updateLiveVolumeProfileCandle\([\s\S]*?\n}\n/);
+const oandaMatch = html.match(/function getOandaDailySessionStart\([\s\S]*?\n}\n/);
+if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch || !liveMatch) throw new Error('Daily VP helpers not found');
+const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', { Intl, Date });
+const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
+const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
+const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, clampNum, Array });
+const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number, getDailyVolumeProfileSessionBounds });
+function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
+assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
+assert(getOandaDailySessionStart(epoch('2026-01-15T22:00:00Z')) === epoch('2026-01-15T22:00:00Z'), 'OANDA winter session at boundary');
+assert(getOandaDailySessionStart(epoch('2026-07-15T20:59:00Z')) === epoch('2026-07-14T21:00:00Z'), 'OANDA summer session before boundary');
+assert(getOandaDailySessionStart(epoch('2026-07-15T21:00:00Z')) === epoch('2026-07-15T21:00:00Z'), 'OANDA summer session at boundary');
+const winter = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00:00Z'), 'OANDA LIVE');
+assert(winter.start === epoch('2026-01-14T22:00:00Z') && winter.end === epoch('2026-01-15T22:00:00Z'), 'OANDA winter daily line spans exact session');
+const summer = getDailyVolumeProfileSessionBounds(epoch('2026-07-15T12:00:00Z'), 'OANDA LIVE');
+assert(summer.start === epoch('2026-07-14T21:00:00Z') && summer.end === epoch('2026-07-15T21:00:00Z'), 'OANDA summer daily line spans exact DST session');
+const oandaBars = [
+  {time:epoch('2026-01-14T21:55:00Z')},
+  {time:epoch('2026-01-14T22:00:00Z')},
+  {time:epoch('2026-01-15T12:00:00Z')},
+  {time:epoch('2026-01-15T21:55:00Z')}
+];
+assert(getDailyVolumeProfileStartIndex(oandaBars,'OANDA LIVE') === 1, 'OANDA Daily VP starts at broker session boundary');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE','Anchored Daily').length === 3, 'OANDA Anchored Daily VP selects only current session bars');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE','Look Back',0,0,2).length === 2, 'Look Back selects the configured trailing number of source bars');
+assert(selectVolumeProfileCandles(oandaBars,'OANDA LIVE','Visible Range',epoch('2026-01-14T22:00:00Z'),epoch('2026-01-15T12:00:00Z'),500).length === 2, 'Visible Range selects source bars inside visible chart time bounds');
+const binanceBars = [
+  {time:epoch('2026-01-14T23:55:00Z')},
+  {time:epoch('2026-01-15T00:00:00Z')},
+  {time:epoch('2026-01-15T00:05:00Z')}
+];
+const binanceBounds = getDailyVolumeProfileSessionBounds(epoch('2026-01-15T12:00:00Z'),'BINANCE');
+assert(binanceBounds.start === epoch('2026-01-15T00:00:00Z') && binanceBounds.end === epoch('2026-01-16T00:00:00Z'), 'Binance daily line spans UTC day');
+assert(getDailyVolumeProfileStartIndex(binanceBars,'BINANCE') === 1, 'Binance Daily VP resets at UTC midnight');
+assert(selectVolumeProfileCandles(binanceBars,'BINANCE','Anchored Daily').length === 2, 'Binance Anchored Daily VP selects only current UTC day');
+const marketSpecMatch = html.match(/function marketDaySpec\(symbol, sourceTag\) \{[\s\S]*?\n\}/);
+const tradingDateMatch = html.match(/function marketTradingDateParts\(epochSec, spec\) \{[\s\S]*?\n\}/);
+const zonedPartsMatch = html.match(/function zonedParts\(epochSec, zone\) \{[\s\S]*?\n\}/);
+const shiftDateMatch = html.match(/function shiftLocalDate\(y, m, d, delta\) \{[\s\S]*?\n\}/);
+assert(marketSpecMatch && tradingDateMatch && zonedPartsMatch && shiftDateMatch, 'provider-aware AVWAP market-day helpers exist');
+const zonedFormatterCache = new Map();
+const zonedParts = vm.runInNewContext('(' + zonedPartsMatch[0] + ')', {Intl,Date,zonedFormatterCache,Number});
+const shiftLocalDate = vm.runInNewContext('(' + shiftDateMatch[0] + ')', {Date});
+const marketDaySpec = vm.runInNewContext('(' + marketSpecMatch[0] + ')', {String});
+const marketTradingDateParts = vm.runInNewContext('(' + tradingDateMatch[0] + ')', {zonedParts,shiftLocalDate});
+const oandaMarket = marketDaySpec('EUR_USD','OANDA LIVE');
+assert(oandaMarket.zone === 'America/New_York' && oandaMarket.hour === 17, 'OANDA AVWAP uses 17:00 New York trading-day rollover');
+const binanceMarket = marketDaySpec('BTCUSDT','BINANCE');
+assert(binanceMarket.zone === 'UTC' && binanceMarket.hour === 0, 'Binance AVWAP uses UTC midnight rollover');
+function sameDate(actual, year, month, day, label) {
+  assert(actual.year === year && actual.month === month && actual.day === day, label + ': got ' + JSON.stringify(actual));
+}
+sameDate(marketTradingDateParts(epoch('2026-01-15T21:59:00Z'),oandaMarket),2026,1,14,'OANDA winter minute before rollover belongs to prior trading day');
+sameDate(marketTradingDateParts(epoch('2026-01-15T22:00:00Z'),oandaMarket),2026,1,15,'OANDA winter rollover begins new trading day');
+sameDate(marketTradingDateParts(epoch('2026-07-15T20:59:00Z'),oandaMarket),2026,7,14,'OANDA summer minute before DST-adjusted rollover belongs to prior trading day');
+sameDate(marketTradingDateParts(epoch('2026-07-15T21:00:00Z'),oandaMarket),2026,7,15,'OANDA summer rollover follows daylight saving');
+sameDate(marketTradingDateParts(epoch('2026-01-14T23:59:00Z'),binanceMarket),2026,1,14,'Binance final UTC minute remains in current day');
+sameDate(marketTradingDateParts(epoch('2026-01-15T00:00:00Z'),binanceMarket),2026,1,15,'Binance UTC midnight starts new day');
+assert(/const avwapMarketSpec = marketDaySpec\(currentSymbol, currentSource\)/.test(html), 'daily, weekly and monthly AVWAP anchors use active provider calendar');
+assert(/buildMarketDailyLevels\(candles, currentSymbol, currentSource\)/.test(html), 'daily open and prior-day levels use active provider calendar');
+
+assert(html.includes("value=\"Anchored Daily\"") && html.includes("value=\"Look Back\"") && html.includes("value=\"Visible Range\""), 'all three VP modes are selectable');
+assert(html.includes('vpLookbackBars: 360, vpNumBars: 100') && html.includes('vpVaPercent: 68'), 'M5 VP defaults use DGT 360 bars, 100 rows and 68% value area');
+assert(html.includes("vpBuyColor: '#F7F7F7'") && html.includes("vpSellColor: '#8396B1'"), 'buy/sell VP colours default to the DCC candle palette');
+assert(html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell') && html.includes('const pocColor = cfg.vpPocColor'), 'profile buy/sell master colours and independent POC colour are configurable');
+const sentimentColumnMatch = html.match(/function calculateBuySellSentimentColumn\([\s\S]*?\n\}/);
+assert(sentimentColumnMatch, 'DGT signed sentiment column calculation exists');
+const calculateSentimentColumn = vm.runInNewContext('(' + sentimentColumnMatch[0] + ')', { Math, Number });
+const buySentiment = calculateSentimentColumn(70,30,100,20);
+assert(buySentiment.delta===40 && buySentiment.width===8, 'buy sentiment width reflects net buying volume rather than a second raw buy histogram');
+assert(calculateSentimentColumn(51,49,100,20,3).width===3, 'minimum sentiment width keeps small non-zero buy/sell imbalances visible');
+assert(calculateSentimentColumn(50,50,100,20,3).width===0, 'minimum sentiment width does not create bars for balanced volume');
+const sellSentiment = calculateSentimentColumn(30,70,100,20);
+assert(sellSentiment.delta===-40 && sellSentiment.width===8, 'sell sentiment is represented by one signed row bar');
+assert(calculateSentimentColumn(40,40,100,20).width===0, 'balanced buying and selling produce no duplicate sentiment bar');
+assert(calculateSentimentColumn(200,0,100,20).width===20, 'sentiment width stays within its backing column');
+assert(html.includes('cfg.vpShowSentiment !== false') && !html.includes("cfg.vpShowSentiment !== false && cfg.vpShowBuySellColumns") && !html.includes("upd('vpShowBuySellColumns'") && html.includes('const sentimentLeft = profileRight + 4;'), 'one sentiment visibility setting controls the signed sentiment column');
+assert(html.includes('ctx.fillStyle=sentiment.delta>0?upColor:downColor;') && html.includes('ctx.fillRect(sentimentLeft,barY,sentiment.width,pixelBarH);'), 'one buy-or-sell colored bar is drawn per price row');
+assert(!html.includes('buyColumnLeft') && !html.includes('sellColumnLeft') && !html.includes('sentimentBase=profileRight-maxWidth'), 'redundant dual columns and the legacy foreground sentiment column are removed');
+assert((html.match(/ctx\.fillRect\(sentimentLeft,barY,sentiment\.width,pixelBarH\);/g)||[]).length===1, 'the back sentiment histogram has exactly one drawing call');
+const liveOverlayStart = html.indexOf('function renderLiveOverlayFrame()');
+assert(liveOverlayStart>0 && !html.slice(liveOverlayStart).includes('calculateBuySellSentimentColumn'), 'live price overlay does not redraw the profile sentiment layer');
+assert(html.indexOf('ctx.clearRect(0, 0, w, h);') < html.indexOf('// DGT\'s sentiment profile'), 'the profile canvas is cleared before each full overlay redraw');
+assert(html.includes('cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor'), 'live overlay signature invalidates when sentiment visibility, width or styling changes');
+assert(html.includes("upd('vpBuyColor',this.value)") && html.includes("upd('vpSellColor',this.value)") && html.includes("upd('vpPocColor',this.value)") && html.includes("upd('vpVahColor',this.value)") && html.includes("upd('vpValColor',this.value)"), 'Volume Profile tab exposes colour pickers for remaining profile components');
+assert(!html.includes('detectVolumeProfileNodes') && !html.includes('High Volume Nodes') && !html.includes('Low Volume Nodes') && !html.includes('HVN Threshold') && !html.includes('LVN Threshold') && !html.includes('Node Separation'), 'HVN/LVN calculations and settings are fully removed');
+assert(html.includes('vpShowSentiment') && !html.includes("upd('vpShowBuySellColumns'"), 'sentiment profile remains available through one visibility control');
+const removedVpFields = ['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor'];
+const removedNodeFields = ['vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
+const obsoleteVpCleanup = html.match(/const obsoleteVpKeys=\[([^\]]*)\]/);
+assert(obsoleteVpCleanup, 'saved-config migration removes obsolete Volume Profile fields');
+for (const key of [...removedVpFields,...removedNodeFields]) {
+  const occurrences = html.match(new RegExp('\\b' + key + '\\b', 'g')) || [];
+  assert(occurrences.length===1 && obsoleteVpCleanup[1].includes("'" + key + "'"), key + ' exists only in cleanup for stored settings');
+}
+assert(!html.includes('function detectVolumeProfileGaps') && !html.includes('Supply &amp; Demand Zones') && !html.includes('Supply / Demand Threshold') && !html.includes('Gap Sensitivity') && !html.includes('<span>Profile Gaps</span>'), 'removed profile features have no calculation, rendering, or settings UI');
+assert(html.includes('Sentiment Profile') && html.includes('vpShowSentiment') && html.includes('vpBuySellColumnOpacity'), 'sentiment visibility and opacity remain configurable through the single Volume Profile control');
+assert(html.includes('Bar Buying/Selling Pressure') && html.includes('close>open'), 'both original DGT volume polarity methods are supported');
+assert(!html.includes('PROFILE COLOURS & OPACITY') && !html.includes("upd('vpVolumeType'") && !html.includes("upd('vpBarColor'"), 'legacy duplicate VP colour and volume filter controls are removed');
+assert(html.includes("for(const tf of ['M1','M5','M15','M30','H1','H4','D'])") && html.includes("total/getVolumeProfileTfSeconds(tf)<5000"), 'automatic VP source uses supported intervals and DGT 5,000-intrabar threshold');
+assert(html.includes("upd('vpLookbackBars'"), 'lookback bar count is configurable');
+const sourceM1 = Array.from({length:20},(_,i)=>({time:epoch('2026-01-15T12:00:00Z')+i*60}));
+const chartM5 = [{time:epoch('2026-01-15T12:10:00Z')},{time:epoch('2026-01-15T12:15:00Z')},{time:epoch('2026-01-15T12:20:00Z')}];
+const chartLookback = selectVolumeProfileCandles(sourceM1,'OANDA LIVE','Look Back',0,0,2,chartM5);
+assert(chartLookback.length===5 && chartLookback[0].time===chartM5[1].time,'Lookback bars are measured on chart timeframe while sampling the selected source timeframe');
+
+const liveBars = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
+updateLiveVolumeProfileCandle(liveBars,1.102,epoch('2026-01-15T12:00:35Z'),2.5,1.103,1.098);
+assert(liveBars.length===1 && liveBars[0].high===1.103 && liveBars[0].low===1.098 && liveBars[0].close===1.102 && liveBars[0].volume===12.5,'live M1 candle updates OHLC and accumulates trade volume');
+updateLiveVolumeProfileCandle(liveBars,1.103,epoch('2026-01-15T12:01:00Z'),1.25,1.104,1.102);
+assert(liveBars.length===2 && liveBars[1].time===epoch('2026-01-15T12:01:00Z') && liveBars[1].volume===1.25,'live M1 candle rolls into next minute');
+const h1Live = [{time:epoch('2026-01-15T12:00:00Z'),open:1.1,high:1.101,low:1.099,close:1.1,volume:10}];
+updateLiveVolumeProfileCandle(h1Live,1.102,epoch('2026-01-15T12:30:00Z'),2.5,1.103,1.098,3600);
+assert(h1Live.length===1 && h1Live[0].close===1.102 && h1Live[0].volume===12.5,'live H1 profile source updates its current candle and volume');
+updateLiveVolumeProfileCandle(h1Live,1.103,epoch('2026-01-15T13:00:00Z'),1.25,1.104,1.102,3600);
+assert(h1Live.length===2 && h1Live[1].time===epoch('2026-01-15T13:00:00Z') && h1Live[1].volume===1.25,'live H1 profile source starts the next candle with live volume');
+const oandaDailyLive = [{time:epoch('2026-01-14T22:00:00Z'),open:1,high:1,low:1,close:1,volume:1}];
+updateLiveVolumeProfileCandle(oandaDailyLive,1.1,epoch('2026-01-15T22:00:30Z'),2,1.2,1.05,86400,'OANDA LIVE');
+assert(oandaDailyLive.length===2 && oandaDailyLive[1].time===epoch('2026-01-15T22:00:00Z'),'live OANDA daily source rolls at the DST-aware 17:00 New York boundary');
+const binanceDailyLive = [{time:epoch('2026-01-14T00:00:00Z'),open:1,high:1,low:1,close:1,volume:1}];
+updateLiveVolumeProfileCandle(binanceDailyLive,1.1,epoch('2026-01-15T00:00:30Z'),2,1.2,1.05,86400,'BINANCE');
+assert(binanceDailyLive.length===2 && binanceDailyLive[1].time===epoch('2026-01-15T00:00:00Z'),'live Binance daily source rolls at UTC midnight');
+
+assert(html.includes('const lineStartX = startX;') && html.includes('startX = profileLeft'), 'POC retains its profile-edge default anchor while VA lines can supply the exchange-day start');
+assert(html.includes('const lineEndX = endX;'), 'profile level renderer supports chart-anchored line endpoints');
+assert(html.includes('drawVpLine(vaHigh, vpLow + (vaHigh + 1) * step, vahColor, vahBarLeft - vaLineGap, null, levelStartX, 0.9)') && html.includes('drawVpLine(vaLow, vpLow + vaLow * step, valColor, valBarLeft - vaLineGap, null, levelStartX, 0.9)'), 'VAH and VAL lines start at levelStartX (exchange day open for Anchored Daily, range start for Look Back/Visible Range/FRVP), stop 4px before their exact profile row bar, and use 90% of POC row-based thickness');
+assert(html.includes('drawVpLine(pocIdx, vpLow + (pocIdx + 0.5) * step, pocColor, profileRangeEndCenter, null, levelStartX, 1)'), 'Last (Line) POC spans from levelStartX to profileRangeEndCenter like DGT');
+assert(html.includes('const lineEndX = profileLabelX;') === false, 'no hard-coded extension of every level line through the sentiment profile to labels');
+assert(!html.includes('if (!Number.isFinite(y) || y < 0 || y > paneH) return;'), 'off-screen VP level lines are not suppressed by viewport bounds');
+assert(html.includes('ctx.fillRect(lineStartX, lineY, lineEndX - lineStartX, pixelLineH);'), 'profile level lines span from their chart anchor to their configured endpoint');
+assert(html.includes('dataVer++') && html.includes('updateLiveVolumeProfileCandle(vpCandles'), 'live VP updates invalidate and redraw overlay');
+
+const incrementalMatch = html.match(/function getIncrementalVolumeProfile\([^\n]*\}/);
+const historyFingerprintMatch = html.match(/function getVolumeProfileHistoryFingerprint\([\s\S]*?\n\}/);
+const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n\}/);
+const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
+const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
+assert(incrementalMatch && historyFingerprintMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
+const historyFingerprint = vm.runInNewContext('(' + historyFingerprintMatch[0] + ')', {Math,Number,String});
+const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
+const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
+const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math});
+let incrementalCache = null;
+const getIncremental = vm.runInNewContext('(' + incrementalMatch[0] + ')', {
+  Math,Number,clampNum,
+  get incrementalVpCache(){return incrementalCache;},
+  set incrementalVpCache(v){incrementalCache=v;},
+  addVolumeProfileCandleToBins:addToBins,
+  getVolumeProfileHistoryFingerprint:historyFingerprint,
+  snapshotVolumeProfileCandle:snapshot,
+  finishVolumeProfile:finishIncremental
+});
+const incrementalBars = [
+  {time:1,open:2,high:4,low:1,close:3,volume:10},
+  {time:2,open:3,high:5,low:2,close:4,volume:20}
+];
+const firstIncremental = getIncremental(incrementalBars,0,10,10,'Both',70,'M5:Daily');
+const initialBins = firstIncremental.bins.slice();
+const initialUpBins = firstIncremental.upBins.slice(), initialDownBins = firstIncremental.downBins.slice();
+incrementalBars[1] = {...incrementalBars[1],high:6,close:2,volume:25};
+const updatedIncremental = getIncremental(incrementalBars,0,10,10,'Both',70,'M5:Daily');
+const fullAfterTick = build(incrementalBars,0,10,10,'Both',70);
+for (let i=0;i<10;i++) {
+  near(updatedIncremental.bins[i],fullAfterTick.bins[i],1e-8,'incremental live-bin update matches full rebuild');
+  near(updatedIncremental.upBins[i],fullAfterTick.upBins[i],1e-8,'incremental live buy-bin update matches full rebuild');
+  near(updatedIncremental.downBins[i],fullAfterTick.downBins[i],1e-8,'incremental live sell-bin update matches full rebuild');
+}
+assert(initialBins.some((v,i)=>Math.abs(v-updatedIncremental.bins[i])>1e-8),'live candle update changes only cached profile contribution');
+assert(initialUpBins.some((v,i)=>updatedIncremental.upBins[i]<v-1e-8) && initialDownBins.some((v,i)=>updatedIncremental.downBins[i]>v+1e-8),'a live candle polarity reversal moves volume from buy rows to sell rows');
+assert(html.includes('getIncrementalVolumeProfile(sample,'), 'render path uses cached incremental VP calculation');
+const liveTickHandler = inlineChartScript.match(/window\.onLiveTick = function\([\s\S]*?\n};/);
+assert(liveTickHandler && !liveTickHandler[0].includes('__dccVpInvalidateAt') && liveTickHandler[0].includes('dataVer++;'), 'each live tick invalidates the overlay without a timer throttle');
+assert(liveTickHandler[0].includes('selectedVpBars !== vpCandles && selectedVpBars !== candles') && liveTickHandler[0].includes('updateLiveVolumeProfileCandle(h1Candles'), 'selected source bars and H1 bars update with live ticks');
+assert(liveTickHandler[0].includes('last.volume = Number(last.volume || 0) + liveVolumeDelta') && liveTickHandler[0].includes('volume: liveVolumeDelta'), 'live chart candles accumulate the feed volume delta');
+assert(liveTickHandler[0].includes("currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null"), 'live daily chart candles use the provider session boundary');
+assert(!liveTickHandler[0].includes('else return;'), 'live VP ticks are not discarded when chart candle timestamps are behind the stream');
+
+
+// Historical source-candle corrections must invalidate the incremental cache,
+// even when the source timeframe, count, first/last timestamps and price range stay fixed.
+const historicalCorrectionBars = [
+  {time:11,open:2,high:4,low:1,close:3,volume:10},
+  {time:12,open:3,high:5,low:2,close:4,volume:20},
+  {time:13,open:4,high:6,low:3,close:5,volume:30}
+];
+const beforeHistoricalCorrection = getIncremental(historicalCorrectionBars,0,10,10,'Both',70,'M5:Look Back');
+historicalCorrectionBars[0] = {...historicalCorrectionBars[0],high:8,close:1,volume:17};
+const afterHistoricalCorrection = getIncremental(historicalCorrectionBars,0,10,10,'Both',70,'M5:Look Back');
+const rebuiltHistoricalCorrection = build(historicalCorrectionBars,0,10,10,'Both',70);
+assert(beforeHistoricalCorrection.bins.some((v,i)=>Math.abs(v-afterHistoricalCorrection.bins[i])>1e-8),'historical candle correction changes cached profile rows');
+for(let i=0;i<10;i++) near(afterHistoricalCorrection.bins[i],rebuiltHistoricalCorrection.bins[i],1e-8,'historical correction invalidates cache and matches full rebuild');
+assert(html.includes('const profileRangeBars = Math.max(1, rangeChartBars.length || candles.length);'),'profile width is based on chart-window bars, not source timeframe candle count');
+assert(html.includes('getVolumeProfileHistoryFingerprint(sample)'),'incremental cache fingerprints historical source candles');
+
+console.log('Daily Volume Profile regression checks passed.');
+
+// The VP must be chart-coordinate anchored, pan/zoom with time scale, and never
+// manipulate the user's visible logical range to reserve a screen-space gutter.
+assert(html.includes('function calculateChartAnchoredVolumeProfileLayout('), 'VP uses chart-coordinate layout');
+assert(html.includes('profileRangeEndCenter + barPx / 2 + barPx'), 'VP keeps exactly one bar-width gap after its profile range');
+assert(!html.includes('constrainVolumeProfileViewport'), 'VP does not clamp or shift the chart viewport');
+assert(!html.includes('setVisibleLogicalRange({from:range.from+shift'), 'VP never forces a screen-space viewport reservation');
+assert(html.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'VP anchor follows chart logical coordinates while panning and zooming');
+
+// Fixed Range Volume Profile drawing integration.
+assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
+assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
+assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
+assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
+assert(html.includes('if (activeFrvp && candles.length)') && html.includes('Number(c.time) >= frvpStartTime && Number(c.time) <= frvpEndTime'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
+assert(html.includes("cfg.vpNumBars") && html.includes("cfg.vpPolarityMethod || 'Bar Polarity'") && html.includes("cfg.vpVaPercent"), 'FRVP and the main chart profile share row count, polarity, and value-area settings through one calculation path');
+assert(html.includes('getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || \'Bar Polarity\', cfg.vpVaPercent'), 'FRVP uses the same incremental Volume Profile calculation engine as Visible Range');
+assert(inlineChartScript.includes('const lineStartX = startX;') && inlineChartScript.includes('const lineEndX = endX;'), 'profile lines support independent chart-anchored start and end coordinates');
+assert(inlineChartScript.includes('getDailyVolumeProfileSessionBounds(profileAnchorTime, currentSource).start') && inlineChartScript.includes('const isAnchoredDaily = !activeFrvp && cfg.vpMode === \'Anchored Daily\';') && inlineChartScript.includes('const rangeStartTime = rangeChartBars.length ? Number(rangeChartBars[0].time) : null;'), 'VAH/VAL lines use exchange day open for Anchored Daily and rangeChartBars[0] for Look Back, Visible Range and FRVP');
+assert(inlineChartScript.includes('const lineH = baseLineH * clampNum(thicknessScale, 0.1, 1, 1);') && inlineChartScript.includes('vahBarLeft - vaLineGap, null, levelStartX, 0.9)') && inlineChartScript.includes('valBarLeft - vaLineGap, null, levelStartX, 0.9)'), 'VAH/VAL strokes are 90% of the POC row-based line thickness while retaining mode-aware anchoring and stopping 4px before their exact VP row bar');
+assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAWING_HANDLE_HIT_SLOP = 12;'), 'drawing stroke selection uses a tight tolerance with a separate endpoint-handle target');
+assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
+assert(html.includes('nearSegment(left,top,right,top)') && html.includes('nearSegment(right,top,right,bottom)'), 'rectangle selection is limited to its visible border strokes');
+assert(html.includes('!!d.showMidline && nearSegment(left,(a.y+b.y)/2,right,(a.y+b.y)/2)'), 'rectangle midline is selectable only when it is visible');
+assert(html.includes('Math.abs(x-x1) <= tol || Math.abs(x-x2) <= tol'), 'FRVP selection is limited to its two visible vertical boundaries');
+assert(html.includes('fibLevels(d).some(lv=>') && html.includes('nearSegment(xStart,levelY,xEnd,levelY)'), 'Fibonacci selection follows visible level lines');
+assert(html.includes('[0.25,0.5,1,2,4].some(r=>nearSegment'), 'Gann selection follows its visible angle lines');
+assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same precise hit testing as direct drawing editing');
+assert(html.includes("selectedDrawHandle = 'p1'") && html.includes("selectedDrawHandle = 'p2'"), 'stroke touches select one of the existing anchor handles for repositioning');
+assert(html.includes('previousHandleTouch') && html.includes('selectedDrawTouch = {x,y};'), 'the existing anchor handle remains draggable from its relocated touch position');
+assert(html.includes("if (selectedDrawHandle === 'p1' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)") && html.includes("if (selectedDrawHandle === 'p2' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)"), 'the original anchor handles relocate to the touch point instead of drawing a second pointer');
+assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
+assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
+assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
+assert(html.includes('function getVolumeProfileRequiredLookbackBars()'), 'FRVP expands the shared source-history requirement to cover the loaded chart history');
+assert(html.includes('if(hasFrvp)return Math.max(1,candles.length||clampNum(cfg.vpLookbackBars,1,100000,360));'), 'FRVP uses the shared automatic source timeframe policy across its anchored range');
+assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars())'), 'FRVP source timeframe and history request are synchronized through the Android bridge');
+assert(html.includes('const frvpSourceReady = !activeFrvp || (vpSourceBars.length > 0 && Number(vpSourceBars[0].time) <= frvpStartTime);'), 'FRVP does not display a misleading partial profile while lower-timeframe history loads');
+assert(html.includes('if (!activeFrvp && !rangeChartBars.length) rangeChartBars = sample;'), 'FRVP never substitutes lower-timeframe candles for its anchored chart-candle price range');
+assert(html.includes('syncVolumeProfileSourceRequirement();'), 'source requirement refreshes after FRVP create, delete, restore and symbol load');
+assert(html.includes('bundle.vpAutoTf === getActiveVolumeProfileSourceTf()'), 'sameBundleData validates vpAutoTf against getActiveVolumeProfileSourceTf');
+assert(html.includes('vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: \'#2962FF\'') && html.includes("upd('vpShowVolumeMa'") && html.includes("upd('vpVolumeMaLength'") && html.includes("upd('vpVolumeMaColor'"), 'configurable Volume Histogram MA defaults and controls exist');
+
+// Mode-aware Smart LTF lookback sizing checks.
+const reqLbMatch = html.match(/function getVolumeProfileRequiredLookbackBars\([\s\S]*?\n\}/);
+assert(reqLbMatch, 'mode-aware lookback requirement helper exists');
+const runReqLb = (opts) => vm.runInNewContext('(' + reqLbMatch[0] + ')()', {
+  drawings: opts.drawings || [],
+  candles: opts.candles || new Array(1000).fill({}),
+  cfg: { vpMode: opts.vpMode, vpLookbackBars: opts.vpLookbackBars ?? 360 },
+  currentTf: opts.currentTf || 'H1',
+  chart: opts.lr ? { timeScale: () => ({ getVisibleLogicalRange: () => opts.lr }) } : undefined,
+  getVolumeProfileTfSeconds: getTfSeconds,
+  clampNum, Array, Math
+});
+assert(getSmartTf(runReqLb({ vpMode: 'Anchored Daily', currentTf: 'H1' }), 'H1') === 'M1', 'H1 Anchored Daily selects M1 instead of downgrading to M5');
+assert(runReqLb({ vpMode: 'Visible Range', currentTf: 'M5', lr: { from: 400, to: 999 } }) === 600, 'Visible Range sizes from visible left edge to latest candle');
+assert(runReqLb({ vpMode: 'Look Back', currentTf: 'M5', vpLookbackBars: 240 }) === 240, 'Look Back uses vpLookbackBars');
+assert(runReqLb({ vpMode: 'Anchored Daily', currentTf: 'H1', drawings: [{ type: 'frvp', p1: {}, p2: {} }] }) === 1000, 'active FRVP overrides mode to cover full chart history');
+
+// Volume Histogram MA rolling SMA checks.
+const volMaMatch = html.match(/function calculateDgtVolumeHistogramMa\([\s\S]*?\n\}/);
+assert(volMaMatch, 'Volume Histogram MA calculator exists');
+const calcVolMa = vm.runInNewContext('(' + volMaMatch[0] + ')', { Array, Math, Number });
+const maBars = [10, 20, 30, 40, 50].map(v => ({ volume: v }));
+const maFull = calcVolMa(maBars, 0, 3);
+assert(maFull[0] === null && maFull[1] === null && maFull[2] === 20 && maFull[3] === 30 && maFull[4] === 40, 'Volume Histogram MA computes exact rolling SMA with leading nulls');
+const maSlice = calcVolMa(maBars, 3, 3);
+assert(maSlice.length === 2 && maSlice[0] === 30 && maSlice[1] === 40, 'Volume Histogram MA warms up from prior bars before startIndex');
+console.log('Volume Histogram MA and mode-aware VP checks passed.');
+
+

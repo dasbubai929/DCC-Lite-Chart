@@ -36,6 +36,41 @@ class OandaClient(private val context: Context) {
 
     private val cache = HashMap<String, Pair<Long, JSONArray>>()
 
+    // Small LRU of complete chart bundles for immediate market/timeframe revisits.
+    // Keep this separate from the larger persisted per-timeframe candle history.
+    private val bundleCache = object : java.util.LinkedHashMap<String, String>(4, 0.75f, true) {}
+    private val bundleCacheMaxEntries = 3
+    private val bundleCacheMaxBytes = 12L * 1024L * 1024L
+    private var bundleCacheBytes = 0L
+
+    private fun bundleCacheKey(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, vpSourceTf: String, vpLookbackBars: Int): String {
+        val provider = if (isCryptoSymbol(instrument)) "BINANCE" else if (isLive) "OANDA-LIVE" else "OANDA-PRACTICE"
+        return "$provider|$instrument|$granularity|$historyCount|VP:$vpSourceTf:$vpLookbackBars"
+    }
+
+    fun loadCachedBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, vpSourceTf: String, vpLookbackBars: Int): String? {
+        val key = bundleCacheKey(isLive, instrument, granularity, historyCount, vpSourceTf, vpLookbackBars)
+        return synchronized(bundleCache) { bundleCache[key] }
+    }
+
+    private fun rememberBundle(isLive: Boolean, instrument: String, granularity: String, historyCount: Int, vpSourceTf: String, vpLookbackBars: Int, value: String) {
+        val key = bundleCacheKey(isLive, instrument, granularity, historyCount, vpSourceTf, vpLookbackBars)
+        val sizeBytes = value.length.toLong() * 2L
+        if (sizeBytes > bundleCacheMaxBytes) return
+        synchronized(bundleCache) {
+            val previous = bundleCache.remove(key)
+            if (previous != null) bundleCacheBytes -= previous.length.toLong() * 2L
+            bundleCache[key] = value
+            bundleCacheBytes += sizeBytes
+            val iterator = bundleCache.entries.iterator()
+            while ((bundleCache.size > bundleCacheMaxEntries || bundleCacheBytes > bundleCacheMaxBytes) && iterator.hasNext()) {
+                val eldest = iterator.next()
+                bundleCacheBytes -= eldest.value.length.toLong() * 2L
+                iterator.remove()
+            }
+        }
+    }
+
     private val diskCacheDir = File(context.filesDir, "dcc_candle_history").apply { mkdirs() }
 
     private fun diskCacheFile(key: String): File {
@@ -50,6 +85,23 @@ class OandaClient(private val context: Context) {
             val file = diskCacheFile(key)
             if (!file.isFile || file.length() <= 2L) null else JSONArray(file.readText(Charsets.UTF_8))
         } catch (_: Exception) { null }
+    }
+
+    private fun sameCandleHistory(a: JSONArray, b: JSONArray): Boolean {
+        if (a.length() != b.length()) return false
+        val fields = arrayOf("time", "open", "high", "low", "close", "volume")
+        for (i in 0 until a.length()) {
+            val left = a.getJSONObject(i)
+            val right = b.getJSONObject(i)
+            for (field in fields) {
+                if (field == "time") {
+                    if (left.optLong(field, Long.MIN_VALUE) != right.optLong(field, Long.MIN_VALUE)) return false
+                } else if (left.optDouble(field, Double.NaN) != right.optDouble(field, Double.NaN)) {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     private fun writeDiskCache(key: String, candles: JSONArray) {
@@ -327,7 +379,7 @@ class OandaClient(private val context: Context) {
             val tail = if (crypto) fetchBinanceArray(toBinanceSymbol(instrument), toBinanceInterval(gran), 2)
                        else fetchOandaArray(token, host, instrument, gran, 2)
             val mergedHistory = mergeCandles(stored, mergeCandles(newBars, tail, Int.MAX_VALUE), maxOf(cachedCount, count))
-            writeDiskCache(key, mergedHistory)
+            if (!sameCandleHistory(stored!!, mergedHistory)) writeDiskCache(key, mergedHistory)
             fresh = mergeCandles(mergedHistory, JSONArray(), count)
         } else {
             // Cold start or a longer requested history: fetch enough candles,
@@ -355,29 +407,71 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         granularity: String,
-        historyCount: Int = 10000
+        historyCount: Int = 10000,
+        vpSourceTf: String = "M1",
+        vpLookbackBars: Int = 360,
+        onProgress: ((done: Int, total: Int, detail: String) -> Unit)? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val crypto = isCryptoSymbol(instrument)
             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
-            // Reuse the shared IO dispatcher instead of creating seven raw
-            // threads and blocking this coroutine while joining them.
-            val results = coroutineScope {
-                (0..6).map { idx ->
+            // Fetch each distinct provider timeframe once. When the selected chart
+            // timeframe is also an MTF slot, reuse the main request and trim it to
+            // the smaller context window instead of issuing duplicate HTTP calls.
+            val timeframeBySlot = (0..6).map { idx ->
+                when (idx) { 0 -> granularity; 1 -> "M5"; 2 -> "M15"; 3 -> "M30"; 4 -> "H1"; 5 -> "H4"; else -> "D" }
+            }
+            val uniqueTimeframes = linkedMapOf<String, Int>()
+            timeframeBySlot.forEachIndexed { idx, tf ->
+                if (!uniqueTimeframes.containsKey(tf)) uniqueTimeframes[tf] = idx
+            }
+            val totalSteps = uniqueTimeframes.size + 1
+            val completedSteps = java.util.concurrent.atomic.AtomicInteger(0)
+            val fetchedByTimeframe = coroutineScope {
+                uniqueTimeframes.entries.map { entry ->
                     async(Dispatchers.IO) {
-                        loadSeries(idx, crypto, token, host, instrument, granularity, historyCount)
+                        val series = loadSeries(entry.value, crypto, token, host, instrument, granularity, historyCount)
+                        val done = completedSteps.incrementAndGet()
+                        onProgress?.invoke(done, totalSteps, "${entry.key} ready · $done/$totalSteps series")
+                        entry.key to series
                     }
-                }.awaitAll()
+                }.awaitAll().toMap()
+            }
+            val results = timeframeBySlot.mapIndexed { idx, tf ->
+                val series = fetchedByTimeframe.getValue(tf)
+                if (idx > 0 && tf == granularity) mergeCandles(series, JSONArray(), 500) else series
             }
             val payload = JSONObject()
+            // Fetch the one automatically selected profile source timeframe.
+            // The source request must cover the entire loaded chart history when
+            // FRVP is active; same-timeframe fallbacks can legitimately require
+            // more than 5,000 bars even though lower-timeframe selection targets
+            // fewer than 5,000 estimated intrabars.
+            val secondsByTf = mapOf("M1" to 60, "M5" to 300, "M15" to 900, "M30" to 1800, "H1" to 3600, "H4" to 14400, "D" to 86400)
+            val selectedVpTf = vpSourceTf.uppercase().takeIf { secondsByTf.containsKey(it) } ?: granularity
+            val chartSeconds = secondsByTf[granularity] ?: 300
+            val sourceSeconds = secondsByTf[selectedVpTf] ?: chartSeconds
+            val sourceCount = kotlin.math.ceil(chartSeconds.toDouble() * vpLookbackBars.coerceIn(1, 100000).toDouble() / sourceSeconds.toDouble()).toInt().plus(2).coerceIn(1, 100000)
+            val vpAuto = try {
+                if (selectedVpTf == granularity) mergeCandles(results[0], JSONArray(), sourceCount)
+                else loadSeries(0, crypto, token, host, instrument, selectedVpTf, sourceCount)
+            } catch (_: Exception) {
+                if (selectedVpTf == granularity) results[0] else JSONArray()
+            }
+            val vpDone = completedSteps.incrementAndGet()
+            onProgress?.invoke(vpDone, totalSteps, "VP $selectedVpTf ready · $vpDone/$totalSteps series")
             payload.put("main", results[0])
+            payload.put("vpAuto", if (vpAuto.length() > 0) vpAuto else if (selectedVpTf == granularity) results[0] else JSONArray())
+            payload.put("vpAutoTf", selectedVpTf)
             payload.put("m5", results[1])
             payload.put("m15", results[2])
             payload.put("m30", results[3])
             payload.put("h1", results[4])
             payload.put("h4", results[5])
             payload.put("d1", results[6])
-            Result.success(payload.toString())
+            val json = payload.toString()
+            rememberBundle(isLive, instrument, granularity, historyCount.coerceIn(1, 100000), selectedVpTf, vpLookbackBars.coerceIn(1, 100000), json)
+            Result.success(json)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -412,7 +506,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) = withContext(Dispatchers.IO) {
         if (isCryptoSymbol(instrument)) {
             streamBinanceWs(toBinanceSymbol(instrument), onStatus, onTick)
@@ -424,7 +518,7 @@ class OandaClient(private val context: Context) {
     private suspend fun streamBinanceWs(
         symbol: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) {
         suspendCancellableCoroutine<Unit> { cont ->
             val lower = symbol.lowercase()
@@ -440,7 +534,7 @@ class OandaClient(private val context: Context) {
                         val json = JSONObject(text)
                         val price = json.getString("p").toDouble()
                         val epochSec = json.getLong("T") / 1000L
-                        onTick(price, epochSec)
+                        onTick(price, epochSec, json.getString("q").toDouble())
                     } catch (e: Exception) {}
                 }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -464,7 +558,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
     ) {
         val accountId = try {
             resolveAccountId(token, isLive)
@@ -499,7 +593,7 @@ class OandaClient(private val context: Context) {
                             val ask = asks.getJSONObject(0).getString("price").toDouble()
                             val mid = (bid + ask) / 2.0
                             val epochSec = Instant.parse(json.getString("time")).epochSecond
-                            onTick(mid, epochSec)
+                            onTick(mid, epochSec, 1.0)
                         }
                     }
                 }

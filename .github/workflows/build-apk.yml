@@ -8,12 +8,18 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: dcc-lite-chart-main-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -26,32 +32,24 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Validate WebView JavaScript syntax
-        run: python3 scripts/check_chart_js.py
+      - name: Validate Volume Profile calculations
+        run: node scripts/check_volume_profile.js
 
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: DCC-LiteChart-beta-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 1
+      - name: Prepare release APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk DCC-Lite-Chart-main-${{ github.run_number }}.apk
 
-      - name: Publish beta pre-release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: beta-build-${{ github.run_number }}
-          name: "DCC Lite Chart - Beta Build #${{ github.run_number }}"
-          body: |
-            Automated APK build from the `${{ github.ref_name }}` branch.
+      # Publish the APK directly as a GitHub Release asset. No Actions artifact upload.
+      - name: Publish Main GitHub Release with APK asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "main-build-${{ github.run_number }}" "DCC-Lite-Chart-main-${{ github.run_number }}.apk" \
+            --target "$GITHUB_SHA" \
+            --title "DCC Lite Chart - Main Build #${{ github.run_number }}" \
+            --notes "Automated stable Android APK release from the main branch.
 
-            Commit: ${{ github.sha }}
-
-            This build is published as a beta pre-release for testing before promotion to main.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          draft: false
-          prerelease: true
-          make_latest: false
+          Commit: ${{ github.sha }}" \
+            --latest

@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.OandaLite" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">#121417</item>
-        <item name="android:statusBarColor">#121417</item>
-        <item name="android:navigationBarColor">#121417</item>
+        <item name="android:windowBackground">#101620</item>
+        <item name="android:statusBarColor">#111722</item>
+        <item name="android:navigationBarColor">#101620</item>
     </style>
 </resources>
