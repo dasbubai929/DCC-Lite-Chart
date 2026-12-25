@@ -73,7 +73,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var syncBar: View
     private var syncBarAnimator: ObjectAnimator? = null
     private var lastFeedSyncAtMs: Long = 0L
+    private var lastJsErrorToastMsg: String = ""
+    private var lastJsErrorToastAtMs: Long = 0L
     private var currentHistoryCount: Int = 10000
+
+    private fun formatPriceForSymbol(symbol: String, price: Double): String {
+        val up = symbol.uppercase()
+        val dec = when {
+            up.contains("JPY") -> 3
+            up.startsWith("XAG") -> 3
+            up.startsWith("XAU") || up.contains("US30") || up.contains("NAS100") || up.contains("SPX500") || oanda.isCryptoSymbol(up) || price > 50.0 -> 2
+            else -> 5
+        }
+        return String.format(java.util.Locale.US, "%.${dec}f", price)
+    }
     private var currentVpLookbackBars: Int = 360
     private var currentVpSourceTf: String = "M1"
     private var streamKey = ""
@@ -437,10 +450,13 @@ class MainActivity : AppCompatActivity() {
         fun populateList(filter: String) {
             listContainer.removeAllViews()
             val q = filter.trim().uppercase()
+            val isLive = isLiveAccount()
+            var matchCount = 0
             markets.forEachIndexed { idx, m ->
                 if (q.isNotEmpty() && !m.name.uppercase().contains(q) && !m.symbol.uppercase().contains(q)) {
                     return@forEachIndexed
                 }
+                matchCount++
                 val isSelected = idx == currentMarketIdx
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -474,6 +490,21 @@ class MainActivity : AppCompatActivity() {
                 }
                 col.addView(nameTv)
                 col.addView(symTv)
+
+                val cachedPrice = if (isSelected && latestKnownPrice > 0.0) {
+                    latestKnownPrice
+                } else {
+                    oanda.getCachedLastPrice(isLive, m.symbol)
+                }
+                val priceTv = cachedPrice?.let { price ->
+                    TextView(this).apply {
+                        text = formatPriceForSymbol(m.symbol, price)
+                        setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#C9D1DC"))
+                        textSize = 12.5f
+                        setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                        setPadding(dp(8), 0, dp(4), 0)
+                    }
+                }
 
                 val moreBtn = TextView(this).apply {
                     text = "\u22EE"
@@ -528,8 +559,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 row.addView(col)
+                if (priceTv != null) row.addView(priceTv)
                 row.addView(moreBtn)
                 listContainer.addView(row)
+            }
+            if (matchCount == 0) {
+                val emptyTv = TextView(this).apply {
+                    text = "No markets match \"${filter.trim()}\""
+                    setTextColor(Color.parseColor("#8B95A5"))
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(22), dp(16), dp(22))
+                    background = pill("#1E222B", 9)
+                }
+                listContainer.addView(emptyTv)
             }
         }
 
@@ -1222,11 +1265,19 @@ class MainActivity : AppCompatActivity() {
                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                     Log.e("LiteChartJS", "${msg.message()} -- Line ${msg.lineNumber()}")
                     if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "JS Err L${msg.lineNumber()}: ${msg.message()}",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val errText = "JS Err L${msg.lineNumber()}: ${msg.message()}"
+                        val nowMs = System.currentTimeMillis()
+                        val sameRecent = errText == lastJsErrorToastMsg && (nowMs - lastJsErrorToastAtMs) < 10_000L
+                        val tooSoon = (nowMs - lastJsErrorToastAtMs) < 2_500L
+                        if (!sameRecent && !tooSoon) {
+                            lastJsErrorToastMsg = errText
+                            lastJsErrorToastAtMs = nowMs
+                            Toast.makeText(
+                                this@MainActivity,
+                                errText,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                     return true
                 }
@@ -1701,6 +1752,9 @@ class MainActivity : AppCompatActivity() {
         if (::webView.isInitialized) webView.onResume()
         if (hasResumedOnce && pageReady) {
             js("window.refreshChartLayout && window.refreshChartLayout();")
+            if (markets.isNotEmpty()) {
+                ensureStream(markets[currentMarketIdx].symbol, getToken(), isLiveAccount())
+            }
             reloadFeed(false)
         }
         hasResumedOnce = true
@@ -1708,6 +1762,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         prefetchJob?.cancel()
+        streamJob?.cancel()
+        streamJob = null
+        streamKey = ""
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }

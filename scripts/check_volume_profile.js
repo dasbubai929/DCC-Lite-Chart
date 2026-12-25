@@ -620,6 +620,14 @@ assert(inlineChartScript.includes('function recalcMtfOnly()') && inlineChartScri
 assert(inlineChartScript.includes('function ensureLegendNodes()') && inlineChartScript.includes('window.setConnectionState = function(') && inlineChartScript.includes('window.closeTopOverlay = function(') && inlineChartScript.includes('function getSavedZoomBarCount('), 'legend DOM reuse, connection pill, Back overlay dismiss, and zoom memory exist');
 assert(!inlineChartScript.includes('DRAWING_DOUBLE_TAP_SLOP') && !inlineChartScript.includes('findDrawingAtPoint') && !inlineChartScript.includes('selectDrawingForQuickEdit'), 'drawing double-tap quick-edit shortcut is removed');
 assert(inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function handleChartDoubleTap(clientX, clientY)'), 'double-tap price axis and main chart reset handlers exist');
+const precMatch = html.match(/function getPricePrecision\([\s\S]*?\n\}/);
+assert(precMatch, 'getPricePrecision helper exists');
+const getPrec = vm.runInNewContext('(' + precMatch[0] + ')', { String, Number });
+assert(getPrec('USD_JPY', 155.123) === 3 && getPrec('GBP_JPY', 194.5) === 3, 'JPY pairs use 3 decimal precision');
+assert(getPrec('XAG_USD', 31.456) === 3 && getPrec('XAU_USD', 2650.12) === 2 && getPrec('BTC_USD', 95000) === 2 && getPrec('EUR_USD', 1.08452) === 5, 'XAG, XAU, crypto, and major forex use expected precision');
+assert(inlineChartScript.includes('function getCachedHtfBarsForSeconds(') && inlineChartScript.includes('getCachedHtfBarsForSeconds(reqSec) || resampleBars(candles, reqSec)'), 'buildMtfMaSeries reuses loaded HTF candle caches');
+assert(inlineChartScript.includes('const rowY = new Array(rowCount + 1);') && inlineChartScript.includes('const sentimentRows = sideWidth ? new Array(rowCount) : null;'), 'VP render loop precomputes row coordinates and sentiment once per frame');
+assert(inlineChartScript.includes('function getCachedVpHistoryFingerprint(') && !inlineChartScript.includes('candles.findIndex(c => Number(c.time) === Number(profileRangeEndCandle.time))'), 'VP history fingerprint is memoized and range-end lookup uses binary search');
 console.log('Performance, DST offset, SQZ, and UX polish checks passed.');
 
 

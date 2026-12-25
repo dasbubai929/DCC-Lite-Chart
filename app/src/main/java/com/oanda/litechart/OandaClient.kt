@@ -18,10 +18,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -79,6 +82,13 @@ class OandaClient(private val context: Context) {
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
+    // OANDA emits HEARTBEAT lines every ~5s; a 20s readTimeout forces automatic
+    // reconnect on silent Wi-Fi/cellular drops instead of blocking forever.
+    private val oandaStreamClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
     // Byte-bounded LRU cache of immutable compact tuple arrays:
     // [[timeSec, open, high, low, close, volume], ...]
     // Shared across all chart timeframes for the same (provider, instrument, granularity).
@@ -126,16 +136,19 @@ class OandaClient(private val context: Context) {
     private fun hostFor(isLive: Boolean): String =
         if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
 
-    private fun diskCacheFile(key: String): File {
-        val hex = synchronized(digestCache) {
-            digestCache.getOrPut(key) {
-                MessageDigest.getInstance("SHA-256")
-                    .digest(key.toByteArray(Charsets.UTF_8))
-                    .joinToString("") { "%02x".format(it) }
-            }
+    private fun diskCacheDigest(key: String): String = synchronized(digestCache) {
+        digestCache.getOrPut(key) {
+            MessageDigest.getInstance("SHA-256")
+                .digest(key.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
         }
-        return File(diskCacheDir, "$hex.json")
     }
+
+    private fun diskCacheFile(key: String): File =
+        File(diskCacheDir, "${diskCacheDigest(key)}.json.gz")
+
+    private fun legacyDiskCacheFile(key: String): File =
+        File(diskCacheDir, "${diskCacheDigest(key)}.json")
 
     private fun makeTuple(time: Long, open: Double, high: Double, low: Double, close: Double, volume: Double): JSONArray {
         val arr = JSONArray()
@@ -207,8 +220,32 @@ class OandaClient(private val context: Context) {
         val latestLen = latest.length()
         if (old == null || old.length() == 0) return tailSliceTuples(latest, limit)
         if (latestLen == 0) return tailSliceTuples(old, limit)
+        val oldLen = old.length()
+        val oldLastTime = readTupleTime(old.opt(oldLen - 1))
+        val firstNewTime = readTupleTime(latest.opt(0))
+        // Fast path: typical delta sync only replaces the forming tail bar and/or appends newer bars.
+        if (firstNewTime >= oldLastTime && oldLastTime > 0L) {
+            var sorted = true
+            var prev = firstNewTime
+            for (i in 1 until latestLen) {
+                val t = readTupleTime(latest.opt(i))
+                if (t <= prev) { sorted = false; break }
+                prev = t
+            }
+            if (sorted) {
+                val prefixLen = if (firstNewTime == oldLastTime) oldLen - 1 else oldLen
+                val total = prefixLen + latestLen
+                val safeLimit = limit.coerceAtLeast(1)
+                val skip = (total - safeLimit).coerceAtLeast(0)
+                val out = JSONArray()
+                for (i in skip until prefixLen) out.put(old.get(i))
+                val newStart = (skip - prefixLen).coerceAtLeast(0)
+                for (i in newStart until latestLen) out.put(latest.get(i))
+                return out
+            }
+        }
         val merged = TreeMap<Long, JSONArray>()
-        for (i in 0 until old.length()) {
+        for (i in 0 until oldLen) {
             val item = old.optJSONArray(i) ?: continue
             merged[item.optLong(0, 0L)] = item
         }
@@ -285,14 +322,24 @@ class OandaClient(private val context: Context) {
 
     private fun readDiskCache(key: String): CachedSeriesEntry? {
         return try {
-            val file = diskCacheFile(key)
-            if (!file.isFile || file.length() <= 2L) return null
-            val raw = JSONArray(file.readText(Charsets.UTF_8))
+            val gzFile = diskCacheFile(key)
+            val legacyFile = legacyDiskCacheFile(key)
+            val (text, fromLegacy) = when {
+                gzFile.isFile && gzFile.length() > 2L -> {
+                    val content = GZIPInputStream(gzFile.inputStream().buffered()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    Pair(content, false)
+                }
+                legacyFile.isFile && legacyFile.length() > 2L -> {
+                    Pair(legacyFile.readText(Charsets.UTF_8), true)
+                }
+                else -> return null
+            }
+            val raw = JSONArray(text)
             val (tuples, migrated) = normalizeToTuples(raw)
             if (tuples.length() == 0) return null
             // Keep updatedAtMs = 0 so disk hits always paint immediately AND delta-sync tail.
             val entry = putCachedSeries(key, tuples, 0L)
-            if (migrated) scheduleDiskWrite(key, tuples)
+            if (migrated || fromLegacy) scheduleDiskWrite(key, tuples)
             entry
         } catch (_: Exception) {
             null
@@ -302,6 +349,22 @@ class OandaClient(private val context: Context) {
     private fun getOrReadSeries(key: String): CachedSeriesEntry? =
         getCachedSeries(key) ?: readDiskCache(key)
 
+    // Zero-network, zero-disk-I/O cached last price for watchlist display.
+    fun getCachedLastPrice(isLive: Boolean, instrument: String): Double? {
+        val prefix = providerPrefix(isCryptoSymbol(instrument), hostFor(isLive)) + instrument + ":"
+        synchronized(seriesCache) {
+            var bestTime = -1L
+            var bestClose: Double? = null
+            for ((k, entry) in seriesCache) {
+                if (k.startsWith(prefix) && entry.lastClose.isFinite() && entry.lastClose > 0.0 && entry.lastTime >= bestTime) {
+                    bestTime = entry.lastTime
+                    bestClose = entry.lastClose
+                }
+            }
+            return bestClose
+        }
+    }
+
     private val diskCacheMaxBytes = 72L * 1024L * 1024L
     private val diskCacheMaxAgeMs = 30L * 24L * 3600L * 1000L
     private var lastDiskPruneMs = 0L
@@ -310,7 +373,9 @@ class OandaClient(private val context: Context) {
         if (nowMs - lastDiskPruneMs < 30L * 60L * 1000L) return
         lastDiskPruneMs = nowMs
         try {
-            val files = diskCacheDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
+            val files = diskCacheDir.listFiles { f ->
+                f.isFile && (f.name.endsWith(".json.gz") || f.name.endsWith(".json"))
+            } ?: return
             val cutoff = nowMs - diskCacheMaxAgeMs
             val survivors = mutableListOf<File>()
             var totalBytes = 0L
@@ -341,11 +406,17 @@ class OandaClient(private val context: Context) {
                 synchronized(diskWriteLock) {
                     val file = diskCacheFile(key)
                     val temp = File(diskCacheDir, file.name + ".tmp")
-                    temp.writeText(serialized, Charsets.UTF_8)
+                    GZIPOutputStream(temp.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use {
+                        it.write(serialized)
+                    }
                     if (!temp.renameTo(file)) {
-                        file.writeText(serialized, Charsets.UTF_8)
+                        GZIPOutputStream(file.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use {
+                            it.write(serialized)
+                        }
                         temp.delete()
                     }
+                    val legacy = legacyDiskCacheFile(key)
+                    if (legacy.isFile) legacy.delete()
                     pruneDiskCacheIfNeeded(System.currentTimeMillis())
                 }
             } catch (_: Exception) {
@@ -393,7 +464,7 @@ class OandaClient(private val context: Context) {
     }
 
     // Retry transient gateway/server/network failures without asking the user to reconnect.
-    private fun executeWithRetry(request: Request): Response {
+    private suspend fun executeWithRetry(request: Request): Response {
         var lastError: IOException? = null
         for (attempt in 0..3) {
             try {
@@ -406,12 +477,7 @@ class OandaClient(private val context: Context) {
                 lastError = e
                 if (attempt == 3) throw e
             }
-            try {
-                Thread.sleep(500L * (1L shl attempt))
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw IOException("Request retry interrupted", e)
-            }
+            delay(500L * (1L shl attempt))
         }
         throw lastError ?: IOException("Request failed after retries")
     }
@@ -439,7 +505,7 @@ class OandaClient(private val context: Context) {
         else -> "5m"
     }
 
-    private fun fetchBinanceArray(
+    private suspend fun fetchBinanceArray(
         symbol: String,
         interval: String,
         limit: Int,
@@ -473,7 +539,7 @@ class OandaClient(private val context: Context) {
         }
     }
 
-    private fun fetchBinanceHistory(symbol: String, interval: String, total: Int): JSONArray {
+    private suspend fun fetchBinanceHistory(symbol: String, interval: String, total: Int): JSONArray {
         val requested = total.coerceIn(1, 100000)
         val merged = TreeMap<Long, JSONArray>()
         var endTime: Long? = null
@@ -504,7 +570,7 @@ class OandaClient(private val context: Context) {
         return out
     }
 
-    private fun fetchOandaArray(
+    private suspend fun fetchOandaArray(
         token: String,
         host: String,
         instrument: String,
@@ -545,7 +611,7 @@ class OandaClient(private val context: Context) {
         }
     }
 
-    private fun fetchOandaHistory(
+    private suspend fun fetchOandaHistory(
         token: String,
         host: String,
         instrument: String,
@@ -582,7 +648,7 @@ class OandaClient(private val context: Context) {
     }
 
     // Inclusive delta fetch: grabs the still-forming candle AND every newer candle in 1 HTTP call.
-    private fun fetchNewBinanceCandles(symbol: String, interval: String, lastTimeSec: Long): JSONArray {
+    private suspend fun fetchNewBinanceCandles(symbol: String, interval: String, lastTimeSec: Long): JSONArray {
         val merged = TreeMap<Long, JSONArray>()
         var startMs = lastTimeSec.coerceAtLeast(0L) * 1000L
         while (true) {
@@ -606,7 +672,7 @@ class OandaClient(private val context: Context) {
     }
 
     // Inclusive delta fetch clamped safely behind now() so OANDA never rejects a future `from`.
-    private fun fetchNewOandaCandles(
+    private suspend fun fetchNewOandaCandles(
         token: String,
         host: String,
         instrument: String,
@@ -638,7 +704,7 @@ class OandaClient(private val context: Context) {
         return out
     }
 
-    private fun loadSeries(
+    private suspend fun loadSeries(
         crypto: Boolean,
         token: String,
         host: String,
@@ -939,7 +1005,7 @@ class OandaClient(private val context: Context) {
         }
     }
 
-    private fun resolveAccountId(token: String, isLive: Boolean): String {
+    private suspend fun resolveAccountId(token: String, isLive: Boolean): String {
         val acctKey = "$token|$isLive"
         val known = cachedAccountId
         if (known != null && cachedAccountKey == acctKey) return known
@@ -1040,7 +1106,7 @@ class OandaClient(private val context: Context) {
             .header("Authorization", "Bearer $token")
             .build()
         try {
-            streamClient.newCall(req).execute().use { resp ->
+            oandaStreamClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     onStatus(false)
                     return

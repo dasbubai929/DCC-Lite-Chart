@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -15,11 +17,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class PriceAlertService : Service() {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val notifSeq = AtomicInteger(2000)
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -90,8 +96,9 @@ class PriceAlertService : Service() {
     }
 
     private fun fireTriggeredNotification(symbol: String, targetPrice: Double, currentPrice: Double, direction: String) {
+        val notifId = notifSeq.incrementAndGet()
         val pi = PendingIntent.getActivity(
-            this, System.currentTimeMillis().toInt(),
+            this, notifId,
             Intent(this, MainActivity::class.java).apply {
                 putExtra("open_symbol", symbol)
             },
@@ -108,7 +115,7 @@ class PriceAlertService : Service() {
             .build()
 
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify((System.currentTimeMillis() % 100000).toInt() + 2000, notif)
+        nm.notify(notifId, notif)
     }
 
     private fun prefs() = getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
@@ -243,6 +250,26 @@ class PriceAlertService : Service() {
         }
     }
 
+    private fun isNetworkAvailable(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun isOandaMarketClosedUtc(): Boolean {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        return (dow == Calendar.FRIDAY && hour >= 22) ||
+            dow == Calendar.SATURDAY ||
+            (dow == Calendar.SUNDAY && hour < 21)
+    }
+
     private fun startMonitoringLoop() {
         scope.launch {
             while (isActive) {
@@ -250,6 +277,11 @@ class PriceAlertService : Service() {
                 if (alerts.length() == 0) {
                     stopSelf()
                     break
+                }
+
+                if (!isNetworkAvailable()) {
+                    delay(10_000)
+                    continue
                 }
 
                 val symbolsNeeded = mutableSetOf<String>()
@@ -260,7 +292,8 @@ class PriceAlertService : Service() {
                 val latestPrices = mutableMapOf<String, Double>()
                 val oandaSymbols = symbolsNeeded.filter { !isCrypto(it) }
                 val cryptoSymbols = symbolsNeeded.filter { isCrypto(it) }
-                if (oandaSymbols.isNotEmpty()) {
+                val oandaClosed = isOandaMarketClosedUtc()
+                if (oandaSymbols.isNotEmpty() && !oandaClosed) {
                     latestPrices.putAll(fetchOandaBatchPrices(oandaSymbols))
                 }
                 for (sym in cryptoSymbols) {
@@ -299,7 +332,8 @@ class PriceAlertService : Service() {
                     }
                 }
 
-                delay(2500)
+                val onlyOandaWaiting = oandaClosed && cryptoSymbols.isEmpty()
+                delay(if (onlyOandaWaiting) 60_000 else 2_500)
             }
         }
     }
