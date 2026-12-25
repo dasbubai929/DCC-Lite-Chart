@@ -1051,6 +1051,8 @@ chartEl.addEventListener('touchstart', (e) => {
     clearTimeout(lpTimer);
     lpTimer = setTimeout(() => {
       lpActive = true;
+      lastChartTap.time = 0;
+      lastChartTap.moved = true;
       setCrosshairPriceLabelVisible(true);
       chart.applyOptions({ handleScroll: { horzTouchDrag: false, vertTouchDrag: false } });
       summonCrosshairAt(t.clientX, t.clientY);
@@ -1088,6 +1090,151 @@ chartEl.addEventListener('touchend', finishLongPressGesture, { passive: true });
 chartEl.addEventListener('touchcancel', finishLongPressGesture, { passive: true });
 chartEl.addEventListener('pointerup', finishLongPressGesture, { passive: true });
 chartEl.addEventListener('pointercancel', finishLongPressGesture, { passive: true });
+
+// ---------------- Essential Double-Tap Gestures ----------------
+const DEFAULT_VISIBLE_BARS = 110;
+const DOUBLE_TAP_WINDOW_MS = 320;
+const DOUBLE_TAP_DIST_PX = 32;
+let lastChartTap = { time: 0, x: 0, y: 0, downX: 0, downY: 0, moved: false, multi: false };
+
+function findDrawingAtPoint(x, y, minSlop) {
+  if (!Array.isArray(drawings) || !drawings.length || typeof pointHitsDrawing !== 'function') return -1;
+  for (let i = drawings.length - 1; i >= 0; i--) {
+    if (pointHitsDrawing(drawings[i], x, y, minSlop)) return i;
+  }
+  return -1;
+}
+
+function selectDrawingForQuickEdit(idx, x, y) {
+  selectedDrawIdx = idx;
+  selectedDrawTouch = { x, y };
+  selectedDrawHandle = null;
+  drawCanvas.classList.add('editing-active');
+  updateSelectedUI();
+  renderDrawings();
+  boostOverlayFrames(260);
+}
+
+function autoFitPriceScaleOnly() {
+  if (!candles.length || typeof enableRightAutoScale !== 'function') return;
+  const myFitGen = ++fitGeneration;
+  fitPending = true;
+  enableRightAutoScale();
+  boostOverlayFrames(320);
+  requestAnimationFrame(() => {
+    if (myFitGen !== fitGeneration) return;
+    requestAnimationFrame(() => {
+      if (myFitGen !== fitGeneration) return;
+      chart.priceScale('right').applyOptions({ autoScale: false });
+      fitPending = false;
+      renderDrawings();
+    });
+  });
+}
+
+function resetChartToDefaultView() {
+  const n = candles.length;
+  if (!n || typeof enableRightAutoScale !== 'function') return;
+  const myFitGen = ++fitGeneration;
+  fitPending = true;
+  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - DEFAULT_VISIBLE_BARS), to: n + 24 });
+  enableRightAutoScale();
+  snapBtn.style.display = 'none';
+  boostOverlayFrames(400);
+  requestAnimationFrame(() => {
+    if (myFitGen !== fitGeneration) return;
+    requestAnimationFrame(() => {
+      if (myFitGen !== fitGeneration) return;
+      chart.priceScale('right').applyOptions({ autoScale: false });
+      fitPending = false;
+      renderDrawings();
+    });
+  });
+}
+
+function handleChartDoubleTap(clientX, clientY) {
+  if (!feedReady || !candles.length || activeDrawTool || lpActive) return;
+  const rect = chartEl.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  const priceAxisW = chart.priceScale('right').width() || 54;
+  const timeAxisH = chart.timeScale().height() || 24;
+  const paneW = Math.max(0, rect.width - priceAxisW);
+  const paneH = Math.max(0, rect.height - timeAxisH);
+  if (y < 0 || y > paneH) return;
+  // Double-tap on the right price axis: auto-fit vertical price scale only.
+  if (x >= paneW && x <= rect.width) {
+    autoFitPriceScaleOnly();
+    return;
+  }
+  if (x < 0 || x >= paneW) return;
+  // Double-tap near a drawing: jump directly to its quick-edit / delete bar.
+  const hitIdx = findDrawingAtPoint(x, y, DRAWING_DOUBLE_TAP_SLOP);
+  if (hitIdx >= 0) {
+    selectDrawingForQuickEdit(hitIdx, x, y);
+    return;
+  }
+  // Double-tap on empty main chart: reset both price (auto-fit) and time (default zoom at live bar).
+  resetChartToDefaultView();
+}
+
+chartEl.addEventListener('touchstart', (e) => {
+  if (e.touches.length > 1) {
+    lastChartTap.multi = true;
+    lastChartTap.time = 0;
+    return;
+  }
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    lastChartTap.downX = t.clientX;
+    lastChartTap.downY = t.clientY;
+    lastChartTap.moved = false;
+    lastChartTap.multi = false;
+  }
+}, { passive: true });
+
+chartEl.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 1) {
+    lastChartTap.multi = true;
+    lastChartTap.time = 0;
+    return;
+  }
+  if (e.touches.length === 1 && !lastChartTap.moved) {
+    const t = e.touches[0];
+    if (Math.hypot(t.clientX - lastChartTap.downX, t.clientY - lastChartTap.downY) > 12) {
+      lastChartTap.moved = true;
+    }
+  }
+}, { passive: true });
+
+chartEl.addEventListener('touchend', (e) => {
+  if (e.target && e.target.closest && e.target.closest('#snap-live-btn, #draw-manage, #draw-popup, #draw-custom-modal, #settings-modal')) {
+    lastChartTap.time = 0;
+    return;
+  }
+  if (activeDrawTool || lpActive || lastChartTap.multi || lastChartTap.moved || e.touches.length > 0) {
+    lastChartTap.time = 0;
+    return;
+  }
+  const t = e.changedTouches && e.changedTouches[0];
+  if (!t) return;
+  const now = Date.now();
+  if (lastChartTap.time > 0 && now - lastChartTap.time < DOUBLE_TAP_WINDOW_MS &&
+      Math.hypot(t.clientX - lastChartTap.x, t.clientY - lastChartTap.y) < DOUBLE_TAP_DIST_PX) {
+    lastChartTap.time = 0;
+    if (e.cancelable) e.preventDefault();
+    handleChartDoubleTap(t.clientX, t.clientY);
+    return;
+  }
+  lastChartTap.time = now;
+  lastChartTap.x = t.clientX;
+  lastChartTap.y = t.clientY;
+}, { passive: false });
+
+chartEl.addEventListener('dblclick', (e) => {
+  if (e.target && e.target.closest && e.target.closest('#snap-live-btn, #draw-manage, #draw-popup, #draw-custom-modal, #settings-modal')) return;
+  handleChartDoubleTap(e.clientX, e.clientY);
+});
 
 // ---------------- Interactive Drawing Tools Engine ----------------
 const FIB_DEFAULT_LEVELS = [
@@ -1450,13 +1597,15 @@ function getCanvasPoint(e) {
 // and empty-space selections. Endpoint handles have a separate, slightly larger
 // target so they remain usable without making the whole drawing sensitive.
 const DRAWING_HIT_SLOP = 6;
+const DRAWING_DOUBLE_TAP_SLOP = 18;
 const DRAWING_HANDLE_HIT_SLOP = 12;
-function pointHitsDrawing(d, x, y) {
+function pointHitsDrawing(d, x, y, minSlop) {
   const a = anchorToScreen(d.p1);
   if (!a) return false;
   const paneW = Math.max(0, chartEl.clientWidth - (chart.priceScale('right').width() || 54));
   const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
-  const tol = DRAWING_HIT_SLOP + Math.max(0, (Number(d.lineWidth) || 1.5) / 2);
+  const baseSlop = Number.isFinite(Number(minSlop)) ? Math.max(DRAWING_HIT_SLOP, Number(minSlop)) : DRAWING_HIT_SLOP;
+  const tol = baseSlop + Math.max(0, (Number(d.lineWidth) || 1.5) / 2);
   const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;
   if (d.type === 'hline') return x >= 0 && x <= paneW && nearSegment(0,a.y,paneW,a.y);
   const b = anchorToScreen(d.p2);

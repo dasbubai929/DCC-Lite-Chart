@@ -618,6 +618,8 @@ assert(sqzOut && Number.isFinite(sqzOut.psi) && Number.isFinite(sqzOut.previous)
 
 assert(inlineChartScript.includes('function recalcMtfOnly()') && inlineChartScript.includes('recalcMtfOnly();'), 'patchMtfBundle uses lightweight recalcMtfOnly');
 assert(inlineChartScript.includes('function ensureLegendNodes()') && inlineChartScript.includes('window.setConnectionState = function(') && inlineChartScript.includes('window.closeTopOverlay = function(') && inlineChartScript.includes('function getSavedZoomBarCount('), 'legend DOM reuse, connection pill, Back overlay dismiss, and zoom memory exist');
+assert(inlineChartScript.includes('const DRAWING_DOUBLE_TAP_SLOP = 18;') && inlineChartScript.includes('function findDrawingAtPoint(x, y, minSlop)') && inlineChartScript.includes('function selectDrawingForQuickEdit('), 'double-tap drawing uses generous touch target and jumps to quick-edit bar');
+assert(inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function handleChartDoubleTap(clientX, clientY)'), 'double-tap price axis and main chart reset handlers exist');
 console.log('Performance, DST offset, SQZ, and UX polish checks passed.');
 
 
