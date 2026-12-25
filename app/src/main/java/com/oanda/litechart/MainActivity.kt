@@ -67,7 +67,27 @@ class MainActivity : AppCompatActivity() {
 
     private var streamJob: Job? = null
     private var dataJob: Job? = null
+    private var mtfJob: Job? = null
+    private var vpJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var watchlistQuoteJob: Job? = null
+    private lateinit var syncBar: View
+    private var syncBarAnimator: ObjectAnimator? = null
+    private var lastFeedSyncAtMs: Long = 0L
+    private var lastJsErrorToastMsg: String = ""
+    private var lastJsErrorToastAtMs: Long = 0L
     private var currentHistoryCount: Int = 10000
+
+    private fun formatPriceForSymbol(symbol: String, price: Double): String {
+        val up = symbol.uppercase()
+        val dec = when {
+            up.contains("JPY") -> 3
+            up.startsWith("XAG") -> 3
+            up.startsWith("XAU") || up.contains("US30") || up.contains("NAS100") || up.contains("SPX500") || oanda.isCryptoSymbol(up) || price > 50.0 -> 2
+            else -> 5
+        }
+        return String.format(java.util.Locale.US, "%.${dec}f", price)
+    }
     private var currentVpLookbackBars: Int = 360
     private var currentVpSourceTf: String = "M1"
     private var streamKey = ""
@@ -77,6 +97,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingBackupJson: String? = null
     private val backupExportRequest = 7401
     private val backupImportRequest = 7402
+    private var apiDialogShowing = false
+    private var lastPromptedMarketKey = ""
 
     private val markets = mutableListOf<Market>()
     private var currentMarketIdx = 0
@@ -115,6 +137,46 @@ class MainActivity : AppCompatActivity() {
         val content = pill(color, radiusDp, strokeColor)
         val mask = pill("#FFFFFF", radiusDp)
         return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleColor)), content, mask)
+    }
+
+    private fun animateButtonText(tv: TextView, newText: String) {
+        if (tv.text.toString() == newText) return
+        tv.animate().cancel()
+        tv.animate().alpha(0.55f).setDuration(65L).withEndAction {
+            tv.text = newText
+            tv.animate().alpha(1f).setDuration(120L).setInterpolator(DecelerateInterpolator()).start()
+        }.start()
+    }
+
+    private fun setSyncingIndicator(active: Boolean) {
+        if (!::syncBar.isInitialized) return
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            if (active) {
+                syncBar.visibility = View.VISIBLE
+                syncBar.animate().cancel()
+                syncBar.animate().alpha(1f).setDuration(140L).start()
+                if (syncBarAnimator == null) {
+                    val parentW = (syncBar.parent as? View)?.width?.toFloat()?.takeIf { it > 0f }
+                        ?: resources.displayMetrics.widthPixels.toFloat()
+                    syncBarAnimator = ObjectAnimator.ofFloat(syncBar, View.TRANSLATION_X, -parentW * 0.45f, parentW).apply {
+                        duration = 920L
+                        repeatCount = ValueAnimator.INFINITE
+                        interpolator = AccelerateDecelerateInterpolator()
+                    }
+                }
+                if (syncBarAnimator?.isRunning != true) syncBarAnimator?.start()
+            } else {
+                syncBar.animate().cancel()
+                syncBar.animate().alpha(0f).setDuration(180L).withEndAction {
+                    syncBarAnimator?.cancel()
+                    syncBar.visibility = View.INVISIBLE
+                }.start()
+            }
+            if (pageReady) {
+                webView.evaluateJavascript("window.setChartSyncing && window.setChartSyncing($active);", null)
+            }
+        }
     }
 
     private fun showTimeframeSheet() {
@@ -229,9 +291,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectMarket(idx: Int, forceReload: Boolean = false) {
         if (idx < 0 || idx >= markets.size) return
+        val prevSym = markets.getOrNull(currentMarketIdx)?.symbol
         currentMarketIdx = idx
         val m = markets[idx]
-        symbolBtn.text = "${m.name} \u25BE"
+        if (m.symbol != prevSym) {
+            latestKnownPrice = oanda.getCachedWatchlistQuote(isLiveAccount(), m.symbol)?.price ?: 0.0
+        }
+        animateButtonText(symbolBtn, "${m.name} \u25BE")
         prefs().edit().putString("last_symbol", m.symbol).apply()
         updateAlertBadge()
         reloadFeed(forceReload)
@@ -240,13 +306,14 @@ class MainActivity : AppCompatActivity() {
     private fun selectTimeframe(tf: String) {
         currentTf = tf
         prefs().edit().putString("last_tf", tf).apply()
-        timeframeBtn.text = "$tf  ▾"
+        animateButtonText(timeframeBtn, "$tf  ▾")
         reloadFeed(false)
     }
 
     // ---------------- Swipe-up BottomSheet Symbol Selector ----------------
 
     private fun showSymbolBottomSheet() {
+        prefetchForWatchlistSheet()
         val dialog = BottomSheetDialog(this)
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -387,13 +454,59 @@ class MainActivity : AppCompatActivity() {
         }
         scroll.addView(listContainer)
 
+        val quoteViews = HashMap<String, Pair<TextView, TextView>>()
+        fun applyQuoteToViews(symbol: String, isSelected: Boolean, quote: OandaClient.WatchlistQuote?) {
+            val pair = quoteViews[symbol] ?: return
+            val (pView, pctView) = pair
+            val price = if (isSelected && latestKnownPrice > 0.0) latestKnownPrice else quote?.price
+            if (price != null && price.isFinite() && price > 0.0) {
+                pView.text = formatPriceForSymbol(symbol, price)
+                pView.setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#C9D1DC"))
+            } else {
+                pView.text = "\u2014"
+                pView.setTextColor(Color.parseColor("#6B7280"))
+            }
+            val prevClose = quote?.prevClose?.takeIf { it.isFinite() && it > 0.0 }
+            val changeAbs = if (price != null && price.isFinite() && price > 0.0 && prevClose != null) {
+                price - prevClose
+            } else {
+                quote?.changeAbs
+            }
+            val pct = if (changeAbs != null && prevClose != null) {
+                (changeAbs / prevClose) * 100.0
+            } else {
+                quote?.changePct
+            }
+            if (changeAbs != null && changeAbs.isFinite() && pct != null && pct.isFinite()) {
+                val absSign = if (changeAbs >= 0.0) "+" else "-"
+                val pctSign = if (pct >= 0.0) "+" else "-"
+                val absFormatted = formatPriceForSymbol(symbol, kotlin.math.abs(changeAbs))
+                val pctFormatted = String.format(java.util.Locale.US, "%.2f%%", kotlin.math.abs(pct))
+                val colHex = when {
+                    pct > 0.004 -> "#4F9B75"
+                    pct < -0.004 -> "#C86E74"
+                    else -> "#8B949E"
+                }
+                pctView.text = "$absSign$absFormatted ($pctSign$pctFormatted)"
+                pctView.setTextColor(Color.parseColor(colHex))
+                pctView.visibility = View.VISIBLE
+            } else {
+                pctView.text = ""
+                pctView.visibility = View.GONE
+            }
+        }
+
         fun populateList(filter: String) {
             listContainer.removeAllViews()
+            quoteViews.clear()
             val q = filter.trim().uppercase()
+            val isLive = isLiveAccount()
+            var matchCount = 0
             markets.forEachIndexed { idx, m ->
                 if (q.isNotEmpty() && !m.name.uppercase().contains(q) && !m.symbol.uppercase().contains(q)) {
                     return@forEachIndexed
                 }
+                matchCount++
                 val isSelected = idx == currentMarketIdx
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -428,6 +541,24 @@ class MainActivity : AppCompatActivity() {
                 col.addView(nameTv)
                 col.addView(symTv)
 
+                val pView = TextView(this@MainActivity).apply {
+                    textSize = 12.5f
+                    setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                }
+                val pctView = TextView(this@MainActivity).apply {
+                    textSize = 10f
+                    setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                }
+                val priceCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END
+                    setPadding(dp(8), 0, dp(4), 0)
+                    addView(pView)
+                    addView(pctView)
+                }
+                quoteViews[m.symbol] = Pair(pView, pctView)
+                applyQuoteToViews(m.symbol, isSelected, oanda.getCachedWatchlistQuote(isLive, m.symbol))
+
                 val moreBtn = TextView(this).apply {
                     text = "\u22EE"
                     setTextColor(Color.parseColor("#9CA3AF"))
@@ -439,50 +570,64 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                row.setOnLongClickListener {
-                    val dragData = ClipData.newPlainText("market-index", idx.toString())
-                    row.startDragAndDrop(dragData, View.DragShadowBuilder(row), row, 0)
-                    true
-                }
-                row.setOnDragListener { view, event ->
-                    when (event.action) {
-                        android.view.DragEvent.ACTION_DRAG_STARTED -> true
-                        android.view.DragEvent.ACTION_DRAG_ENTERED -> {
-                            view.background = pill("#343B4A", 9, "#E0D2B8")
-                            true
-                        }
-                        android.view.DragEvent.ACTION_DRAG_EXITED -> {
-                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
-                            true
-                        }
-                        android.view.DragEvent.ACTION_DROP -> {
-                            val from = event.clipData.getItemAt(0).text.toString().toIntOrNull()
-                            val to = idx
-                            if (from != null && from in markets.indices && to in markets.indices && from != to) {
-                                val moved = markets.removeAt(from)
-                                markets.add(to, moved)
-                                currentMarketIdx = when {
-                                    currentMarketIdx == from -> to
-                                    from < currentMarketIdx && to >= currentMarketIdx -> currentMarketIdx - 1
-                                    from > currentMarketIdx && to <= currentMarketIdx -> currentMarketIdx + 1
-                                    else -> currentMarketIdx
-                                }
-                                saveMarkets()
-                                symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
-                                populateList(q)
+                if (q.isEmpty()) {
+                    row.setOnLongClickListener {
+                        val dragData = ClipData.newPlainText("market-index", idx.toString())
+                        row.startDragAndDrop(dragData, View.DragShadowBuilder(row), row, 0)
+                        true
+                    }
+                    row.setOnDragListener { view, event ->
+                        when (event.action) {
+                            android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                            android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                                view.background = pill("#343B4A", 9, "#E0D2B8")
+                                true
                             }
-                            true
+                            android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                                view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                                true
+                            }
+                            android.view.DragEvent.ACTION_DROP -> {
+                                val from = event.clipData.getItemAt(0).text.toString().toIntOrNull()
+                                val to = idx
+                                if (from != null && from in markets.indices && to in markets.indices && from != to) {
+                                    val moved = markets.removeAt(from)
+                                    markets.add(to, moved)
+                                    currentMarketIdx = when {
+                                        currentMarketIdx == from -> to
+                                        from < currentMarketIdx && to >= currentMarketIdx -> currentMarketIdx - 1
+                                        from > currentMarketIdx && to <= currentMarketIdx -> currentMarketIdx + 1
+                                        else -> currentMarketIdx
+                                    }
+                                    saveMarkets()
+                                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                    populateList(q)
+                                }
+                                true
+                            }
+                            android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                                view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                                true
+                            }
+                            else -> true
                         }
-                        android.view.DragEvent.ACTION_DRAG_ENDED -> {
-                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
-                            true
-                        }
-                        else -> true
                     }
                 }
                 row.addView(col)
+                row.addView(priceCol)
                 row.addView(moreBtn)
                 listContainer.addView(row)
+            }
+            if (matchCount == 0) {
+                val emptyTv = TextView(this).apply {
+                    text = "No markets match \"${filter.trim()}\""
+                    setTextColor(Color.parseColor("#8B95A5"))
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(22), dp(16), dp(22))
+                    background = pill("#1E222B", 9)
+                }
+                listContainer.addView(emptyTv)
             }
         }
 
@@ -500,6 +645,10 @@ class MainActivity : AppCompatActivity() {
         sheet.addView(searchInput)
         sheet.addView(scroll)
         dialog.setContentView(sheet)
+        dialog.setOnDismissListener {
+            watchlistQuoteJob?.cancel()
+            watchlistQuoteJob = null
+        }
         dialog.setOnShowListener {
             val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             bottomSheet?.let {
@@ -513,6 +662,21 @@ class MainActivity : AppCompatActivity() {
                 installHeaderDrag(header, it)
                 installHeaderDrag(title, it)
                 installHeaderDrag(addBtn, it)
+            }
+            watchlistQuoteJob?.cancel()
+            watchlistQuoteJob = lifecycleScope.launch {
+                while (isActive && dialog.isShowing) {
+                    val symbols = markets.map { it.symbol }
+                    val isLive = isLiveAccount()
+                    val fresh = oanda.fetchWatchlistQuotes(getToken(), isLive, symbols)
+                    if (isActive && dialog.isShowing && fresh.isNotEmpty()) {
+                        val activeSym = markets.getOrNull(currentMarketIdx)?.symbol
+                        for ((sym, quote) in fresh) {
+                            applyQuoteToViews(sym, sym == activeSym, quote)
+                        }
+                    }
+                    delay(3000L)
+                }
             }
         }
         dialog.show()
@@ -573,10 +737,18 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Delete ${m.name}?")
             .setPositiveButton("Delete") { _, _ ->
+                val deletedActive = idx == currentMarketIdx
                 markets.removeAt(idx)
+                when {
+                    idx < currentMarketIdx -> currentMarketIdx -= 1
+                    currentMarketIdx >= markets.size -> currentMarketIdx = markets.lastIndex
+                }
                 saveMarkets()
-                val nextIdx = if (currentMarketIdx >= markets.size) 0 else currentMarketIdx
-                selectMarket(nextIdx, true)
+                if (deletedActive) {
+                    selectMarket(currentMarketIdx, false)
+                } else {
+                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -727,7 +899,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val curTv = TextView(this).apply {
-            text = if (latestKnownPrice > 0) "Current Price: $latestKnownPrice" else "Enter target price below"
+            text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Enter target price below"
             setTextColor(Color.parseColor("#9CA3AF"))
             textSize = 12f
             setPadding(0, 0, 0, dp(10))
@@ -746,7 +918,7 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(Color.parseColor("#6B7280"))
             background = pill("#222631", 8, "#3B4252")
             setPadding(dp(12), dp(9), dp(12), dp(9))
-            if (latestKnownPrice > 0) setText(latestKnownPrice.toString())
+            if (latestKnownPrice > 0) setText(formatPriceForSymbol(m.symbol, latestKnownPrice))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(8)
             }
@@ -791,6 +963,7 @@ class MainActivity : AppCompatActivity() {
                 hasAny = true
                 activeCount++
                 val target = o.getDouble("target")
+                val targetStr = formatPriceForSymbol(m.symbol, target)
                 val dir = o.getString("dir")
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -803,7 +976,7 @@ class MainActivity : AppCompatActivity() {
                     ).apply { bottomMargin = dp(6) }
                 }
                 val info = TextView(this).apply {
-                    text = "${if (dir == "ABOVE") "\u25B2 Crossing Up" else "\u25BC Crossing Down"}  $target"
+                    text = "${if (dir == "ABOVE") "\u25B2 Crossing Up" else "\u25BC Crossing Down"}  $targetStr"
                     setTextColor(Color.parseColor(if (dir == "ABOVE") "#62A383" else "#CC727A"))
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
@@ -811,7 +984,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val delBtn = TextView(this).apply {
                     text = "✕"
-                    contentDescription = "Delete alert at $target"
+                    contentDescription = "Delete alert at $targetStr"
                     setTextColor(Color.parseColor("#E08B91"))
                     textSize = 14f
                     gravity = Gravity.CENTER
@@ -845,6 +1018,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         addAlertBtn.setOnClickListener {
+            if (!oanda.isCryptoSymbol(m.symbol) && getToken().isBlank()) {
+                Toast.makeText(this, "OANDA API token required for ${m.name} alerts", Toast.LENGTH_SHORT).show()
+                showApiDialog(reasonMessage = "Enter your OANDA API token to monitor price alerts on ${m.name}.")
+                return@setOnClickListener
+            }
             val target = priceInput.text.toString().trim().toDoubleOrNull()
             if (target == null || target <= 0.0) {
                 Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
@@ -860,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
             })
             saveAlerts(arr)
             renderAlertList()
-            Toast.makeText(this, "Alert set at $target", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Alert set at ${formatPriceForSymbol(m.symbol, target)}", Toast.LENGTH_SHORT).show()
         }
 
         renderAlertList()
@@ -1048,7 +1226,6 @@ class MainActivity : AppCompatActivity() {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 it.animate().rotationBy(360f).setDuration(420L).setInterpolator(DecelerateInterpolator()).start()
                 if (pageReady) {
-                    js("window.beginLoading('Refreshing candles…');")
                     reloadFeed(true)
                 }
             }
@@ -1139,7 +1316,27 @@ class MainActivity : AppCompatActivity() {
         timeframeBtn.text = "$currentTf  ▾"
         updateAlertBadge()
 
-        WebView.setWebContentsDebuggingEnabled(true)
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        WebView.setWebContentsDebuggingEnabled(isDebuggable)
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (pageReady && ::webView.isInitialized) {
+                    webView.evaluateJavascript("window.closeTopOverlay ? window.closeTopOverlay() : 'none'") { result ->
+                        val cleaned = result?.trim()?.trim('"') ?: "none"
+                        if (cleaned != "closed") {
+                            isEnabled = false
+                            onBackPressedDispatcher.onBackPressed()
+                            isEnabled = true
+                        }
+                    }
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#121417"))
@@ -1156,11 +1353,19 @@ class MainActivity : AppCompatActivity() {
                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                     Log.e("LiteChartJS", "${msg.message()} -- Line ${msg.lineNumber()}")
                     if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "JS Err L${msg.lineNumber()}: ${msg.message()}",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val errText = "JS Err L${msg.lineNumber()}: ${msg.message()}"
+                        val nowMs = System.currentTimeMillis()
+                        val sameRecent = errText == lastJsErrorToastMsg && (nowMs - lastJsErrorToastAtMs) < 10_000L
+                        val tooSoon = (nowMs - lastJsErrorToastAtMs) < 2_500L
+                        if (!sameRecent && !tooSoon) {
+                            lastJsErrorToastMsg = errText
+                            lastJsErrorToastAtMs = nowMs
+                            Toast.makeText(
+                                this@MainActivity,
+                                errText,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                     return true
                 }
@@ -1221,7 +1426,7 @@ class MainActivity : AppCompatActivity() {
                         if (chartTf != currentTf) return@runOnUiThread
                         if (currentVpLookbackBars != safeLookback) {
                             currentVpLookbackBars = safeLookback
-                            reloadFeed(false, currentHistoryCount)
+                            refreshVpSourceOnly(safeLookback)
                         }
                     }
                 }
@@ -1248,15 +1453,40 @@ class MainActivity : AppCompatActivity() {
                     webView.evaluateJavascript("window.getHistoryLength ? window.getHistoryLength() : 10000") { value ->
                         val count = value?.trim('\"')?.toIntOrNull()?.coerceIn(1, 100000) ?: 10000
                         currentHistoryCount = count
-                        reloadFeed(true, count)
+                        reloadFeed(false, count)
                     }
                     syncAlertsToChart()
                 }
             }
         }
 
+        val syncBarContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+            setBackgroundColor(Color.parseColor("#111722"))
+        }
+        syncBar = View(this).apply {
+            alpha = 0f
+            visibility = View.INVISIBLE
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.parseColor("#E6D4AC"),
+                    Color.parseColor("#7FB69A"),
+                    Color.TRANSPARENT
+                )
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels * 0.45f).toInt().coerceAtLeast(dp(120)),
+                dp(2),
+                Gravity.START
+            )
+        }
+        syncBarContainer.addView(syncBar)
+
         root.addView(topBar)
         root.addView(topDivider)
+        root.addView(syncBarContainer)
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1285,6 +1515,97 @@ class MainActivity : AppCompatActivity() {
         return chartTf
     }
 
+    private fun adjacentTimeframesFor(tf: String): List<String> = when (tf) {
+        "M1" -> listOf("M5", "M15")
+        "M5" -> listOf("M15", "M1")
+        "M15" -> listOf("M5", "H1")
+        "M30" -> listOf("M15", "H1")
+        "H1" -> listOf("M15", "H4")
+        "H4" -> listOf("H1", "D")
+        else -> listOf("H4", "H1")
+    }
+
+    private fun scheduleIdlePrefetch(activeKey: String, instrument: String, tf: String, token: String, isLive: Boolean, historyCount: Int, vpSourceTf: String, vpLookback: Int) {
+        prefetchJob?.cancel()
+        prefetchJob = lifecycleScope.launch {
+            delay(1800L)
+            if (!isActive || loadedKey != activeKey || markets.isEmpty()) return@launch
+            val neighbors = mutableListOf<Pair<String, String>>()
+            if (markets.size > 1) {
+                val nextSym = markets[(currentMarketIdx + 1) % markets.size].symbol
+                val prevSym = markets[(currentMarketIdx - 1 + markets.size) % markets.size].symbol
+                if (nextSym != instrument) neighbors.add(nextSym to tf)
+                if (prevSym != instrument && prevSym != nextSym) neighbors.add(prevSym to tf)
+            }
+            adjacentTimeframesFor(tf).firstOrNull()?.let { adjTf ->
+                if (adjTf != tf) neighbors.add(instrument to adjTf)
+            }
+            for ((sym, targetTf) in neighbors) {
+                if (!isActive || loadedKey != activeKey) break
+                if (!oanda.isCryptoSymbol(sym) && token.isBlank()) continue
+                val targetVpTf = resolveVolumeProfileSourceTf(targetTf, vpLookback)
+                oanda.prefetchMarketSeries(token, isLive, sym, targetTf, historyCount, targetVpTf, vpLookback)
+            }
+        }
+    }
+
+    private fun prefetchForWatchlistSheet() {
+        if (!pageReady || markets.size <= 1) return
+        val token = getToken()
+        val isLive = isLiveAccount()
+        val tf = currentTf
+        val historyCount = currentHistoryCount.coerceIn(1, 100000)
+        val vpLookback = currentVpLookbackBars.coerceIn(1, 100000)
+        val vpTf = resolveVolumeProfileSourceTf(tf, vpLookback)
+        val activeKey = loadedKey
+        val idx = currentMarketIdx
+        val targets = linkedSetOf<String>()
+        listOf(1, -1, 2).forEach { offset ->
+            val pos = (idx + offset + markets.size) % markets.size
+            val sym = markets[pos].symbol
+            if (sym != markets[idx].symbol && (oanda.isCryptoSymbol(sym) || token.isNotBlank())) {
+                targets.add(sym)
+            }
+        }
+        if (targets.isEmpty()) return
+        prefetchJob?.cancel()
+        prefetchJob = lifecycleScope.launch {
+            for (sym in targets) {
+                if (!isActive || loadedKey != activeKey) break
+                oanda.prefetchMarketSeries(token, isLive, sym, tf, historyCount, vpTf, vpLookback)
+            }
+        }
+    }
+
+    private fun refreshVpSourceOnly(lookbackBars: Int) {
+        if (!pageReady || markets.isEmpty()) return
+        val market = markets[currentMarketIdx]
+        val instrument = market.symbol
+        val token = getToken()
+        if (!oanda.isCryptoSymbol(instrument) && token.isBlank()) {
+            showApiDialog(reasonMessage = "Enter your OANDA API token to load ${market.name} Volume Profile data. Crypto markets (BTC/ETH) work without a token.")
+            return
+        }
+        val tf = currentTf
+        val isLive = isLiveAccount()
+        val safeVpLookback = lookbackBars.coerceIn(1, 100000)
+        val vpSourceTf = resolveVolumeProfileSourceTf(tf, safeVpLookback)
+        currentVpSourceTf = vpSourceTf
+        val activeKey = loadedKey
+
+        vpJob?.cancel()
+        vpJob = lifecycleScope.launch {
+            val res = oanda.fetchVpOnly(token, isLive, instrument, tf, vpSourceTf, safeVpLookback)
+            if (!isActive || loadedKey != activeKey) return@launch
+            res.onSuccess { patch ->
+                webView.evaluateJavascript(
+                    "window.patchVpSource && window.patchVpSource(${patch.json}, ${JSONObject.quote(patch.vpAutoTf)});",
+                    null
+                )
+            }
+        }
+    }
+
     private fun reloadFeed(force: Boolean, historyCount: Int = currentHistoryCount) {
         if (!pageReady || markets.isEmpty()) return
         if (force) oanda.clearCache()
@@ -1299,37 +1620,86 @@ class MainActivity : AppCompatActivity() {
         val safeVpLookback = currentVpLookbackBars.coerceIn(1, 100000)
         val vpSourceTf = resolveVolumeProfileSourceTf(tf, safeVpLookback)
         currentVpSourceTf = vpSourceTf
-        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount|$vpSourceTf|$safeVpLookback"
-        if (!force && key == loadedKey) return
+
+        if (!isCrypto && token.isBlank()) {
+            dataJob?.cancel()
+            mtfJob?.cancel()
+            vpJob?.cancel()
+            prefetchJob?.cancel()
+            streamJob?.cancel()
+            streamKey = ""
+            loadedKey = ""
+            setSyncingIndicator(false)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D39B58"))
+                statusDot.contentDescription = "OANDA API token required"
+            }
+            val missingKey = "$instrument|$tf|$isLive"
+            dataJob = lifecycleScope.launch {
+                val warm = oanda.loadWarmBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
+                if (!isActive) return@launch
+                if (warm != null) {
+                    if (warm.lastClose.isFinite() && warm.lastClose > 0.0) {
+                        latestKnownPrice = warm.lastClose
+                    }
+                    val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, 'OANDA', true, true, ${JSONObject.quote(market.name)}); window.setConnectionState && window.setConnectionState('offline');"
+                    webView.evaluateJavascript(warmCall, null)
+                    syncAlertsToChart()
+                } else {
+                    webView.evaluateJavascript(
+                        "window.feedError && window.feedError(${JSONObject.quote("OANDA API token required for ${market.name}. Crypto markets work without a token.")});",
+                        null
+                    )
+                }
+            }
+            if (force || lastPromptedMarketKey != missingKey) {
+                lastPromptedMarketKey = missingKey
+                showApiDialog(reasonMessage = "Enter your OANDA API token to load ${market.name} and other non-crypto markets. Crypto (BTC/ETH) works without a token.")
+            }
+            return
+        }
+
+        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
+        val recentlySynced = (System.currentTimeMillis() - lastFeedSyncAtMs) < 10_000L
+        if (!force && key == loadedKey && recentlySynced) return
         loadedKey = key
+        lastPromptedMarketKey = ""
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, 8, 'Fetching market series…');")
 
         dataJob?.cancel()
-        dataJob = lifecycleScope.launch {
-            var hasCachedBundle = false
+        mtfJob?.cancel()
+        vpJob?.cancel()
+        prefetchJob?.cancel()
 
-            // Show the last complete chart bundle immediately while the provider refresh runs.
-            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
-            if (cachedJson != null && isActive && loadedKey == key) {
-                hasCachedBundle = true
-                try {
-                    val cachedMain = JSONObject(cachedJson).getJSONArray("main")
-                    if (cachedMain.length() > 0) {
-                        latestKnownPrice = cachedMain.getJSONObject(cachedMain.length() - 1).getDouble("close")
-                    }
-                } catch (_: Exception) {}
-                val cachedCall = "window.loadDccBundle($cachedJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
-                webView.evaluateJavascript(cachedCall, null)
+        dataJob = lifecycleScope.launch {
+            var hasWarmBundle = false
+
+            // Step 1: Zero-network warm-start from RAM LRU or persisted disk cache.
+            val warm = oanda.loadWarmBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
+            if (warm != null && isActive && loadedKey == key) {
+                hasWarmBundle = true
+                if (warm.lastClose.isFinite() && warm.lastClose > 0.0) {
+                    latestKnownPrice = warm.lastClose
+                }
+                setSyncingIndicator(true)
+                val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true, ${JSONObject.quote(market.name)});"
+                webView.evaluateJavascript(warmCall, null)
                 syncAlertsToChart()
+            } else if (isActive && loadedKey == key) {
+                // Show the blocking frosted loading card only on a true cold start.
+                val coldStartCall = "window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, 2, 'Connecting to market feed…');"
+                webView.evaluateJavascript(coldStartCall, null)
             }
 
-            val res = oanda.fetchBundle(
+            // Step 2 (Stage A): Fetch/delta-sync main + vpAuto in parallel.
+            val primaryRes = oanda.fetchPrimaryStage(
                 token, isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback,
+                forceRefresh = force,
                 onProgress = { done, total, detail ->
-                    if (!hasCachedBundle && isActive && loadedKey == key) {
+                    if (!hasWarmBundle && isActive && loadedKey == key) {
                         runOnUiThread {
                             if (isFinishing || isDestroyed || loadedKey != key) return@runOnUiThread
                             webView.evaluateJavascript(
@@ -1341,20 +1711,46 @@ class MainActivity : AppCompatActivity() {
                 }
             )
             if (!isActive || loadedKey != key) return@launch
-            res.onSuccess { json ->
-                try {
-                    val rootObj = JSONObject(json)
-                    val mainArr = rootObj.getJSONArray("main")
-                    if (mainArr.length() > 0) {
-                        latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
-                    }
-                } catch (_: Exception) {}
 
-                val call = "window.prepareChartLoading && window.prepareChartLoading('Updating candles, VWAPs and Volume Profile…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+            primaryRes.onSuccess { primary ->
+                if (primary.lastClose.isFinite() && primary.lastClose > 0.0) {
+                    latestKnownPrice = primary.lastClose
+                }
+                lastFeedSyncAtMs = System.currentTimeMillis()
+                val prefix = if (!hasWarmBundle) {
+                    "window.prepareChartLoading && window.prepareChartLoading('Computing candles, VWAPs and Volume Profile…');"
+                } else ""
+                val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
+
+                // Step 3 (Stage B): Refresh secondary MTF series in the background without blocking candles.
+                mtfJob = lifecycleScope.launch {
+                    try {
+                        val mtfRes = oanda.fetchMtfStage(
+                            token, isLive, instrument, tf,
+                            forceRefresh = force,
+                            includeUnchanged = !primary.hasAllMtf
+                        )
+                        if (!isActive || loadedKey != key) return@launch
+                        mtfRes.onSuccess { patch ->
+                            if (patch.updatedCount > 0) {
+                                webView.evaluateJavascript(
+                                    "window.patchMtfBundle && window.patchMtfBundle(${patch.json});",
+                                    null
+                                )
+                            }
+                        }
+                    } finally {
+                        if (loadedKey == key) {
+                            setSyncingIndicator(false)
+                            scheduleIdlePrefetch(key, instrument, tf, token, isLive, safeHistoryCount, vpSourceTf, safeVpLookback)
+                        }
+                    }
+                }
             }.onFailure { err ->
-                if (!hasCachedBundle) {
+                setSyncingIndicator(false)
+                if (!hasWarmBundle) {
                     if (loadedKey == key) loadedKey = ""
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1363,6 +1759,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
                     Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
+                } else {
+                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('offline');", null)
                 }
             }
         }
@@ -1371,6 +1769,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensureStream(instrument: String, token: String, isLive: Boolean) {
+        if (!oanda.isCryptoSymbol(instrument) && token.isBlank()) {
+            streamJob?.cancel()
+            streamKey = ""
+            streamGen += 1
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D39B58"))
+                statusDot.contentDescription = "OANDA API token required"
+                if (pageReady) {
+                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('offline');", null)
+                }
+            }
+            return
+        }
         val key = "$instrument|$isLive|$token"
         val running = streamJob?.isActive == true
         if (running && key == streamKey) return
@@ -1389,14 +1801,19 @@ class MainActivity : AppCompatActivity() {
                     onStatus = { connected ->
                         if (gen == streamGen) {
                             runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
                                 (statusDot.background as GradientDrawable).setColor(
                                     Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
                                 )
                                 statusDot.contentDescription = if (connected) "Market data live" else "Market data connecting or retrying"
+                                if (pageReady) {
+                                    val st = if (connected) "live" else "connecting"
+                                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('$st');", null)
+                                }
                             }
                         }
                     },
-                    onTick = { price, epochSec, volumeDelta ->
+                    onTick = { price, epochSec, volumeDelta, spread ->
                         if (gen == streamGen) {
                             latestKnownPrice = price
                             tkVolume += volumeDelta
@@ -1419,7 +1836,7 @@ class MainActivity : AppCompatActivity() {
                                 runOnUiThread {
                                     if (gen == streamGen) {
                                         webView.evaluateJavascript(
-                                            "if (typeof window.onLiveTick === 'function') { window.onLiveTick($price, $epochSec, $hi, $lo, $volume); } else { console.error('DCC live-tick handler unavailable'); }", null
+                                            "if (typeof window.onLiveTick === 'function') { window.onLiveTick($price, $epochSec, $hi, $lo, $volume, $spread); } else { console.error('DCC live-tick handler unavailable'); }", null
                                         )
                                     }
                                 }
@@ -1434,11 +1851,20 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- API Dialog ----------------
 
-    private fun showApiDialog(prefillToken: String? = null) {
+    private fun showApiDialog(prefillToken: String? = null, reasonMessage: String? = null) {
+        if (isFinishing || isDestroyed || apiDialogShowing) return
         val p = prefs()
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(8))
+        }
+        if (!reasonMessage.isNullOrBlank()) {
+            val msgView = TextView(this).apply {
+                text = reasonMessage
+                textSize = 12.5f
+                setPadding(0, 0, 0, dp(10))
+            }
+            layout.addView(msgView)
         }
         val tokenInput = EditText(this).apply {
             hint = "OANDA API Token (optional for Crypto)"
@@ -1452,32 +1878,44 @@ class MainActivity : AppCompatActivity() {
         layout.addView(liveCheck)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Oanda Account and API Key")
+            .setTitle(if (reasonMessage != null) "OANDA API Token Required" else "Oanda Account and API Key")
             .setView(layout)
             .setPositiveButton("Save & Connect") { _, _ ->
+                val newToken = tokenInput.text.toString().trim()
                 p.edit()
-                    .putString("token", tokenInput.text.toString().trim())
+                    .putString("token", newToken)
                     .putBoolean("is_live", liveCheck.isChecked)
                     .apply()
-                reloadFeed(true)
+                if (newToken.isNotBlank()) {
+                    lastPromptedMarketKey = ""
+                } else if (markets.isNotEmpty() && !oanda.isCryptoSymbol(markets[currentMarketIdx].symbol)) {
+                    lastPromptedMarketKey = "${markets[currentMarketIdx].symbol}|$currentTf|${liveCheck.isChecked}"
+                }
+                reloadFeed(newToken.isNotBlank())
             }
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Copy Key", null)
             .create()
+        dialog.setOnDismissListener {
+            apiDialogShowing = false
+        }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("OANDA API Key", getToken()))
-                Toast.makeText(this, "API key copied", Toast.LENGTH_SHORT).show()
+                val saved = getToken()
+                if (saved.isBlank()) {
+                    Toast.makeText(this, "No API key saved", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("OANDA API Key", saved))
+                    Toast.makeText(this, "API key copied", Toast.LENGTH_SHORT).show()
+                }
             }
         }
+        apiDialogShowing = true
         dialog.show()
     }
 
-    private fun getToken(): String {
-        val saved = prefs().getString("token", "") ?: ""
-        return if (saved.isNotBlank()) saved else "1514dc4e747c0eeaad7db3796370712e-daaf0f62d7e4583b4a5cab1e1acff1b1"
-    }
+    private fun getToken(): String = prefs().getString("token", "")?.trim() ?: ""
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
 
@@ -1486,12 +1924,20 @@ class MainActivity : AppCompatActivity() {
         if (::webView.isInitialized) webView.onResume()
         if (hasResumedOnce && pageReady) {
             js("window.refreshChartLayout && window.refreshChartLayout();")
-            reloadFeed(true)
+            if (markets.isNotEmpty()) {
+                ensureStream(markets[currentMarketIdx].symbol, getToken(), isLiveAccount())
+            }
+            reloadFeed(false)
         }
         hasResumedOnce = true
     }
 
     override fun onPause() {
+        prefetchJob?.cancel()
+        watchlistQuoteJob?.cancel()
+        streamJob?.cancel()
+        streamJob = null
+        streamKey = ""
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
@@ -1520,12 +1966,35 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
         } finally { pendingBackupJson = null }
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val sym = intent.getStringExtra("open_symbol") ?: return
+        val idx = markets.indexOfFirst { it.symbol == sym }
+        if (idx >= 0 && idx != currentMarketIdx) {
+            selectMarket(idx)
+        }
+    }
+
     override fun onDestroy() {
         statusPulseAnimator?.cancel()
         statusPulseAnimator = null
+        syncBarAnimator?.cancel()
+        syncBarAnimator = null
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
         streamJob?.cancel()
         dataJob?.cancel()
+        mtfJob?.cancel()
+        vpJob?.cancel()
+        prefetchJob?.cancel()
+        watchlistQuoteJob?.cancel()
+        if (::webView.isInitialized) {
+            try {
+                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                webView.stopLoading()
+                webView.destroy()
+            } catch (_: Exception) {}
+        }
         super.onDestroy()
     }
 }

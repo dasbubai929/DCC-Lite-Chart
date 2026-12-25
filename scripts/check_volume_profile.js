@@ -505,8 +505,8 @@ assert(html.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'VP anchor
 assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
 assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
 assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
-assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
-assert(html.includes('if (activeFrvp && candles.length)') && html.includes('Number(c.time) >= frvpStartTime && Number(c.time) <= frvpEndTime'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
+assert(html.includes('sliceBarsInTimeRange(vpSourceBars, frvpStartTime, frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
+assert(html.includes('if (activeFrvp && candles.length)') && html.includes('rangeChartBars = sliceBarsInTimeRange(candles, frvpStartTime, frvpEndTime)'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
 assert(html.includes("cfg.vpNumBars") && html.includes("cfg.vpPolarityMethod || 'Bar Polarity'") && html.includes("cfg.vpVaPercent"), 'FRVP and the main chart profile share row count, polarity, and value-area settings through one calculation path');
 assert(html.includes('getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || \'Bar Polarity\', cfg.vpVaPercent'), 'FRVP uses the same incremental Volume Profile calculation engine as Visible Range');
 assert(inlineChartScript.includes('const lineStartX = startX;') && inlineChartScript.includes('const lineEndX = endX;'), 'profile lines support independent chart-anchored start and end coordinates');
@@ -516,13 +516,13 @@ assert(html.includes('const DRAWING_HIT_SLOP = 6;') && html.includes('const DRAW
 assert(html.includes('const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;'), 'selection hit testing measures distance to the actual rendered stroke');
 assert(html.includes('nearSegment(left,top,right,top)') && html.includes('nearSegment(right,top,right,bottom)'), 'rectangle selection is limited to its visible border strokes');
 assert(html.includes('!!d.showMidline && nearSegment(left,(a.y+b.y)/2,right,(a.y+b.y)/2)'), 'rectangle midline is selectable only when it is visible');
-assert(html.includes('Math.abs(x-x1) <= tol || Math.abs(x-x2) <= tol'), 'FRVP selection is limited to its two visible vertical boundaries');
+assert(html.includes('const hitLeft = a.x >= -tol && a.x <= paneW + tol && Math.abs(x - a.x) <= tol;') && html.includes('const hitRight = b.x >= -tol && b.x <= paneW + tol && Math.abs(x - b.x) <= tol;'), 'FRVP selection is limited to its two real vertical boundaries when in view');
 assert(html.includes('fibLevels(d).some(lv=>') && html.includes('nearSegment(xStart,levelY,xEnd,levelY)'), 'Fibonacci selection follows visible level lines');
 assert(html.includes('[0.25,0.5,1,2,4].some(r=>nearSegment'), 'Gann selection follows its visible angle lines');
 assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same precise hit testing as direct drawing editing');
 assert(html.includes("selectedDrawHandle = 'p1'") && html.includes("selectedDrawHandle = 'p2'"), 'stroke touches select one of the existing anchor handles for repositioning');
-assert(html.includes('previousHandleTouch') && html.includes('selectedDrawTouch = {x,y};'), 'the existing anchor handle remains draggable from its relocated touch position');
-assert(html.includes("if (selectedDrawHandle === 'p1' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)") && html.includes("if (selectedDrawHandle === 'p2' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)"), 'the original anchor handles relocate to the touch point instead of drawing a second pointer');
+assert(!html.includes('previousHandleTouch') && html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'handle hit testing strictly matches current rendered anchor coordinates');
+assert(html.includes('drawHandle(dctx, s1.x, s1.y);') && html.includes('drawHandle(dctx, s2.x, s2.y);'), 'anchor handles stay strictly locked to their snapped chart anchor coordinates');
 assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
 assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
@@ -563,4 +563,89 @@ const maSlice = calcVolMa(maBars, 3, 3);
 assert(maSlice.length === 2 && maSlice[0] === 30 && maSlice[1] === 40, 'Volume Histogram MA warms up from prior bars before startIndex');
 console.log('Volume Histogram MA and mode-aware VP checks passed.');
 
+// Fast chart-loading helpers (compact tuples, sampled diff, tail-only updates, patch APIs).
+const normMatch = html.match(/function normalizeCandleSeries\([\s\S]*?\n\}/);
+const ptMatch = html.match(/function sameCandlePoint\([\s\S]*?\n\}/);
+const arrMatch = html.match(/function sameCandleArrayData\([\s\S]*?\n\}/);
+const tailMatch = html.match(/function isTailOnlyCandleUpdate\([\s\S]*?\n\}/);
+assert(normMatch && ptMatch && arrMatch && tailMatch, 'fast chart-loading helper functions exist');
+const loadSandbox = vm.runInNewContext(
+  `(${normMatch[0]}); const sameCandlePoint = (${ptMatch[0]}); const sameCandleArrayData = (${arrMatch[0]}); const isTailOnlyCandleUpdate = (${tailMatch[0]}); ({ normalizeCandleSeries: ${normMatch[0]}, sameCandleArrayData, isTailOnlyCandleUpdate })`,
+  { Array, Math, Number }
+);
+const expanded = loadSandbox.normalizeCandleSeries([[100, 1, 3, 0.5, 2, 50], [200, 2, 4, 1.5, 3, 75]]);
+assert(expanded.length === 2 && expanded[0].time === 100 && expanded[1].close === 3 && expanded[1].volume === 75, 'normalizeCandleSeries expands compact candle tuples accurately');
+const passthrough = [{ time: 100, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 }];
+assert(loadSandbox.normalizeCandleSeries(passthrough) === passthrough, 'normalizeCandleSeries passes existing candle objects through untouched');
+const largeA = Array.from({ length: 200 }, (_, i) => ({ time: i * 60, open: 10, high: 12, low: 9, close: 11, volume: i + 1 }));
+const largeB = largeA.map(c => ({ ...c }));
+assert(loadSandbox.sameCandleArrayData(largeA, largeB) === true, 'sameCandleArrayData matches identical large histories');
+largeB[199].close = 11.5;
+assert(loadSandbox.sameCandleArrayData(largeA, largeB) === false, 'sameCandleArrayData detects forming tail change');
+assert(loadSandbox.isTailOnlyCandleUpdate(largeA, largeB) === true, 'isTailOnlyCandleUpdate allows forming-bar patch');
+const largeC = largeA.slice();
+largeC[199] = { ...largeC[199], time: largeC[199].time - 60 };
+assert(loadSandbox.isTailOnlyCandleUpdate(largeA, largeC) === false, 'isTailOnlyCandleUpdate blocks non-monotonic timestamps');
+assert(inlineChartScript.includes('window.patchMtfBundle = function(') && inlineChartScript.includes('window.patchVpSource = function(') && inlineChartScript.includes('window.setChartSyncing = function('), 'non-blocking MTF, VP, and sync-state bridge APIs exist');
+assert(inlineChartScript.includes('function clearIndicatorSeriesForSwitch()') && inlineChartScript.includes('clearIndicatorSeriesForSwitch();') && inlineChartScript.includes('lineSeriesSnapshots.delete(s);'), 'market/timeframe switches clear stale MA/VWAP values before fitting the new price scale');
+assert(inlineChartScript.includes('function enableRightAutoScale()') && inlineChartScript.includes('fitGeneration') && inlineChartScript.includes('runRecalc();') && inlineChartScript.includes('enableRightAutoScale();') && inlineChartScript.includes("chart.priceScale('right').applyOptions({ autoScale: false });"), 'autoScale stays enabled through indicator recalculation and settles before manual pan lock');
+console.log('Fast chart-loading regression checks passed.');
 
+// Hour-bucket getMinutesInZone DST + half-hour timezone accuracy.
+const gmzMatch = html.match(/function getMinutesInZone\([\s\S]*?\n\}/);
+assert(gmzMatch, 'getMinutesInZone helper exists');
+const gmzMap = new Map();
+const getMins = vm.runInNewContext('(' + gmzMatch[0] + ')', { zoneMinCache: gmzMap, Map, Date, Math, Number, parseInt });
+const fmtNY = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
+const fmtIST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+// 2026-03-08 06:30 UTC -> 01:30 EST (90m); 07:30 UTC -> 03:30 EDT (210m)
+assert(getMins(fmtNY, Date.UTC(2026, 2, 8, 6, 30) / 1000) === 90, 'getMinutesInZone handles pre-DST New York time');
+assert(getMins(fmtNY, Date.UTC(2026, 2, 8, 7, 30) / 1000) === 210, 'getMinutesInZone handles post-DST New York spring-forward');
+// 2026-06-01 00:15 UTC -> 05:45 IST (345m)
+assert(getMins(fmtIST, Date.UTC(2026, 5, 1, 0, 15) / 1000) === 345, 'getMinutesInZone handles half-hour Asia/Kolkata offset');
+
+// calcSQZ computes distinct previous PSI instead of echoing current psi.
+const sqzMatch = html.match(/function calcSQZ\(\)\{[\s\S]*?\n\}/);
+assert(sqzMatch, 'calcSQZ exists');
+const sqzBars = Array.from({ length: 40 }, (_, i) => ({ close: 100 + Math.sin(i / 2) * (i < 30 ? 5 : 1 + (i - 30) * 0.8) }));
+const sqzOut = vm.runInNewContext('(' + sqzMatch[0] + ')()', {
+  cfg: { enableSqz: true, sqzLen: 10, sqzConv: 40, sqzSrc: 'close' },
+  candles: sqzBars,
+  getPriceSrc: b => b.close,
+  Array, Math
+});
+assert(sqzOut && Number.isFinite(sqzOut.psi) && Number.isFinite(sqzOut.previous) && sqzOut.psi !== sqzOut.previous, 'calcSQZ returns distinct current and previous PSI values');
+
+assert(inlineChartScript.includes('function recalcMtfOnly()') && inlineChartScript.includes('recalcMtfOnly();'), 'patchMtfBundle uses lightweight recalcMtfOnly');
+assert(inlineChartScript.includes('function ensureLegendNodes()') && inlineChartScript.includes('window.setConnectionState = function(') && inlineChartScript.includes('window.closeTopOverlay = function(') && inlineChartScript.includes('function getSavedZoomBarCount('), 'legend DOM reuse, connection pill, Back overlay dismiss, and zoom memory exist');
+assert(!inlineChartScript.includes('DRAWING_DOUBLE_TAP_SLOP') && !inlineChartScript.includes('findDrawingAtPoint') && !inlineChartScript.includes('selectDrawingForQuickEdit'), 'drawing double-tap quick-edit shortcut is removed');
+assert(inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function handleChartDoubleTap(clientX, clientY)'), 'double-tap price axis and main chart reset handlers exist');
+const precMatch = html.match(/function getPricePrecision\([\s\S]*?\n\}/);
+assert(precMatch, 'getPricePrecision helper exists');
+const getPrec = vm.runInNewContext('(' + precMatch[0] + ')', { String, Number });
+assert(getPrec('USD_JPY', 155.123) === 3 && getPrec('GBP_JPY', 194.5) === 3, 'JPY pairs use 3 decimal precision');
+assert(getPrec('XAG_USD', 31.456) === 3 && getPrec('XAU_USD', 2650.12) === 2 && getPrec('BTC_USD', 95000) === 2 && getPrec('EUR_USD', 1.08452) === 5, 'XAG, XAU, crypto, and major forex use expected precision');
+assert(inlineChartScript.includes('function getCachedHtfBarsForSeconds(') && inlineChartScript.includes('getCachedHtfBarsForSeconds(reqSec) || resampleBars(candles, reqSec)'), 'buildMtfMaSeries reuses loaded HTF candle caches');
+assert(inlineChartScript.includes('const rowY = new Array(rowCount + 1);') && inlineChartScript.includes('const sentimentRows = sideWidth ? new Array(rowCount) : null;'), 'VP render loop precomputes row coordinates and sentiment once per frame');
+assert(inlineChartScript.includes('function getCachedVpHistoryFingerprint(') && !inlineChartScript.includes('candles.findIndex(c => Number(c.time) === Number(profileRangeEndCandle.time))'), 'VP history fingerprint is memoized and range-end lookup uses binary search');
+// Binary-search range helpers
+const bsMatch = html.match(/function findFirstBarAtOrAfter\([\s\S]*?function sliceBarsInTimeRange\([\s\S]*?\n\}/);
+assert(bsMatch, 'binary-search timestamp helpers exist');
+const bsCtx = vm.runInNewContext(bsMatch[0] + '; ({ findFirstBarAtOrAfter, findLastBarAtOrBefore, findBarIndexByTime, sliceBarsInTimeRange })', { Number });
+const bsBars = [{ time: 10 }, { time: 20 }, { time: 30 }, { time: 40 }, { time: 50 }];
+assert(bsCtx.findBarIndexByTime(bsBars, 30) === 2 && bsCtx.findBarIndexByTime(bsBars, 25) === -1, 'findBarIndexByTime finds exact timestamp or -1');
+const bsSlice = bsCtx.sliceBarsInTimeRange(bsBars, 15, 40);
+assert(bsSlice.length === 3 && bsSlice[0].time === 20 && bsSlice[2].time === 40, 'sliceBarsInTimeRange returns exact inclusive range');
+assert(!inlineChartScript.includes('candles.findIndex(c => c.time === anchor.time)') && !inlineChartScript.includes('candles.findIndex(c => Number(c.time) === frvpEndTime)'), 'shiftAnchor and FRVP lookup use binary search');
+assert(inlineChartScript.includes('cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels'), 'vpSig tracks VP color and label visibility settings');
+assert(inlineChartScript.includes('const preDragSnapshot = cloneDrawings();') && inlineChartScript.includes('if (st.preDragSnapshot)'), 'drawing undo snapshots only commit after actual drag movement');
+assert(inlineChartScript.includes('function scheduleOverlayLoop()') && inlineChartScript.includes('function scheduleLiveOverlayLoop()') && inlineChartScript.includes("document.addEventListener('visibilitychange'"), 'overlay rAF loops pause when hidden and resume on visibilitychange');
+assert(inlineChartScript.includes('MAGNET_STORAGE_KEY') && inlineChartScript.includes('function snapPriceToBarOhlc(') && !html.includes('id="btn-draw-magnet"') && html.includes('id="btn-draw-magnet-bar"'), 'OHLC Magnet snap toggle lives only in the individual drawing edit menu (#draw-manage)');
+assert(inlineChartScript.includes('drawHandle(dctx, s1.x, s1.y);') && inlineChartScript.includes('drawHandle(dctx, s2.x, s2.y);') && inlineChartScript.includes('const MAGNET_SNAP_PX = 12;'), 'Magnet uses 12px snap radius and locks handles strictly to snapped anchor coordinates');
+assert(inlineChartScript.includes('function fibRatio(d, value) { return d.reverse ? Number(value) : 1-Number(value); }') && inlineChartScript.includes("if (type === 'fib' && saved && typeof saved === 'object') delete saved.reverse;") && inlineChartScript.includes("if (type === 'fib') drawing.reverse = false;"), 'Fib follows TradingView retracement convention and never leaks reverse through the global template');
+assert(inlineChartScript.includes('const containedIdx = Math.max(0, findLastBarAtOrBefore(candles, ptTime));') && inlineChartScript.includes('if (xEnd > xStart && xEnd > 0 && xStart < paneW)'), 'anchorToScreen preserves LTF-to-HTF positions and off-screen Fib levels are skipped');
+assert(inlineChartScript.includes("dctx.setLineDash([4, 4]);") && inlineChartScript.includes("if (JSON.stringify(d) !== beforeJson)"), 'rect midline is dashed and no-op Save does not pollute drawing undo history');
+assert(inlineChartScript.includes('const d1RolledBehind = lastD1Sec < currentDayStart - 3600;'), 'chart legend guards previous D1 close across daily session rollover');
+assert(inlineChartScript.includes('function loadDrawingsForSymbol(sym, legacyName)') && inlineChartScript.includes('loadDrawingsForSymbol(symbol, legacyDisplayName)'), 'drawings migrate seamlessly from legacy display names to canonical market symbols');
+assert(inlineChartScript.includes('fibSettings') && inlineChartScript.includes('drawingTemplates') && inlineChartScript.includes('zoomBars'), 'backup/restore preserves Fib settings, drawing templates, and zoom preferences');
+console.log('Performance, DST offset, SQZ, and UX polish checks passed.');
