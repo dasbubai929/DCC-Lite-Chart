@@ -243,7 +243,7 @@ assert(!html.includes('Current candle body colours')&&!html.includes('Current ch
 assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.includes("volumePane"), 'volume histogram does not create a fragile extra chart pane');
 assert(!inlineChartScript.includes("HistogramSeries") && !inlineChartScript.includes("syncChartVolumeHistogram"), 'separate Lightweight Charts histogram series has been removed');
 assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(bars, lookback, height)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'DGT histogram calculation and canvas renderer exist');
-assert(inlineChartScript.includes("const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - 8") && inlineChartScript.includes('Math.abs(dgtUnitPrice) / priceRange * stripHeight'), 'DGT price-range, baseline offset and proportional histogram height are preserved');
+assert(inlineChartScript.includes("const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - 8") && inlineChartScript.includes('const usableHeight = Math.max(1, stripHeight - baselineOffsetPx - 4);'), 'DGT price-range, baseline offset and full-strip histogram scaling are preserved');
 assert(inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell'), 'bottom histogram follows DGT strict up-bar polarity; dojis are down volume');
 assert(inlineChartScript.includes("const rangeCount = Math.min(vpLn < 497 ? vpLn : 496") && inlineChartScript.includes("const drawCount = Math.min(vpLn + 1, 500") && inlineChartScript.includes("vHST = 0") && inlineChartScript.includes("volume / geometry.vHST"), 'DGT range lookback cap, draw-count cap and highest-volume normalisation are preserved');
 assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, y, 2,"), 'histogram uses DGT two-pixel columns aligned to candle time coordinates');
@@ -251,6 +251,7 @@ assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH)
 assert(inlineChartScript.includes("getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions reserve histogram and time-axis space');
 assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes('(getBottomHistogramHeight() + 8) / plotHeight'), 'price scale reserves the histogram strip so candles do not sit behind its columns');
 assert(inlineChartScript.includes("if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin()"), 'changing histogram height updates the reserved chart area');
+assert(inlineChartScript.includes("clampNum(cfg.vpHistogramHeight, 40, 220, 82)"), 'histogram height supports 40px to 220px');
 assert(inlineChartScript.includes("DCC chart unhandled rejection:"), 'runtime diagnostics capture unhandled promise rejections');
 
 const dgtStart = html.indexOf('function calculateDgtVolumeHistogram(');
@@ -271,8 +272,8 @@ near(dgtGeometry.vHST,25,1e-10,'DGT highest volume in the vpLN reference window'
 near(dgtGeometry.pCHR,8/111,1e-10,'DGT pCHR price-range ratio');
 near(dgtGeometry.baselinePrice,103-103*(8/111)/20,1e-10,'DGT bottom baseline offset formula');
 near(dgtGeometry.dgtUnitPrice,Math.abs(dgtGeometry.baselinePrice)*(8/111)/3,1e-10,'DGT maximum histogram bar price height');
-near(dgtGeometry.maxColumnHeight,Math.abs(dgtGeometry.dgtUnitPrice)/8*82,1e-10,'DGT maximum volume height is scaled from price range into the bottom strip');
-assert(dgtGeometry.maxColumnHeight>0 && dgtGeometry.maxColumnHeight<82, 'DGT histogram columns fit inside the reserved pixel strip');
+near(dgtGeometry.maxColumnHeight,82 - dgtGeometry.baselineOffsetPx - 4,1e-10,'bottom volume histogram fills the dedicated strip height');
+assert(dgtGeometry.maxColumnHeight>70 && dgtGeometry.maxColumnHeight<82, 'histogram columns fill the strip clearly while fitting inside it');
 const noVolume = calculateDgt([{time:1,high:2,low:1,volume:null}], 1, 82);
 assert(noVolume===null, 'empty volume history safely skips histogram rendering');
 assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
