@@ -1564,6 +1564,7 @@ btnDelSelected.addEventListener('click', () => {
 
 
 const MAGNET_STORAGE_KEY = 'dcc_draw_magnet_v1';
+const MAGNET_SNAP_PX = 10;
 let lastMagnetSnap = null;
 let drawMagnetEnabled = (() => {
   try { return localStorage.getItem(MAGNET_STORAGE_KEY) === '1'; } catch (_) { return false; }
@@ -1580,7 +1581,7 @@ function toggleDrawMagnet() {
   try { localStorage.setItem(MAGNET_STORAGE_KEY, drawMagnetEnabled ? '1' : '0'); } catch (_) {}
   syncMagnetUi();
   if (typeof drawHint !== 'undefined' && drawHint && activeDrawTool) {
-    drawHint.textContent = drawMagnetEnabled ? 'Magnet ON · Snaps to candle OHLC' : 'Tap or drag on chart';
+    drawHint.textContent = drawMagnetEnabled ? 'Magnet ON · Snaps within 10px of OHLC' : 'Tap or drag on chart';
   }
   renderDrawings();
 }
@@ -1589,10 +1590,11 @@ if (magnetBarBtn) magnetBarBtn.addEventListener('click', (e) => { e.stopPropagat
 syncMagnetUi();
 
 function snapPriceToBarOhlc(bar, y, rawPrice) {
-  if (!bar || !Number.isFinite(y)) return rawPrice;
+  if (!bar || !Number.isFinite(y)) return { price: rawPrice, snapped: false };
   const candidates = [bar.high, bar.low, bar.open, bar.close];
   let bestPrice = rawPrice;
-  let bestDist = Infinity;
+  let bestDist = MAGNET_SNAP_PX + 0.001;
+  let snapped = false;
   for (let i = 0; i < candidates.length; i++) {
     const v = Number(candidates[i]);
     if (!Number.isFinite(v)) continue;
@@ -1602,9 +1604,10 @@ function snapPriceToBarOhlc(bar, y, rawPrice) {
     if (d < bestDist) {
       bestDist = d;
       bestPrice = v;
+      snapped = true;
     }
   }
-  return bestPrice;
+  return { price: bestPrice, snapped };
 }
 
 function screenToAnchor(x, y, skipMagnet = false) {
@@ -1616,22 +1619,26 @@ function screenToAnchor(x, y, skipMagnet = false) {
   const shouldSnap = !skipMagnet && drawMagnetEnabled && (!!activeDrawTool || (drawPointerState && (drawPointerState.mode === 'move-p1' || drawPointerState.mode === 'move-p2')));
   if (idx >= 0 && idx < candles.length) {
     const bar = candles[idx];
-    const price = shouldSnap ? snapPriceToBarOhlc(bar, y, rawPrice) : rawPrice;
-    if (shouldSnap) {
-      const sy = candleSeries.priceToCoordinate(price);
+    const snap = shouldSnap ? snapPriceToBarOhlc(bar, y, rawPrice) : { price: rawPrice, snapped: false };
+    if (snap.snapped) {
+      const sy = candleSeries.priceToCoordinate(snap.price);
       const sx = ts.timeToCoordinate(bar.time);
-      lastMagnetSnap = (Number.isFinite(sx) && Number.isFinite(sy)) ? { x: sx, y: sy, price } : null;
+      lastMagnetSnap = (Number.isFinite(sx) && Number.isFinite(sy)) ? { x: sx, y: sy, price: snap.price } : null;
+    } else if (shouldSnap) {
+      lastMagnetSnap = null;
     }
-    return { time: bar.time, offsetBars: 0, price };
+    return { time: bar.time, offsetBars: 0, price: snap.price };
   }
   const lastIdx = candles.length - 1;
   const clampBar = idx < 0 ? candles[0] : candles[lastIdx];
-  const price = shouldSnap ? snapPriceToBarOhlc(clampBar, y, rawPrice) : rawPrice;
-  if (shouldSnap) {
-    const sy = candleSeries.priceToCoordinate(price);
-    lastMagnetSnap = Number.isFinite(sy) ? { x, y: sy, price } : null;
+  const snap = shouldSnap ? snapPriceToBarOhlc(clampBar, y, rawPrice) : { price: rawPrice, snapped: false };
+  if (snap.snapped) {
+    const sy = candleSeries.priceToCoordinate(snap.price);
+    lastMagnetSnap = Number.isFinite(sy) ? { x, y: sy, price: snap.price } : null;
+  } else if (shouldSnap) {
+    lastMagnetSnap = null;
   }
-  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price };
+  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price: snap.price };
 }
 
 function anchorToScreen(pt) {
@@ -4723,7 +4730,19 @@ function updateLegend(bar, showTime) {
   } else {
     nd.spr.style.display = 'none';
   }
-  const previousDaily = d1Candles.length >= 2 ? d1Candles[d1Candles.length - 2].close : null;
+  let previousDaily = null;
+  if (d1Candles.length >= 1) {
+    const lastChartSec = Number(candles[candles.length - 1].time);
+    const lastD1 = d1Candles[d1Candles.length - 1];
+    const lastD1Sec = Number(lastD1.time);
+    const currentDayStart = currentSource === 'BINANCE'
+      ? Math.floor(lastChartSec / 86400) * 86400
+      : getDailyVolumeProfileSessionBounds(lastChartSec, currentSource).start;
+    const d1RolledBehind = lastD1Sec < currentDayStart - 3600;
+    previousDaily = d1RolledBehind
+      ? lastD1.close
+      : (d1Candles.length >= 2 ? d1Candles[d1Candles.length - 2].close : null);
+  }
   const dayPrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : candles[candles.length - 1].close;
   const dayChange = previousDaily > 0 ? dayPrice - previousDaily : null;
   const dayPct = previousDaily > 0 ? (dayChange / previousDaily) * 100 : null;

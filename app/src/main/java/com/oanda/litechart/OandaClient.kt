@@ -59,6 +59,8 @@ class OandaClient(private val context: Context) {
 
     data class WatchlistQuote(
         val price: Double,
+        val prevClose: Double?,
+        val changeAbs: Double?,
         val changePct: Double?,
         val updatedAtMs: Long
     )
@@ -372,53 +374,68 @@ class OandaClient(private val context: Context) {
         }
     }
 
-    // Zero-network, zero-disk-I/O daily % change using the latest cached D1 bar open.
+    private fun buildPrevCloseQuote(price: Double, prevClose: Double?, updatedAtMs: Long): WatchlistQuote {
+        val validPrev = prevClose?.takeIf { it.isFinite() && it > 0.0 }
+        val abs = if (validPrev != null) price - validPrev else null
+        val pct = if (validPrev != null) ((price - validPrev) / validPrev) * 100.0 else null
+        return WatchlistQuote(price, validPrev, abs, pct, updatedAtMs)
+    }
+
+    // Zero-network, zero-disk-I/O daily % change using TradingView's baseline: previous closed D1 bar close.
     fun getCachedDailyChangePct(isLive: Boolean, instrument: String, currentPrice: Double? = null): Double? {
         val d1Key = seriesKey(isCryptoSymbol(instrument), hostFor(isLive), instrument, "D")
         synchronized(seriesCache) {
             val d1 = seriesCache[d1Key] ?: return null
             val len = d1.tuples.length()
-            if (len == 0) return null
-            val latest = d1.tuples.optJSONArray(len - 1) ?: return null
-            val dayOpen = latest.optDouble(1, Double.NaN)
+            if (len < 2) return null
+            val prevBar = d1.tuples.optJSONArray(len - 2) ?: return null
+            val prevClose = prevBar.optDouble(4, Double.NaN)
             val price = currentPrice?.takeIf { it.isFinite() && it > 0.0 } ?: d1.lastClose
-            if (!dayOpen.isFinite() || dayOpen <= 0.0 || !price.isFinite() || price <= 0.0) return null
-            return ((price - dayOpen) / dayOpen) * 100.0
+            if (!prevClose.isFinite() || prevClose <= 0.0 || !price.isFinite() || price <= 0.0) return null
+            return ((price - prevClose) / prevClose) * 100.0
         }
     }
 
     private val watchlistQuoteCache = ConcurrentHashMap<String, WatchlistQuote>()
-    private val dailyOpenCache = ConcurrentHashMap<String, Pair<Double, Long>>()
-    private val dailyOpenTtlMs = 60L * 60L * 1000L
+    // (prevClose, latestBarOpenSec, fetchedAtMs)
+    private val prevDailyCloseCache = ConcurrentHashMap<String, Triple<Double, Long, Long>>()
+    private val prevCloseTtlMs = 10L * 60L * 1000L
 
-    private fun getCachedD1Open(isLive: Boolean, instrument: String, nowMs: Long): Double? {
+    private fun getCachedPrevD1Close(isLive: Boolean, instrument: String, nowMs: Long): Double? {
+        val crypto = isCryptoSymbol(instrument)
         val host = hostFor(isLive)
-        val d1Key = seriesKey(isCryptoSymbol(instrument), host, instrument, "D")
+        val nowSec = nowMs / 1000L
+        val cached = prevDailyCloseCache["$host|$instrument"]
+        if (cached != null && nowMs - cached.third in 0..prevCloseTtlMs && cached.first.isFinite() && cached.first > 0.0) {
+            val cryptoRolled = crypto && (nowSec - cached.second >= 86400L)
+            if (!cryptoRolled) return cached.first
+        }
+        val d1Key = seriesKey(crypto, host, instrument, "D")
         synchronized(seriesCache) {
             val d1 = seriesCache[d1Key]
             val len = d1?.tuples?.length() ?: 0
-            if (len > 0) {
-                val latest = d1!!.tuples.optJSONArray(len - 1)
-                val open = latest?.optDouble(1, Double.NaN) ?: Double.NaN
-                if (open.isFinite() && open > 0.0) return open
+            if (len >= 2) {
+                val latestBarTime = d1!!.tuples.optJSONArray(len - 1)?.optLong(0, 0L) ?: 0L
+                val cryptoRolled = crypto && latestBarTime > 0L && (nowSec - latestBarTime >= 86400L)
+                if (!cryptoRolled) {
+                    val prevClose = d1.tuples.optJSONArray(len - 2)?.optDouble(4, Double.NaN) ?: Double.NaN
+                    if (prevClose.isFinite() && prevClose > 0.0) return prevClose
+                }
             }
-        }
-        val cached = dailyOpenCache["$host|$instrument"]
-        if (cached != null && nowMs - cached.second in 0..dailyOpenTtlMs && cached.first.isFinite() && cached.first > 0.0) {
-            return cached.first
         }
         return null
     }
 
     fun getCachedWatchlistQuote(isLive: Boolean, instrument: String): WatchlistQuote? {
         val host = hostFor(isLive)
+        val nowMs = System.currentTimeMillis()
         val cached = watchlistQuoteCache["$host|$instrument"]
         if (cached != null && cached.price.isFinite() && cached.price > 0.0) {
-            val pct = cached.changePct ?: getCachedDailyChangePct(isLive, instrument, cached.price)
-            return if (pct != cached.changePct) cached.copy(changePct = pct) else cached
+            val prev = cached.prevClose ?: getCachedPrevD1Close(isLive, instrument, nowMs)
+            return buildPrevCloseQuote(cached.price, prev, cached.updatedAtMs)
         }
         val price = getCachedLastPrice(isLive, instrument) ?: return null
-        return WatchlistQuote(price, getCachedDailyChangePct(isLive, instrument, price), 0L)
+        return buildPrevCloseQuote(price, getCachedPrevD1Close(isLive, instrument, nowMs), 0L)
     }
 
     suspend fun fetchWatchlistQuotes(
@@ -448,23 +465,47 @@ class OandaClient(private val context: Context) {
                         }
                         val encoded = java.net.URLEncoder.encode(bSyms.toString(), "UTF-8")
                         val req = Request.Builder()
-                            .url("https://api.binance.com/api/v3/ticker/24hr?symbols=$encoded")
+                            .url("https://api.binance.com/api/v3/ticker/price?symbols=$encoded")
                             .build()
+                        val livePrices = HashMap<String, Double>()
                         executeWithRetry(req).use { resp ->
                             if (!resp.isSuccessful) return@async
                             val arr = JSONArray(resp.body?.string() ?: return@async)
                             for (i in 0 until arr.length()) {
                                 val item = arr.optJSONObject(i) ?: continue
                                 val bSym = item.optString("symbol", "")
-                                val price = item.optString("lastPrice", "").toDoubleOrNull() ?: continue
+                                val price = item.optString("price", "").toDoubleOrNull() ?: continue
                                 if (!price.isFinite() || price <= 0.0) continue
-                                val pct = item.optString("priceChangePercent", "").toDoubleOrNull()?.takeIf { it.isFinite() }
-                                val quote = WatchlistQuote(price, pct, nowMs)
-                                bToOrig[bSym]?.forEach { orig ->
-                                    out[orig] = quote
-                                    watchlistQuoteCache["$host|$orig"] = quote
-                                }
+                                bToOrig[bSym]?.forEach { orig -> livePrices[orig] = price }
                             }
+                        }
+                        if (livePrices.isEmpty()) return@async
+
+                        // Fetch previous UTC 1d close (limit=2) once per symbol/TTL to match TradingView daily change.
+                        val missingPrev = livePrices.keys.filter { getCachedPrevD1Close(isLive, it, nowMs) == null }
+                        if (missingPrev.isNotEmpty()) {
+                            missingPrev.map { sym ->
+                                async(Dispatchers.IO) {
+                                    try {
+                                        val dArr = fetchBinanceArray(toBinanceSymbol(sym), "1d", 2)
+                                        if (dArr.length() >= 2) {
+                                            val prevClose = dArr.optJSONArray(dArr.length() - 2)?.optDouble(4, Double.NaN) ?: Double.NaN
+                                            val lastBarTime = dArr.optJSONArray(dArr.length() - 1)?.optLong(0, 0L) ?: 0L
+                                            if (prevClose.isFinite() && prevClose > 0.0) {
+                                                prevDailyCloseCache["$host|$sym"] = Triple(prevClose, lastBarTime, nowMs)
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+
+                        for ((sym, price) in livePrices) {
+                            val prevClose = getCachedPrevD1Close(isLive, sym, nowMs)
+                            val quote = buildPrevCloseQuote(price, prevClose, nowMs)
+                            out[sym] = quote
+                            watchlistQuoteCache["$host|$sym"] = quote
                         }
                     } catch (_: Exception) {
                     }
@@ -500,17 +541,18 @@ class OandaClient(private val context: Context) {
                         }
                         if (livePrices.isEmpty()) return@async
 
-                        // Fetch missing daily opens once per hour per symbol so % change works without opening each chart.
-                        val missingOpens = livePrices.keys.filter { getCachedD1Open(isLive, it, nowMs) == null }
-                        if (missingOpens.isNotEmpty()) {
-                            missingOpens.map { sym ->
+                        // Fetch previous closed D1 bar (count=2) once per symbol/TTL to match TradingView daily change.
+                        val missingPrev = livePrices.keys.filter { getCachedPrevD1Close(isLive, it, nowMs) == null }
+                        if (missingPrev.isNotEmpty()) {
+                            missingPrev.map { sym ->
                                 async(Dispatchers.IO) {
                                     try {
-                                        val dArr = fetchOandaArray(token, host, sym, "D", 1)
-                                        if (dArr.length() > 0) {
-                                            val open = dArr.optJSONArray(dArr.length() - 1)?.optDouble(1, Double.NaN) ?: Double.NaN
-                                            if (open.isFinite() && open > 0.0) {
-                                                dailyOpenCache["$host|$sym"] = Pair(open, nowMs)
+                                        val dArr = fetchOandaArray(token, host, sym, "D", 2)
+                                        if (dArr.length() >= 2) {
+                                            val prevClose = dArr.optJSONArray(dArr.length() - 2)?.optDouble(4, Double.NaN) ?: Double.NaN
+                                            val lastBarTime = dArr.optJSONArray(dArr.length() - 1)?.optLong(0, 0L) ?: 0L
+                                            if (prevClose.isFinite() && prevClose > 0.0) {
+                                                prevDailyCloseCache["$host|$sym"] = Triple(prevClose, lastBarTime, nowMs)
                                             }
                                         }
                                     } catch (_: Exception) {
@@ -520,9 +562,8 @@ class OandaClient(private val context: Context) {
                         }
 
                         for ((sym, mid) in livePrices) {
-                            val dayOpen = getCachedD1Open(isLive, sym, nowMs)
-                            val pct = if (dayOpen != null && dayOpen > 0.0) ((mid - dayOpen) / dayOpen) * 100.0 else null
-                            val quote = WatchlistQuote(mid, pct, nowMs)
+                            val prevClose = getCachedPrevD1Close(isLive, sym, nowMs)
+                            val quote = buildPrevCloseQuote(mid, prevClose, nowMs)
                             out[sym] = quote
                             watchlistQuoteCache["$host|$sym"] = quote
                         }

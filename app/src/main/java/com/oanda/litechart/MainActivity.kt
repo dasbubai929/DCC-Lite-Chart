@@ -466,15 +466,28 @@ class MainActivity : AppCompatActivity() {
                 pView.text = "\u2014"
                 pView.setTextColor(Color.parseColor("#6B7280"))
             }
-            val pct = quote?.changePct
-            if (pct != null && pct.isFinite()) {
-                val sign = if (pct > 0.0) "+" else ""
+            val prevClose = quote?.prevClose?.takeIf { it.isFinite() && it > 0.0 }
+            val changeAbs = if (price != null && price.isFinite() && price > 0.0 && prevClose != null) {
+                price - prevClose
+            } else {
+                quote?.changeAbs
+            }
+            val pct = if (changeAbs != null && prevClose != null) {
+                (changeAbs / prevClose) * 100.0
+            } else {
+                quote?.changePct
+            }
+            if (changeAbs != null && changeAbs.isFinite() && pct != null && pct.isFinite()) {
+                val absSign = if (changeAbs >= 0.0) "+" else "-"
+                val pctSign = if (pct >= 0.0) "+" else "-"
+                val absFormatted = formatPriceForSymbol(symbol, kotlin.math.abs(changeAbs))
+                val pctFormatted = String.format(java.util.Locale.US, "%.2f%%", kotlin.math.abs(pct))
                 val colHex = when {
                     pct > 0.004 -> "#4F9B75"
                     pct < -0.004 -> "#C86E74"
                     else -> "#8B949E"
                 }
-                pctView.text = String.format(java.util.Locale.US, "%s%.2f%%", sign, pct)
+                pctView.text = "$absSign$absFormatted ($pctSign$pctFormatted)"
                 pctView.setTextColor(Color.parseColor(colHex))
                 pctView.visibility = View.VISIBLE
             } else {
@@ -533,7 +546,7 @@ class MainActivity : AppCompatActivity() {
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 }
                 val pctView = TextView(this@MainActivity).apply {
-                    textSize = 10.5f
+                    textSize = 10f
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 }
                 val priceCol = LinearLayout(this).apply {
