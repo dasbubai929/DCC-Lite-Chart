@@ -498,13 +498,32 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     oanda.getCachedLastPrice(isLive, m.symbol)
                 }
+                val cachedPct = oanda.getCachedDailyChangePct(isLive, m.symbol, cachedPrice)
                 val priceTv = cachedPrice?.let { price ->
-                    TextView(this).apply {
-                        text = formatPriceForSymbol(m.symbol, price)
-                        setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#C9D1DC"))
-                        textSize = 12.5f
-                        setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                    LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.END
                         setPadding(dp(8), 0, dp(4), 0)
+                        addView(TextView(this@MainActivity).apply {
+                            text = formatPriceForSymbol(m.symbol, price)
+                            setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#C9D1DC"))
+                            textSize = 12.5f
+                            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                        })
+                        if (cachedPct != null && cachedPct.isFinite()) {
+                            val sign = if (cachedPct > 0.0) "+" else ""
+                            val colHex = when {
+                                cachedPct > 0.004 -> "#4F9B75"
+                                cachedPct < -0.004 -> "#C86E74"
+                                else -> "#8B949E"
+                            }
+                            addView(TextView(this@MainActivity).apply {
+                                text = String.format(java.util.Locale.US, "%s%.2f%%", sign, cachedPct)
+                                setTextColor(Color.parseColor(colHex))
+                                textSize = 10.5f
+                                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                            })
+                        }
                     }
                 }
 
@@ -1884,6 +1903,16 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
         } finally { pendingBackupJson = null }
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val sym = intent.getStringExtra("open_symbol") ?: return
+        val idx = markets.indexOfFirst { it.symbol == sym }
+        if (idx >= 0 && idx != currentMarketIdx) {
+            selectMarket(idx)
+        }
+    }
+
     override fun onDestroy() {
         statusPulseAnimator?.cancel()
         statusPulseAnimator = null
@@ -1895,6 +1924,13 @@ class MainActivity : AppCompatActivity() {
         mtfJob?.cancel()
         vpJob?.cancel()
         prefetchJob?.cancel()
+        if (::webView.isInitialized) {
+            try {
+                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                webView.stopLoading()
+                webView.destroy()
+            } catch (_: Exception) {}
+        }
         super.onDestroy()
     }
 }

@@ -118,6 +118,7 @@
     #draw-manage .d-btn { width: 34px; height: 34px; padding: 0; border-radius: 9px; background: transparent; border: 0; box-shadow: none; }
     #draw-manage .d-btn svg { width: 17px; height: 17px; }
     #draw-manage .d-btn:active { background: rgba(230,212,172,0.14); }
+    #draw-manage .d-btn.active { background: var(--ui-accent); color: #141A24; }
     #draw-manage .d-btn.danger:active { background: rgba(242,139,143,0.16); }
     #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:flex-start; justify-content:center; padding:12px 18px; background:rgba(6,10,18,.62); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
     #draw-custom-overlay.open { display:flex; animation: uiFadeIn 150ms ease both; }
@@ -498,9 +499,16 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M19 4v16" opacity=".45"/><path d="M19 8h-5M19 12h-9M19 16h-6"/></svg>
         <span>FRVP</span>
       </button>
+      <button class="d-btn" id="btn-draw-magnet" type="button" title="Magnet: Snap to OHLC" aria-label="Toggle OHLC Magnet Snap" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M4 4h4M16 4h4M6 8h2M16 8h2"/></svg>
+        <span>Magnet</span>
+      </button>
     </div>
   </div>
   <div id="draw-manage">
+    <button class="d-btn" id="btn-draw-magnet-bar" type="button" title="Magnet: Snap to OHLC" aria-label="Toggle OHLC Magnet Snap" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M4 4h4M16 4h4M6 8h2M16 8h2"/></svg>
+    </button>
     <button class="d-btn" id="btn-draw-undo" title="Undo Last" aria-label="Undo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
     </button>
@@ -1548,17 +1556,66 @@ btnDelSelected.addEventListener('click', () => {
 
 
 
-function screenToAnchor(x, y) {
+const MAGNET_STORAGE_KEY = 'dcc_draw_magnet_v1';
+const MAGNET_SNAP_PX = 24;
+let drawMagnetEnabled = (() => {
+  try { return localStorage.getItem(MAGNET_STORAGE_KEY) === '1'; } catch (_) { return false; }
+})();
+function syncMagnetUi() {
+  ['btn-draw-magnet', 'btn-draw-magnet-bar'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('active', drawMagnetEnabled);
+    el.setAttribute('aria-pressed', drawMagnetEnabled ? 'true' : 'false');
+  });
+}
+function toggleDrawMagnet() {
+  drawMagnetEnabled = !drawMagnetEnabled;
+  try { localStorage.setItem(MAGNET_STORAGE_KEY, drawMagnetEnabled ? '1' : '0'); } catch (_) {}
+  syncMagnetUi();
+  if (typeof drawHint !== 'undefined' && drawHint && activeDrawTool) {
+    drawHint.textContent = drawMagnetEnabled ? 'Magnet ON · Tap or drag on candle' : 'Tap or drag on chart';
+  }
+}
+['btn-draw-magnet', 'btn-draw-magnet-bar'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawMagnet(); });
+});
+syncMagnetUi();
+
+function snapPriceToBarOhlc(bar, y, rawPrice) {
+  if (!bar || !Number.isFinite(y)) return rawPrice;
+  const candidates = [bar.high, bar.low, bar.open, bar.close];
+  let bestPrice = rawPrice;
+  let bestDist = MAGNET_SNAP_PX + 0.001;
+  for (let i = 0; i < candidates.length; i++) {
+    const v = Number(candidates[i]);
+    if (!Number.isFinite(v)) continue;
+    const cy = candleSeries.priceToCoordinate(v);
+    if (!Number.isFinite(cy)) continue;
+    const d = Math.abs(cy - y);
+    if (d < bestDist) {
+      bestDist = d;
+      bestPrice = v;
+    }
+  }
+  return bestPrice;
+}
+
+function screenToAnchor(x, y, skipMagnet = false) {
   const ts = chart.timeScale();
   const logical = ts.coordinateToLogical(x);
-  const price = candleSeries.coordinateToPrice(y);
-  if (logical == null || price == null || !candles.length) return null;
+  const rawPrice = candleSeries.coordinateToPrice(y);
+  if (logical == null || rawPrice == null || !candles.length) return null;
   const idx = Math.round(logical);
   if (idx >= 0 && idx < candles.length) {
-    return { time: candles[idx].time, offsetBars: 0, price };
+    const bar = candles[idx];
+    const shouldSnap = !skipMagnet && drawMagnetEnabled && (!!activeDrawTool || (drawPointerState && (drawPointerState.mode === 'move-p1' || drawPointerState.mode === 'move-p2')));
+    const price = shouldSnap ? snapPriceToBarOhlc(bar, y, rawPrice) : rawPrice;
+    return { time: bar.time, offsetBars: 0, price };
   }
   const lastIdx = candles.length - 1;
-  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price };
+  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price: rawPrice };
 }
 
 function anchorToScreen(pt) {
@@ -1630,8 +1687,38 @@ function pointHitsDrawing(d, x, y) {
   }
   return nearSegment(a.x,a.y,b.x,b.y);
 }
+function findFirstBarAtOrAfter(bars, targetTime) {
+  let lo = 0, hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (Number(bars[mid].time) < targetTime) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+function findLastBarAtOrBefore(bars, targetTime) {
+  let lo = 0, hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (Number(bars[mid].time) <= targetTime) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+function findBarIndexByTime(bars, targetTime) {
+  if (!bars || !bars.length) return -1;
+  const idx = findFirstBarAtOrAfter(bars, Number(targetTime));
+  return idx < bars.length && Number(bars[idx].time) === Number(targetTime) ? idx : -1;
+}
+function sliceBarsInTimeRange(bars, startTime, endTime) {
+  if (!bars || !bars.length || !(endTime >= startTime)) return [];
+  const startIdx = findFirstBarAtOrAfter(bars, startTime);
+  const endIdx = findLastBarAtOrBefore(bars, endTime);
+  if (startIdx > endIdx || startIdx >= bars.length || endIdx < 0) return [];
+  return bars.slice(startIdx, endIdx + 1);
+}
 function shiftAnchor(anchor, bars, priceDelta) {
-  const idx = candles.findIndex(c => c.time === anchor.time);
+  const idx = findBarIndexByTime(candles, anchor.time);
   const base = idx >= 0 ? idx : candles.length - 1;
   const next = Math.max(0, Math.min(candles.length - 1, base + bars));
   return { ...anchor, time: candles[next].time, offsetBars: (anchor.offsetBars || 0), price: anchor.price + priceDelta };
@@ -1706,11 +1793,11 @@ drawCanvas.addEventListener('pointerdown', (e) => {
   renderDrawings();
   if (!mode) return;
   e.preventDefault();
-  recordDrawingHistory();
+  const preDragSnapshot = cloneDrawings();
   drawCanvas.setPointerCapture(e.pointerId);
   const anchor = screenToAnchor(x,y);
   selectedDrawTouch = {x,y};
-  drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null, selectionChanged };
+  drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null, selectionChanged, preDragSnapshot };
 });
 drawCanvas.addEventListener('pointermove', (e) => {
   if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
@@ -1771,7 +1858,14 @@ function finishDrawingPointer(e) {
         return;
       }
       lastDrawingTap = { index:selectedDrawIdx, time:now, x:pt.x, y:pt.y };
-    } else lastDrawingTap = { index:-1, time:0, x:0, y:0 };
+    } else {
+      lastDrawingTap = { index:-1, time:0, x:0, y:0 };
+      if (st.preDragSnapshot) {
+        drawingUndoStack.push(st.preDragSnapshot);
+        if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
+        drawingRedoStack = [];
+      }
+    }
     saveDrawingsForSymbol();
     renderDrawings();
   }
@@ -3337,14 +3431,22 @@ function layoutProfilePriceLabels(labels) {
     .map(label => ({...label, drawY: label.y}));
 }
 
+let overlayRafPending = false;
+function scheduleOverlayLoop() {
+  if (overlayRafPending || document.hidden) return;
+  overlayRafPending = true;
+  requestAnimationFrame(renderOverlayFrame);
+}
 function renderOverlayFrame() {
+  overlayRafPending = false;
+  if (document.hidden) return;
   const frameNow = performance.now();
   // During direct manipulation, render on every display animation frame.
   // requestAnimationFrame naturally follows the device/WebView refresh cadence
   // (including 90/120 Hz where the platform actually delivers it). Keep the
   // lighter 30 FPS cadence while idle to avoid wasting battery on static charts.
   const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
-  if (frameNow - lastOverlayFrameAt < frameInterval) { requestAnimationFrame(renderOverlayFrame); return; }
+  if (frameNow - lastOverlayFrameAt < frameInterval) { scheduleOverlayLoop(); return; }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -3377,9 +3479,9 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
-    if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
+    if (sig === lastSig) { scheduleOverlayLoop(); return; }
     lastSig = sig;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -3482,11 +3584,11 @@ function renderOverlayFrame() {
         const activeFrvp = drawings.find(d => d && d.type === 'frvp' && d.p1 && d.p2);
         const frvpStartTime = activeFrvp ? Math.min(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
         const frvpEndTime = activeFrvp ? Math.max(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
-        const frvpEndIndex = activeFrvp ? candles.findIndex(c => Number(c.time) === frvpEndTime) : -1;
+        const frvpEndIndex = activeFrvp ? findBarIndexByTime(candles, frvpEndTime) : -1;
         const frvpSampleEndTime = activeFrvp ? (frvpEndIndex >= 0 && candles[frvpEndIndex + 1] ? Number(candles[frvpEndIndex + 1].time) - 1 : frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1) : null;
         const frvpSourceReady = !activeFrvp || (vpSourceBars.length > 0 && Number(vpSourceBars[0].time) <= frvpStartTime);
         const sample = activeFrvp
-          ? (frvpSourceReady ? vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime) : [])
+          ? (frvpSourceReady ? sliceBarsInTimeRange(vpSourceBars, frvpStartTime, frvpSampleEndTime) : [])
           : selectVolumeProfileCandles(vpSourceBars, currentSource, cfg.vpMode, visibleStartTime, visibleEndTime, cfg.vpLookbackBars, candles);
         const profileAnchorTime = sample.length ? Number(sample[sample.length - 1].time) : null;
         // DGT fixes the profile price range from the selected chart-timeframe
@@ -3496,9 +3598,7 @@ function renderOverlayFrame() {
           // FRVP uses the exact chart candles selected by its two drawing anchors.
           // Its lower-timeframe volume samples and every profile setting still use
           // the same shared chart Volume Profile engine as Visible Range.
-          rangeChartBars = candles.filter(c =>
-            Number(c.time) >= frvpStartTime && Number(c.time) <= frvpEndTime
-          );
+          rangeChartBars = sliceBarsInTimeRange(candles, frvpStartTime, frvpEndTime);
         } else if (sample.length && candles.length) {
           const firstSourceTime = Number(sample[0].time), lastSourceTime = Number(sample[sample.length - 1].time);
           let lo = 0, hi = candles.length;
@@ -3758,17 +3858,25 @@ function renderOverlayFrame() {
   } catch(e) {
     console.error("Overlay Render Error", e);
   }
-  requestAnimationFrame(renderOverlayFrame);
+  scheduleOverlayLoop();
 }
-requestAnimationFrame(renderOverlayFrame);
+scheduleOverlayLoop();
 
 
 let lastLiveOverlaySig = '';
 let lastLiveOverlayFrameAt = 0;
+let liveOverlayRafPending = false;
+function scheduleLiveOverlayLoop() {
+  if (liveOverlayRafPending || document.hidden) return;
+  liveOverlayRafPending = true;
+  requestAnimationFrame(renderLiveOverlayFrame);
+}
 function renderLiveOverlayFrame() {
+  liveOverlayRafPending = false;
+  if (document.hidden) return;
   const frameNow = performance.now();
   const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
-  if (frameNow - lastLiveOverlayFrameAt < frameInterval) { requestAnimationFrame(renderLiveOverlayFrame); return; }
+  if (frameNow - lastLiveOverlayFrameAt < frameInterval) { scheduleLiveOverlayLoop(); return; }
   lastLiveOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -3836,9 +3944,17 @@ function renderLiveOverlayFrame() {
       }
     }
   }
-  requestAnimationFrame(renderLiveOverlayFrame);
+  scheduleLiveOverlayLoop();
 }
-requestAnimationFrame(renderLiveOverlayFrame);
+scheduleLiveOverlayLoop();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    lastSig = '';
+    lastLiveOverlaySig = '';
+    scheduleOverlayLoop();
+    scheduleLiveOverlayLoop();
+  }
+});
 
 function clampNum(v,min,max,def){const n=Number(v);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;}
 function buildSettingsUI() {
@@ -4085,6 +4201,7 @@ function enhanceColorInputs(root) {
 window.exportChartBackup = function() {
   try {
     const drawingsBySymbol = {};
+    const drawingTemplates = {};
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (key && key.startsWith('dcc_drawings_')) {
@@ -4092,15 +4209,35 @@ window.exportChartBackup = function() {
         const value = JSON.parse(localStorage.getItem(key) || '[]');
         if (!Array.isArray(value)) throw new Error('Invalid saved drawings for ' + sym);
         drawingsBySymbol[sym] = value;
+      } else if (key && key.startsWith(DRAWING_TEMPLATE_PREFIX)) {
+        try {
+          const tpl = JSON.parse(localStorage.getItem(key) || '{}');
+          if (tpl && typeof tpl === 'object' && !Array.isArray(tpl)) {
+            drawingTemplates[key] = tpl;
+          }
+        } catch (_) {}
       }
     }
+    let fibSettings = null;
+    try {
+      const rawFib = localStorage.getItem(FIB_SETTINGS_KEY);
+      if (rawFib) fibSettings = JSON.parse(rawFib);
+    } catch (_) {}
+    let zoomBars = null;
+    try {
+      const rawZoom = localStorage.getItem(ZOOM_BARS_STORAGE_KEY);
+      if (rawZoom) zoomBars = JSON.parse(rawZoom);
+    } catch (_) {}
     const backup = {
       app: 'DCC-Lite-Chart',
       formatVersion: 1,
       createdAt: new Date().toISOString(),
-      contents: ['chart-settings', 'saved-drawings'],
+      contents: ['chart-settings', 'saved-drawings', 'drawing-templates', 'zoom-preferences'],
       config: cfg,
-      drawings: drawingsBySymbol
+      drawings: drawingsBySymbol,
+      ...(fibSettings ? { fibSettings } : {}),
+      ...(Object.keys(drawingTemplates).length ? { drawingTemplates } : {}),
+      ...(zoomBars && typeof zoomBars === 'object' ? { zoomBars } : {})
     };
     const json = JSON.stringify(backup, null, 2);
     if (window.AndroidBridge && AndroidBridge.exportChartBackup) {
@@ -4157,11 +4294,28 @@ window.importChartBackup = function(json) {
         localStorage.setItem('dcc_drawings_' + sym, JSON.stringify(items));
       }
     }
+    if (backup.fibSettings && typeof backup.fibSettings === 'object' && !Array.isArray(backup.fibSettings)) {
+      localStorage.setItem(FIB_SETTINGS_KEY, JSON.stringify(backup.fibSettings));
+    }
+    if (backup.drawingTemplates && typeof backup.drawingTemplates === 'object' && !Array.isArray(backup.drawingTemplates)) {
+      for (const [key, tpl] of Object.entries(backup.drawingTemplates)) {
+        if (key.startsWith(DRAWING_TEMPLATE_PREFIX) && tpl && typeof tpl === 'object' && !Array.isArray(tpl)) {
+          localStorage.setItem(key, JSON.stringify(tpl));
+        }
+      }
+    }
+    if (backup.zoomBars && typeof backup.zoomBars === 'object' && !Array.isArray(backup.zoomBars)) {
+      localStorage.setItem(ZOOM_BARS_STORAGE_KEY, JSON.stringify(backup.zoomBars));
+    }
     cfg = nextCfg;
     loadDrawingsForSymbol(currentSymbol);
     buildSettingsUI();
     applyCanvasSettings();
     recalcAllDCC();
+    lastSig = '';
+    lastLiveOverlaySig = '';
+    if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
     const status = document.getElementById('backup-status');
     if (status) status.textContent = 'Backup restored successfully. Chart settings restored; existing drawings preserved where requested.';
     return true;

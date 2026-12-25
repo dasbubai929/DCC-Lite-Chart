@@ -505,8 +505,8 @@ assert(html.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'VP anchor
 assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
 assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
 assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
-assert(html.includes('vpSourceBars.filter(b => Number(b.time) >= frvpStartTime && Number(b.time) <= frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
-assert(html.includes('if (activeFrvp && candles.length)') && html.includes('Number(c.time) >= frvpStartTime && Number(c.time) <= frvpEndTime'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
+assert(html.includes('sliceBarsInTimeRange(vpSourceBars, frvpStartTime, frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
+assert(html.includes('if (activeFrvp && candles.length)') && html.includes('rangeChartBars = sliceBarsInTimeRange(candles, frvpStartTime, frvpEndTime)'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
 assert(html.includes("cfg.vpNumBars") && html.includes("cfg.vpPolarityMethod || 'Bar Polarity'") && html.includes("cfg.vpVaPercent"), 'FRVP and the main chart profile share row count, polarity, and value-area settings through one calculation path');
 assert(html.includes('getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || \'Bar Polarity\', cfg.vpVaPercent'), 'FRVP uses the same incremental Volume Profile calculation engine as Visible Range');
 assert(inlineChartScript.includes('const lineStartX = startX;') && inlineChartScript.includes('const lineEndX = endX;'), 'profile lines support independent chart-anchored start and end coordinates');
@@ -628,8 +628,18 @@ assert(getPrec('XAG_USD', 31.456) === 3 && getPrec('XAU_USD', 2650.12) === 2 && 
 assert(inlineChartScript.includes('function getCachedHtfBarsForSeconds(') && inlineChartScript.includes('getCachedHtfBarsForSeconds(reqSec) || resampleBars(candles, reqSec)'), 'buildMtfMaSeries reuses loaded HTF candle caches');
 assert(inlineChartScript.includes('const rowY = new Array(rowCount + 1);') && inlineChartScript.includes('const sentimentRows = sideWidth ? new Array(rowCount) : null;'), 'VP render loop precomputes row coordinates and sentiment once per frame');
 assert(inlineChartScript.includes('function getCachedVpHistoryFingerprint(') && !inlineChartScript.includes('candles.findIndex(c => Number(c.time) === Number(profileRangeEndCandle.time))'), 'VP history fingerprint is memoized and range-end lookup uses binary search');
+// Binary-search range helpers
+const bsMatch = html.match(/function findFirstBarAtOrAfter\([\s\S]*?function sliceBarsInTimeRange\([\s\S]*?\n\}/);
+assert(bsMatch, 'binary-search timestamp helpers exist');
+const bsCtx = vm.runInNewContext(bsMatch[0] + '; ({ findFirstBarAtOrAfter, findLastBarAtOrBefore, findBarIndexByTime, sliceBarsInTimeRange })', { Number });
+const bsBars = [{ time: 10 }, { time: 20 }, { time: 30 }, { time: 40 }, { time: 50 }];
+assert(bsCtx.findBarIndexByTime(bsBars, 30) === 2 && bsCtx.findBarIndexByTime(bsBars, 25) === -1, 'findBarIndexByTime finds exact timestamp or -1');
+const bsSlice = bsCtx.sliceBarsInTimeRange(bsBars, 15, 40);
+assert(bsSlice.length === 3 && bsSlice[0].time === 20 && bsSlice[2].time === 40, 'sliceBarsInTimeRange returns exact inclusive range');
+assert(!inlineChartScript.includes('candles.findIndex(c => c.time === anchor.time)') && !inlineChartScript.includes('candles.findIndex(c => Number(c.time) === frvpEndTime)'), 'shiftAnchor and FRVP lookup use binary search');
+assert(inlineChartScript.includes('cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels'), 'vpSig tracks VP color and label visibility settings');
+assert(inlineChartScript.includes('const preDragSnapshot = cloneDrawings();') && inlineChartScript.includes('if (st.preDragSnapshot)'), 'drawing undo snapshots only commit after actual drag movement');
+assert(inlineChartScript.includes('function scheduleOverlayLoop()') && inlineChartScript.includes('function scheduleLiveOverlayLoop()') && inlineChartScript.includes("document.addEventListener('visibilitychange'"), 'overlay rAF loops pause when hidden and resume on visibilitychange');
+assert(inlineChartScript.includes('MAGNET_STORAGE_KEY') && inlineChartScript.includes('function snapPriceToBarOhlc(') && html.includes('id="btn-draw-magnet"') && html.includes('id="btn-draw-magnet-bar"'), 'OHLC Magnet snap toggle and snapping helper exist');
+assert(inlineChartScript.includes('fibSettings') && inlineChartScript.includes('drawingTemplates') && inlineChartScript.includes('zoomBars'), 'backup/restore preserves Fib settings, drawing templates, and zoom preferences');
 console.log('Performance, DST offset, SQZ, and UX polish checks passed.');
-
-
-
-

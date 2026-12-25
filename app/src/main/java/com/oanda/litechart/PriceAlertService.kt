@@ -146,6 +146,33 @@ class PriceAlertService : Service() {
 
     private var cachedAccountId: String? = null
     private var cachedAccountKey: String = ""
+    private var lastAuthWarnToken: String = ""
+    private var authBackoffUntilMs: Long = 0L
+
+    private fun handleOandaAuthError(token: String, host: String, code: Int) {
+        val warnKey = "$token|$host"
+        if (lastAuthWarnToken != warnKey) {
+            lastAuthWarnToken = warnKey
+            cachedAccountId = null
+            cachedAccountKey = ""
+            val pi = PendingIntent.getActivity(
+                this, 1002,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notif = NotificationCompat.Builder(this, CHANNEL_ALERT)
+                .setContentTitle("OANDA Alert Monitor Paused")
+                .setContentText("API token rejected (HTTP $code). Open Lite Charts to update your token.")
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build()
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(1002, notif)
+        }
+        authBackoffUntilMs = System.currentTimeMillis() + 30L * 60L * 1000L
+    }
 
     private fun resolveOandaAccountId(token: String, host: String): String? {
         val acctKey = "$token|$host"
@@ -157,6 +184,10 @@ class PriceAlertService : Service() {
                 .header("Authorization", "Bearer $token")
                 .build()
             client.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) {
+                    handleOandaAuthError(token, host, resp.code)
+                    return null
+                }
                 if (!resp.isSuccessful) return null
                 val root = JSONObject(resp.body?.string() ?: return null)
                 val accounts = root.getJSONArray("accounts")
@@ -179,7 +210,14 @@ class PriceAlertService : Service() {
         if (token.isBlank()) return out
         val isLive = p.getBoolean("is_live", false)
         val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+        val warnKey = "$token|$host"
+        if (lastAuthWarnToken != warnKey) {
+            authBackoffUntilMs = 0L
+        } else if (System.currentTimeMillis() < authBackoffUntilMs) {
+            return out
+        }
         val accountId = resolveOandaAccountId(token, host)
+        if (System.currentTimeMillis() < authBackoffUntilMs) return out
         if (accountId != null) {
             try {
                 val joined = java.net.URLEncoder.encode(symbols.joinToString(","), "UTF-8")
@@ -188,6 +226,10 @@ class PriceAlertService : Service() {
                     .header("Authorization", "Bearer $token")
                     .build()
                 client.newCall(req).execute().use { resp ->
+                    if (resp.code == 401 || resp.code == 403) {
+                        handleOandaAuthError(token, host, resp.code)
+                        return out
+                    }
                     if (resp.isSuccessful) {
                         val root = JSONObject(resp.body?.string() ?: "")
                         val prices = root.optJSONArray("prices") ?: JSONArray()
@@ -202,7 +244,11 @@ class PriceAlertService : Service() {
                                 out[sym] = (bid + ask) / 2.0
                             }
                         }
-                        if (out.isNotEmpty()) return out
+                        if (out.isNotEmpty()) {
+                            if (lastAuthWarnToken == warnKey) lastAuthWarnToken = ""
+                            authBackoffUntilMs = 0L
+                            return out
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -210,6 +256,7 @@ class PriceAlertService : Service() {
         }
         // Fallback to individual S5 candle requests if batched pricing fails.
         for (sym in symbols) {
+            if (System.currentTimeMillis() < authBackoffUntilMs) break
             fetchLatestPrice(sym)?.let { out[sym] = it }
         }
         return out
@@ -233,15 +280,23 @@ class PriceAlertService : Service() {
                 if (token.isBlank()) return null
                 val isLive = p.getBoolean("is_live", false)
                 val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+                val warnKey = "$token|$host"
+                if (lastAuthWarnToken == warnKey && System.currentTimeMillis() < authBackoffUntilMs) return null
                 val req = Request.Builder()
                     .url("https://$host/v3/instruments/$symbol/candles?granularity=S5&count=1&price=M")
                     .header("Authorization", "Bearer $token")
                     .build()
                 client.newCall(req).execute().use { resp ->
+                    if (resp.code == 401 || resp.code == 403) {
+                        handleOandaAuthError(token, host, resp.code)
+                        return null
+                    }
                     if (!resp.isSuccessful) return null
                     val root = JSONObject(resp.body?.string() ?: return null)
                     val candles = root.getJSONArray("candles")
                     if (candles.length() == 0) return null
+                    if (lastAuthWarnToken == warnKey) lastAuthWarnToken = ""
+                    authBackoffUntilMs = 0L
                     candles.getJSONObject(0).getJSONObject("mid").getString("c").toDouble()
                 }
             }

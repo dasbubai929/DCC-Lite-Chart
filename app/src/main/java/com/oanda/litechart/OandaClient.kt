@@ -365,6 +365,21 @@ class OandaClient(private val context: Context) {
         }
     }
 
+    // Zero-network, zero-disk-I/O daily % change using the latest cached D1 bar open.
+    fun getCachedDailyChangePct(isLive: Boolean, instrument: String, currentPrice: Double? = null): Double? {
+        val d1Key = seriesKey(isCryptoSymbol(instrument), hostFor(isLive), instrument, "D")
+        synchronized(seriesCache) {
+            val d1 = seriesCache[d1Key] ?: return null
+            val len = d1.tuples.length()
+            if (len == 0) return null
+            val latest = d1.tuples.optJSONArray(len - 1) ?: return null
+            val dayOpen = latest.optDouble(1, Double.NaN)
+            val price = currentPrice?.takeIf { it.isFinite() && it > 0.0 } ?: d1.lastClose
+            if (!dayOpen.isFinite() || dayOpen <= 0.0 || !price.isFinite() || price <= 0.0) return null
+            return ((price - dayOpen) / dayOpen) * 100.0
+        }
+    }
+
     private val diskCacheMaxBytes = 72L * 1024L * 1024L
     private val diskCacheMaxAgeMs = 30L * 24L * 3600L * 1000L
     private var lastDiskPruneMs = 0L
