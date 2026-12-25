@@ -2906,7 +2906,8 @@ function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHi
   const baselinePrice = pLSTv - pLSTv * pCHR * vhVO;
   const dgtUnitPrice = Math.abs(baselinePrice) * pCHR / vhHT;
   if (!Number.isFinite(dgtUnitPrice) || dgtUnitPrice <= 0) return null;
-  // Bars stand upright below vpLow: peak bar tops out at baselinePrice (5% of range under vpLow).
+  // Bars stand upright below vpLow when using geometry.bottomAnchorPrice; drawDgtVolumeHistogram
+  // overrides the vertical baseline with the captured chart-bottom price anchor.
   const bottomAnchorPrice = baselinePrice - dgtUnitPrice;
   return {
     pHSTv, pLSTv, vHST, pCHR, vhVO, vhHT, heightScale: safeScale,
@@ -2914,13 +2915,20 @@ function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHi
   };
 }
 
+let histogramBottomAnchorPrice = null;
+
 function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, rangeBars, anchorLow, anchorHigh) {
   if (!feedReady || paneWidth <= 0 || paneHeight <= 24 || !Array.isArray(rangeBars) || !rangeBars.length) return;
   const geometry = calculateDgtVolumeHistogram(rangeBars, getHistogramHeightScale(), anchorLow, anchorHigh);
   if (!geometry) return;
-  const yBase = candleSeries.priceToCoordinate(geometry.bottomAnchorPrice);
-  const yPeak = candleSeries.priceToCoordinate(geometry.baselinePrice);
-  if (!Number.isFinite(yBase) || !Number.isFinite(yPeak)) return;
+  if (!Number.isFinite(histogramBottomAnchorPrice)) {
+    const bottomPrice = candleSeries.coordinateToPrice(Math.max(1, paneHeight - 4));
+    if (Number.isFinite(bottomPrice)) histogramBottomAnchorPrice = bottomPrice;
+  }
+  const basePrice = histogramBottomAnchorPrice;
+  if (!Number.isFinite(basePrice)) return;
+  const yBase = candleSeries.priceToCoordinate(basePrice);
+  if (!Number.isFinite(yBase)) return;
   const firstX = timeScale.timeToCoordinate(Number(rangeBars[0].time));
   const lastX = timeScale.timeToCoordinate(Number(rangeBars[rangeBars.length - 1].time));
   context.save();
@@ -2942,7 +2950,7 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, range
     const volume = Math.max(0, Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0);
     if (volume <= 0) continue;
     const ratio = Math.min(1, volume / geometry.vHST);
-    const yTop = candleSeries.priceToCoordinate(geometry.bottomAnchorPrice + geometry.dgtUnitPrice * ratio);
+    const yTop = candleSeries.priceToCoordinate(basePrice + geometry.dgtUnitPrice * ratio);
     if (!Number.isFinite(yTop)) continue;
     const topPx = Math.min(yTop, yBase);
     const barH = Math.max(1, Math.abs(yBase - yTop));
@@ -2972,7 +2980,7 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, range
       const x = timeScale.timeToCoordinate(Number(bar.time));
       if (!Number.isFinite(x)) { started = false; continue; }
       const ratio = Math.min(1, Math.max(0, maVal / geometry.vHST));
-      const maY = candleSeries.priceToCoordinate(geometry.bottomAnchorPrice + geometry.dgtUnitPrice * ratio);
+      const maY = candleSeries.priceToCoordinate(basePrice + geometry.dgtUnitPrice * ratio);
       if (!Number.isFinite(maY)) { started = false; continue; }
       if (!started) { context.moveTo(x, maY); started = true; }
       else context.lineTo(x, maY);
@@ -4270,6 +4278,7 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   currentSource = sourceTag;
   developingPocCache = null;
   incrementalVpCache = null;
+  if (!sameChart) histogramBottomAnchorPrice = null;
   loadedVpAutoTf = bundle.vpAutoTf || '';
   candles = bundle.main || []; vpCandles = bundle.vpAuto || bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
@@ -4302,6 +4311,13 @@ window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport)
   requestAnimationFrame(() => {
     chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
     applyBottomHistogramScaleMargin();
+    if (!Number.isFinite(histogramBottomAnchorPrice)) {
+      const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
+      if (paneH > 24) {
+        const bottomPrice = candleSeries.coordinateToPrice(paneH - 4);
+        if (Number.isFinite(bottomPrice)) histogramBottomAnchorPrice = bottomPrice;
+      }
+    }
     // The initial auto-fit is complete. Disable continuous auto-scale so vertical
     // touch-drag and manual price-range adjustments remain under user control.
     chart.priceScale('right').applyOptions({ autoScale: false });
