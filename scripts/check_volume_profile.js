@@ -587,6 +587,8 @@ const largeC = largeA.slice();
 largeC[199] = { ...largeC[199], time: largeC[199].time - 60 };
 assert(loadSandbox.isTailOnlyCandleUpdate(largeA, largeC) === false, 'isTailOnlyCandleUpdate blocks non-monotonic timestamps');
 assert(inlineChartScript.includes('window.patchMtfBundle = function(') && inlineChartScript.includes('window.patchVpSource = function(') && inlineChartScript.includes('window.setChartSyncing = function('), 'non-blocking MTF, VP, and sync-state bridge APIs exist');
+assert(inlineChartScript.includes('function clearIndicatorSeriesForSwitch()') && inlineChartScript.includes('clearIndicatorSeriesForSwitch();') && inlineChartScript.includes('lineSeriesSnapshots.delete(s);'), 'market/timeframe switches clear stale MA/VWAP values before fitting the new price scale');
+assert(inlineChartScript.includes('function enableRightAutoScale()') && inlineChartScript.includes('fitGeneration') && inlineChartScript.includes('runRecalc();') && inlineChartScript.includes('enableRightAutoScale();') && inlineChartScript.includes("chart.priceScale('right').applyOptions({ autoScale: false });"), 'autoScale stays enabled through indicator recalculation and settles before manual pan lock');
 console.log('Fast chart-loading regression checks passed.');
 
 

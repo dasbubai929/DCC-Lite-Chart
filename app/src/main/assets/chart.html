@@ -4346,6 +4346,29 @@ window.patchVpSource = function(vpArr, vpAutoTf) {
 };
 
 let swapFadeTimer = null;
+let fitGeneration = 0;
+let fitPending = false;
+function clearIndicatorSeriesForSwitch() {
+  maSeriesList.forEach(s => {
+    try { s.setData([]); } catch (_) {}
+    lineSeriesSnapshots.delete(s);
+  });
+  Object.keys(vwapSeriesMap).forEach(k => {
+    const s = vwapSeriesMap[k];
+    if (!s) return;
+    try { s.setData([]); } catch (_) {}
+    lineSeriesSnapshots.delete(s);
+  });
+}
+
+function enableRightAutoScale() {
+  try {
+    const ps = chart.priceScale('right');
+    if (ps && typeof ps.setAutoScale === 'function') ps.setAutoScale(true);
+    ps.applyOptions({ autoScale: true });
+  } catch (_) {}
+}
+
 window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewport, isWarmPreview) {
   if (!rawBundle) return;
   const bundle = {
@@ -4372,7 +4395,8 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   const prevCandles = candles;
   const previousCount = prevCandles.length;
   const previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
-  const canTailPatch = sameChart && isTailOnlyCandleUpdate(prevCandles, bundle.main);
+  const canTailPatch = sameChart && !fitPending && isTailOnlyCandleUpdate(prevCandles, bundle.main);
+  const needsFreshFit = !sameChart || fitPending;
 
   const wrapEl = document.getElementById('wrap');
   if (!sameChart && wrapEl) {
@@ -4396,6 +4420,8 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   if (!sameChart) {
     resetAnchoredVwapCache();
     sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
+    // Clear previous market's MA/VWAP values BEFORE fitting so they never drag the new price scale.
+    clearIndicatorSeriesForSwitch();
   }
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
@@ -4404,22 +4430,31 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
 
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
   const n = candles.length;
+  let myFitGen = fitGeneration;
   if (canTailPatch) {
     const startIdx = Math.max(0, previousCount - 1);
     for (let i = startIdx; i < n; i++) candleSeries.update(candles[i]);
     if (n) currentLivePrice = candles[n - 1].close;
   } else {
+    myFitGen = ++fitGeneration;
+    if (needsFreshFit) {
+      fitPending = true;
+      enableRightAutoScale();
+    }
     candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
     candleSeries.setData(candles);
     // Re-assert configured candle palette after every symbol/timeframe data refresh.
     candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
-    // Fit the new dataset once, then hand vertical scale control back to the user.
-    chart.priceScale('right').applyOptions({ autoScale: true });
     if (n) {
-      if (previousRange && previousCount > 0 && sameChart) {
-        const shift = n - previousCount;
-        chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
-      } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 24 });
+      const shiftedRange = (previousRange && previousCount > 0 && sameChart && !fitPending)
+        ? { from: previousRange.from + (n - previousCount), to: previousRange.to + (n - previousCount) }
+        : null;
+      const validShifted = shiftedRange && Number.isFinite(shiftedRange.from) && Number.isFinite(shiftedRange.to) && shiftedRange.to > 0 && shiftedRange.from < n;
+      if (validShifted) {
+        chart.timeScale().setVisibleLogicalRange(shiftedRange);
+      } else {
+        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 24 });
+      }
       currentLivePrice = candles[n - 1].close;
     }
     loadDrawingsForSymbol(symbol);
@@ -4427,14 +4462,29 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   if (!isWarmPreview) syncVolumeProfileSourceRequirement();
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
   requestAnimationFrame(() => {
+    if (!canTailPatch && myFitGen !== fitGeneration) return;
     if (!canTailPatch) {
       chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
       applyBottomHistogramScaleMargin();
-      // The initial auto-fit is complete. Disable continuous auto-scale so vertical
-      // touch-drag and manual price-range adjustments remain under user control.
-      chart.priceScale('right').applyOptions({ autoScale: false });
     }
-    runRecalc(); renderDrawings();
+    runRecalc();
+    if (!canTailPatch && needsFreshFit) {
+      // Re-assert autoScale AFTER indicators populate and the new visible logical range is applied,
+      // then lock autoScale off on the following animation frame so vertical manual panning stays free.
+      enableRightAutoScale();
+      requestAnimationFrame(() => {
+        if (myFitGen !== fitGeneration) return;
+        chart.priceScale('right').applyOptions({ autoScale: false });
+        fitPending = false;
+        renderDrawings();
+        if (!isWarmPreview) window.completeChartLoading();
+        if (wrapEl && wrapEl.classList.contains('chart-swapping')) {
+          swapFadeTimer = setTimeout(() => { wrapEl.classList.remove('chart-swapping'); }, 20);
+        }
+      });
+      return;
+    }
+    renderDrawings();
     if (!isWarmPreview) window.completeChartLoading();
     if (wrapEl && wrapEl.classList.contains('chart-swapping')) {
       swapFadeTimer = setTimeout(() => { wrapEl.classList.remove('chart-swapping'); }, 20);
