@@ -739,7 +739,8 @@ const DEFAULT_CFG = {
   cGridOpacity: 0, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#9598A1', cVwapColor: '#8C8174', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
   vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: '#2962FF',
-  ibShow: true, ibSel: 'Auto', ibDurSel: 'H1', ibView: "All of today's sessions",
+  ibShow: true, ibShowSyd: true, ibShowTok: true, ibShowLon: true, ibShowNy: true,
+  ibDurSel: 'H1', ibView: "All of today's sessions",
   ibShowMid: false, ibShowText: true,
   ibSydSess: '0800-1700', ibTokSess: '0900-1800', ibLonSess: '0800-1700',
   ibNySess: '0800-1700', ibIdxSess: '0930-1600', ibOilSess: '0900-1700',
@@ -2365,17 +2366,14 @@ function computeInitialBalanceLevels(bars, tfSec, symbol, sourceTag, config) {
   const sym = String(symbol || '').toUpperCase();
   const isIdx = sym.includes('US30') || sym.includes('SPX') || sym.includes('NAS100');
   const isOil = sym.includes('WTI');
-  const usesTok = sym.includes('JPY') || sym.includes('AUD') || sym.includes('BTC') || sym.includes('ETH');
-  const sel = config.ibSel || 'Auto';
-  const isAuto = sel === 'Auto';
-  const useSyd = sel === 'Sydney' || (isAuto && !isIdx);
-  const useTok = sel === 'Tokyo' || (isAuto && usesTok && !isIdx);
-  const useLon = sel === 'London' || (isAuto && !isIdx);
-  const useNy = sel === 'New York' || isAuto;
-  const nySess = (isAuto && isIdx) ? (config.ibIdxSess || '0930-1600')
-    : (isAuto && isOil) ? (config.ibOilSess || '0900-1700')
+  const useSyd = config.ibShowSyd !== false;
+  const useTok = config.ibShowTok !== false;
+  const useLon = config.ibShowLon !== false;
+  const useNy = config.ibShowNy !== false;
+  const nySess = isIdx ? (config.ibIdxSess || '0930-1600')
+    : isOil ? (config.ibOilSess || '0900-1700')
     : (config.ibNySess || '0800-1700');
-  const nyName = (isAuto && isIdx) ? 'US' : 'NY';
+  const nyName = isIdx ? 'US' : 'NY';
   const durSec = (config.ibDurSel === 'M30' ? 30 : config.ibDurSel === 'H3' ? 180 : 60) * 60;
   const candidates = [
     { use: useSyd, sess: config.ibSydSess || '0800-1700', tz: 'Australia/Sydney', name: 'SYD', col: config.ibSydColor || '#B89DB5' },
@@ -3713,7 +3711,7 @@ function renderOverlayFrame() {
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
     const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
-    const ibSig = [cfg.ibShow,cfg.ibSel,cfg.ibDurSel,cfg.ibView,cfg.ibShowMid,cfg.ibShowText,cfg.ibSydSess,cfg.ibTokSess,cfg.ibLonSess,cfg.ibNySess,cfg.ibIdxSess,cfg.ibOilSess,cfg.ibSydColor,cfg.ibTokColor,cfg.ibLonColor,cfg.ibNyColor,ibLevelsData.length,ibLevelsData.map(x=>`${x.name}:${x.hi}:${x.lo}:${x.forming?1:0}:${x.x2}`).join(',')].join(':');
+    const ibSig = [cfg.ibShow,cfg.ibShowSyd,cfg.ibShowTok,cfg.ibShowLon,cfg.ibShowNy,cfg.ibDurSel,cfg.ibView,cfg.ibShowMid,cfg.ibShowText,cfg.ibSydSess,cfg.ibTokSess,cfg.ibLonSess,cfg.ibNySess,cfg.ibIdxSess,cfg.ibOilSess,cfg.ibSydColor,cfg.ibTokColor,cfg.ibLonColor,cfg.ibNyColor,ibLevelsData.length,ibLevelsData.map(x=>`${x.name}:${x.hi}:${x.lo}:${x.forming?1:0}:${x.x2}`).join(',')].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, ibSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { scheduleOverlayLoop(); return; }
     lastSig = sig;
@@ -4488,7 +4486,7 @@ function buildSettingsUI() {
     <div class="tab-pane" id="pane-9">
       <div class="grp-title">INITIAL BALANCE</div>
       <div class="row"><span>Show IB levels</span><input type="checkbox" ${cfg.ibShow !== false ? 'checked' : ''} onchange="upd('ibShow',this.checked)"></div>
-      <div class="row"><span>Session</span><select onchange="upd('ibSel',this.value)"><option value="Auto" ${(cfg.ibSel||'Auto')==='Auto'?'selected':''}>Auto</option><option value="Sydney" ${cfg.ibSel==='Sydney'?'selected':''}>Sydney</option><option value="Tokyo" ${cfg.ibSel==='Tokyo'?'selected':''}>Tokyo</option><option value="London" ${cfg.ibSel==='London'?'selected':''}>London</option><option value="New York" ${cfg.ibSel==='New York'?'selected':''}>New York</option></select></div>
+      <div class="row"><span>Sessions</span><div class="controls"><label><input type="checkbox" ${cfg.ibShowSyd !== false ? 'checked' : ''} onchange="upd('ibShowSyd',this.checked)"> SYD</label><label><input type="checkbox" ${cfg.ibShowTok !== false ? 'checked' : ''} onchange="upd('ibShowTok',this.checked)"> TOK</label><label><input type="checkbox" ${cfg.ibShowLon !== false ? 'checked' : ''} onchange="upd('ibShowLon',this.checked)"> LDN</label><label><input type="checkbox" ${cfg.ibShowNy !== false ? 'checked' : ''} onchange="upd('ibShowNy',this.checked)"> NY</label></div></div>
       <div class="row"><span>IB duration</span><select onchange="upd('ibDurSel',this.value)"><option value="M30" ${cfg.ibDurSel==='M30'?'selected':''}>M30</option><option value="H1" ${(cfg.ibDurSel||'H1')==='H1'?'selected':''}>H1</option><option value="H3" ${cfg.ibDurSel==='H3'?'selected':''}>H3</option></select></div>
       <div class="row"><span>Display</span><select onchange="upd('ibView',this.value)"><option value="All of today's sessions" ${(cfg.ibView||"All of today's sessions")==="All of today's sessions"?'selected':''}>All of today's sessions</option><option value="Live session only" ${cfg.ibView==='Live session only'?'selected':''}>Live session only</option></select></div>
       <div class="row"><span>Show IB midpoint</span><input type="checkbox" ${cfg.ibShowMid ? 'checked' : ''} onchange="upd('ibShowMid',this.checked)"></div>
@@ -4499,8 +4497,8 @@ function buildSettingsUI() {
       <div class="row"><span>Tokyo session</span><input type="text" maxlength="9" value="${cfg.ibTokSess||'0900-1800'}" onchange="const v=normalizeIbSession(this.value,'0900-1800');this.value=v;upd('ibTokSess',v)"></div>
       <div class="row"><span>London session</span><input type="text" maxlength="9" value="${cfg.ibLonSess||'0800-1700'}" onchange="const v=normalizeIbSession(this.value,'0800-1700');this.value=v;upd('ibLonSess',v)"></div>
       <div class="row"><span>New York session</span><input type="text" maxlength="9" value="${cfg.ibNySess||'0800-1700'}" onchange="const v=normalizeIbSession(this.value,'0800-1700');this.value=v;upd('ibNySess',v)"></div>
-      <div class="row"><span>US index cash (Auto)</span><input type="text" maxlength="9" value="${cfg.ibIdxSess||'0930-1600'}" onchange="const v=normalizeIbSession(this.value,'0930-1600');this.value=v;upd('ibIdxSess',v)"></div>
-      <div class="row"><span>Oil New York (Auto)</span><input type="text" maxlength="9" value="${cfg.ibOilSess||'0900-1700'}" onchange="const v=normalizeIbSession(this.value,'0900-1700');this.value=v;upd('ibOilSess',v)"></div>
+      <div class="row"><span>US index cash hours</span><input type="text" maxlength="9" value="${cfg.ibIdxSess||'0930-1600'}" onchange="const v=normalizeIbSession(this.value,'0930-1600');this.value=v;upd('ibIdxSess',v)"></div>
+      <div class="row"><span>Oil New York hours</span><input type="text" maxlength="9" value="${cfg.ibOilSess||'0900-1700'}" onchange="const v=normalizeIbSession(this.value,'0900-1700');this.value=v;upd('ibOilSess',v)"></div>
       <div class="grp-title">SESSION COLOURS</div>
       <div class="row"><span>Sydney</span><div class="controls"><input type="color" value="${cfg.ibSydColor||'#B89DB5'}" onchange="upd('ibSydColor',this.value)"></div></div>
       <div class="row"><span>Tokyo</span><div class="controls"><input type="color" value="${cfg.ibTokColor||'#C9B39B'}" onchange="upd('ibTokColor',this.value)"></div></div>

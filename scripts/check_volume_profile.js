@@ -654,6 +654,7 @@ assert(html.indexOf('Volume Profile</button>') < html.indexOf('IB Levels</button
 assert(inlineChartScript.includes('const SETTINGS_PANE_GROUPS = [[0], [1], [2], [9], [3,4], [5], [6], [7], [8]];') && inlineChartScript.includes('panes.length !== 10') && inlineChartScript.includes("querySelectorAll('.tab-pane').length === 10"), 'settings tab grouping and 10-pane guard match IB Levels placement');
 assert(inlineChartScript.includes('ctx.lineWidth = 0.5;') && inlineChartScript.includes('ctx.setLineDash([2, 2]);') && inlineChartScript.includes('ctx.setLineDash([]);'), 'IB lines render at fixed 0.5px, faint dotted while developing and solid once locked');
 assert(!html.includes('ibWidth') && !html.includes('ibLineStyle') && !html.includes('ibStyle'), 'IB line style/width customization controls are intentionally omitted');
+assert(!html.includes('ibSel') && html.includes("upd('ibShowSyd'") && html.includes("upd('ibShowTok'") && html.includes("upd('ibShowLon'") && html.includes("upd('ibShowNy'") && html.includes("upd('ibView'"), 'IB uses SYD/TOK/LDN/NY checkboxes without Session dropdown while keeping Display mode intact');
 const parseSessMatch = html.match(/function parseSessionRange\([\s\S]*?\n\}/);
 const ibHelpersMatch = html.match(/const ibZoneFmtCache = new Map\(\);[\s\S]*?function computeInitialBalanceLevels\([\s\S]*?\n\}/);
 assert(parseSessMatch && ibHelpersMatch, 'IB helper functions exist');
@@ -679,15 +680,17 @@ const dayStart = Math.floor(Date.UTC(2026, 0, 14, 20, 0, 0) / 1000);
 for (let t = dayStart; t <= Math.floor(Date.UTC(2026, 0, 15, 16, 0, 0) / 1000); t += 1800) {
   sampleDayBars.push({ time: t, open: 100, high: 100 + (t - dayStart) / 3600, low: 99, close: 100 });
 }
-const baseIbCfg = { ibShow: true, ibSel: 'Auto', ibDurSel: 'H1', ibView: "All of today's sessions", ibSydSess: '0800-1700', ibTokSess: '0900-1800', ibLonSess: '0800-1700', ibNySess: '0800-1700', ibIdxSess: '0930-1600', ibOilSess: '0900-1700' };
+const baseIbCfg = { ibShow: true, ibShowSyd: true, ibShowTok: true, ibShowLon: true, ibShowNy: true, ibDurSel: 'H1', ibView: "All of today's sessions", ibSydSess: '0800-1700', ibTokSess: '0900-1800', ibLonSess: '0800-1700', ibNySess: '0800-1700', ibIdxSess: '0930-1600', ibOilSess: '0900-1700' };
 const us30Ib = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'US30_USD', 'OANDA', baseIbCfg);
-assert(us30Ib.length === 1 && us30Ib[0].name === 'US' && us30Ib[0].start === Math.floor(Date.UTC(2026, 0, 15, 14, 30, 0) / 1000), 'US30_USD Auto routes strictly to US cash session');
+assert(us30Ib.map(x => x.name).join(',') === 'SYD,TOK,LDN,US' && us30Ib.find(x => x.name === 'US').start === Math.floor(Date.UTC(2026, 0, 15, 14, 30, 0) / 1000), 'US30_USD respects checkboxes and keeps US cash hours for NY');
+const us30OnlyNy = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'US30_USD', 'OANDA', { ...baseIbCfg, ibShowSyd: false, ibShowTok: false, ibShowLon: false, ibShowNy: true });
+assert(us30OnlyNy.length === 1 && us30OnlyNy[0].name === 'US', 'Unchecking SYD/TOK/LDN leaves only US cash session on US30_USD');
 const oilIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'WTICO_USD', 'OANDA', baseIbCfg);
-assert(oilIb.some(x => x.name === 'SYD') && oilIb.some(x => x.name === 'LDN') && oilIb.some(x => x.name === 'NY' && x.start === Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000)), 'WTICO_USD Auto uses Oil NY hours with Sydney and London');
-const jpyIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'USD_JPY', 'OANDA', baseIbCfg);
-assert(jpyIb.map(x => x.name).join(',') === 'SYD,TOK,LDN,NY', 'USD_JPY Auto includes Sydney, Tokyo, London, and NY');
-const eurIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
-assert(eurIb.map(x => x.name).join(',') === 'SYD,LDN,NY' && !eurIb.find(x => x.name === 'SYD').forming && !eurIb.find(x => x.name === 'LDN').forming && !eurIb.find(x => x.name === 'NY').forming, 'EUR_USD Auto includes locked SYD, LDN, and NY');
+assert(oilIb.map(x => x.name).join(',') === 'SYD,TOK,LDN,NY' && oilIb.find(x => x.name === 'NY').start === Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000), 'WTICO_USD respects checkboxes and keeps Oil NY hours');
+const eurAll = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
+assert(eurAll.map(x => x.name).join(',') === 'SYD,TOK,LDN,NY' && eurAll.every(x => !x.forming), 'EUR_USD shows all checked sessions locked after IB close');
+const eurCustom = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', { ...baseIbCfg, ibShowSyd: false, ibShowTok: false });
+assert(eurCustom.map(x => x.name).join(',') === 'LDN,NY', 'EUR_USD freely mixes selected IB checkboxes');
 const eurLiveOnly = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', { ...baseIbCfg, ibView: 'Live session only' });
 assert(eurLiveOnly.length === 1 && eurLiveOnly[0].name === 'NY', 'Live session only displays the most recently started open session');
 const formingBars = sampleDayBars.filter(b => b.time <= Math.floor(Date.UTC(2026, 0, 15, 13, 30, 0) / 1000));
