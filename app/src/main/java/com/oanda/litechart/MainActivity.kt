@@ -1179,7 +1179,7 @@ class MainActivity : AppCompatActivity() {
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, ${safeHistoryCount + 3000}, 'Downloading main and six auxiliary timeframes…');")
+        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, 8, 'Fetching market series…');")
 
         dataJob?.cancel()
         dataJob = lifecycleScope.launch {
@@ -1200,7 +1200,20 @@ class MainActivity : AppCompatActivity() {
                 syncAlertsToChart()
             }
 
-            val res = oanda.fetchBundle(token, isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
+            val res = oanda.fetchBundle(
+                token, isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback,
+                onProgress = { done, total, detail ->
+                    if (!hasCachedBundle && isActive && loadedKey == key) {
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed || loadedKey != key) return@runOnUiThread
+                            webView.evaluateJavascript(
+                                "window.updateLoadingProgress && window.updateLoadingProgress($done, $total, ${JSONObject.quote(detail)});",
+                                null
+                            )
+                        }
+                    }
+                }
+            )
             if (!isActive || loadedKey != key) return@launch
             res.onSuccess { json ->
                 try {
@@ -1211,7 +1224,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
 
-                val call = "window.prepareChartLoading && window.prepareChartLoading('History refreshed · Updating candles and indicators…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+                val call = "window.prepareChartLoading && window.prepareChartLoading('Updating candles, VWAPs and Volume Profile…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
             }.onFailure { err ->

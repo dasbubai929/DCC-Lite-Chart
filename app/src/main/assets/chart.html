@@ -251,39 +251,125 @@
     #legend .dn { color: #A47777; font-weight: 600; }
     #legend .tm { display: block; color: var(--ch-color); font-size: var(--symbol-date-font, 7px); }
     #loader {
-      position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 40; display: none; pointer-events: none;
-      flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-      background: color-mix(in srgb, var(--bg-color) 80%, transparent);
+      position: absolute; inset: 0; z-index: 40; display: none; pointer-events: none;
+      align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--bg-color) 62%, transparent), color-mix(in srgb, var(--bg-color) 86%, transparent));
+      backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
+      opacity: 0; transition: opacity .22s cubic-bezier(.22,.72,.2,1);
     }
-    #loader.on { display: flex; }
-    #loader .spin {
-      width: 30px; height: 30px; border-radius: 50%;
-      border: 3px solid color-mix(in srgb, var(--text-color) 18%, transparent); border-top-color: var(--text-color);
-      animation: spin .75s linear infinite;
+    #loader.on { display: flex; opacity: 1; }
+    #loader.closing { display: flex; opacity: 0; }
+    #loader.closing .progress-card { transform: translateY(4px) scale(.98); opacity: 0; }
+    #loader .progress-card {
+      width: min(86vw, 318px); box-sizing: border-box;
+      padding: 16px 17px 14px; border-radius: 18px;
+      border: 1px solid color-mix(in srgb, var(--line-color) 55%, transparent);
+      background: color-mix(in srgb, var(--bg-color) 93%, var(--text-color) 7%);
+      box-shadow: 0 18px 48px rgba(0,0,0,.38), inset 0 1px 0 color-mix(in srgb, var(--text-color) 10%, transparent);
+      transform: translateY(0) scale(1);
+      transition: transform .22s cubic-bezier(.22,.72,.2,1), opacity .22s ease, border-color .25s ease;
     }
-    #loader .txt {
-      max-width: min(86vw, 340px); text-align:center; line-height:1.4;
-      font-size: 11px; color: var(--text-color); background: color-mix(in srgb, var(--bg-color) 94%, transparent);
-      padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line-color);
-      box-shadow: 0 8px 24px rgba(0,0,0,.24);
+    #loader.on:not(.closing) .progress-card { animation: loaderCardIn .26s cubic-bezier(.2,.78,.22,1) both; }
+    #loader .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+    #loader .loader-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    #loader .loader-status-icon {
+      width: 28px; height: 28px; flex: 0 0 28px; border-radius: 99px;
+      display: flex; align-items: center; justify-content: center;
+      background: color-mix(in srgb, var(--text-color) 10%, transparent);
+      border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+      position: relative; transition: background .25s ease, border-color .25s ease;
     }
-    #loader .progress-card { width:min(86vw,340px); box-sizing:border-box; padding:14px 16px; border:1px solid var(--line-color); border-radius:14px; background:color-mix(in srgb,var(--bg-color) 97%,transparent); box-shadow:0 10px 30px rgba(0,0,0,.28); }
-    #loader .progress-head { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:11px; color:var(--text-color); margin-bottom:9px; }
-    #loader .progress-track { height:7px; width:100%; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--text-color) 16%,transparent); position:relative; }
-    #loader .progress-fill { height:100%; width:0%; border-radius:99px; background:var(--text-color); transition:width .55s cubic-bezier(.22,.72,.2,1); position:relative; overflow:hidden; }
-    #loader.loading:not(.preparing) .progress-track::after { content:""; position:absolute; top:0; bottom:0; left:-34%; width:34%; border-radius:99px; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--text-color) 82%,transparent),transparent); animation:loaderSweepTrack 1.35s ease-in-out infinite; }
-    #loader.preparing .progress-fill::after { content:""; position:absolute; inset:0; width:42%; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--bg-color) 72%,transparent),transparent); animation:loaderSweep 1.15s ease-in-out infinite; }
-    #loader .progress-detail { margin-top:9px; text-align:center; font-size:10px; color:color-mix(in srgb,var(--text-color) 76%,transparent); font-variant-numeric:tabular-nums; letter-spacing:.1px; }
-    #loader .progress-card { transition:transform .22s ease, opacity .22s ease; }
-    #loader.on .progress-card { animation:loaderCardIn .28s cubic-bezier(.2,.75,.25,1) both; }
-    @keyframes loaderSweep { 0% { transform:translateX(-115%); } 100% { transform:translateX(250%); } }
-    @keyframes loaderSweepTrack { 0% { left:-34%; } 100% { left:100%; } }
-    @keyframes loaderCardIn { from { opacity:0; transform:translateY(7px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
-    #loader.error .progress-card { display:none; }
-    #loader.error .spin { display:none; }
-    #loader.error .txt { color:#E7A0A4; border-color:rgba(210,112,120,.45); }
-    #loader.loading .txt { color:var(--text-color); }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    #loader .loader-pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--text-color);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 45%, transparent);
+      animation: loaderPulse 1.55s ease-out infinite;
+    }
+    #loader .loader-glyph { display: none; width: 14px; height: 14px; }
+    #loader.done .loader-status-icon { background: rgba(79,155,117,.16); border-color: rgba(79,155,117,.5); color: #4F9B75; }
+    #loader.done .loader-pulse-dot { display: none; }
+    #loader.done .loader-glyph-ok { display: block; }
+    #loader.error .progress-card { border-color: rgba(217,120,126,.48); }
+    #loader.error .loader-status-icon { background: rgba(217,120,126,.16); border-color: rgba(217,120,126,.5); color: #D9787E; }
+    #loader.error .loader-pulse-dot { display: none; }
+    #loader.error .loader-glyph-err { display: block; }
+    #loader .loader-titles { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    #loader-txt {
+      font-size: 12.5px; font-weight: 600; color: var(--text-color); letter-spacing: -.01em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #loader.error #loader-txt { color: #E7A0A4; }
+    #loader-phase {
+      font-size: 10px; color: color-mix(in srgb, var(--text-color) 62%, transparent);
+      letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #loader-pct {
+      font-size: 20px; font-weight: 700; line-height: 1; letter-spacing: -.03em;
+      color: var(--text-color); font-variant-numeric: tabular-nums; flex: 0 0 auto;
+    }
+    #loader.done #loader-pct { color: #4F9B75; }
+    #loader.error #loader-pct { display: none; }
+    #loader .progress-track {
+      height: 5px; width: 100%; overflow: hidden; border-radius: 99px;
+      background: color-mix(in srgb, var(--text-color) 13%, transparent); position: relative;
+    }
+    #loader .progress-fill {
+      height: 100%; width: 0%; border-radius: 99px; position: relative; overflow: hidden;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--text-color) 72%, transparent), var(--text-color));
+      transition: width .16s linear, background .25s ease;
+    }
+    #loader.done .progress-fill { background: linear-gradient(90deg, #438965, #63B58C); }
+    #loader.error .progress-fill { background: #C86E74; width: 100% !important; opacity: .55; }
+    #loader.loading:not(.done):not(.error) .progress-fill::after {
+      content: ""; position: absolute; inset: 0; width: 46%;
+      background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg-color) 65%, transparent), transparent);
+      animation: loaderSweep 1.25s ease-in-out infinite;
+    }
+    #loader .loader-steps {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      margin: 11px 0 10px;
+    }
+    #loader .loader-step {
+      display: flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 500;
+      letter-spacing: .03em; text-transform: uppercase;
+      color: color-mix(in srgb, var(--text-color) 42%, transparent);
+      transition: color .2s ease;
+    }
+    #loader .loader-step::before {
+      content: ""; width: 6px; height: 6px; border-radius: 50%;
+      background: color-mix(in srgb, var(--text-color) 20%, transparent);
+      transition: background .2s ease, box-shadow .2s ease;
+    }
+    #loader .loader-step.active { color: var(--text-color); }
+    #loader .loader-step.active::before {
+      background: var(--text-color);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-color) 16%, transparent);
+    }
+    #loader .loader-step.done { color: #4F9B75; }
+    #loader .loader-step.done::before { background: #4F9B75; }
+    #loader.error .loader-steps { opacity: .4; }
+    #loader .loader-step-line { flex: 1; height: 1px; background: color-mix(in srgb, var(--text-color) 12%, transparent); }
+    #loader .progress-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--text-color) 9%, transparent);
+    }
+    #loader .progress-detail {
+      font-size: 10px; color: color-mix(in srgb, var(--text-color) 66%, transparent);
+      font-variant-numeric: tabular-nums; letter-spacing: .01em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+    }
+    #loader.error .progress-detail { white-space: normal; line-height: 1.38; color: color-mix(in srgb, #E7A0A4 90%, var(--text-color)); }
+    #loader-elapsed {
+      font-size: 10px; font-weight: 600; color: color-mix(in srgb, var(--text-color) 52%, transparent);
+      font-variant-numeric: tabular-nums; flex: 0 0 auto;
+    }
+    #loader.error #loader-elapsed { display: none; }
+    @keyframes loaderSweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(240%); } }
+    @keyframes loaderCardIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 42%, transparent); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
+    @media (prefers-reduced-motion: reduce) {
+      #loader, #loader .progress-card, #loader .progress-fill { transition: none !important; animation: none !important; }
+      #loader .loader-pulse-dot, #loader .progress-fill::after { animation: none !important; }
+    }
   </style>
   <script src="lightweight-charts.js"></script>
 </head>
@@ -292,7 +378,36 @@
   <div id="tz-badge">UTC+5:30 IST</div>
   <div id="legend"></div>
   <div id="draw-hint"></div>
-  <div id="loader"><div class="spin" id="spin"></div><div class="progress-card"><div class="progress-head"><span id="loader-txt">Loading market data…</span><strong id="loader-pct">0%</strong></div><div class="progress-track"><div class="progress-fill" id="loader-fill"></div></div><div class="progress-detail" id="loader-detail">Preparing candle history…</div></div></div>
+  <div id="loader" role="status" aria-live="polite">
+    <div class="progress-card">
+      <div class="progress-head">
+        <div class="loader-brand">
+          <div class="loader-status-icon" aria-hidden="true">
+            <span class="loader-pulse-dot"></span>
+            <svg class="loader-glyph loader-glyph-ok" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4 6.4 11.6 12.8 4.8"/></svg>
+            <svg class="loader-glyph loader-glyph-err" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v3.6M8 11h.01"/></svg>
+          </div>
+          <div class="loader-titles">
+            <span id="loader-txt">Loading market data…</span>
+            <span id="loader-phase">Connecting to market feed…</span>
+          </div>
+        </div>
+        <strong id="loader-pct">0%</strong>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="loader-fill"></div></div>
+      <div class="loader-steps" aria-hidden="true">
+        <span class="loader-step active" id="loader-step-feed">Feed</span>
+        <span class="loader-step-line"></span>
+        <span class="loader-step" id="loader-step-calc">Indicators</span>
+        <span class="loader-step-line"></span>
+        <span class="loader-step" id="loader-step-draw">Render</span>
+      </div>
+      <div class="progress-foot">
+        <span class="progress-detail" id="loader-detail">Preparing candle history…</span>
+        <span id="loader-elapsed">0.0s</span>
+      </div>
+    </div>
+  </div>
   <div id="chart"></div>
   <canvas id="overlay"></canvas>
   <canvas id="live-overlay"></canvas>
@@ -444,7 +559,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpBuySellColumnOpacity: 100, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 0, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpLookbackBars: 360, vpNumBars: 100, vpBarThickness: 80, vpBarLenMult: 31, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowPriceLabels: true, vpHistogramHeight: 82, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
+  vpMode: 'Anchored Daily', vpBuySellColumnOpacity: 100, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 0, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpLookbackBars: 360, vpNumBars: 100, vpBarThickness: 80, vpBarLenMult: 31, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowPriceLabels: true, vpHistogramHeight: 60, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -523,6 +638,10 @@ if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
   if (!cfg.vpPolarityMethod) cfg.vpPolarityMethod = 'Bar Polarity';
   if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
   saveConfig(); localStorage.setItem('dcc_vp_cleanup_v3','1');
+}
+if (localStorage.getItem('dcc_vp_hist_height_v1') !== '1') {
+  if (cfg.vpHistogramHeight === undefined || Number(cfg.vpHistogramHeight) === 82) cfg.vpHistogramHeight = 60;
+  saveConfig(); localStorage.setItem('dcc_vp_hist_height_v1','1');
 }
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
   Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
@@ -735,7 +854,7 @@ applyBottomHistogramScaleMargin();
 // DGT-style volume histogram is rendered into the existing chart overlay canvas.
 // It does not create another Lightweight Charts pane or another price scale.
 function getBottomHistogramHeight() {
-  return clampNum(cfg.vpHistogramHeight, 40, 220, 82);
+  return clampNum(cfg.vpHistogramHeight, 40, 220, 60);
 }
 const maSeriesList = [
   chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
@@ -2722,7 +2841,7 @@ function calculateDgtVolumeHistogram(bars, lookback, height) {
   const baselinePrice = pLSTv - pLSTv * pCHR * vhVO;
   const dgtUnitPrice = Math.abs(baselinePrice) * pCHR / vhHT;
   if (!Number.isFinite(dgtUnitPrice) || dgtUnitPrice <= 0) return null;
-  const stripHeight = Math.max(1, Number(height) || 82);
+  const stripHeight = Math.max(1, Number(height) || 60);
   const priceRange = pHSTv - pLSTv;
   const baselineOffsetPx = Math.min(stripHeight * 0.12,
     Math.max(0, Math.abs(pLSTv * pCHR * vhVO) / priceRange * stripHeight));
@@ -3436,7 +3555,7 @@ function buildSettingsUI() {
       <div class="row"><span>Profile Polarity</span><select onchange="upd('vpPolarityMethod',this.value)"><option value="Bar Polarity" ${cfg.vpPolarityMethod!=='Bar Buying/Selling Pressure'?'selected':''}>Bar Polarity</option><option value="Bar Buying/Selling Pressure" ${cfg.vpPolarityMethod==='Bar Buying/Selling Pressure'?'selected':''}>Buying / Selling Pressure</option></select></div>
       <div class="grp-title">PROFILE FEATURES</div>
       <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
-      <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="40" max="220" value="${cfg.vpHistogramHeight??82}" onchange="const v=clampNum(this.value,40,220,82);this.value=v;upd('vpHistogramHeight',v)"></div>
+      <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="40" max="220" value="${cfg.vpHistogramHeight??60}" onchange="const v=clampNum(this.value,40,220,60);this.value=v;upd('vpHistogramHeight',v)"></div>
       <div class="row"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
       <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength??21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
       <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${cfg.vpVolumeMaColor||'#2962FF'}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
@@ -3782,59 +3901,191 @@ window.closeSettingsModal = function() {
   header.addEventListener('pointercancel', finishDrag);
 })();
 
-let feedReady = false, loaderTimer = null, recalcTimer = null, recalcDue = 0, dataVer = 0, priceDec = 2, crosshairActive = false;
+let feedReady = false, loaderTimer = null, loaderHideTimer = null, loaderTicker = null, recalcTimer = null, recalcDue = 0, dataVer = 0, priceDec = 2, crosshairActive = false;
+const loaderState = { active: false, startedAt: 0, stageStartedAt: 0, stage: 'idle', floorPct: 0, ceilPct: 72, milestonePct: 0, displayedPct: 0 };
 
+function setLoaderSteps(activeStage) {
+  const feedEl = document.getElementById('loader-step-feed');
+  const calcEl = document.getElementById('loader-step-calc');
+  const drawEl = document.getElementById('loader-step-draw');
+  if (!feedEl || !calcEl || !drawEl) return;
+  [feedEl, calcEl, drawEl].forEach(el => el.classList.remove('active', 'done'));
+  if (activeStage === 'feed') {
+    feedEl.classList.add('active');
+  } else if (activeStage === 'calc') {
+    feedEl.classList.add('done');
+    calcEl.classList.add('active');
+  } else if (activeStage === 'done') {
+    feedEl.classList.add('done');
+    calcEl.classList.add('done');
+    drawEl.classList.add('done');
+  }
+}
+function renderLoaderBar(pct) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const pctEl = document.getElementById('loader-pct');
+  const fillEl = document.getElementById('loader-fill');
+  if (pctEl) pctEl.textContent = Math.round(clamped) + '%';
+  if (fillEl) fillEl.style.width = clamped.toFixed(2) + '%';
+}
+function stopLoaderTicker() {
+  if (loaderTicker) { clearInterval(loaderTicker); loaderTicker = null; }
+}
+function tickLoaderProgress() {
+  if (!loaderState.active || loaderState.stage === 'done' || loaderState.stage === 'error') return;
+  const now = performance.now();
+  const totalSec = Math.max(0, (now - loaderState.startedAt) / 1000);
+  const stageSec = Math.max(0, (now - loaderState.stageStartedAt) / 1000);
+  const tau = loaderState.stage === 'calc' ? 0.65 : 2.6;
+  const timeTarget = loaderState.floorPct + (loaderState.ceilPct - loaderState.floorPct) * (1 - Math.exp(-stageSec / tau));
+  const target = Math.min(loaderState.ceilPct, Math.max(loaderState.milestonePct, timeTarget));
+  if (target > loaderState.displayedPct) {
+    const step = Math.max(0.18, (target - loaderState.displayedPct) * 0.28);
+    loaderState.displayedPct = Math.min(loaderState.ceilPct, Math.min(target, loaderState.displayedPct + step));
+  }
+  renderLoaderBar(loaderState.displayedPct);
+  const elapsedEl = document.getElementById('loader-elapsed');
+  if (elapsedEl) elapsedEl.textContent = totalSec.toFixed(1) + 's';
+}
+function startLoaderTicker() {
+  stopLoaderTicker();
+  loaderTicker = setInterval(tickLoaderProgress, 80);
+}
+function formatLoaderTitle(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return 'Loading chart';
+  const cleaned = raw.replace(/^Loading\s+/i, '').replace(/\s+candles[….]+$/i, '').replace(/[….]+$/g, '').trim();
+  return cleaned || raw;
+}
 function showLoader(text) {
-  const loader = document.getElementById('loader');
-  loader.classList.remove('error','preparing'); loader.classList.add('loading','on');
-  document.getElementById('spin').style.display = 'none';
-  document.getElementById('loader-txt').textContent = text || 'Loading market data…';
-  setLoadingProgress(0, 1, 'Downloading candle history…');
-  const pct = document.getElementById('loader-pct');
-  if (pct) pct.textContent = '…';
   clearTimeout(loaderTimer);
+  clearTimeout(loaderHideTimer);
+  const loader = document.getElementById('loader');
+  if (loader) loader.classList.remove('error', 'done', 'closing');
+  if (loader) loader.classList.add('loading', 'on');
+  const titleEl = document.getElementById('loader-txt');
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  const elapsedEl = document.getElementById('loader-elapsed');
+  if (titleEl) titleEl.textContent = formatLoaderTitle(text);
+  if (phaseEl) phaseEl.textContent = 'Downloading market history…';
+  if (detailEl) detailEl.textContent = 'Connecting to feed…';
+  if (elapsedEl) elapsedEl.textContent = '0.0s';
+  const now = performance.now();
+  loaderState.active = true;
+  loaderState.startedAt = now;
+  loaderState.stageStartedAt = now;
+  loaderState.stage = 'feed';
+  loaderState.floorPct = 3;
+  loaderState.ceilPct = 72;
+  loaderState.milestonePct = 3;
+  loaderState.displayedPct = 3;
+  setLoaderSteps('feed');
+  renderLoaderBar(3);
+  startLoaderTicker();
 }
 function setLoadingProgress(done, total, detail) {
   const safeTotal = Math.max(1, Number(total) || 1);
   const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
-  const pct = Math.max(0, Math.min(100, safeDone / safeTotal * 100));
-  const pctEl = document.getElementById('loader-pct'), fill = document.getElementById('loader-fill'), detailEl = document.getElementById('loader-detail');
-  if (pctEl) pctEl.textContent = Math.floor(pct) + '%';
-  if (fill) fill.style.width = pct.toFixed(2) + '%';
-  if (detailEl) detailEl.textContent = detail || (Math.round(safeDone).toLocaleString() + ' / ' + Math.round(safeTotal).toLocaleString() + ' candles');
+  const detailEl = document.getElementById('loader-detail');
+  if (detailEl && detail) detailEl.textContent = detail;
+  if (!loaderState.active || loaderState.stage === 'error') return;
+  if (loaderState.stage === 'done' || (safeDone >= safeTotal && safeTotal === 100 && loaderState.stage !== 'feed')) {
+    loaderState.displayedPct = 100;
+    renderLoaderBar(100);
+    return;
+  }
+  const ratio = safeDone / safeTotal;
+  const mapped = loaderState.stage === 'calc'
+    ? 74 + ratio * 20
+    : 3 + ratio * 69;
+  if (mapped > loaderState.milestonePct) loaderState.milestonePct = Math.min(loaderState.ceilPct, mapped);
+  if (loaderState.milestonePct > loaderState.displayedPct) {
+    loaderState.displayedPct = Math.min(loaderState.ceilPct, loaderState.milestonePct);
+    renderLoaderBar(loaderState.displayedPct);
+  }
 }
 window.updateLoadingProgress = function(done, total, detail) { setLoadingProgress(done, total, detail); };
 window.prepareChartLoading = function(detail) {
   const loader = document.getElementById('loader');
-  loader.classList.add('preparing');
-  document.getElementById('loader-txt').textContent = 'Preparing chart…';
-  setLoadingProgress(68, 100, detail || 'Building candles, indicators and chart layout…');
+  if (loader) { loader.classList.remove('error', 'done', 'closing'); loader.classList.add('loading', 'on'); }
+  if (!loaderState.active) {
+    const now = performance.now();
+    loaderState.active = true;
+    loaderState.startedAt = now;
+    loaderState.displayedPct = 74;
+    startLoaderTicker();
+  }
+  loaderState.stage = 'calc';
+  loaderState.stageStartedAt = performance.now();
+  loaderState.floorPct = Math.max(loaderState.displayedPct, 74);
+  loaderState.ceilPct = 95;
+  loaderState.milestonePct = Math.max(loaderState.milestonePct, 76);
+  loaderState.displayedPct = Math.max(loaderState.displayedPct, 76);
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  if (phaseEl) phaseEl.textContent = 'Computing indicators & profile…';
+  if (detailEl) detailEl.textContent = detail || 'Building candles, VWAPs and Volume Profile…';
+  setLoaderSteps('calc');
+  renderLoaderBar(loaderState.displayedPct);
 };
 window.completeChartLoading = function() {
+  clearTimeout(loaderTimer);
+  clearTimeout(loaderHideTimer);
+  stopLoaderTicker();
   const loader = document.getElementById('loader');
-  loader.classList.remove('preparing');
-  document.getElementById('loader-txt').textContent = 'Chart ready';
-  setLoadingProgress(100, 100, 'Finalizing chart display…');
-  setTimeout(hideLoader, 320);
+  if (!loader || !loader.classList.contains('on')) { loaderState.active = false; loaderState.stage = 'idle'; return; }
+  const totalSec = loaderState.startedAt ? Math.max(0, (performance.now() - loaderState.startedAt) / 1000) : 0;
+  loaderState.stage = 'done';
+  loaderState.displayedPct = 100;
+  loader.classList.remove('loading', 'error', 'closing');
+  loader.classList.add('done', 'on');
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  const elapsedEl = document.getElementById('loader-elapsed');
+  if (phaseEl) phaseEl.textContent = 'Ready';
+  if (detailEl) detailEl.textContent = candles.length ? candles.length.toLocaleString() + ' candles loaded' : 'Chart ready';
+  if (elapsedEl && totalSec > 0) elapsedEl.textContent = totalSec.toFixed(1) + 's';
+  setLoaderSteps('done');
+  renderLoaderBar(100);
+  loaderTimer = setTimeout(hideLoader, 300);
 };
 function hideLoader() {
   clearTimeout(loaderTimer);
+  stopLoaderTicker();
+  loaderState.active = false;
+  loaderState.stage = 'idle';
   const loader = document.getElementById('loader');
-  loader.classList.remove('on','loading','error','preparing');
-  setLoadingProgress(0, 1, 'Ready');
+  if (!loader || !loader.classList.contains('on')) return;
+  loader.classList.add('closing');
+  clearTimeout(loaderHideTimer);
+  loaderHideTimer = setTimeout(() => {
+    loader.classList.remove('on', 'closing', 'loading', 'error', 'done');
+    loaderState.displayedPct = 0;
+    loaderState.milestonePct = 0;
+    renderLoaderBar(0);
+  }, 240);
 }
 window.beginLoading = function(text) {
-  currentSource = String(text || '').split('·')[0].trim();
-  feedReady = false; showLoader(text || 'Loading candles…');
+  feedReady = false;
+  showLoader(text || 'Loading candles…');
 };
 window.endLoading = hideLoader;
 window.feedError = function(message) {
   clearTimeout(loaderTimer);
+  clearTimeout(loaderHideTimer);
+  stopLoaderTicker();
+  loaderState.active = false;
+  loaderState.stage = 'error';
   const loader = document.getElementById('loader');
-  loader.classList.remove('loading'); loader.classList.add('error','on');
-  document.getElementById('spin').style.display = 'none';
-  document.getElementById('loader-txt').textContent = 'Unable to load candles';
-  document.getElementById('loader-detail').textContent = String(message || 'Check connection and API settings') + ' · Tap Reload to try again';
+  if (loader) { loader.classList.remove('loading', 'done', 'closing'); loader.classList.add('error', 'on'); }
+  const titleEl = document.getElementById('loader-txt');
+  const phaseEl = document.getElementById('loader-phase');
+  const detailEl = document.getElementById('loader-detail');
+  if (titleEl) titleEl.textContent = 'Unable to load candles';
+  if (phaseEl) phaseEl.textContent = 'Check connection or API settings';
+  if (detailEl) detailEl.textContent = String(message || 'Network request failed') + ' · Tap Reload to retry';
+  setLoaderSteps('error');
   loaderTimer = setTimeout(hideLoader, 9000);
 };
 

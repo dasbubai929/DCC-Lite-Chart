@@ -409,7 +409,8 @@ class OandaClient(private val context: Context) {
         granularity: String,
         historyCount: Int = 10000,
         vpSourceTf: String = "M1",
-        vpLookbackBars: Int = 360
+        vpLookbackBars: Int = 360,
+        onProgress: ((done: Int, total: Int, detail: String) -> Unit)? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val crypto = isCryptoSymbol(instrument)
@@ -424,10 +425,15 @@ class OandaClient(private val context: Context) {
             timeframeBySlot.forEachIndexed { idx, tf ->
                 if (!uniqueTimeframes.containsKey(tf)) uniqueTimeframes[tf] = idx
             }
+            val totalSteps = uniqueTimeframes.size + 1
+            val completedSteps = java.util.concurrent.atomic.AtomicInteger(0)
             val fetchedByTimeframe = coroutineScope {
                 uniqueTimeframes.entries.map { entry ->
                     async(Dispatchers.IO) {
-                        entry.key to loadSeries(entry.value, crypto, token, host, instrument, granularity, historyCount)
+                        val series = loadSeries(entry.value, crypto, token, host, instrument, granularity, historyCount)
+                        val done = completedSteps.incrementAndGet()
+                        onProgress?.invoke(done, totalSteps, "${entry.key} ready · $done/$totalSteps series")
+                        entry.key to series
                     }
                 }.awaitAll().toMap()
             }
@@ -452,6 +458,8 @@ class OandaClient(private val context: Context) {
             } catch (_: Exception) {
                 if (selectedVpTf == granularity) results[0] else JSONArray()
             }
+            val vpDone = completedSteps.incrementAndGet()
+            onProgress?.invoke(vpDone, totalSteps, "VP $selectedVpTf ready · $vpDone/$totalSteps series")
             payload.put("main", results[0])
             payload.put("vpAuto", if (vpAuto.length() > 0) vpAuto else if (selectedVpTf == granularity) results[0] else JSONArray())
             payload.put("vpAutoTf", selectedVpTf)

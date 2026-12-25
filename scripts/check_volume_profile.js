@@ -251,7 +251,9 @@ assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH)
 assert(inlineChartScript.includes("getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10"), 'bottom dashboard positions reserve histogram and time-axis space');
 assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes('(getBottomHistogramHeight() + 8) / plotHeight'), 'price scale reserves the histogram strip so candles do not sit behind its columns');
 assert(inlineChartScript.includes("if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin()"), 'changing histogram height updates the reserved chart area');
-assert(inlineChartScript.includes("clampNum(cfg.vpHistogramHeight, 40, 220, 82)"), 'histogram height supports 40px to 220px');
+assert(inlineChartScript.includes("clampNum(cfg.vpHistogramHeight, 40, 220, 60)"), 'histogram height supports 40px to 220px with 60px default');
+assert(inlineChartScript.includes('function tickLoaderProgress()') && inlineChartScript.includes('loader-elapsed'), 'loading overlay smoothly tracks elapsed time and progress');
+assert(!html.includes('#loader.error .progress-card { display:none; }'), 'error state keeps the loading card visible');
 assert(inlineChartScript.includes("DCC chart unhandled rejection:"), 'runtime diagnostics capture unhandled promise rejections');
 
 const dgtStart = html.indexOf('function calculateDgtVolumeHistogram(');
