@@ -175,8 +175,8 @@ class PriceAlertService : Service() {
         val out = mutableMapOf<String, Double>()
         if (symbols.isEmpty()) return out
         val p = prefs()
-        val savedToken = p.getString("token", "") ?: ""
-        val token = if (savedToken.isNotBlank()) savedToken else "1514dc4e747c0eeaad7db3796370712e-daaf0f62d7e4583b4a5cab1e1acff1b1"
+        val token = p.getString("token", "")?.trim() ?: ""
+        if (token.isBlank()) return out
         val isLive = p.getBoolean("is_live", false)
         val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
         val accountId = resolveOandaAccountId(token, host)
@@ -229,8 +229,8 @@ class PriceAlertService : Service() {
                 }
             } else {
                 val p = prefs()
-                val savedToken = p.getString("token", "") ?: ""
-                val token = if (savedToken.isNotBlank()) savedToken else "1514dc4e747c0eeaad7db3796370712e-daaf0f62d7e4583b4a5cab1e1acff1b1"
+                val token = p.getString("token", "")?.trim() ?: ""
+                if (token.isBlank()) return null
                 val isLive = p.getBoolean("is_live", false)
                 val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
                 val req = Request.Builder()
@@ -293,7 +293,8 @@ class PriceAlertService : Service() {
                 val oandaSymbols = symbolsNeeded.filter { !isCrypto(it) }
                 val cryptoSymbols = symbolsNeeded.filter { isCrypto(it) }
                 val oandaClosed = isOandaMarketClosedUtc()
-                if (oandaSymbols.isNotEmpty() && !oandaClosed) {
+                val hasOandaToken = prefs().getString("token", "")?.isNotBlank() == true
+                if (oandaSymbols.isNotEmpty() && !oandaClosed && hasOandaToken) {
                     latestPrices.putAll(fetchOandaBatchPrices(oandaSymbols))
                 }
                 for (sym in cryptoSymbols) {
@@ -332,7 +333,7 @@ class PriceAlertService : Service() {
                     }
                 }
 
-                val onlyOandaWaiting = oandaClosed && cryptoSymbols.isEmpty()
+                val onlyOandaWaiting = (oandaClosed || !hasOandaToken) && cryptoSymbols.isEmpty()
                 delay(if (onlyOandaWaiting) 60_000 else 2_500)
             }
         }

@@ -96,6 +96,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingBackupJson: String? = null
     private val backupExportRequest = 7401
     private val backupImportRequest = 7402
+    private var apiDialogShowing = false
+    private var lastPromptedMarketKey = ""
 
     private val markets = mutableListOf<Market>()
     private var currentMarketIdx = 0
@@ -935,6 +937,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         addAlertBtn.setOnClickListener {
+            if (!oanda.isCryptoSymbol(m.symbol) && getToken().isBlank()) {
+                Toast.makeText(this, "OANDA API token required for ${m.name} alerts", Toast.LENGTH_SHORT).show()
+                showApiDialog(reasonMessage = "Enter your OANDA API token to monitor price alerts on ${m.name}.")
+                return@setOnClickListener
+            }
             val target = priceInput.text.toString().trim().toDoubleOrNull()
             if (target == null || target <= 0.0) {
                 Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
@@ -1454,6 +1461,7 @@ class MainActivity : AppCompatActivity() {
             }
             for ((sym, targetTf) in neighbors) {
                 if (!isActive || loadedKey != activeKey) break
+                if (!oanda.isCryptoSymbol(sym) && token.isBlank()) continue
                 val targetVpTf = resolveVolumeProfileSourceTf(targetTf, vpLookback)
                 oanda.prefetchMarketSeries(token, isLive, sym, targetTf, historyCount, targetVpTf, vpLookback)
             }
@@ -1474,8 +1482,11 @@ class MainActivity : AppCompatActivity() {
         listOf(1, -1, 2).forEach { offset ->
             val pos = (idx + offset + markets.size) % markets.size
             val sym = markets[pos].symbol
-            if (sym != markets[idx].symbol) targets.add(sym)
+            if (sym != markets[idx].symbol && (oanda.isCryptoSymbol(sym) || token.isNotBlank())) {
+                targets.add(sym)
+            }
         }
+        if (targets.isEmpty()) return
         prefetchJob?.cancel()
         prefetchJob = lifecycleScope.launch {
             for (sym in targets) {
@@ -1490,6 +1501,10 @@ class MainActivity : AppCompatActivity() {
         val market = markets[currentMarketIdx]
         val instrument = market.symbol
         val token = getToken()
+        if (!oanda.isCryptoSymbol(instrument) && token.isBlank()) {
+            showApiDialog(reasonMessage = "Enter your OANDA API token to load ${market.name} Volume Profile data. Crypto markets (BTC/ETH) work without a token.")
+            return
+        }
         val tf = currentTf
         val isLive = isLiveAccount()
         val safeVpLookback = lookbackBars.coerceIn(1, 100000)
@@ -1524,10 +1539,51 @@ class MainActivity : AppCompatActivity() {
         val safeVpLookback = currentVpLookbackBars.coerceIn(1, 100000)
         val vpSourceTf = resolveVolumeProfileSourceTf(tf, safeVpLookback)
         currentVpSourceTf = vpSourceTf
+
+        if (!isCrypto && token.isBlank()) {
+            dataJob?.cancel()
+            mtfJob?.cancel()
+            vpJob?.cancel()
+            prefetchJob?.cancel()
+            streamJob?.cancel()
+            streamKey = ""
+            loadedKey = ""
+            setSyncingIndicator(false)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D39B58"))
+                statusDot.contentDescription = "OANDA API token required"
+            }
+            val missingKey = "$instrument|$tf|$isLive"
+            dataJob = lifecycleScope.launch {
+                val warm = oanda.loadWarmBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
+                if (!isActive) return@launch
+                if (warm != null) {
+                    if (warm.lastClose.isFinite() && warm.lastClose > 0.0) {
+                        latestKnownPrice = warm.lastClose
+                    }
+                    val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, 'OANDA', true, true); window.setConnectionState && window.setConnectionState('offline');"
+                    webView.evaluateJavascript(warmCall, null)
+                    syncAlertsToChart()
+                } else {
+                    webView.evaluateJavascript(
+                        "window.feedError && window.feedError(${JSONObject.quote("OANDA API token required for ${market.name}. Crypto markets work without a token.")});",
+                        null
+                    )
+                }
+            }
+            if (force || lastPromptedMarketKey != missingKey) {
+                lastPromptedMarketKey = missingKey
+                showApiDialog(reasonMessage = "Enter your OANDA API token to load ${market.name} and other non-crypto markets. Crypto (BTC/ETH) works without a token.")
+            }
+            return
+        }
+
         val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
         val recentlySynced = (System.currentTimeMillis() - lastFeedSyncAtMs) < 10_000L
         if (!force && key == loadedKey && recentlySynced) return
         loadedKey = key
+        lastPromptedMarketKey = ""
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
@@ -1632,6 +1688,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensureStream(instrument: String, token: String, isLive: Boolean) {
+        if (!oanda.isCryptoSymbol(instrument) && token.isBlank()) {
+            streamJob?.cancel()
+            streamKey = ""
+            streamGen += 1
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D39B58"))
+                statusDot.contentDescription = "OANDA API token required"
+                if (pageReady) {
+                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('offline');", null)
+                }
+            }
+            return
+        }
         val key = "$instrument|$isLive|$token"
         val running = streamJob?.isActive == true
         if (running && key == streamKey) return
@@ -1700,11 +1770,20 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- API Dialog ----------------
 
-    private fun showApiDialog(prefillToken: String? = null) {
+    private fun showApiDialog(prefillToken: String? = null, reasonMessage: String? = null) {
+        if (isFinishing || isDestroyed || apiDialogShowing) return
         val p = prefs()
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(8))
+        }
+        if (!reasonMessage.isNullOrBlank()) {
+            val msgView = TextView(this).apply {
+                text = reasonMessage
+                textSize = 12.5f
+                setPadding(0, 0, 0, dp(10))
+            }
+            layout.addView(msgView)
         }
         val tokenInput = EditText(this).apply {
             hint = "OANDA API Token (optional for Crypto)"
@@ -1718,32 +1797,44 @@ class MainActivity : AppCompatActivity() {
         layout.addView(liveCheck)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Oanda Account and API Key")
+            .setTitle(if (reasonMessage != null) "OANDA API Token Required" else "Oanda Account and API Key")
             .setView(layout)
             .setPositiveButton("Save & Connect") { _, _ ->
+                val newToken = tokenInput.text.toString().trim()
                 p.edit()
-                    .putString("token", tokenInput.text.toString().trim())
+                    .putString("token", newToken)
                     .putBoolean("is_live", liveCheck.isChecked)
                     .apply()
-                reloadFeed(true)
+                if (newToken.isNotBlank()) {
+                    lastPromptedMarketKey = ""
+                } else if (markets.isNotEmpty() && !oanda.isCryptoSymbol(markets[currentMarketIdx].symbol)) {
+                    lastPromptedMarketKey = "${markets[currentMarketIdx].symbol}|$currentTf|${liveCheck.isChecked}"
+                }
+                reloadFeed(newToken.isNotBlank())
             }
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Copy Key", null)
             .create()
+        dialog.setOnDismissListener {
+            apiDialogShowing = false
+        }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("OANDA API Key", getToken()))
-                Toast.makeText(this, "API key copied", Toast.LENGTH_SHORT).show()
+                val saved = getToken()
+                if (saved.isBlank()) {
+                    Toast.makeText(this, "No API key saved", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("OANDA API Key", saved))
+                    Toast.makeText(this, "API key copied", Toast.LENGTH_SHORT).show()
+                }
             }
         }
+        apiDialogShowing = true
         dialog.show()
     }
 
-    private fun getToken(): String {
-        val saved = prefs().getString("token", "") ?: ""
-        return if (saved.isNotBlank()) saved else "1514dc4e747c0eeaad7db3796370712e-daaf0f62d7e4583b4a5cab1e1acff1b1"
-    }
+    private fun getToken(): String = prefs().getString("token", "")?.trim() ?: ""
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
 

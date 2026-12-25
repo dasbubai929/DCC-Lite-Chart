@@ -579,6 +579,7 @@ class OandaClient(private val context: Context) {
         to: String? = null,
         from: String? = null
     ): JSONArray {
+        if (token.isBlank()) throw Exception("OANDA API token required")
         val toParam = if (to != null) "&to=" + java.net.URLEncoder.encode(to, "UTF-8") else ""
         val fromParam = if (from != null) "&from=" + java.net.URLEncoder.encode(from, "UTF-8") else ""
         val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M$toParam$fromParam"
@@ -1006,6 +1007,7 @@ class OandaClient(private val context: Context) {
     }
 
     private suspend fun resolveAccountId(token: String, isLive: Boolean): String {
+        if (token.isBlank()) throw Exception("OANDA API token required")
         val acctKey = "$token|$isLive"
         val known = cachedAccountId
         if (known != null && cachedAccountKey == acctKey) return known
@@ -1092,6 +1094,10 @@ class OandaClient(private val context: Context) {
         onStatus: (Boolean) -> Unit,
         onTick: (price: Double, epochSec: Long, volumeDelta: Double, spread: Double) -> Unit
     ) {
+        if (token.isBlank()) {
+            onStatus(false)
+            return
+        }
         val accountId = try {
             resolveAccountId(token, isLive)
         } catch (_: Exception) {
