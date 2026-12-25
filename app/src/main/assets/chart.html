@@ -619,7 +619,7 @@ const DEFAULT_CFG = {
   vwColorSyH:'#9B8297',vwOpacitySyH:80,vwColorSyL:'#78627A',vwOpacitySyL:80,vwColorTkH:'#A18B78',vwOpacityTkH:80,vwColorTkL:'#7D6E60',vwOpacityTkL:80,vwColorLnH:'#8996A4',vwOpacityLnH:80,vwColorLnL:'#687889',vwOpacityLnL:80,vwColorNyH:'#A58A62',vwOpacityNyH:80,vwColorNyL:'#806B4D',vwOpacityNyL:80,
   vwColorSWH:'#B18484',vwOpacitySWH:80,vwColorSWL:'#896A72',vwOpacitySWL:80,vwColorHH:'#8FA397',vwOpacityHH:80,vwColorLL:'#637F72',vwOpacityLL:80,
   vwColorDYO:'#A07842',vwOpacityDYO:80,vwColorDYH:'#C19A62',vwOpacityDYH:80,vwColorDYL:'#795A32',vwOpacityDYL:80,vwColorWKO:'#8E7B9B',vwOpacityWKO:80,vwColorWKH:'#AA98B5',vwOpacityWKH:80,vwColorWKL:'#6E5C7C',vwOpacityWKL:80,vwColorMOO:'#788B9A',vwOpacityMOO:80,vwColorMOH:'#9AABB8',vwOpacityMOH:80,vwColorMOL:'#596F80',vwOpacityMOL:80,
-  vpMode: 'Anchored Daily', vpBuySellColumnOpacity: 100, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 0, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpLookbackBars: 360, vpNumBars: 100, vpBarThickness: 80, vpBarLenMult: 31, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowPriceLabels: true, vpHistogramHeight: 60, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
+  vpMode: 'Anchored Daily', vpBuySellColumnOpacity: 100, vpSentimentWidthPct: 100, vpSentimentMinWidthPct: 0, vpBuyColor: '#F7F7F7', vpSellColor: '#8396B1', vpPocColor: '#F7F7F7', vpVahColor: '#AEBBCB', vpValColor: '#8396B1', vpLookbackBars: 360, vpNumBars: 100, vpBarThickness: 80, vpBarLenMult: 31, vpPocMode: 'Developing POC', vpPocOpacity: 80, vpVaPercent: 68, vpVaLineOpacity: 80, vpDisplayVaLines: true, vpShowPriceLabels: true, vpHistogramScale: 4, vpPolarityMethod: 'Bar Polarity', vpShowSentiment: true,
   enableAV: true, smMethod: 'Standard', smPeriod: 20, maxPts: 5000,
   srcHiIn: 'OHLC4', srcLoIn: 'OHLC4', srcOpIn: 'OHLC4', vwStyleIn: 'Dotted', vwWidth: 1,
   showAvSy: true, showAvTk: true, showAvLn: true, showAvNy: true, sessKeep: 1, sessLowFade: 35,
@@ -699,9 +699,8 @@ if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
   if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
   saveConfig(); localStorage.setItem('dcc_vp_cleanup_v3','1');
 }
-if (localStorage.getItem('dcc_vp_hist_height_v1') !== '1') {
-  if (cfg.vpHistogramHeight === undefined || Number(cfg.vpHistogramHeight) === 82) cfg.vpHistogramHeight = 60;
-  saveConfig(); localStorage.setItem('dcc_vp_hist_height_v1','1');
+if (cfg.vpHistogramScale === undefined) {
+  cfg.vpHistogramScale = 4;
 }
 if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
   Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
@@ -901,22 +900,19 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
   priceLineVisible: false, lastValueVisible: false
 });
 
-// Keep the price candles above the reserved histogram strip on compact screens.
-// The strip is an overlay, but the price scale reserves matching bottom space.
+// Keep comfortable breathing room below the active range low for the
+// free-moving chart-anchored histogram, without reserving a pinned pixel strip.
 function applyBottomHistogramScaleMargin() {
   const timeAxis = chart.timeScale().height() || 24;
-  const plotHeight = Math.max(1, chartEl.clientHeight - timeAxis);
-  const bottom = Math.min(0.42, Math.max(0.12, (getBottomHistogramHeight() + 8) / plotHeight));
-  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom } });
+  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.16 } });
   const snap = document.getElementById('snap-live-btn');
-  if (snap) snap.style.bottom = Math.ceil(getBottomHistogramHeight() + timeAxis + 10) + 'px';
+  if (snap) snap.style.bottom = Math.ceil(timeAxis + 10) + 'px';
 }
 applyBottomHistogramScaleMargin();
 
-// DGT-style volume histogram is rendered into the existing chart overlay canvas.
-// It does not create another Lightweight Charts pane or another price scale.
-function getBottomHistogramHeight() {
-  return clampNum(cfg.vpHistogramHeight, 40, 220, 60);
+// DGT-style volume histogram height scale (1 = shortest, 10 = tallest).
+function getHistogramHeightScale() {
+  return Math.round(clampNum(cfg.vpHistogramScale, 1, 10, 4));
 }
 const maSeriesList = [
   chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
@@ -2287,7 +2283,7 @@ function renderTSMOverlay() {
   el.innerHTML='<table><thead><tr><th colspan="6" class="tsm-title">TREND STRENGTH MATRIX</th></tr><tr><th>TF</th><th>RSI</th><th>MACD</th><th>ADX</th><th>MA</th><th>Total</th></tr></thead><tbody>'+rows+'<tr><td colspan="5" class="tsm-title">Overall HTF</td><td class="'+overallClass+'">'+overall.toFixed(0)+'%</td></tr></tbody></table>';
   el.style.top='';el.style.bottom='';el.style.left='';el.style.right='';el.style.transform='';
   const pos=cfg.tsmDashPos||'Top Right';
-  const bottomSafe = Math.ceil(getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
+  const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';
   if(pos==='Top Left'){el.style.top='74px';el.style.left='8px';}
   else if(pos==='Top Center'){el.style.top='74px';el.style.left='50%';el.style.transform='translateX(-50%)';}
   else if(pos==='Top Right'){el.style.top='74px';el.style.right='62px';}
@@ -2332,7 +2328,7 @@ function recalcAllDCC() {
   if (tbl) {
     tbl.style.display = cfg.showTable ? 'table' : 'none';
     tbl.style.top = ''; tbl.style.bottom = ''; tbl.style.left = ''; tbl.style.right = ''; tbl.style.transform = '';
-    const dashboardBottom = Math.ceil(getBottomHistogramHeight() + (chart.timeScale().height() || 24) + 10) + 'px';
+    const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';
     if (cfg.tablePosInput === 'Bottom Center') { tbl.style.bottom = dashboardBottom; tbl.style.left = '50%'; tbl.style.transform = 'translateX(-50%)'; }
     else if (cfg.tablePosInput === 'Bottom Left')  { tbl.style.bottom = dashboardBottom; tbl.style.left = '8px'; }
     else if (cfg.tablePosInput === 'Bottom Right') { tbl.style.bottom = dashboardBottom; tbl.style.right = '62px'; }
@@ -2887,101 +2883,97 @@ function getVolumeProfileBuySellPalette() {
   };
 }
 
-function calculateDgtVolumeHistogram(bars, lookback, height) {
-  if (!Array.isArray(bars) || !bars.length) return null;
-  const requested = Math.max(1, Math.floor(Number(lookback) || 360));
-  // DGT first converts the input length to vpLN (input - 1), then uses
-  // vpLN bars for its highest/lowest/volume reference but draws vpLN + 1 bars.
-  const vpLn = bars.length - 1 < requested ? bars.length - 1 : requested - 1;
-  if (vpLn < 1) return null;
-  const rangeCount = Math.min(vpLn < 497 ? vpLn : 496, bars.length);
-  const drawCount = Math.min(vpLn + 1, 500, bars.length);
-  const startIndex = bars.length - drawCount;
-  const rangeStartIndex = bars.length - rangeCount;
-  let pHSTv = -Infinity, pLSTv = Infinity, vHST = 0;
-  for (let i = rangeStartIndex; i < bars.length; i++) {
-    const b = bars[i];
+function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHigh) {
+  if (!Array.isArray(rangeBars) || !rangeBars.length) return null;
+  let pHSTv = Number.isFinite(Number(anchorHigh)) ? Number(anchorHigh) : -Infinity;
+  let pLSTv = Number.isFinite(Number(anchorLow)) ? Number(anchorLow) : Infinity;
+  const needHigh = !Number.isFinite(pHSTv), needLow = !Number.isFinite(pLSTv);
+  let vHST = 0;
+  for (let i = 0; i < rangeBars.length; i++) {
+    const b = rangeBars[i];
     if (!b) continue;
-    const hi = Number(b.high), lo = Number(b.low);
+    if (needHigh) { const hi = Number(b.high); if (Number.isFinite(hi)) pHSTv = Math.max(pHSTv, hi); }
+    if (needLow) { const lo = Number(b.low); if (Number.isFinite(lo)) pLSTv = Math.min(pLSTv, lo); }
     const vol = Math.max(0, Number.isFinite(Number(b.volume)) ? Number(b.volume) : 0);
-    if (Number.isFinite(hi)) pHSTv = Math.max(pHSTv, hi);
-    if (Number.isFinite(lo)) pLSTv = Math.min(pLSTv, lo);
-    vHST = Math.max(vHST, vol);
+    if (vol > vHST) vHST = vol;
   }
   if (!Number.isFinite(pHSTv) || !Number.isFinite(pLSTv) || pHSTv <= pLSTv || !(vHST > 0)) return null;
   const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0;
   const vhVO = 1 / 20;
-  const vhHT = 11 - 8;
+  const safeScale = Math.max(1, Math.min(10, Math.round(Number(heightScale) || 4)));
+  // DGT Height scale formula: 1 = shortest (divisor 10), 8 = DGT default (divisor 3), 10 = tallest (divisor 1).
+  const vhHT = 11 - safeScale;
   const baselinePrice = pLSTv - pLSTv * pCHR * vhVO;
   const dgtUnitPrice = Math.abs(baselinePrice) * pCHR / vhHT;
   if (!Number.isFinite(dgtUnitPrice) || dgtUnitPrice <= 0) return null;
-  const stripHeight = Math.max(1, Number(height) || 60);
-  const priceRange = pHSTv - pLSTv;
-  const baselineOffsetPx = Math.min(stripHeight * 0.12,
-    Math.max(0, Math.abs(pLSTv * pCHR * vhVO) / priceRange * stripHeight));
-  // The histogram already owns a dedicated bottom strip, so scale the peak
-  // bar to fill its usable height instead of capping it at DGT's on-chart 1/3 ratio.
-  const usableHeight = Math.max(1, stripHeight - baselineOffsetPx - 4);
+  // Bars stand upright below vpLow: peak bar tops out at baselinePrice (5% of range under vpLow).
+  const bottomAnchorPrice = baselinePrice - dgtUnitPrice;
   return {
-    startIndex, rangeStartIndex, pHSTv, pLSTv, vHST, pCHR, baselinePrice, dgtUnitPrice,
-    baselineOffsetPx,
-    maxColumnHeight: usableHeight
+    pHSTv, pLSTv, vHST, pCHR, vhVO, vhHT, heightScale: safeScale,
+    baselinePrice, dgtUnitPrice, bottomAnchorPrice
   };
 }
 
-function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight) {
-  const stripHeight = getBottomHistogramHeight();
-  if (!feedReady || paneWidth <= 0 || paneHeight <= stripHeight + 24 || !candles.length) return;
-  const geometry = calculateDgtVolumeHistogram(candles, cfg.vpLookbackBars, stripHeight);
+function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, rangeBars, anchorLow, anchorHigh) {
+  if (!feedReady || paneWidth <= 0 || paneHeight <= 24 || !Array.isArray(rangeBars) || !rangeBars.length) return;
+  const geometry = calculateDgtVolumeHistogram(rangeBars, getHistogramHeightScale(), anchorLow, anchorHigh);
   if (!geometry) return;
-  const stripTop = paneHeight - stripHeight;
-  const baselineY = paneHeight - 1 - geometry.baselineOffsetPx;
+  const yBase = candleSeries.priceToCoordinate(geometry.bottomAnchorPrice);
+  const yPeak = candleSeries.priceToCoordinate(geometry.baselinePrice);
+  if (!Number.isFinite(yBase) || !Number.isFinite(yPeak)) return;
+  const firstX = timeScale.timeToCoordinate(Number(rangeBars[0].time));
+  const lastX = timeScale.timeToCoordinate(Number(rangeBars[rangeBars.length - 1].time));
   context.save();
-  // Opaque background reserves a bottom strip without changing chart layout,
-  // candle scale, price-scale geometry, or touch-coordinate geometry.
-  context.fillStyle = cfg.cBg || '#0F0F0F';
-  context.fillRect(0, stripTop, paneWidth, stripHeight);
-  context.strokeStyle = hexToRgba(cfg.cLines || '#8A8A8A', 0.28);
-  context.lineWidth = 1;
-  context.beginPath();
-  context.moveTo(0, stripTop + 0.5);
-  context.lineTo(paneWidth, stripTop + 0.5);
-  context.stroke();
-
+  // Subtle baseline strictly under the active Volume Profile's candle range.
+  if (Number.isFinite(firstX) && Number.isFinite(lastX) && lastX >= firstX) {
+    context.strokeStyle = hexToRgba(cfg.cLines || '#8A8A8A', 0.24);
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(Math.round(firstX) - 1, Math.round(yBase) + 0.5);
+    context.lineTo(Math.round(lastX) + 1, Math.round(yBase) + 0.5);
+    context.stroke();
+  }
   const palette = getVolumeProfileBuySellPalette();
-  for (let i = geometry.startIndex; i < candles.length; i++) {
-    const bar = candles[i];
+  for (let i = 0; i < rangeBars.length; i++) {
+    const bar = rangeBars[i];
     if (!bar || !Number.isFinite(Number(bar.time))) continue;
     const x = timeScale.timeToCoordinate(Number(bar.time));
     if (!Number.isFinite(x) || x < -2 || x > paneWidth + 2) continue;
     const volume = Math.max(0, Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0);
     if (volume <= 0) continue;
-    const dgtRawHeight = geometry.dgtUnitPrice * (volume / geometry.vHST);
-    const normalizedHeight = dgtRawHeight / geometry.dgtUnitPrice;
-    const columnHeight = Math.min(geometry.maxColumnHeight,
-      Math.max(1, geometry.maxColumnHeight * normalizedHeight));
-    const y = Math.max(stripTop + 2, baselineY - columnHeight);
+    const ratio = Math.min(1, volume / geometry.vHST);
+    const yTop = candleSeries.priceToCoordinate(geometry.bottomAnchorPrice + geometry.dgtUnitPrice * ratio);
+    if (!Number.isFinite(yTop)) continue;
+    const topPx = Math.min(yTop, yBase);
+    const barH = Math.max(1, Math.abs(yBase - yTop));
     // DGT Bar Polarity: close > open is up; equal or lower closes are down.
     context.fillStyle = hexToRgba(Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell, 0.78);
-    // DGT uses a fixed 2px line width for each candle's volume column.
-    context.fillRect(Math.round(x) - 1, y, 2, Math.max(1, baselineY - y));
+    // DGT uses a fixed 2px line width anchored to each candle's exact time coordinate.
+    context.fillRect(Math.round(x) - 1, topPx, 2, barH);
   }
   if (cfg.vpShowVolumeMa !== false) {
     const maLen = Math.max(1, Math.round(clampNum(cfg.vpVolumeMaLength, 1, 500, 21)));
-    const maValues = calculateDgtVolumeHistogramMa(candles, geometry.startIndex, maLen);
+    // Warm up the rolling SMA from full chart history when rangeBars is a contiguous tail/slice of candles.
+    const targetStart = Number(rangeBars[0].time);
+    let lo = 0, hi = candles.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) < targetStart) lo = mid + 1; else hi = mid; }
+    const aligned = lo < candles.length && Number(candles[lo].time) === targetStart && (candles.length - lo) >= rangeBars.length;
+    const maValues = aligned
+      ? calculateDgtVolumeHistogramMa(candles, lo, maLen)
+      : calculateDgtVolumeHistogramMa(rangeBars, 0, maLen);
     context.strokeStyle = cfg.vpVolumeMaColor || '#2962FF';
     context.lineWidth = 1;
     context.beginPath();
     let started = false;
-    for (let i = geometry.startIndex; i < candles.length; i++) {
-      const maVal = maValues[i - geometry.startIndex];
-      const bar = candles[i];
+    for (let i = 0; i < rangeBars.length; i++) {
+      const maVal = maValues[i];
+      const bar = rangeBars[i];
       if (maVal == null || !bar || !Number.isFinite(Number(bar.time))) { started = false; continue; }
       const x = timeScale.timeToCoordinate(Number(bar.time));
       if (!Number.isFinite(x)) { started = false; continue; }
-      const normalizedMa = maVal / geometry.vHST;
-      const maHeight = Math.min(geometry.maxColumnHeight, Math.max(0, geometry.maxColumnHeight * normalizedMa));
-      const maY = Math.max(stripTop + 2, baselineY - maHeight);
+      const ratio = Math.min(1, Math.max(0, maVal / geometry.vHST));
+      const maY = candleSeries.priceToCoordinate(geometry.bottomAnchorPrice + geometry.dgtUnitPrice * ratio);
+      if (!Number.isFinite(maY)) { started = false; continue; }
       if (!started) { context.moveTo(x, maY); started = true; }
       else context.lineTo(x, maY);
     }
@@ -3077,7 +3069,7 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramHeight,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
+    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { requestAnimationFrame(renderOverlayFrame); return; }
     lastSig = sig;
@@ -3172,6 +3164,7 @@ function renderOverlayFrame() {
       }
 
       // Select the requested source series and profile window.
+      let histBars = null, histLow = NaN, histHigh = NaN;
       if (candles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
@@ -3213,6 +3206,11 @@ function renderOverlayFrame() {
           const hi = Number(b.high), lo = Number(b.low);
           if (Number.isFinite(hi)) vpHigh = Math.max(vpHigh, hi);
           if (Number.isFinite(lo)) vpLow = Math.min(vpLow, lo);
+        }
+        if (rangeChartBars.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
+          histBars = rangeChartBars;
+          histLow = vpLow;
+          histHigh = vpHigh;
         }
         const rowCount = clampNum(cfg.vpNumBars, 10, 490, 100);
         if (sample.length && Number.isFinite(vpHigh) && Number.isFinite(vpLow) && vpHigh > vpLow) {
@@ -3376,6 +3374,10 @@ function renderOverlayFrame() {
         }
       }
 
+      if (histBars) {
+        drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh);
+      }
+
       // Top-most label pass: chart-anchored session, VWAP, key-level and VP labels.
       // Rendered as crisp rounded pill badges with a hairline accent border.
       const fillRoundBadge = (c, bx, by, bw, bh, br, bgColor, borderColor) => {
@@ -3434,9 +3436,6 @@ function renderOverlayFrame() {
       }
       ctx.restore();
 
-      // Final overlay layer: keep chart overlays and price labels clear of the
-      // DGT-style histogram's reserved bottom strip.
-      drawDgtVolumeHistogram(ctx, ts, paneW, paneH);
       ctx.restore();
 
 
@@ -3648,7 +3647,7 @@ function buildSettingsUI() {
       <div class="row"><span>Profile Polarity</span><select onchange="upd('vpPolarityMethod',this.value)"><option value="Bar Polarity" ${cfg.vpPolarityMethod!=='Bar Buying/Selling Pressure'?'selected':''}>Bar Polarity</option><option value="Bar Buying/Selling Pressure" ${cfg.vpPolarityMethod==='Bar Buying/Selling Pressure'?'selected':''}>Buying / Selling Pressure</option></select></div>
       <div class="grp-title">PROFILE FEATURES</div>
       <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
-      <div class="row"><span>Bottom Volume Histogram Height (px)</span><input type="number" min="40" max="220" value="${cfg.vpHistogramHeight??60}" onchange="const v=clampNum(this.value,40,220,60);this.value=v;upd('vpHistogramHeight',v)"></div>
+      <div class="row"><span>Volume Histogram Height (1–10)</span><input type="number" min="1" max="10" step="1" value="${cfg.vpHistogramScale??4}" onchange="const v=Math.round(clampNum(this.value,1,10,4));this.value=v;upd('vpHistogramScale',v)"></div>
       <div class="row"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
       <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength??21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
       <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${cfg.vpVolumeMaColor||'#2962FF'}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
@@ -3859,7 +3858,7 @@ window.importChartBackup = function(json) {
 };
 
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramHeight') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
+window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
 const SETTINGS_GUIDES = [
