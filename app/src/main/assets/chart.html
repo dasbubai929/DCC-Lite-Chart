@@ -1097,24 +1097,6 @@ const DOUBLE_TAP_WINDOW_MS = 320;
 const DOUBLE_TAP_DIST_PX = 32;
 let lastChartTap = { time: 0, x: 0, y: 0, downX: 0, downY: 0, moved: false, multi: false };
 
-function findDrawingAtPoint(x, y, minSlop) {
-  if (!Array.isArray(drawings) || !drawings.length || typeof pointHitsDrawing !== 'function') return -1;
-  for (let i = drawings.length - 1; i >= 0; i--) {
-    if (pointHitsDrawing(drawings[i], x, y, minSlop)) return i;
-  }
-  return -1;
-}
-
-function selectDrawingForQuickEdit(idx, x, y) {
-  selectedDrawIdx = idx;
-  selectedDrawTouch = { x, y };
-  selectedDrawHandle = null;
-  drawCanvas.classList.add('editing-active');
-  updateSelectedUI();
-  renderDrawings();
-  boostOverlayFrames(260);
-}
-
 function autoFitPriceScaleOnly() {
   if (!candles.length || typeof enableRightAutoScale !== 'function') return;
   const myFitGen = ++fitGeneration;
@@ -1168,13 +1150,7 @@ function handleChartDoubleTap(clientX, clientY) {
     return;
   }
   if (x < 0 || x >= paneW) return;
-  // Double-tap near a drawing: jump directly to its quick-edit / delete bar.
-  const hitIdx = findDrawingAtPoint(x, y, DRAWING_DOUBLE_TAP_SLOP);
-  if (hitIdx >= 0) {
-    selectDrawingForQuickEdit(hitIdx, x, y);
-    return;
-  }
-  // Double-tap on empty main chart: reset both price (auto-fit) and time (default zoom at live bar).
+  // Double-tap on main chart: reset both price (auto-fit) and time (default zoom at live bar).
   resetChartToDefaultView();
 }
 
@@ -1597,15 +1573,13 @@ function getCanvasPoint(e) {
 // and empty-space selections. Endpoint handles have a separate, slightly larger
 // target so they remain usable without making the whole drawing sensitive.
 const DRAWING_HIT_SLOP = 6;
-const DRAWING_DOUBLE_TAP_SLOP = 18;
 const DRAWING_HANDLE_HIT_SLOP = 12;
-function pointHitsDrawing(d, x, y, minSlop) {
+function pointHitsDrawing(d, x, y) {
   const a = anchorToScreen(d.p1);
   if (!a) return false;
   const paneW = Math.max(0, chartEl.clientWidth - (chart.priceScale('right').width() || 54));
   const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
-  const baseSlop = Number.isFinite(Number(minSlop)) ? Math.max(DRAWING_HIT_SLOP, Number(minSlop)) : DRAWING_HIT_SLOP;
-  const tol = baseSlop + Math.max(0, (Number(d.lineWidth) || 1.5) / 2);
+  const tol = DRAWING_HIT_SLOP + Math.max(0, (Number(d.lineWidth) || 1.5) / 2);
   const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;
   if (d.type === 'hline') return x >= 0 && x <= paneW && nearSegment(0,a.y,paneW,a.y);
   const b = anchorToScreen(d.p2);
