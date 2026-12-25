@@ -302,6 +302,38 @@ class OandaClient(private val context: Context) {
     private fun getOrReadSeries(key: String): CachedSeriesEntry? =
         getCachedSeries(key) ?: readDiskCache(key)
 
+    private val diskCacheMaxBytes = 72L * 1024L * 1024L
+    private val diskCacheMaxAgeMs = 30L * 24L * 3600L * 1000L
+    private var lastDiskPruneMs = 0L
+
+    private fun pruneDiskCacheIfNeeded(nowMs: Long) {
+        if (nowMs - lastDiskPruneMs < 30L * 60L * 1000L) return
+        lastDiskPruneMs = nowMs
+        try {
+            val files = diskCacheDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
+            val cutoff = nowMs - diskCacheMaxAgeMs
+            val survivors = mutableListOf<File>()
+            var totalBytes = 0L
+            for (file in files) {
+                if (file.lastModified() < cutoff) {
+                    file.delete()
+                } else {
+                    survivors.add(file)
+                    totalBytes += file.length()
+                }
+            }
+            if (totalBytes > diskCacheMaxBytes) {
+                survivors.sortBy { it.lastModified() }
+                for (file in survivors) {
+                    if (totalBytes <= diskCacheMaxBytes) break
+                    val len = file.length()
+                    if (file.delete()) totalBytes -= len
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     private fun scheduleDiskWrite(key: String, tuples: JSONArray) {
         diskWriteScope.launch {
             try {
@@ -314,6 +346,7 @@ class OandaClient(private val context: Context) {
                         file.writeText(serialized, Charsets.UTF_8)
                         temp.delete()
                     }
+                    pruneDiskCacheIfNeeded(System.currentTimeMillis())
                 }
             } catch (_: Exception) {
             }
@@ -935,7 +968,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double, spread: Double) -> Unit
     ) = withContext(Dispatchers.IO) {
         if (isCryptoSymbol(instrument)) {
             streamBinanceWs(toBinanceSymbol(instrument), onStatus, onTick)
@@ -947,7 +980,7 @@ class OandaClient(private val context: Context) {
     private suspend fun streamBinanceWs(
         symbol: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double, spread: Double) -> Unit
     ) {
         suspendCancellableCoroutine<Unit> { cont ->
             val lower = symbol.lowercase()
@@ -964,7 +997,7 @@ class OandaClient(private val context: Context) {
                         val json = JSONObject(text)
                         val price = json.getString("p").toDouble()
                         val epochSec = json.getLong("T") / 1000L
-                        onTick(price, epochSec, json.getString("q").toDouble())
+                        onTick(price, epochSec, json.getString("q").toDouble(), -1.0)
                     } catch (_: Exception) {
                     }
                 }
@@ -991,7 +1024,7 @@ class OandaClient(private val context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
-        onTick: (price: Double, epochSec: Long, volumeDelta: Double) -> Unit
+        onTick: (price: Double, epochSec: Long, volumeDelta: Double, spread: Double) -> Unit
     ) {
         val accountId = try {
             resolveAccountId(token, isLive)
@@ -1025,8 +1058,9 @@ class OandaClient(private val context: Context) {
                             val bid = bids.getJSONObject(0).getString("price").toDouble()
                             val ask = asks.getJSONObject(0).getString("price").toDouble()
                             val mid = (bid + ask) / 2.0
+                            val spread = (ask - bid).coerceAtLeast(0.0)
                             val epochSec = Instant.parse(json.getString("time")).epochSecond
-                            onTick(mid, epochSec, 1.0)
+                            onTick(mid, epochSec, 1.0, spread)
                         }
                     }
                 }

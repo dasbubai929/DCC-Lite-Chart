@@ -46,6 +46,19 @@
       animation: tzSyncPulse 1.1s ease-in-out infinite;
     }
     @keyframes tzSyncPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.62; } }
+    #conn-pill {
+      position: absolute; top: 30px; left: 8px; z-index: 4;
+      display: none; align-items: center; gap: 5px;
+      background: rgba(24, 20, 16, 0.88); color: #E6C17A;
+      font-size: 9px; font-weight: 600; letter-spacing: .02em;
+      padding: 2.5px 7px; border-radius: 99px;
+      border: 1px solid rgba(211, 155, 88, 0.42);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      pointer-events: none; opacity: 0; transition: opacity 180ms ease;
+    }
+    #conn-pill.show { display: inline-flex; opacity: 1; }
+    #conn-pill.offline { background: rgba(34, 18, 20, 0.90); color: #E58C91; border-color: rgba(214, 91, 91, 0.48); }
+    #conn-pill .cp-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 
     /* Snap-to-Live Arrow Button (dynamically positioned above bottom histogram) */
     #snap-live-btn {
@@ -287,6 +300,7 @@
     #legend .lab:first-child { margin-left: 0; }
     #legend .up { color: #4F9B75; font-weight: 600; }
     #legend .dn { color: #C86E74; font-weight: 600; }
+    #legend .spr { color: var(--ch-color); opacity: .78; margin-left: 6px; font-weight: 500; }
     #legend .tm { display: block; color: var(--ch-color); font-size: var(--symbol-date-font, 7px); opacity: .78; }
     #loader {
       position: absolute; inset: 0; z-index: 40; display: none; pointer-events: none;
@@ -405,7 +419,7 @@
     @keyframes loaderCardIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 42%, transparent); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
     @media (prefers-reduced-motion: reduce) {
-      #chart, #tz-badge, #loader, #loader .progress-card, #loader .progress-fill,
+      #chart, #tz-badge, #conn-pill, #loader, #loader .progress-card, #loader .progress-fill,
       #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage,
       #draw-custom-overlay, #draw-custom-modal, #draw-hint, #tsm-overlay, .d-btn {
         transition: none !important; animation: none !important;
@@ -418,6 +432,7 @@
 <body>
 <div id="wrap">
   <div id="tz-badge">UTC+5:30 IST</div>
+  <div id="conn-pill"><span class="cp-dot"></span><span id="conn-pill-txt">Reconnecting…</span></div>
   <div id="legend"></div>
   <div id="draw-hint"></div>
   <div id="loader" role="status" aria-live="polite">
@@ -579,13 +594,33 @@ window.addEventListener('unhandledrejection', function(event) {
     console.error('DCC chart unhandled rejection:', reason && reason.stack ? reason.stack : reason);
   } catch (_) {}
 });
-window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta) {
+let currentSpread = null;
+window.setConnectionState = function(state) {
+  const pill = document.getElementById('conn-pill');
+  const txt = document.getElementById('conn-pill-txt');
+  if (!pill || !txt) return;
+  if (state === 'live') {
+    pill.classList.remove('show', 'offline');
+  } else if (state === 'offline') {
+    txt.textContent = 'Offline · showing cached';
+    pill.classList.add('show', 'offline');
+  } else {
+    txt.textContent = 'Reconnecting…';
+    pill.classList.remove('offline');
+    pill.classList.add('show');
+  }
+};
+
+window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
-  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(getActiveVolumeProfileSourceTf()), getActiveVolumeProfileSourceTf() === 'D' ? currentSource : undefined);
+  if (Number.isFinite(spread) && spread >= 0) currentSpread = spread;
   const selectedVpTf = getActiveVolumeProfileSourceTf();
+  const selectedVpTfSec = getVolumeProfileTfSeconds(selectedVpTf);
+  const selectedVpDailySource = selectedVpTf === 'D' ? currentSource : undefined;
+  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, selectedVpTfSec, selectedVpDailySource);
   const selectedVpBars = getVolumeProfileSourceCandles();
   if (selectedVpBars !== vpCandles && selectedVpBars !== candles) {
-    updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, getVolumeProfileTfSeconds(selectedVpTf), selectedVpTf === 'D' ? currentSource : undefined);
+    updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, selectedVpTfSec, selectedVpDailySource);
   }
   if (h1Candles !== selectedVpBars) updateLiveVolumeProfileCandle(h1Candles, price, epochSec, volumeDelta, hi, lo, 3600);
   currentLivePrice = price;
@@ -817,17 +852,31 @@ window.resetDccConfig = function() {
   recalcAllDCC();
 };
 
+const formatTzCache = new Map();
 function formatTz(epochSec, type) {
   if (!epochSec || isNaN(epochSec)) return '';
   const d = new Date(epochSec * 1000);
-  let parts;
-  try {
-    parts = new Intl.DateTimeFormat('en-GB', { timeZone: cfg.timezone || 'Asia/Kolkata', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(d);
-  } catch(e) {
-    parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(d);
+  const tz = cfg.timezone || 'Asia/Kolkata';
+  let formatter = formatTzCache.get(tz);
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false });
+    } catch(e) {
+      formatter = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false });
+    }
+    formatTzCache.set(tz, formatter);
   }
-  const getP = (t) => { const p = parts.find(x => x.type === t); return p ? p.value : ''; };
-  const day = getP('day'), mon = getP('month'), h = getP('hour'), m = getP('minute'), wd = getP('weekday'), yr = getP('year');
+  const parts = formatter.formatToParts(d);
+  let day = '', mon = '', h = '', m = '', wd = '', yr = '';
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.type === 'day') day = p.value;
+    else if (p.type === 'month') mon = p.value;
+    else if (p.type === 'hour') h = p.value;
+    else if (p.type === 'minute') m = p.value;
+    else if (p.type === 'weekday') wd = p.value;
+    else if (p.type === 'year') yr = p.value;
+  }
   if (type === 'crosshair') return `${day} ${mon}, ${h}:${m}`;
   if (type === 'date') return `${day} ${mon}`;
   if (type === 'full') return `${wd}, ${day} ${mon} ${yr} ${h}:${m}`;
@@ -1873,16 +1922,28 @@ const zoneMinCache = new Map();
 function getMinutesInZone(fmt, epochSec) {
   let cache = zoneMinCache.get(fmt);
   if (!cache) { cache = new Map(); zoneMinCache.set(fmt, cache); }
-  let v = cache.get(epochSec);
-  if (v === undefined) {
+  const sec = Number(epochSec);
+  const hourBucket = Math.floor(sec / 3600);
+  let offsetMin = cache.get(hourBucket);
+  if (offsetMin === undefined) {
     try {
-      const parts = fmt.formatToParts(new Date(epochSec * 1000));
-      v = (parseInt(parts.find(p => p.type === 'hour').value, 10) % 24) * 60 + parseInt(parts.find(p => p.type === 'minute').value, 10);
-    } catch(e) { v = 0; }
-    if (cache.size > 30000) cache.clear();
-    cache.set(epochSec, v);
+      const sampleSec = hourBucket * 3600;
+      const parts = fmt.formatToParts(new Date(sampleSec * 1000));
+      let h = 0, m = 0;
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        if (p.type === 'hour') h = parseInt(p.value, 10) % 24;
+        else if (p.type === 'minute') m = parseInt(p.value, 10);
+      }
+      const localMin = h * 60 + m;
+      const utcMin = ((Math.floor(sampleSec / 60) % 1440) + 1440) % 1440;
+      offsetMin = ((localMin - utcMin) % 1440 + 1440) % 1440;
+    } catch(e) { offsetMin = 0; }
+    if (cache.size > 4096) cache.clear();
+    cache.set(hourBucket, offsetMin);
   }
-  return v;
+  const barUtcMin = ((Math.floor(sec / 60) % 1440) + 1440) % 1440;
+  return (barUtcMin + offsetMin) % 1440;
 }
 
 function inSession(epochSec, sess) {
@@ -2184,13 +2245,31 @@ function calcTSM(){
 }
 function calcSQZ(){
  if(!cfg.enableSqz||candles.length<cfg.sqzLen+2)return null;
- let mx=0,mn=0,values=[];
- for(const b of candles){const v=getPriceSrc(b,cfg.sqzSrc);mx=Math.max(v,mx-(mx-v)/cfg.sqzConv);mn=Math.min(v,mn+(v-mn)/cfg.sqzConv);values.push(Math.log(Math.max(mx-mn,1e-12)));}
- const n=cfg.sqzLen,ys=values.slice(-n),xs=Array.from({length:n},(_,i)=>candles.length-n+i);
- const ax=xs.reduce((a,b)=>a+b,0)/n,ay=ys.reduce((a,b)=>a+b,0)/n;
- let cov=0,vx=0,vy=0;for(let i=0;i<n;i++){cov+=(xs[i]-ax)*(ys[i]-ay);vx+=(xs[i]-ax)**2;vy+=(ys[i]-ay)**2;}
- const corr=vy>0&&vx>0?cov/Math.sqrt(vx*vy):0,psi=-50*corr+50;
- return {psi,previous:values.length>n?psi:50};
+ let mx=0,mn=0;
+ const len=candles.length,values=new Array(len);
+ for(let i=0;i<len;i++){
+  const v=getPriceSrc(candles[i],cfg.sqzSrc);
+  mx=Math.max(v,mx-(mx-v)/cfg.sqzConv);
+  mn=Math.min(v,mn+(v-mn)/cfg.sqzConv);
+  values[i]=Math.log(Math.max(mx-mn,1e-12));
+ }
+ const n=cfg.sqzLen;
+ const psiAt=(endIdx)=>{
+  let ay=0;
+  for(let i=0;i<n;i++)ay+=values[endIdx-n+i];
+  ay/=n;
+  const ax=(n-1)/2;
+  let cov=0,vx=0,vy=0;
+  for(let i=0;i<n;i++){
+   const dx=i-ax,dy=values[endIdx-n+i]-ay;
+   cov+=dx*dy;vx+=dx*dx;vy+=dy*dy;
+  }
+  const corr=vy>0&&vx>0?cov/Math.sqrt(vx*vy):0;
+  return -50*corr+50;
+ };
+ const psi=psiAt(len);
+ const previous=len>n?psiAt(len-1):50;
+ return {psi,previous};
 }
 
 function marketDaySpec(symbol, sourceTag) {
@@ -2327,6 +2406,65 @@ function applyLineSeriesData(series, points) {
   lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
 }
 
+function updateMtfDashboardRows(close, maVals) {
+  const adxCell = document.getElementById('t-adx-val');
+  if (!adxCell) return;
+  document.getElementById('row-adx').style.display = cfg.enableADX ? '' : 'none';
+  document.getElementById('row-ma').style.display  = cfg.showTblMaBias ? '' : 'none';
+  const tsmRow = document.getElementById('row-tsm');
+  tsmRow.style.display = cfg.enableTSM ? '' : 'none';
+  if (tsmResult) {
+    const p = tsmResult.score * 100;
+    const tfLabel = tf => ({'':'Chart','CHART':'Chart','5':'5m','15':'15m','30':'30m','60':'1H','240':'4H','D':'1D','1D':'1D'}[String(tf)] || String(tf));
+    const labels = tsmResult.frames.map(x => tfLabel(x.tf));
+    const dirs = tsmResult.frames.map(x => x.composite > .2 ? '▲' : x.composite < -.2 ? '▼' : '•');
+    const cell = document.getElementById('t-tsm-val');
+    cell.textContent = labels.map((x, i) => x + ' ' + dirs[i]).join('   ') + '   ' + p.toFixed(0) + '%' + (Math.abs(p) >= cfg.tsmMinStrength ? ' ★' : '');
+    cell.className = 'val ' + (p > 20 ? 'bull' : p < -20 ? 'bear' : '');
+  } else {
+    document.getElementById('t-tsm-val').textContent = 'Warming up';
+  }
+  const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
+  const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
+  document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
+  const dmi = computeDMI(adxBars, Number(cfg.adxLen) || 14, Number(cfg.adxSmooth) || 14);
+  if (dmi) {
+    const isTrend = dmi.adx >= (Number(cfg.adxTrendThresh) || 25.0);
+    adxCell.textContent = `${dmi.adx.toFixed(1)}  +DI ${dmi.pDI.toFixed(1)} / -DI ${dmi.mDI.toFixed(1)}  ${isTrend ? 'TREND' : 'RANGE'}`;
+    adxCell.className = !isTrend ? 'val' : (dmi.pDI > dmi.mDI ? 'val bull' : 'val bear');
+  }
+  const maStates = maVals.map((v, i) => {
+    if (v == null || !cfg[`ma${i+1}`].bias || !cfg[`biasUseMA${i+1}`]) return null;
+    const s = close > v ? 1 : close < v ? -1 : 0;
+    return { tag: `MA${i + 1}${s === 1 ? '▲' : s === -1 ? '▼' : '•'}`, s };
+  }).filter(Boolean);
+  const maBull = maStates.filter(x => x.s === 1).length, maBear = maStates.filter(x => x.s === -1).length, maTot = maStates.length;
+  const maLong = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBull === maTot : maBull > maBear);
+  const maShort = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBear === maTot : maBear > maBull);
+  const maVerdict = maTot === 0 ? 'N/A' : maLong ? `LONG ${maBull}/${maTot}` : maShort ? `SHORT ${maBear}/${maTot}` : 'NEUT';
+  const maCell = document.getElementById('t-ma-val');
+  maCell.textContent = maTot === 0 ? 'N/A' : `${maStates.map(x => x.tag).join(' ')}   ${maVerdict}`;
+  maCell.className = maLong ? 'val bull' : maShort ? 'val bear' : 'val';
+}
+
+function recalcMtfOnly() {
+  if (!candles.length) return;
+  const close = candles[candles.length - 1].close;
+  tsmResult = cfg.enableTSM ? calcTSM() : null;
+  renderTSMOverlay();
+  const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
+  const maVals = [null, null, null, null];
+  maConfigs.forEach((mc, idx) => {
+    const pts = buildMtfMaSeries(mc);
+    const lineStyleEnum = mc.sty === 'Solid' ? 0 : mc.sty === 'Dashed' ? 2 : 1;
+    maSeriesList[idx].applyOptions({ color: hexToRgba(mc.col, clampNum(mc.opacity, 0, 100, 100) / 100), lineWidth: Number(mc.wid) || 1, lineStyle: lineStyleEnum });
+    applyLineSeriesData(maSeriesList[idx], pts);
+    if (pts.length) maVals[idx] = pts[pts.length - 1].value;
+  });
+  updateMtfDashboardRows(close, maVals);
+  dataVer++;
+}
+
 function recalcAllDCC() {
   if (!candles.length) return;
   const lastC = candles[candles.length - 1], close = lastC.close;
@@ -2414,15 +2552,21 @@ function recalcAllDCC() {
 
   let swHIdx = -1, swLIdx = -1;
   const L = Math.max(1, Number(cfg.swingLeft) || 12), R = Math.max(1, Number(cfg.swingRight) || 12);
-  if (cfg.enableAV && (cfg.showSwH || cfg.showSwL)) for (let i = L; i < candles.length - R; i++) {
-    let isH = true, isL = true;
-    for (let j = i - L; j <= i + R; j++) {
-      if (j === i) continue;
-      if (candles[j].high >= candles[i].high) isH = false;
-      if (candles[j].low <= candles[i].low) isL = false;
+  if (cfg.enableAV && (cfg.showSwH || cfg.showSwL)) {
+    const needH = !!cfg.showSwH, needL = !!cfg.showSwL;
+    for (let i = candles.length - R - 1; i >= L; i--) {
+      let isH = needH && swHIdx < 0, isL = needL && swLIdx < 0;
+      if (!isH && !isL) break;
+      const hi = candles[i].high, lo = candles[i].low;
+      for (let j = i - L; j <= i + R; j++) {
+        if (j === i) continue;
+        if (isH && candles[j].high >= hi) isH = false;
+        if (isL && candles[j].low <= lo) isL = false;
+        if (!isH && !isL) break;
+      }
+      if (isH) swHIdx = i;
+      if (isL) swLIdx = i;
     }
-    if (isH) swHIdx = i;
-    if (isL) swLIdx = i;
   }
 
   let hhIdx = -1, llIdx = -1;
@@ -2548,38 +2692,16 @@ function recalcAllDCC() {
 
   const adxCell = document.getElementById('t-adx-val');
   if (adxCell) {
-    document.getElementById('row-adx').style.display = cfg.enableADX ? '' : 'none';
-    document.getElementById('row-ma').style.display  = cfg.showTblMaBias ? '' : 'none';
     document.getElementById('row-vw').style.display  = cfg.showTblVwBias ? '' : 'none';
-
-    const tsmRow=document.getElementById('row-tsm'),sqzRow=document.getElementById('row-sqz');
-    tsmRow.style.display=cfg.enableTSM?'':'none';sqzRow.style.display=cfg.enableSqz?'':'none';
-    if(tsmResult){const p=tsmResult.score*100,tfLabel=tf=>({'':'Chart','CHART':'Chart','5':'5m','15':'15m','30':'30m','60':'1H','240':'4H','D':'1D','1D':'1D'}[String(tf)]||String(tf));const labels=tsmResult.frames.map(x=>tfLabel(x.tf));const dirs=tsmResult.frames.map(x=>x.composite>.2?'▲':x.composite<-.2?'▼':'•');const cell=document.getElementById('t-tsm-val');cell.textContent=labels.map((x,i)=>x+' '+dirs[i]).join('   ')+'   '+p.toFixed(0)+'%'+(Math.abs(p)>=cfg.tsmMinStrength?' ★':'');cell.className='val '+(p>20?'bull':p< -20?'bear':'');}else document.getElementById('t-tsm-val').textContent='Warming up';
-    if(sqzResult){const state=sqzResult.psi>=cfg.sqzThreshold?'COMP':sqzResult.psi<50?'REL':'IDLE',cell=document.getElementById('t-sqz-val');cell.textContent=sqzResult.psi.toFixed(1)+'  '+state;cell.className='val '+(state==='COMP'?'bear':state==='REL'?'bull':'');}
-    const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
-    const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
-    document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
-
-    const dmi = computeDMI(adxBars, Number(cfg.adxLen)||14, Number(cfg.adxSmooth)||14);
-    if (dmi) {
-      const isTrend = dmi.adx >= (Number(cfg.adxTrendThresh) || 25.0);
-      adxCell.textContent = `${dmi.adx.toFixed(1)}  +DI ${dmi.pDI.toFixed(1)} / -DI ${dmi.mDI.toFixed(1)}  ${isTrend ? 'TREND' : 'RANGE'}`;
-      adxCell.className = !isTrend ? 'val' : (dmi.pDI > dmi.mDI ? 'val bull' : 'val bear');
+    const sqzRow = document.getElementById('row-sqz');
+    sqzRow.style.display = cfg.enableSqz ? '' : 'none';
+    if (sqzResult) {
+      const state = sqzResult.psi >= cfg.sqzThreshold ? 'COMP' : sqzResult.psi < 50 ? 'REL' : 'IDLE';
+      const cell = document.getElementById('t-sqz-val');
+      cell.textContent = sqzResult.psi.toFixed(1) + '  ' + state;
+      cell.className = 'val ' + (state === 'COMP' ? 'bear' : state === 'REL' ? 'bull' : '');
     }
-
-    const maStates = maVals.map((v, i) => {
-      if (v == null || !cfg[`ma${i+1}`].bias || !cfg[`biasUseMA${i+1}`]) return null;
-      const s = close > v ? 1 : close < v ? -1 : 0;
-      return { tag: `MA${i + 1}${s === 1 ? '▲' : s === -1 ? '▼' : '•'}`, s };
-    }).filter(Boolean);
-
-    const maBull = maStates.filter(x => x.s === 1).length, maBear = maStates.filter(x => x.s === -1).length, maTot = maStates.length;
-    const maLong = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBull === maTot : maBull > maBear);
-    const maShort = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBear === maTot : maBear > maBull);
-    const maVerdict = maTot === 0 ? 'N/A' : maLong ? `LONG ${maBull}/${maTot}` : maShort ? `SHORT ${maBear}/${maTot}` : 'NEUT';
-    const maCell = document.getElementById('t-ma-val');
-    maCell.textContent = maTot === 0 ? 'N/A' : `${maStates.map(x => x.tag).join(' ')}   ${maVerdict}`;
-    maCell.className = maLong ? 'val bull' : maShort ? 'val bear' : 'val';
+    updateMtfDashboardRows(close, maVals);
 
     function grpState(h, l, o) {
       if (h != null && l != null) return close > Math.max(h, l) ? 1 : close < Math.min(h, l) ? -1 : 0;
@@ -4191,20 +4313,70 @@ function runRecalc() { try { recalcAllDCC(); } catch (e) { console.error(e); } d
 function scheduleRecalc(delay) { const due = performance.now() + delay; if (recalcTimer) { if (due >= recalcDue) return; clearTimeout(recalcTimer); } recalcDue = due; recalcTimer = setTimeout(() => { recalcTimer = null; runRecalc(); }, delay); }
 
 const legendEl = document.getElementById('legend');
+let legendNodes = null;
+function ensureLegendNodes() {
+  if (legendNodes) return legendNodes;
+  legendEl.innerHTML = '';
+  const ohlcRow = document.createElement('div');
+  const mkPair = (label) => {
+    const l = document.createElement('span'); l.className = 'lab'; l.textContent = label;
+    const v = document.createTextNode('');
+    ohlcRow.appendChild(l); ohlcRow.appendChild(v);
+    return v;
+  };
+  const o = mkPair('O'), h = mkPair('H'), l = mkPair('L'), c = mkPair('C');
+  const spr = document.createElement('span'); spr.className = 'spr'; spr.style.display = 'none';
+  ohlcRow.appendChild(spr);
+
+  const dayRow = document.createElement('div');
+  const dayLab = document.createElement('span'); dayLab.className = 'lab'; dayLab.textContent = 'DAY';
+  const dayVal = document.createTextNode('');
+  dayRow.appendChild(dayLab); dayRow.appendChild(dayVal);
+
+  const tmRow = document.createElement('span'); tmRow.className = 'tm'; tmRow.style.display = 'none';
+
+  legendEl.appendChild(ohlcRow);
+  legendEl.appendChild(dayRow);
+  legendEl.appendChild(tmRow);
+  legendNodes = { o, h, l, c, spr, dayRow, dayVal, tmRow };
+  return legendNodes;
+}
 function escHtml(t) { return String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 function updateLegend(bar, showTime) {
   const b = bar || candles[candles.length - 1];
-  if (!b) { legendEl.innerHTML = ''; return; }
+  if (!b) { if (legendNodes) { legendEl.style.display = 'none'; } else { legendEl.innerHTML = ''; } return; }
+  legendEl.style.display = '';
+  const nd = ensureLegendNodes();
   const f = v => Number(v).toFixed(priceDec);
+  nd.o.nodeValue = f(b.open);
+  nd.h.nodeValue = f(b.high);
+  nd.l.nodeValue = f(b.low);
+  nd.c.nodeValue = f(b.close);
+  if (Number.isFinite(currentSpread) && currentSpread >= 0 && !showTime) {
+    nd.spr.textContent = 'SPR ' + f(currentSpread);
+    nd.spr.style.display = '';
+  } else {
+    nd.spr.style.display = 'none';
+  }
   const previousDaily = d1Candles.length >= 2 ? d1Candles[d1Candles.length - 2].close : null;
   const dayPrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : candles[candles.length - 1].close;
   const dayChange = previousDaily > 0 ? dayPrice - previousDaily : null;
   const dayPct = previousDaily > 0 ? (dayChange / previousDaily) * 100 : null;
-  const dayCls = dayChange == null ? '' : (dayChange >= 0 ? 'up' : 'dn');
-  const dayLine = dayChange == null ? '' : `<div class="${dayCls}"><span class="lab">DAY</span>${dayChange >= 0 ? '+' : ''}${f(dayChange)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)</div>`;
-  let timeStr = '';
-  if (showTime) { try { timeStr = `<span class="tm">${formatTz(b.time, 'full')}</span>`; } catch(e) {} }
-  legendEl.innerHTML = `<div><span class="lab">O</span>${f(b.open)}<span class="lab">H</span>${f(b.high)}<span class="lab">L</span>${f(b.low)}<span class="lab">C</span>${f(b.close)}</div>` + dayLine + timeStr;
+  if (dayChange == null) {
+    nd.dayRow.style.display = 'none';
+  } else {
+    nd.dayRow.style.display = '';
+    nd.dayRow.className = dayChange >= 0 ? 'up' : 'dn';
+    nd.dayVal.nodeValue = `${dayChange >= 0 ? '+' : ''}${f(dayChange)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)`;
+  }
+  if (showTime) {
+    try {
+      nd.tmRow.textContent = formatTz(b.time, 'full');
+      nd.tmRow.style.display = '';
+    } catch(e) { nd.tmRow.style.display = 'none'; }
+  } else {
+    nd.tmRow.style.display = 'none';
+  }
 }
 
 let crosshairPriceLabelActive = false;
@@ -4326,7 +4498,7 @@ window.patchMtfBundle = function(patch) {
   h4Candles = applySlot('h4', h4Candles);
   d1Candles = applySlot('d1', d1Candles);
   if (updated && feedReady && candles.length) {
-    scheduleRecalc(20);
+    try { recalcMtfOnly(); } catch (e) { console.error(e); }
   }
 };
 
@@ -4418,6 +4590,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   if (!sameChart || bundle.d1.length) d1Candles = bundle.d1;
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   if (!sameChart) {
+    currentSpread = null;
     resetAnchoredVwapCache();
     sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
     // Clear previous market's MA/VWAP values BEFORE fitting so they never drag the new price scale.
@@ -4453,7 +4626,8 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
       if (validShifted) {
         chart.timeScale().setVisibleLogicalRange(shiftedRange);
       } else {
-        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 24 });
+        const preferredBars = getSavedZoomBarCount(tf);
+        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - preferredBars), to: n + 24 });
       }
       currentLivePrice = candles[n - 1].close;
     }
@@ -4526,9 +4700,68 @@ function scheduleVisibleRangeVpSync() {
     }
   }, 450);
 }
+const ZOOM_BARS_STORAGE_KEY = 'dcc_zoom_bars_v1';
+let savedZoomBarsMap = null;
+function loadSavedZoomBarsMap() {
+  if (savedZoomBarsMap) return savedZoomBarsMap;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ZOOM_BARS_STORAGE_KEY) || '{}');
+    savedZoomBarsMap = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (_) {
+    savedZoomBarsMap = {};
+  }
+  return savedZoomBarsMap;
+}
+function getSavedZoomBarCount(tf) {
+  const map = loadSavedZoomBarsMap();
+  const val = Number(map[String(tf || currentTf || 'M5')]);
+  return Number.isFinite(val) ? Math.round(clampNum(val, 30, 400, 110)) : 110;
+}
+let zoomSaveTimer = null;
+function scheduleSaveZoomBars() {
+  if (!feedReady || fitPending || !currentTf || !candles.length) return;
+  if (zoomSaveTimer) clearTimeout(zoomSaveTimer);
+  zoomSaveTimer = setTimeout(() => {
+    zoomSaveTimer = null;
+    try {
+      const lr = chart.timeScale().getVisibleLogicalRange();
+      if (!lr || !Number.isFinite(lr.from) || !Number.isFinite(lr.to)) return;
+      const span = Math.round(lr.to - lr.from - 24);
+      if (!Number.isFinite(span) || span < 30 || span > 400) return;
+      const map = loadSavedZoomBarsMap();
+      if (map[currentTf] === span) return;
+      map[currentTf] = span;
+      localStorage.setItem(ZOOM_BARS_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }, 450);
+}
+window.closeTopOverlay = function() {
+  const settingsModal = document.getElementById('settings-modal');
+  if (settingsModal && settingsModal.style.display === 'flex') {
+    window.closeSettingsModal();
+    return 'closed';
+  }
+  const drawCustom = document.getElementById('draw-custom-overlay');
+  if (drawCustom && drawCustom.classList.contains('open')) {
+    if (typeof closeDrawingCustomization === 'function') closeDrawingCustomization();
+    else drawCustom.classList.remove('open');
+    return 'closed';
+  }
+  const drawPopup = document.getElementById('draw-popup-overlay');
+  if (drawPopup && drawPopup.classList.contains('open')) {
+    window.closeDrawingPopup();
+    return 'closed';
+  }
+  if (typeof activeDrawTool !== 'undefined' && activeDrawTool) {
+    if (typeof setActiveTool === 'function') setActiveTool(null);
+    return 'closed';
+  }
+  return 'none';
+};
 chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
   scheduleDrawingRender();
   scheduleVisibleRangeVpSync();
+  scheduleSaveZoomBars();
 });
 try {
   const priceScaleApi = candleSeries.priceScale();

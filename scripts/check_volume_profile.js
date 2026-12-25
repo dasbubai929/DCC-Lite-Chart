@@ -591,5 +591,35 @@ assert(inlineChartScript.includes('function clearIndicatorSeriesForSwitch()') &&
 assert(inlineChartScript.includes('function enableRightAutoScale()') && inlineChartScript.includes('fitGeneration') && inlineChartScript.includes('runRecalc();') && inlineChartScript.includes('enableRightAutoScale();') && inlineChartScript.includes("chart.priceScale('right').applyOptions({ autoScale: false });"), 'autoScale stays enabled through indicator recalculation and settles before manual pan lock');
 console.log('Fast chart-loading regression checks passed.');
 
+// Hour-bucket getMinutesInZone DST + half-hour timezone accuracy.
+const gmzMatch = html.match(/function getMinutesInZone\([\s\S]*?\n\}/);
+assert(gmzMatch, 'getMinutesInZone helper exists');
+const gmzMap = new Map();
+const getMins = vm.runInNewContext('(' + gmzMatch[0] + ')', { zoneMinCache: gmzMap, Map, Date, Math, Number, parseInt });
+const fmtNY = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
+const fmtIST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+// 2026-03-08 06:30 UTC -> 01:30 EST (90m); 07:30 UTC -> 03:30 EDT (210m)
+assert(getMins(fmtNY, Date.UTC(2026, 2, 8, 6, 30) / 1000) === 90, 'getMinutesInZone handles pre-DST New York time');
+assert(getMins(fmtNY, Date.UTC(2026, 2, 8, 7, 30) / 1000) === 210, 'getMinutesInZone handles post-DST New York spring-forward');
+// 2026-06-01 00:15 UTC -> 05:45 IST (345m)
+assert(getMins(fmtIST, Date.UTC(2026, 5, 1, 0, 15) / 1000) === 345, 'getMinutesInZone handles half-hour Asia/Kolkata offset');
+
+// calcSQZ computes distinct previous PSI instead of echoing current psi.
+const sqzMatch = html.match(/function calcSQZ\(\)\{[\s\S]*?\n\}/);
+assert(sqzMatch, 'calcSQZ exists');
+const sqzBars = Array.from({ length: 40 }, (_, i) => ({ close: 100 + Math.sin(i / 2) * (i < 30 ? 5 : 1 + (i - 30) * 0.8) }));
+const sqzOut = vm.runInNewContext('(' + sqzMatch[0] + ')()', {
+  cfg: { enableSqz: true, sqzLen: 10, sqzConv: 40, sqzSrc: 'close' },
+  candles: sqzBars,
+  getPriceSrc: b => b.close,
+  Array, Math
+});
+assert(sqzOut && Number.isFinite(sqzOut.psi) && Number.isFinite(sqzOut.previous) && sqzOut.psi !== sqzOut.previous, 'calcSQZ returns distinct current and previous PSI values');
+
+assert(inlineChartScript.includes('function recalcMtfOnly()') && inlineChartScript.includes('recalcMtfOnly();'), 'patchMtfBundle uses lightweight recalcMtfOnly');
+assert(inlineChartScript.includes('function ensureLegendNodes()') && inlineChartScript.includes('window.setConnectionState = function(') && inlineChartScript.includes('window.closeTopOverlay = function(') && inlineChartScript.includes('function getSavedZoomBarCount('), 'legend DOM reuse, connection pill, Back overlay dismiss, and zoom memory exist');
+console.log('Performance, DST offset, SQZ, and UX polish checks passed.');
+
+
 
 

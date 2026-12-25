@@ -1185,7 +1185,27 @@ class MainActivity : AppCompatActivity() {
         timeframeBtn.text = "$currentTf  ▾"
         updateAlertBadge()
 
-        WebView.setWebContentsDebuggingEnabled(true)
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        WebView.setWebContentsDebuggingEnabled(isDebuggable)
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (pageReady && ::webView.isInitialized) {
+                    webView.evaluateJavascript("window.closeTopOverlay ? window.closeTopOverlay() : 'none'") { result ->
+                        val cleaned = result?.trim()?.trim('"') ?: "none"
+                        if (cleaned != "closed") {
+                            isEnabled = false
+                            onBackPressedDispatcher.onBackPressed()
+                            isEnabled = true
+                        }
+                    }
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#121417"))
@@ -1551,6 +1571,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
                     Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
+                } else {
+                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('offline');", null)
                 }
             }
         }
@@ -1577,14 +1599,19 @@ class MainActivity : AppCompatActivity() {
                     onStatus = { connected ->
                         if (gen == streamGen) {
                             runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
                                 (statusDot.background as GradientDrawable).setColor(
                                     Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
                                 )
                                 statusDot.contentDescription = if (connected) "Market data live" else "Market data connecting or retrying"
+                                if (pageReady) {
+                                    val st = if (connected) "live" else "connecting"
+                                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('$st');", null)
+                                }
                             }
                         }
                     },
-                    onTick = { price, epochSec, volumeDelta ->
+                    onTick = { price, epochSec, volumeDelta, spread ->
                         if (gen == streamGen) {
                             latestKnownPrice = price
                             tkVolume += volumeDelta
@@ -1607,7 +1634,7 @@ class MainActivity : AppCompatActivity() {
                                 runOnUiThread {
                                     if (gen == streamGen) {
                                         webView.evaluateJavascript(
-                                            "if (typeof window.onLiveTick === 'function') { window.onLiveTick($price, $epochSec, $hi, $lo, $volume); } else { console.error('DCC live-tick handler unavailable'); }", null
+                                            "if (typeof window.onLiveTick === 'function') { window.onLiveTick($price, $epochSec, $hi, $lo, $volume, $spread); } else { console.error('DCC live-tick handler unavailable'); }", null
                                         )
                                     }
                                 }
