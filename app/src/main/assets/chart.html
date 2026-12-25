@@ -499,10 +499,6 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M19 4v16" opacity=".45"/><path d="M19 8h-5M19 12h-9M19 16h-6"/></svg>
         <span>FRVP</span>
       </button>
-      <button class="d-btn" id="btn-draw-magnet" type="button" title="Magnet: Snap to OHLC" aria-label="Toggle OHLC Magnet Snap" aria-pressed="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M4 4h4M16 4h4M6 8h2M16 8h2"/></svg>
-        <span>Magnet</span>
-      </button>
     </div>
   </div>
   <div id="draw-manage">
@@ -1347,9 +1343,18 @@ drawPopupOverlay.addEventListener('click', (e) => {
 });
 document.getElementById('draw-popup').addEventListener('click', (e) => e.stopPropagation());
 
-function loadDrawingsForSymbol(sym) {
+function loadDrawingsForSymbol(sym, legacyName) {
   try {
-    const raw = localStorage.getItem('dcc_drawings_' + sym);
+    const canonicalKey = 'dcc_drawings_' + sym;
+    let raw = localStorage.getItem(canonicalKey);
+    if (!raw && legacyName && legacyName !== sym) {
+      const legacyKey = 'dcc_drawings_' + legacyName;
+      const legacyRaw = localStorage.getItem(legacyKey);
+      if (legacyRaw) {
+        raw = legacyRaw;
+        try { localStorage.setItem(canonicalKey, legacyRaw); } catch (_) {}
+      }
+    }
     drawings = raw ? JSON.parse(raw) : [];
   } catch (e) {
     drawings = [];
@@ -1500,6 +1505,7 @@ function updateSelectedUI() {
 function setActiveTool(tool) {
   activeDrawTool = tool;
   draftDrawing = null;
+  lastMagnetSnap = null;
   document.querySelectorAll('#draw-popup .d-btn[data-tool]').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-tool') === tool);
   });
@@ -1507,9 +1513,10 @@ function setActiveTool(tool) {
   if (tool) {
     drawCanvas.classList.add('drawing-active');
     drawHint.style.display = 'block';
+    const prefix = drawMagnetEnabled ? 'Magnet ON · ' : '';
     drawHint.textContent = tool === 'hline'
-      ? 'Tap chart to place Horizontal Line'
-      : ('Tap start point, then end point for ' + (tool === 'fib' ? 'Fibonacci Retracement' : tool === 'frvp' ? 'Fixed Range Volume Profile' : tool.toUpperCase()));
+      ? prefix + 'Tap chart to place Horizontal Line'
+      : (prefix + 'Tap start point, then end point for ' + (tool === 'fib' ? 'Fibonacci Retracement' : tool === 'frvp' ? 'Fixed Range Volume Profile' : tool.toUpperCase()));
   } else {
     drawCanvas.classList.remove('drawing-active');
     drawCanvas.classList.toggle('editing-active', selectedDrawIdx >= 0);
@@ -1557,37 +1564,35 @@ btnDelSelected.addEventListener('click', () => {
 
 
 const MAGNET_STORAGE_KEY = 'dcc_draw_magnet_v1';
-const MAGNET_SNAP_PX = 24;
+let lastMagnetSnap = null;
 let drawMagnetEnabled = (() => {
   try { return localStorage.getItem(MAGNET_STORAGE_KEY) === '1'; } catch (_) { return false; }
 })();
 function syncMagnetUi() {
-  ['btn-draw-magnet', 'btn-draw-magnet-bar'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.toggle('active', drawMagnetEnabled);
-    el.setAttribute('aria-pressed', drawMagnetEnabled ? 'true' : 'false');
-  });
+  const el = document.getElementById('btn-draw-magnet-bar');
+  if (!el) return;
+  el.classList.toggle('active', drawMagnetEnabled);
+  el.setAttribute('aria-pressed', drawMagnetEnabled ? 'true' : 'false');
 }
 function toggleDrawMagnet() {
   drawMagnetEnabled = !drawMagnetEnabled;
+  lastMagnetSnap = null;
   try { localStorage.setItem(MAGNET_STORAGE_KEY, drawMagnetEnabled ? '1' : '0'); } catch (_) {}
   syncMagnetUi();
   if (typeof drawHint !== 'undefined' && drawHint && activeDrawTool) {
-    drawHint.textContent = drawMagnetEnabled ? 'Magnet ON · Tap or drag on candle' : 'Tap or drag on chart';
+    drawHint.textContent = drawMagnetEnabled ? 'Magnet ON · Snaps to candle OHLC' : 'Tap or drag on chart';
   }
+  renderDrawings();
 }
-['btn-draw-magnet', 'btn-draw-magnet-bar'].forEach(id => {
-  const el = document.getElementById(id);
-  if (el) el.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawMagnet(); });
-});
+const magnetBarBtn = document.getElementById('btn-draw-magnet-bar');
+if (magnetBarBtn) magnetBarBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawMagnet(); });
 syncMagnetUi();
 
 function snapPriceToBarOhlc(bar, y, rawPrice) {
   if (!bar || !Number.isFinite(y)) return rawPrice;
   const candidates = [bar.high, bar.low, bar.open, bar.close];
   let bestPrice = rawPrice;
-  let bestDist = MAGNET_SNAP_PX + 0.001;
+  let bestDist = Infinity;
   for (let i = 0; i < candidates.length; i++) {
     const v = Number(candidates[i]);
     if (!Number.isFinite(v)) continue;
@@ -1608,14 +1613,25 @@ function screenToAnchor(x, y, skipMagnet = false) {
   const rawPrice = candleSeries.coordinateToPrice(y);
   if (logical == null || rawPrice == null || !candles.length) return null;
   const idx = Math.round(logical);
+  const shouldSnap = !skipMagnet && drawMagnetEnabled && (!!activeDrawTool || (drawPointerState && (drawPointerState.mode === 'move-p1' || drawPointerState.mode === 'move-p2')));
   if (idx >= 0 && idx < candles.length) {
     const bar = candles[idx];
-    const shouldSnap = !skipMagnet && drawMagnetEnabled && (!!activeDrawTool || (drawPointerState && (drawPointerState.mode === 'move-p1' || drawPointerState.mode === 'move-p2')));
     const price = shouldSnap ? snapPriceToBarOhlc(bar, y, rawPrice) : rawPrice;
+    if (shouldSnap) {
+      const sy = candleSeries.priceToCoordinate(price);
+      const sx = ts.timeToCoordinate(bar.time);
+      lastMagnetSnap = (Number.isFinite(sx) && Number.isFinite(sy)) ? { x: sx, y: sy, price } : null;
+    }
     return { time: bar.time, offsetBars: 0, price };
   }
   const lastIdx = candles.length - 1;
-  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price: rawPrice };
+  const clampBar = idx < 0 ? candles[0] : candles[lastIdx];
+  const price = shouldSnap ? snapPriceToBarOhlc(clampBar, y, rawPrice) : rawPrice;
+  if (shouldSnap) {
+    const sy = candleSeries.priceToCoordinate(price);
+    lastMagnetSnap = Number.isFinite(sy) ? { x, y: sy, price } : null;
+  }
+  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price };
 }
 
 function anchorToScreen(pt) {
@@ -1869,6 +1885,7 @@ function finishDrawingPointer(e) {
     saveDrawingsForSymbol();
     renderDrawings();
   }
+  lastMagnetSnap = null;
   drawPointerState = null;
   syncDrawingPriceLines();
 }
@@ -2056,13 +2073,20 @@ function renderDrawingsNow() {
     }
 
     if (isSelected) {
-      const touchInPane = selectedDrawTouch && selectedDrawTouch.x >= 0 && selectedDrawTouch.x <= paneW && selectedDrawTouch.y >= 0 && selectedDrawTouch.y <= paneH;
-      if (selectedDrawHandle === 'p1' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
-      else drawHandle(dctx, s1.x, s1.y);
-      if (selectedDrawHandle === 'p2' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y);
-      else drawHandle(dctx, s2.x, s2.y);
+      drawHandle(dctx, s1.x, s1.y);
+      drawHandle(dctx, s2.x, s2.y);
     }
   });
+
+  if (lastMagnetSnap && drawMagnetEnabled && Number.isFinite(lastMagnetSnap.x) && Number.isFinite(lastMagnetSnap.y)) {
+    dctx.save();
+    dctx.strokeStyle = '#E6D4AC';
+    dctx.lineWidth = 1.6;
+    dctx.beginPath();
+    dctx.arc(lastMagnetSnap.x, lastMagnetSnap.y, 11, 0, Math.PI * 2);
+    dctx.stroke();
+    dctx.restore();
+  }
 
   dctx.restore();
 
@@ -4883,7 +4907,7 @@ function enableRightAutoScale() {
   } catch (_) {}
 }
 
-window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewport, isWarmPreview) {
+window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewport, isWarmPreview, legacyDisplayName) {
   if (!rawBundle) return;
   const bundle = {
     vpAutoTf: rawBundle.vpAutoTf || '',
@@ -4974,7 +4998,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
       }
       currentLivePrice = candles[n - 1].close;
     }
-    loadDrawingsForSymbol(symbol);
+    loadDrawingsForSymbol(symbol, legacyDisplayName);
   }
   if (!isWarmPreview) syncVolumeProfileSourceRequirement();
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;

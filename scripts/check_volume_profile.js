@@ -522,7 +522,7 @@ assert(html.includes('[0.25,0.5,1,2,4].some(r=>nearSegment'), 'Gann selection fo
 assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same precise hit testing as direct drawing editing');
 assert(html.includes("selectedDrawHandle = 'p1'") && html.includes("selectedDrawHandle = 'p2'"), 'stroke touches select one of the existing anchor handles for repositioning');
 assert(html.includes('previousHandleTouch') && html.includes('selectedDrawTouch = {x,y};'), 'the existing anchor handle remains draggable from its relocated touch position');
-assert(html.includes("if (selectedDrawHandle === 'p1' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)") && html.includes("if (selectedDrawHandle === 'p2' && touchInPane) drawHandle(dctx, selectedDrawTouch.x, selectedDrawTouch.y)"), 'the original anchor handles relocate to the touch point instead of drawing a second pointer');
+assert(html.includes('drawHandle(dctx, s1.x, s1.y);') && html.includes('drawHandle(dctx, s2.x, s2.y);'), 'anchor handles stay strictly locked to their snapped chart anchor coordinates');
 assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
 assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
@@ -640,6 +640,8 @@ assert(!inlineChartScript.includes('candles.findIndex(c => c.time === anchor.tim
 assert(inlineChartScript.includes('cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels'), 'vpSig tracks VP color and label visibility settings');
 assert(inlineChartScript.includes('const preDragSnapshot = cloneDrawings();') && inlineChartScript.includes('if (st.preDragSnapshot)'), 'drawing undo snapshots only commit after actual drag movement');
 assert(inlineChartScript.includes('function scheduleOverlayLoop()') && inlineChartScript.includes('function scheduleLiveOverlayLoop()') && inlineChartScript.includes("document.addEventListener('visibilitychange'"), 'overlay rAF loops pause when hidden and resume on visibilitychange');
-assert(inlineChartScript.includes('MAGNET_STORAGE_KEY') && inlineChartScript.includes('function snapPriceToBarOhlc(') && html.includes('id="btn-draw-magnet"') && html.includes('id="btn-draw-magnet-bar"'), 'OHLC Magnet snap toggle and snapping helper exist');
+assert(inlineChartScript.includes('MAGNET_STORAGE_KEY') && inlineChartScript.includes('function snapPriceToBarOhlc(') && !html.includes('id="btn-draw-magnet"') && html.includes('id="btn-draw-magnet-bar"'), 'OHLC Magnet snap toggle lives only in the individual drawing edit menu (#draw-manage)');
+assert(inlineChartScript.includes('drawHandle(dctx, s1.x, s1.y);') && inlineChartScript.includes('drawHandle(dctx, s2.x, s2.y);') && inlineChartScript.includes('let bestDist = Infinity;'), 'Magnet locks handles strictly to snapped anchor coordinates without 24px drop-off');
+assert(inlineChartScript.includes('function loadDrawingsForSymbol(sym, legacyName)') && inlineChartScript.includes('loadDrawingsForSymbol(symbol, legacyDisplayName)'), 'drawings migrate seamlessly from legacy display names to canonical market symbols');
 assert(inlineChartScript.includes('fibSettings') && inlineChartScript.includes('drawingTemplates') && inlineChartScript.includes('zoomBars'), 'backup/restore preserves Fib settings, drawing templates, and zoom preferences');
 console.log('Performance, DST offset, SQZ, and UX polish checks passed.');

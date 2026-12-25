@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private var mtfJob: Job? = null
     private var vpJob: Job? = null
     private var prefetchJob: Job? = null
+    private var watchlistQuoteJob: Job? = null
     private lateinit var syncBar: View
     private var syncBarAnimator: ObjectAnimator? = null
     private var lastFeedSyncAtMs: Long = 0L
@@ -290,8 +291,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectMarket(idx: Int, forceReload: Boolean = false) {
         if (idx < 0 || idx >= markets.size) return
+        val prevSym = markets.getOrNull(currentMarketIdx)?.symbol
         currentMarketIdx = idx
         val m = markets[idx]
+        if (m.symbol != prevSym) {
+            latestKnownPrice = oanda.getCachedWatchlistQuote(isLiveAccount(), m.symbol)?.price ?: 0.0
+        }
         animateButtonText(symbolBtn, "${m.name} \u25BE")
         prefs().edit().putString("last_symbol", m.symbol).apply()
         updateAlertBadge()
@@ -449,8 +454,38 @@ class MainActivity : AppCompatActivity() {
         }
         scroll.addView(listContainer)
 
+        val quoteViews = HashMap<String, Pair<TextView, TextView>>()
+        fun applyQuoteToViews(symbol: String, isSelected: Boolean, quote: OandaClient.WatchlistQuote?) {
+            val pair = quoteViews[symbol] ?: return
+            val (pView, pctView) = pair
+            val price = if (isSelected && latestKnownPrice > 0.0) latestKnownPrice else quote?.price
+            if (price != null && price.isFinite() && price > 0.0) {
+                pView.text = formatPriceForSymbol(symbol, price)
+                pView.setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#C9D1DC"))
+            } else {
+                pView.text = "\u2014"
+                pView.setTextColor(Color.parseColor("#6B7280"))
+            }
+            val pct = quote?.changePct
+            if (pct != null && pct.isFinite()) {
+                val sign = if (pct > 0.0) "+" else ""
+                val colHex = when {
+                    pct > 0.004 -> "#4F9B75"
+                    pct < -0.004 -> "#C86E74"
+                    else -> "#8B949E"
+                }
+                pctView.text = String.format(java.util.Locale.US, "%s%.2f%%", sign, pct)
+                pctView.setTextColor(Color.parseColor(colHex))
+                pctView.visibility = View.VISIBLE
+            } else {
+                pctView.text = ""
+                pctView.visibility = View.GONE
+            }
+        }
+
         fun populateList(filter: String) {
             listContainer.removeAllViews()
+            quoteViews.clear()
             val q = filter.trim().uppercase()
             val isLive = isLiveAccount()
             var matchCount = 0
@@ -493,39 +528,23 @@ class MainActivity : AppCompatActivity() {
                 col.addView(nameTv)
                 col.addView(symTv)
 
-                val cachedPrice = if (isSelected && latestKnownPrice > 0.0) {
-                    latestKnownPrice
-                } else {
-                    oanda.getCachedLastPrice(isLive, m.symbol)
+                val pView = TextView(this@MainActivity).apply {
+                    textSize = 12.5f
+                    setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 }
-                val cachedPct = oanda.getCachedDailyChangePct(isLive, m.symbol, cachedPrice)
-                val priceTv = cachedPrice?.let { price ->
-                    LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.END
-                        setPadding(dp(8), 0, dp(4), 0)
-                        addView(TextView(this@MainActivity).apply {
-                            text = formatPriceForSymbol(m.symbol, price)
-                            setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#C9D1DC"))
-                            textSize = 12.5f
-                            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-                        })
-                        if (cachedPct != null && cachedPct.isFinite()) {
-                            val sign = if (cachedPct > 0.0) "+" else ""
-                            val colHex = when {
-                                cachedPct > 0.004 -> "#4F9B75"
-                                cachedPct < -0.004 -> "#C86E74"
-                                else -> "#8B949E"
-                            }
-                            addView(TextView(this@MainActivity).apply {
-                                text = String.format(java.util.Locale.US, "%s%.2f%%", sign, cachedPct)
-                                setTextColor(Color.parseColor(colHex))
-                                textSize = 10.5f
-                                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-                            })
-                        }
-                    }
+                val pctView = TextView(this@MainActivity).apply {
+                    textSize = 10.5f
+                    setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 }
+                val priceCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END
+                    setPadding(dp(8), 0, dp(4), 0)
+                    addView(pView)
+                    addView(pctView)
+                }
+                quoteViews[m.symbol] = Pair(pView, pctView)
+                applyQuoteToViews(m.symbol, isSelected, oanda.getCachedWatchlistQuote(isLive, m.symbol))
 
                 val moreBtn = TextView(this).apply {
                     text = "\u22EE"
@@ -538,49 +557,51 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                row.setOnLongClickListener {
-                    val dragData = ClipData.newPlainText("market-index", idx.toString())
-                    row.startDragAndDrop(dragData, View.DragShadowBuilder(row), row, 0)
-                    true
-                }
-                row.setOnDragListener { view, event ->
-                    when (event.action) {
-                        android.view.DragEvent.ACTION_DRAG_STARTED -> true
-                        android.view.DragEvent.ACTION_DRAG_ENTERED -> {
-                            view.background = pill("#343B4A", 9, "#E0D2B8")
-                            true
-                        }
-                        android.view.DragEvent.ACTION_DRAG_EXITED -> {
-                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
-                            true
-                        }
-                        android.view.DragEvent.ACTION_DROP -> {
-                            val from = event.clipData.getItemAt(0).text.toString().toIntOrNull()
-                            val to = idx
-                            if (from != null && from in markets.indices && to in markets.indices && from != to) {
-                                val moved = markets.removeAt(from)
-                                markets.add(to, moved)
-                                currentMarketIdx = when {
-                                    currentMarketIdx == from -> to
-                                    from < currentMarketIdx && to >= currentMarketIdx -> currentMarketIdx - 1
-                                    from > currentMarketIdx && to <= currentMarketIdx -> currentMarketIdx + 1
-                                    else -> currentMarketIdx
-                                }
-                                saveMarkets()
-                                symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
-                                populateList(q)
+                if (q.isEmpty()) {
+                    row.setOnLongClickListener {
+                        val dragData = ClipData.newPlainText("market-index", idx.toString())
+                        row.startDragAndDrop(dragData, View.DragShadowBuilder(row), row, 0)
+                        true
+                    }
+                    row.setOnDragListener { view, event ->
+                        when (event.action) {
+                            android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                            android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                                view.background = pill("#343B4A", 9, "#E0D2B8")
+                                true
                             }
-                            true
+                            android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                                view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                                true
+                            }
+                            android.view.DragEvent.ACTION_DROP -> {
+                                val from = event.clipData.getItemAt(0).text.toString().toIntOrNull()
+                                val to = idx
+                                if (from != null && from in markets.indices && to in markets.indices && from != to) {
+                                    val moved = markets.removeAt(from)
+                                    markets.add(to, moved)
+                                    currentMarketIdx = when {
+                                        currentMarketIdx == from -> to
+                                        from < currentMarketIdx && to >= currentMarketIdx -> currentMarketIdx - 1
+                                        from > currentMarketIdx && to <= currentMarketIdx -> currentMarketIdx + 1
+                                        else -> currentMarketIdx
+                                    }
+                                    saveMarkets()
+                                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                    populateList(q)
+                                }
+                                true
+                            }
+                            android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                                view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                                true
+                            }
+                            else -> true
                         }
-                        android.view.DragEvent.ACTION_DRAG_ENDED -> {
-                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
-                            true
-                        }
-                        else -> true
                     }
                 }
                 row.addView(col)
-                if (priceTv != null) row.addView(priceTv)
+                row.addView(priceCol)
                 row.addView(moreBtn)
                 listContainer.addView(row)
             }
@@ -611,6 +632,10 @@ class MainActivity : AppCompatActivity() {
         sheet.addView(searchInput)
         sheet.addView(scroll)
         dialog.setContentView(sheet)
+        dialog.setOnDismissListener {
+            watchlistQuoteJob?.cancel()
+            watchlistQuoteJob = null
+        }
         dialog.setOnShowListener {
             val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             bottomSheet?.let {
@@ -624,6 +649,21 @@ class MainActivity : AppCompatActivity() {
                 installHeaderDrag(header, it)
                 installHeaderDrag(title, it)
                 installHeaderDrag(addBtn, it)
+            }
+            watchlistQuoteJob?.cancel()
+            watchlistQuoteJob = lifecycleScope.launch {
+                while (isActive && dialog.isShowing) {
+                    val symbols = markets.map { it.symbol }
+                    val isLive = isLiveAccount()
+                    val fresh = oanda.fetchWatchlistQuotes(getToken(), isLive, symbols)
+                    if (isActive && dialog.isShowing && fresh.isNotEmpty()) {
+                        val activeSym = markets.getOrNull(currentMarketIdx)?.symbol
+                        for ((sym, quote) in fresh) {
+                            applyQuoteToViews(sym, sym == activeSym, quote)
+                        }
+                    }
+                    delay(3000L)
+                }
             }
         }
         dialog.show()
@@ -684,10 +724,18 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Delete ${m.name}?")
             .setPositiveButton("Delete") { _, _ ->
+                val deletedActive = idx == currentMarketIdx
                 markets.removeAt(idx)
+                when {
+                    idx < currentMarketIdx -> currentMarketIdx -= 1
+                    currentMarketIdx >= markets.size -> currentMarketIdx = markets.lastIndex
+                }
                 saveMarkets()
-                val nextIdx = if (currentMarketIdx >= markets.size) 0 else currentMarketIdx
-                selectMarket(nextIdx, true)
+                if (deletedActive) {
+                    selectMarket(currentMarketIdx, false)
+                } else {
+                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -838,7 +886,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val curTv = TextView(this).apply {
-            text = if (latestKnownPrice > 0) "Current Price: $latestKnownPrice" else "Enter target price below"
+            text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Enter target price below"
             setTextColor(Color.parseColor("#9CA3AF"))
             textSize = 12f
             setPadding(0, 0, 0, dp(10))
@@ -857,7 +905,7 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(Color.parseColor("#6B7280"))
             background = pill("#222631", 8, "#3B4252")
             setPadding(dp(12), dp(9), dp(12), dp(9))
-            if (latestKnownPrice > 0) setText(latestKnownPrice.toString())
+            if (latestKnownPrice > 0) setText(formatPriceForSymbol(m.symbol, latestKnownPrice))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(8)
             }
@@ -902,6 +950,7 @@ class MainActivity : AppCompatActivity() {
                 hasAny = true
                 activeCount++
                 val target = o.getDouble("target")
+                val targetStr = formatPriceForSymbol(m.symbol, target)
                 val dir = o.getString("dir")
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -914,7 +963,7 @@ class MainActivity : AppCompatActivity() {
                     ).apply { bottomMargin = dp(6) }
                 }
                 val info = TextView(this).apply {
-                    text = "${if (dir == "ABOVE") "\u25B2 Crossing Up" else "\u25BC Crossing Down"}  $target"
+                    text = "${if (dir == "ABOVE") "\u25B2 Crossing Up" else "\u25BC Crossing Down"}  $targetStr"
                     setTextColor(Color.parseColor(if (dir == "ABOVE") "#62A383" else "#CC727A"))
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
@@ -922,7 +971,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val delBtn = TextView(this).apply {
                     text = "✕"
-                    contentDescription = "Delete alert at $target"
+                    contentDescription = "Delete alert at $targetStr"
                     setTextColor(Color.parseColor("#E08B91"))
                     textSize = 14f
                     gravity = Gravity.CENTER
@@ -976,7 +1025,7 @@ class MainActivity : AppCompatActivity() {
             })
             saveAlerts(arr)
             renderAlertList()
-            Toast.makeText(this, "Alert set at $target", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Alert set at ${formatPriceForSymbol(m.symbol, target)}", Toast.LENGTH_SHORT).show()
         }
 
         renderAlertList()
@@ -1581,7 +1630,7 @@ class MainActivity : AppCompatActivity() {
                     if (warm.lastClose.isFinite() && warm.lastClose > 0.0) {
                         latestKnownPrice = warm.lastClose
                     }
-                    val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, 'OANDA', true, true); window.setConnectionState && window.setConnectionState('offline');"
+                    val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, 'OANDA', true, true, ${JSONObject.quote(market.name)}); window.setConnectionState && window.setConnectionState('offline');"
                     webView.evaluateJavascript(warmCall, null)
                     syncAlertsToChart()
                 } else {
@@ -1623,7 +1672,7 @@ class MainActivity : AppCompatActivity() {
                     latestKnownPrice = warm.lastClose
                 }
                 setSyncingIndicator(true)
-                val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true);"
+                val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true, ${JSONObject.quote(market.name)});"
                 webView.evaluateJavascript(warmCall, null)
                 syncAlertsToChart()
             } else if (isActive && loadedKey == key) {
@@ -1658,7 +1707,7 @@ class MainActivity : AppCompatActivity() {
                 val prefix = if (!hasWarmBundle) {
                     "window.prepareChartLoading && window.prepareChartLoading('Computing candles, VWAPs and Volume Profile…');"
                 } else ""
-                val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false);"
+                val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
 
@@ -1872,6 +1921,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         prefetchJob?.cancel()
+        watchlistQuoteJob?.cancel()
         streamJob?.cancel()
         streamJob = null
         streamKey = ""
@@ -1924,6 +1974,7 @@ class MainActivity : AppCompatActivity() {
         mtfJob?.cancel()
         vpJob?.cancel()
         prefetchJob?.cancel()
+        watchlistQuoteJob?.cancel()
         if (::webView.isInitialized) {
             try {
                 (webView.parent as? android.view.ViewGroup)?.removeView(webView)

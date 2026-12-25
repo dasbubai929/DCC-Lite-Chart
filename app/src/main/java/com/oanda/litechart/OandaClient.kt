@@ -7,6 +7,7 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.util.LinkedHashMap
 import java.util.TreeMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
@@ -54,6 +55,12 @@ class OandaClient(private val context: Context) {
     data class VpPatchPayload(
         val json: String,
         val vpAutoTf: String
+    )
+
+    data class WatchlistQuote(
+        val price: Double,
+        val changePct: Double?,
+        val updatedAtMs: Long
     )
 
     private class CachedSeriesEntry(
@@ -378,6 +385,156 @@ class OandaClient(private val context: Context) {
             if (!dayOpen.isFinite() || dayOpen <= 0.0 || !price.isFinite() || price <= 0.0) return null
             return ((price - dayOpen) / dayOpen) * 100.0
         }
+    }
+
+    private val watchlistQuoteCache = ConcurrentHashMap<String, WatchlistQuote>()
+    private val dailyOpenCache = ConcurrentHashMap<String, Pair<Double, Long>>()
+    private val dailyOpenTtlMs = 60L * 60L * 1000L
+
+    private fun getCachedD1Open(isLive: Boolean, instrument: String, nowMs: Long): Double? {
+        val host = hostFor(isLive)
+        val d1Key = seriesKey(isCryptoSymbol(instrument), host, instrument, "D")
+        synchronized(seriesCache) {
+            val d1 = seriesCache[d1Key]
+            val len = d1?.tuples?.length() ?: 0
+            if (len > 0) {
+                val latest = d1!!.tuples.optJSONArray(len - 1)
+                val open = latest?.optDouble(1, Double.NaN) ?: Double.NaN
+                if (open.isFinite() && open > 0.0) return open
+            }
+        }
+        val cached = dailyOpenCache["$host|$instrument"]
+        if (cached != null && nowMs - cached.second in 0..dailyOpenTtlMs && cached.first.isFinite() && cached.first > 0.0) {
+            return cached.first
+        }
+        return null
+    }
+
+    fun getCachedWatchlistQuote(isLive: Boolean, instrument: String): WatchlistQuote? {
+        val host = hostFor(isLive)
+        val cached = watchlistQuoteCache["$host|$instrument"]
+        if (cached != null && cached.price.isFinite() && cached.price > 0.0) {
+            val pct = cached.changePct ?: getCachedDailyChangePct(isLive, instrument, cached.price)
+            return if (pct != cached.changePct) cached.copy(changePct = pct) else cached
+        }
+        val price = getCachedLastPrice(isLive, instrument) ?: return null
+        return WatchlistQuote(price, getCachedDailyChangePct(isLive, instrument, price), 0L)
+    }
+
+    suspend fun fetchWatchlistQuotes(
+        token: String,
+        isLive: Boolean,
+        instruments: List<String>
+    ): Map<String, WatchlistQuote> = withContext(Dispatchers.IO) {
+        val distinct = instruments.map { it.trim().uppercase() }.filter { it.isNotEmpty() }.distinct()
+        if (distinct.isEmpty()) return@withContext emptyMap()
+        val host = hostFor(isLive)
+        val nowMs = System.currentTimeMillis()
+        val oandaSyms = distinct.filter { !isCryptoSymbol(it) }
+        val cryptoSyms = distinct.filter { isCryptoSymbol(it) }
+        val out = ConcurrentHashMap<String, WatchlistQuote>()
+
+        coroutineScope {
+            val binanceJob = if (cryptoSyms.isNotEmpty()) {
+                async(Dispatchers.IO) {
+                    try {
+                        val bToOrig = HashMap<String, MutableList<String>>()
+                        val bSyms = JSONArray()
+                        for (sym in cryptoSyms) {
+                            val bSym = toBinanceSymbol(sym)
+                            val list = bToOrig.getOrPut(bSym) { mutableListOf() }
+                            if (list.isEmpty()) bSyms.put(bSym)
+                            list.add(sym)
+                        }
+                        val encoded = java.net.URLEncoder.encode(bSyms.toString(), "UTF-8")
+                        val req = Request.Builder()
+                            .url("https://api.binance.com/api/v3/ticker/24hr?symbols=$encoded")
+                            .build()
+                        executeWithRetry(req).use { resp ->
+                            if (!resp.isSuccessful) return@async
+                            val arr = JSONArray(resp.body?.string() ?: return@async)
+                            for (i in 0 until arr.length()) {
+                                val item = arr.optJSONObject(i) ?: continue
+                                val bSym = item.optString("symbol", "")
+                                val price = item.optString("lastPrice", "").toDoubleOrNull() ?: continue
+                                if (!price.isFinite() || price <= 0.0) continue
+                                val pct = item.optString("priceChangePercent", "").toDoubleOrNull()?.takeIf { it.isFinite() }
+                                val quote = WatchlistQuote(price, pct, nowMs)
+                                bToOrig[bSym]?.forEach { orig ->
+                                    out[orig] = quote
+                                    watchlistQuoteCache["$host|$orig"] = quote
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            } else null
+
+            val oandaJob = if (oandaSyms.isNotEmpty() && token.isNotBlank()) {
+                async(Dispatchers.IO) {
+                    try {
+                        val accountId = resolveAccountId(token, isLive)
+                        val joined = java.net.URLEncoder.encode(oandaSyms.joinToString(","), "UTF-8")
+                        val req = Request.Builder()
+                            .url("https://$host/v3/accounts/$accountId/pricing?instruments=$joined")
+                            .header("Authorization", "Bearer $token")
+                            .build()
+                        val livePrices = HashMap<String, Double>()
+                        executeWithRetry(req).use { resp ->
+                            if (!resp.isSuccessful) return@async
+                            val root = JSONObject(resp.body?.string() ?: return@async)
+                            val prices = root.optJSONArray("prices") ?: JSONArray()
+                            for (i in 0 until prices.length()) {
+                                val item = prices.optJSONObject(i) ?: continue
+                                val sym = item.optString("instrument", "")
+                                val bids = item.optJSONArray("bids")
+                                val asks = item.optJSONArray("asks")
+                                if (sym.isNotEmpty() && bids != null && asks != null && bids.length() > 0 && asks.length() > 0) {
+                                    val bid = bids.getJSONObject(0).optString("price", "").toDoubleOrNull() ?: continue
+                                    val ask = asks.getJSONObject(0).optString("price", "").toDoubleOrNull() ?: continue
+                                    val mid = (bid + ask) / 2.0
+                                    if (mid.isFinite() && mid > 0.0) livePrices[sym] = mid
+                                }
+                            }
+                        }
+                        if (livePrices.isEmpty()) return@async
+
+                        // Fetch missing daily opens once per hour per symbol so % change works without opening each chart.
+                        val missingOpens = livePrices.keys.filter { getCachedD1Open(isLive, it, nowMs) == null }
+                        if (missingOpens.isNotEmpty()) {
+                            missingOpens.map { sym ->
+                                async(Dispatchers.IO) {
+                                    try {
+                                        val dArr = fetchOandaArray(token, host, sym, "D", 1)
+                                        if (dArr.length() > 0) {
+                                            val open = dArr.optJSONArray(dArr.length() - 1)?.optDouble(1, Double.NaN) ?: Double.NaN
+                                            if (open.isFinite() && open > 0.0) {
+                                                dailyOpenCache["$host|$sym"] = Pair(open, nowMs)
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+
+                        for ((sym, mid) in livePrices) {
+                            val dayOpen = getCachedD1Open(isLive, sym, nowMs)
+                            val pct = if (dayOpen != null && dayOpen > 0.0) ((mid - dayOpen) / dayOpen) * 100.0 else null
+                            val quote = WatchlistQuote(mid, pct, nowMs)
+                            out[sym] = quote
+                            watchlistQuoteCache["$host|$sym"] = quote
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            } else null
+
+            binanceJob?.await()
+            oandaJob?.await()
+        }
+        out
     }
 
     private val diskCacheMaxBytes = 72L * 1024L * 1024L

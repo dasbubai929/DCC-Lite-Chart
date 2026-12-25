@@ -95,8 +95,21 @@ class PriceAlertService : Service() {
             .build()
     }
 
+    private fun formatPrice(symbol: String, price: Double): String {
+        val up = symbol.uppercase()
+        val dec = when {
+            up.contains("JPY") -> 3
+            up.startsWith("XAG") -> 3
+            up.startsWith("XAU") || up.contains("US30") || up.contains("NAS100") || up.contains("SPX500") || isCrypto(up) || price > 50.0 -> 2
+            else -> 5
+        }
+        return String.format(java.util.Locale.US, "%.${dec}f", price)
+    }
+
     private fun fireTriggeredNotification(symbol: String, targetPrice: Double, currentPrice: Double, direction: String) {
         val notifId = notifSeq.incrementAndGet()
+        val targetStr = formatPrice(symbol, targetPrice)
+        val curStr = formatPrice(symbol, currentPrice)
         val pi = PendingIntent.getActivity(
             this, notifId,
             Intent(this, MainActivity::class.java).apply {
@@ -106,7 +119,7 @@ class PriceAlertService : Service() {
         )
         val notif = NotificationCompat.Builder(this, CHANNEL_ALERT)
             .setContentTitle("Price Alert: $symbol")
-            .setContentText("Price crossed $direction $targetPrice (Current:$currentPrice)")
+            .setContentText("Price crossed $direction $targetStr (Current: $curStr)")
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
