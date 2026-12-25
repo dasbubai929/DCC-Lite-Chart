@@ -2368,7 +2368,7 @@ function computeInitialBalanceLevels(bars, tfSec, symbol, sourceTag, config) {
   const usesTok = sym.includes('JPY') || sym.includes('AUD') || sym.includes('BTC') || sym.includes('ETH');
   const sel = config.ibSel || 'Auto';
   const isAuto = sel === 'Auto';
-  const useSyd = sel === 'Sydney';
+  const useSyd = sel === 'Sydney' || (isAuto && !isIdx);
   const useTok = sel === 'Tokyo' || (isAuto && usesTok && !isIdx);
   const useLon = sel === 'London' || (isAuto && !isIdx);
   const useNy = sel === 'New York' || isAuto;

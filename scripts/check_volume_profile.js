@@ -675,19 +675,19 @@ const nyWinterWin = ibCtx.getIbSessionWindow('0800-1700', 'America/New_York', Ma
 const nySummerWin = ibCtx.getIbSessionWindow('0800-1700', 'America/New_York', Math.floor(Date.UTC(2026, 6, 15, 15, 0, 0) / 1000));
 assert(nyWinterWin.start === Math.floor(Date.UTC(2026, 0, 15, 13, 0, 0) / 1000) && nySummerWin.start === Math.floor(Date.UTC(2026, 6, 15, 12, 0, 0) / 1000), 'getIbSessionWindow handles New York DST transitions accurately');
 const sampleDayBars = [];
-const dayStart = Math.floor(Date.UTC(2026, 0, 15, 0, 0, 0) / 1000);
-for (let t = dayStart; t <= dayStart + 16 * 3600; t += 1800) {
+const dayStart = Math.floor(Date.UTC(2026, 0, 14, 20, 0, 0) / 1000);
+for (let t = dayStart; t <= Math.floor(Date.UTC(2026, 0, 15, 16, 0, 0) / 1000); t += 1800) {
   sampleDayBars.push({ time: t, open: 100, high: 100 + (t - dayStart) / 3600, low: 99, close: 100 });
 }
 const baseIbCfg = { ibShow: true, ibSel: 'Auto', ibDurSel: 'H1', ibView: "All of today's sessions", ibSydSess: '0800-1700', ibTokSess: '0900-1800', ibLonSess: '0800-1700', ibNySess: '0800-1700', ibIdxSess: '0930-1600', ibOilSess: '0900-1700' };
 const us30Ib = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'US30_USD', 'OANDA', baseIbCfg);
 assert(us30Ib.length === 1 && us30Ib[0].name === 'US' && us30Ib[0].start === Math.floor(Date.UTC(2026, 0, 15, 14, 30, 0) / 1000), 'US30_USD Auto routes strictly to US cash session');
 const oilIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'WTICO_USD', 'OANDA', baseIbCfg);
-assert(oilIb.some(x => x.name === 'LDN') && oilIb.some(x => x.name === 'NY' && x.start === Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000)), 'WTICO_USD Auto uses Oil NY hours with London');
+assert(oilIb.some(x => x.name === 'SYD') && oilIb.some(x => x.name === 'LDN') && oilIb.some(x => x.name === 'NY' && x.start === Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000)), 'WTICO_USD Auto uses Oil NY hours with Sydney and London');
 const jpyIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'USD_JPY', 'OANDA', baseIbCfg);
-assert(jpyIb.map(x => x.name).join(',') === 'TOK,LDN,NY', 'USD_JPY Auto includes Tokyo, London, and NY');
+assert(jpyIb.map(x => x.name).join(',') === 'SYD,TOK,LDN,NY', 'USD_JPY Auto includes Sydney, Tokyo, London, and NY');
 const eurIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
-assert(eurIb.map(x => x.name).join(',') === 'LDN,NY' && !eurIb.find(x => x.name === 'LDN').forming && !eurIb.find(x => x.name === 'NY').forming, 'EUR_USD Auto includes locked LDN and NY');
+assert(eurIb.map(x => x.name).join(',') === 'SYD,LDN,NY' && !eurIb.find(x => x.name === 'SYD').forming && !eurIb.find(x => x.name === 'LDN').forming && !eurIb.find(x => x.name === 'NY').forming, 'EUR_USD Auto includes locked SYD, LDN, and NY');
 const eurLiveOnly = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', { ...baseIbCfg, ibView: 'Live session only' });
 assert(eurLiveOnly.length === 1 && eurLiveOnly[0].name === 'NY', 'Live session only displays the most recently started open session');
 const formingBars = sampleDayBars.filter(b => b.time <= Math.floor(Date.UTC(2026, 0, 15, 13, 30, 0) / 1000));
