@@ -9,9 +9,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -20,11 +24,12 @@ import android.text.TextWatcher
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.animation.ValueAnimator
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -51,9 +56,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var statusDot: View
+    private var statusPulseAnimator: ObjectAnimator? = null
     private lateinit var symbolBtn: TextView
-    private lateinit var alertBtn: TextView
-    private lateinit var reloadBtn: TextView
+    private lateinit var alertBtn: FrameLayout
+    private lateinit var alertBadgeTv: TextView
+    private lateinit var reloadBtn: ImageButton
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
     private val oanda by lazy { OandaClient(applicationContext) }
@@ -102,6 +109,80 @@ class MainActivity : AppCompatActivity() {
             setColor(Color.parseColor(color))
             if (strokeColor != null) setStroke(dp(1), Color.parseColor(strokeColor))
         }
+    }
+
+    private fun ripplePill(color: String, radiusDp: Int, strokeColor: String? = null, rippleColor: String = "#33E6D4AC"): RippleDrawable {
+        val content = pill(color, radiusDp, strokeColor)
+        val mask = pill("#FFFFFF", radiusDp)
+        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleColor)), content, mask)
+    }
+
+    private fun showTimeframeSheet() {
+        val dialog = BottomSheetDialog(this)
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = pill("#151D29", 18, "#2A3648")
+            setPadding(dp(16), dp(12), dp(16), dp(22))
+        }
+        val handle = View(this).apply {
+            background = pill("#4A5668", 3)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        }
+        val title = TextView(this).apply {
+            text = "Timeframe"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#E6D4AC"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        timeframes.forEachIndexed { index, tf ->
+            val selected = tf == currentTf
+            val chip = TextView(this).apply {
+                text = tf
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (selected) "#141A24" else "#D8DEE7"))
+                gravity = Gravity.CENTER
+                minHeight = dp(42)
+                background = ripplePill(
+                    if (selected) "#E6D4AC" else "#202B3B",
+                    10,
+                    if (selected) "#E6D4AC" else "#344154"
+                )
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    if (index > 0) leftMargin = dp(6)
+                }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    selectTimeframe(tf)
+                    dialog.dismiss()
+                }
+            }
+            row.addView(chip)
+        }
+        sheet.addView(handle)
+        sheet.addView(title)
+        sheet.addView(row)
+        dialog.setContentView(sheet)
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        dialog.show()
     }
 
     private fun js(code: String) {
@@ -581,8 +662,8 @@ class MainActivity : AppCompatActivity() {
         for (i in 0 until arr.length()) {
             if (arr.getJSONObject(i).getString("symbol") == curSym) count++
         }
-        alertBtn.text = if (count > 0) "\uD83D\uDD14$count" else "\uD83D\uDD14"
-        alertBtn.setTextColor(Color.parseColor(if (count > 0) "#E0D2B8" else "#D1D5DB"))
+        alertBadgeTv.text = if (count > 9) "9+" else count.toString()
+        alertBadgeTv.visibility = if (count > 0) View.VISIBLE else View.GONE
     }
 
     private fun syncAlertsToChart() {
@@ -871,18 +952,15 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- UI Setup ----------------
 
-    private fun styledPillButton(label: String, bg: String, fg: String): TextView {
-        return TextView(this).apply {
-            text = label
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(fg))
-            background = pill(bg, 9, "#344154")
-            minimumWidth = dp(44)
-            minimumHeight = dp(44)
+    private fun styledIconButton(iconRes: Int, bg: String = "#1D2736", stroke: String = "#2E3B4E"): ImageButton {
+        return ImageButton(this).apply {
+            setImageResource(iconRes)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = ripplePill(bg, 10, stroke)
+            minimumWidth = dp(40)
+            minimumHeight = dp(40)
             isFocusable = true
-            setPadding(0, 0, 0, 0)
-            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
     }
 
@@ -894,7 +972,7 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#121417"))
+            setBackgroundColor(Color.parseColor("#101620"))
             fitsSystemWindows = true
         }
 
@@ -903,67 +981,72 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(7), dp(10), dp(7))
             setBackgroundColor(Color.parseColor("#111722"))
-            elevation = dp(3).toFloat()
+            elevation = dp(4).toFloat()
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
-                rightMargin = dp(9)
-                leftMargin = dp(3)
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                rightMargin = dp(8)
+                leftMargin = dp(2)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#D39B58"))
             }
             contentDescription = "Market data connecting"
-            elevation = dp(1).toFloat()
+        }
+        statusPulseAnimator = ObjectAnimator.ofFloat(statusDot, View.ALPHA, 1f, 0.42f).apply {
+            duration = 1400L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
         }
 
         symbolBtn = TextView(this).apply {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F3F4F7"))
-            background = pill("#202B3B", 10, "#344154")
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = ripplePill("#1D2736", 10, "#2E3B4E")
+            setPadding(dp(11), dp(6), dp(10), dp(6))
             maxLines = 1
-            minHeight = dp(44)
+            maxWidth = dp(128)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            minHeight = dp(40)
             gravity = Gravity.CENTER
             contentDescription = "Select market and watchlist"
             isFocusable = true
-            setOnClickListener { showSymbolBottomSheet() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showSymbolBottomSheet()
+            }
         }
 
         timeframeBtn = TextView(this).apply {
-            textSize = 12f
+            textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#E8D9B8"))
+            setTextColor(Color.parseColor("#E6D4AC"))
             gravity = Gravity.CENTER
             text = "$currentTf  ▾"
-            background = pill("#202B3B", 9, "#3A4659")
-            setPadding(dp(11), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(dp(66), dp(44)).apply {
-                leftMargin = dp(7)
+            background = ripplePill("#1D2736", 10, "#3A4659")
+            setPadding(dp(10), dp(6), dp(9), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(62), dp(40)).apply {
+                leftMargin = dp(6)
                 rightMargin = dp(6)
             }
             contentDescription = "Select chart timeframe"
             setOnClickListener {
-                val menu = PopupMenu(this@MainActivity, this)
-                timeframes.forEach { tf -> menu.menu.add(tf) }
-                menu.setOnMenuItemClickListener { item ->
-                    selectTimeframe(item.title.toString())
-                    true
-                }
-                menu.show()
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showTimeframeSheet()
             }
         }
 
-        reloadBtn = styledPillButton("🔄", "#202B3B", "#E0D2B8").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(5) }
+        reloadBtn = styledIconButton(R.drawable.ic_reload).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
             contentDescription = "Reload chart data"
             setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                it.animate().rotationBy(360f).setDuration(420L).setInterpolator(DecelerateInterpolator()).start()
                 if (pageReady) {
                     js("window.beginLoading('Refreshing candles…');")
                     reloadFeed(true)
@@ -971,36 +1054,78 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        alertBtn = styledPillButton("\uD83D\uDD14", "#202B3B", "#E0D2B8").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(5) }
+        alertBadgeTv = TextView(this).apply {
+            textSize = 9f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#141A24"))
+            background = pill("#E6D4AC", 9)
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), 0)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(15),
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = dp(2)
+                rightMargin = dp(2)
+            }
+        }
+
+        alertBtn = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
+            background = ripplePill("#1D2736", 10, "#2E3B4E")
+            isClickable = true
+            isFocusable = true
             contentDescription = "Price alerts"
-            setOnClickListener { showAlertDialog() }
+            val bellIcon = ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_bell)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            }
+            addView(bellIcon)
+            addView(alertBadgeTv)
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showAlertDialog()
+            }
         }
 
-        val dccBtn = styledPillButton("⚙️", "#202B3B", "#E0D2B8").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(5) }
+        val dccBtn = styledIconButton(R.drawable.ic_settings).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
             contentDescription = "DCC Settings"
-            setOnClickListener { js("window.toggleSettingsPanel();") }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                js("window.toggleSettingsPanel();")
+            }
         }
 
-        val apiBtn = styledPillButton("✏️", "#202B3B", "#E0D2B8").apply {
+        val apiBtn = styledIconButton(R.drawable.ic_draw).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             contentDescription = "Drawing tools"
-            setOnClickListener { js("window.openDrawingPopup();") }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                js("window.openDrawingPopup();")
+            }
+        }
+
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
 
         topBar.addView(statusDot)
         topBar.addView(symbolBtn)
         topBar.addView(timeframeBtn)
+        topBar.addView(spacer)
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
         topBar.addView(dccBtn)
         topBar.addView(apiBtn)
+
+        val topDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+            setBackgroundColor(Color.parseColor("#232F40"))
+        }
 
         val intentSym = intent?.getStringExtra("open_symbol")
         val lastSym = intentSym ?: (prefs().getString("last_symbol", "") ?: "")
@@ -1131,6 +1256,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(topBar)
+        root.addView(topDivider)
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1395,6 +1521,8 @@ class MainActivity : AppCompatActivity() {
         } finally { pendingBackupJson = null }
     }
     override fun onDestroy() {
+        statusPulseAnimator?.cancel()
+        statusPulseAnimator = null
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
         streamJob?.cancel()
         dataJob?.cancel()
