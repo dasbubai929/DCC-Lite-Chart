@@ -648,4 +648,50 @@ assert(inlineChartScript.includes("dctx.setLineDash([4, 4]);") && inlineChartScr
 assert(inlineChartScript.includes('const d1RolledBehind = lastD1Sec < currentDayStart - 3600;'), 'chart legend guards previous D1 close across daily session rollover');
 assert(inlineChartScript.includes('function loadDrawingsForSymbol(sym, legacyName)') && inlineChartScript.includes('loadDrawingsForSymbol(symbol, legacyDisplayName)'), 'drawings migrate seamlessly from legacy display names to canonical market symbols');
 assert(inlineChartScript.includes('fibSettings') && inlineChartScript.includes('drawingTemplates') && inlineChartScript.includes('zoomBars'), 'backup/restore preserves Fib settings, drawing templates, and zoom preferences');
-console.log('Performance, DST offset, SQZ, and UX polish checks passed.');
+// Initial Balance (IB Levels) checks
+assert(html.includes('onclick="switchTab(3)">IB Levels</button>') && html.includes('<div class="tab-pane" id="pane-9">'), 'IB Levels tab button and pane-9 exist');
+assert(html.indexOf('Volume Profile</button>') < html.indexOf('IB Levels</button>') && html.indexOf('IB Levels</button>') < html.indexOf('Trend Strength</button>'), 'IB Levels tab sits immediately after Volume Profile');
+assert(inlineChartScript.includes('const SETTINGS_PANE_GROUPS = [[0], [1], [2], [9], [3,4], [5], [6], [7], [8]];') && inlineChartScript.includes('panes.length !== 10') && inlineChartScript.includes("querySelectorAll('.tab-pane').length === 10"), 'settings tab grouping and 10-pane guard match IB Levels placement');
+assert(inlineChartScript.includes('ctx.lineWidth = 0.5;') && inlineChartScript.includes('ctx.setLineDash([2, 2]);') && inlineChartScript.includes('ctx.setLineDash([]);'), 'IB lines render at fixed 0.5px, faint dotted while developing and solid once locked');
+assert(!html.includes('ibWidth') && !html.includes('ibLineStyle') && !html.includes('ibStyle'), 'IB line style/width customization controls are intentionally omitted');
+const parseSessMatch = html.match(/function parseSessionRange\([\s\S]*?\n\}/);
+const ibHelpersMatch = html.match(/const ibZoneFmtCache = new Map\(\);[\s\S]*?function computeInitialBalanceLevels\([\s\S]*?\n\}/);
+assert(parseSessMatch && ibHelpersMatch, 'IB helper functions exist');
+const ibCtx = vm.runInNewContext(
+  bsMatch[0] + '\n' + parseSessMatch[0] + '\n' + ibHelpersMatch[0] +
+  '\nfunction getDailyVolumeProfileSessionBounds(sec, src) { const s = Math.floor(sec / 86400) * 86400; return { start: s, end: s + 86400 }; }' +
+  '\n({ normalizeIbSession, getIbSessionWindow, computeInitialBalanceLevels })',
+  { Map, Date, Intl, Math, Number, String, Array, RegExp }
+);
+assert(ibCtx.normalizeIbSession('0930-1600', '0800-1700') === '0930-1600', 'normalizeIbSession accepts valid HHMM-HHMM');
+assert(ibCtx.normalizeIbSession('2500-1700', '0800-1700') === '0800-1700' && ibCtx.normalizeIbSession('bad', '0800-1700') === '0800-1700', 'normalizeIbSession rejects invalid session strings');
+const fullDayRef = Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000);
+const fullDayWin = ibCtx.getIbSessionWindow('0000-0000', 'UTC', fullDayRef);
+assert(fullDayWin.end - fullDayWin.start === 86400, '0000-0000 session spans full 24 hours');
+const overnightRef = Math.floor(Date.UTC(2026, 0, 15, 2, 0, 0) / 1000);
+const overnightWin = ibCtx.getIbSessionWindow('2200-0600', 'UTC', overnightRef);
+assert(overnightWin.start === Math.floor(Date.UTC(2026, 0, 14, 22, 0, 0) / 1000) && overnightWin.end === Math.floor(Date.UTC(2026, 0, 15, 6, 0, 0) / 1000), 'midnight-crossing IB session rolls back to previous day start');
+const nyWinterWin = ibCtx.getIbSessionWindow('0800-1700', 'America/New_York', Math.floor(Date.UTC(2026, 0, 15, 15, 0, 0) / 1000));
+const nySummerWin = ibCtx.getIbSessionWindow('0800-1700', 'America/New_York', Math.floor(Date.UTC(2026, 6, 15, 15, 0, 0) / 1000));
+assert(nyWinterWin.start === Math.floor(Date.UTC(2026, 0, 15, 13, 0, 0) / 1000) && nySummerWin.start === Math.floor(Date.UTC(2026, 6, 15, 12, 0, 0) / 1000), 'getIbSessionWindow handles New York DST transitions accurately');
+const sampleDayBars = [];
+const dayStart = Math.floor(Date.UTC(2026, 0, 15, 0, 0, 0) / 1000);
+for (let t = dayStart; t <= dayStart + 16 * 3600; t += 1800) {
+  sampleDayBars.push({ time: t, open: 100, high: 100 + (t - dayStart) / 3600, low: 99, close: 100 });
+}
+const baseIbCfg = { ibShow: true, ibSel: 'Auto', ibDurSel: 'H1', ibView: "All of today's sessions", ibSydSess: '0800-1700', ibTokSess: '0900-1800', ibLonSess: '0800-1700', ibNySess: '0800-1700', ibIdxSess: '0930-1600', ibOilSess: '0900-1700' };
+const us30Ib = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'US30_USD', 'OANDA', baseIbCfg);
+assert(us30Ib.length === 1 && us30Ib[0].name === 'US' && us30Ib[0].start === Math.floor(Date.UTC(2026, 0, 15, 14, 30, 0) / 1000), 'US30_USD Auto routes strictly to US cash session');
+const oilIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'WTICO_USD', 'OANDA', baseIbCfg);
+assert(oilIb.some(x => x.name === 'LDN') && oilIb.some(x => x.name === 'NY' && x.start === Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000)), 'WTICO_USD Auto uses Oil NY hours with London');
+const jpyIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'USD_JPY', 'OANDA', baseIbCfg);
+assert(jpyIb.map(x => x.name).join(',') === 'TOK,LDN,NY', 'USD_JPY Auto includes Tokyo, London, and NY');
+const eurIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
+assert(eurIb.map(x => x.name).join(',') === 'LDN,NY' && !eurIb.find(x => x.name === 'LDN').forming && !eurIb.find(x => x.name === 'NY').forming, 'EUR_USD Auto includes locked LDN and NY');
+const eurLiveOnly = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', { ...baseIbCfg, ibView: 'Live session only' });
+assert(eurLiveOnly.length === 1 && eurLiveOnly[0].name === 'NY', 'Live session only displays the most recently started open session');
+const formingBars = sampleDayBars.filter(b => b.time <= Math.floor(Date.UTC(2026, 0, 15, 13, 30, 0) / 1000));
+const formingIb = ibCtx.computeInitialBalanceLevels(formingBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
+assert(formingIb.find(x => x.name === 'NY').forming === true && formingIb.find(x => x.name === 'LDN').forming === false, 'IB distinguishes developing vs locked sessions accurately');
+assert(ibCtx.computeInitialBalanceLevels(sampleDayBars, 3600, 'EUR_USD', 'OANDA', baseIbCfg).length === 0, 'IB hides on timeframes above M30');
+console.log('Performance, DST offset, SQZ, IB Levels, and UX polish checks passed.');

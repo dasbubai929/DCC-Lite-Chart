@@ -571,11 +571,12 @@
       <button class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab(0)">Moving Averages</button>
       <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(1)">VWAPs</button>
       <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(2)">Volume Profile</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(3)">Trend Strength</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(4)">Dashboard</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(5)">Sessions & Levels</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(6)">Appearance</button>
-      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(7)">Account & Backup</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(3)">IB Levels</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(4)">Trend Strength</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(5)">Dashboard</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(6)">Sessions & Levels</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(7)">Appearance</button>
+      <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab(8)">Account & Backup</button>
     </div>
     <div class="settings-tools">
       <input id="settings-search" type="search" placeholder="Find a setting…" aria-label="Search all settings" oninput="filterSettings(this.value)">
@@ -662,6 +663,17 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
   // Keep price/candle updates immediate, but do expensive historical indicator
   // work only when a new chart-timeframe candle starts (and on settings changes).
   if (newChartBar) { vpSourceVersion++; dataVer++; scheduleRecalc(80); }
+  else if (typeof ibLevelsData !== 'undefined' && ibLevelsData.length) {
+    for (let i = 0; i < ibLevelsData.length; i++) {
+      const ib = ibLevelsData[i];
+      if (ib.forming && epochSec >= ib.start && epochSec < ib.start + ib.durSec) {
+        if (h > ib.hi) ib.hi = h;
+        if (l < ib.lo) ib.lo = l;
+      } else if (ib.forming && epochSec >= ib.start + ib.durSec) {
+        ib.forming = false;
+      }
+    }
+  }
 };
 
 
@@ -727,6 +739,11 @@ const DEFAULT_CFG = {
   cGridOpacity: 0, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#9598A1', cVwapColor: '#8C8174', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
   vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: '#2962FF',
+  ibShow: true, ibSel: 'Auto', ibDurSel: 'H1', ibView: "All of today's sessions",
+  ibShowMid: false, ibShowText: true,
+  ibSydSess: '0800-1700', ibTokSess: '0900-1800', ibLonSess: '0800-1700',
+  ibNySess: '0800-1700', ibIdxSess: '0930-1600', ibOilSess: '0900-1700',
+  ibSydColor: '#B89DB5', ibTokColor: '#C9B39B', ibLonColor: '#9BB0CC', ibNyColor: '#D4B886',
   timezone: 'Asia/Kolkata'
 };
 
@@ -2212,7 +2229,7 @@ function applyCanvasSettings() {
 
 let candles = [], vpCandles = [], m5Candles = [], m15Candles = [], m30Candles = [], h1Candles = [], h4Candles = [], d1Candles = [];
 let currentSymbol = '', currentTf = 'M5', tfSeconds = 300, currentSource = '';
-let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], lastSessKey = '';
+let activeVwapEndpoints = [], atr14Val = 0, sessionBoxes = [], keyLevels = [], ibLevelsData = [], lastSessKey = '';
 let tsmResult = null, sqzResult = null;
 let currentLivePrice = null;
 
@@ -2272,6 +2289,138 @@ function inSession(epochSec, sess) {
   const mins = getMinutesInZone(fmt, epochSec);
   const [startM, endM] = parseSessionRange(rangeStr);
   return startM <= endM ? (mins >= startM && mins < endM) : (mins >= startM || mins < endM);
+}
+
+const ibZoneFmtCache = new Map();
+function getIbZoneFormatter(tz) {
+  let fmt = ibZoneFmtCache.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    });
+    ibZoneFmtCache.set(tz, fmt);
+  }
+  return fmt;
+}
+function getZonedParts(tz, epochSec) {
+  const parts = getIbZoneFormatter(tz).formatToParts(new Date(Number(epochSec) * 1000));
+  const out = { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.type !== 'literal') out[p.type] = Number(p.value);
+  }
+  if (out.hour === 24) out.hour = 0;
+  return out;
+}
+function getUtcForZonedWallTime(tz, year, month, day, hour, minute) {
+  const targetWall = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const fmt = getIbZoneFormatter(tz);
+  let guess = targetWall;
+  for (let i = 0; i < 3; i++) {
+    const parts = fmt.formatToParts(new Date(guess));
+    let y = 1970, mo = 1, d = 1, h = 0, mi = 0, s = 0;
+    for (let j = 0; j < parts.length; j++) {
+      const p = parts[j];
+      if (p.type === 'year') y = Number(p.value);
+      else if (p.type === 'month') mo = Number(p.value);
+      else if (p.type === 'day') d = Number(p.value);
+      else if (p.type === 'hour') h = Number(p.value) % 24;
+      else if (p.type === 'minute') mi = Number(p.value);
+      else if (p.type === 'second') s = Number(p.value);
+    }
+    const represented = Date.UTC(y, mo - 1, d, h, mi, s);
+    const correction = targetWall - represented;
+    if (!correction) break;
+    guess += correction;
+  }
+  return Math.floor(guess / 1000);
+}
+function normalizeIbSession(raw, fallback) {
+  const s = String(raw || '').trim();
+  const m = /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(s);
+  if (!m) return fallback;
+  const sh = Number(m[1]), sm = Number(m[2]), eh = Number(m[3]), em = Number(m[4]);
+  if (sh > 23 || eh > 23 || sm > 59 || em > 59) return fallback;
+  return s;
+}
+function getIbSessionWindow(sessStr, tz, refEpochSec) {
+  const [shMin, ehMin] = parseSessionRange(sessStr);
+  const lenMin = ((ehMin - shMin + 1440) % 1440) || 1440;
+  const sh = Math.floor(shMin / 60), sm = shMin % 60;
+  const p = getZonedParts(tz, refEpochSec);
+  let s = getUtcForZonedWallTime(tz, p.year, p.month, p.day, sh, sm);
+  const prevUtc = new Date(Date.UTC(p.year, p.month - 1, p.day - 1));
+  const prevStart = getUtcForZonedWallTime(tz, prevUtc.getUTCFullYear(), prevUtc.getUTCMonth() + 1, prevUtc.getUTCDate(), sh, sm);
+  if (refEpochSec < s && refEpochSec < prevStart + lenMin * 60) s = prevStart;
+  return { start: s, end: s + lenMin * 60 };
+}
+function computeInitialBalanceLevels(bars, tfSec, symbol, sourceTag, config) {
+  if (!config || config.ibShow === false || !Array.isArray(bars) || !bars.length) return [];
+  const barSec = Math.max(1, Number(tfSec) || 300);
+  if (barSec > 1800) return [];
+  const lastBarSec = Number(bars[bars.length - 1].time);
+  if (!Number.isFinite(lastBarSec)) return [];
+  const tradingDayStart = getDailyVolumeProfileSessionBounds(lastBarSec, sourceTag).start;
+  const sym = String(symbol || '').toUpperCase();
+  const isIdx = sym.includes('US30') || sym.includes('SPX') || sym.includes('NAS100');
+  const isOil = sym.includes('WTI');
+  const usesTok = sym.includes('JPY') || sym.includes('AUD') || sym.includes('BTC') || sym.includes('ETH');
+  const sel = config.ibSel || 'Auto';
+  const isAuto = sel === 'Auto';
+  const useSyd = sel === 'Sydney';
+  const useTok = sel === 'Tokyo' || (isAuto && usesTok && !isIdx);
+  const useLon = sel === 'London' || (isAuto && !isIdx);
+  const useNy = sel === 'New York' || isAuto;
+  const nySess = (isAuto && isIdx) ? (config.ibIdxSess || '0930-1600')
+    : (isAuto && isOil) ? (config.ibOilSess || '0900-1700')
+    : (config.ibNySess || '0800-1700');
+  const nyName = (isAuto && isIdx) ? 'US' : 'NY';
+  const durSec = (config.ibDurSel === 'M30' ? 30 : config.ibDurSel === 'H3' ? 180 : 60) * 60;
+  const candidates = [
+    { use: useSyd, sess: config.ibSydSess || '0800-1700', tz: 'Australia/Sydney', name: 'SYD', col: config.ibSydColor || '#B89DB5' },
+    { use: useTok, sess: config.ibTokSess || '0900-1800', tz: 'Asia/Tokyo', name: 'TOK', col: config.ibTokColor || '#C9B39B' },
+    { use: useLon, sess: config.ibLonSess || '0800-1700', tz: 'Europe/London', name: 'LDN', col: config.ibLonColor || '#9BB0CC' },
+    { use: useNy,  sess: nySess, tz: 'America/New_York', name: nyName, col: config.ibNyColor || '#D4B886' }
+  ];
+  const results = [];
+  let liveStart = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    if (!c.use) continue;
+    let win = getIbSessionWindow(c.sess, c.tz, lastBarSec);
+    if (lastBarSec < win.start) {
+      const [shMin, ehMin] = parseSessionRange(c.sess);
+      const lenMin = ((ehMin - shMin + 1440) % 1440) || 1440;
+      const wp = getZonedParts(c.tz, win.start);
+      const prevUtc = new Date(Date.UTC(wp.year, wp.month - 1, wp.day - 1));
+      const prevStart = getUtcForZonedWallTime(c.tz, prevUtc.getUTCFullYear(), prevUtc.getUTCMonth() + 1, prevUtc.getUTCDate(), Math.floor(shMin / 60), shMin % 60);
+      win = { start: prevStart, end: prevStart + lenMin * 60 };
+    }
+    if (lastBarSec < win.start || win.end <= tradingDayStart) continue;
+    const ibEnd = Math.min(win.end, win.start + durSec);
+    const ibBars = sliceBarsInTimeRange(bars, win.start, ibEnd - 1);
+    if (!ibBars.length) continue;
+    let hi = -Infinity, lo = Infinity;
+    for (let j = 0; j < ibBars.length; j++) {
+      const b = ibBars[j];
+      if (b.high > hi) hi = b.high;
+      if (b.low < lo) lo = b.low;
+    }
+    if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue;
+    const isOpen = lastBarSec >= win.start && lastBarSec < win.end;
+    if (isOpen && win.start > liveStart) liveStart = win.start;
+    results.push({
+      name: c.name, col: c.col, start: win.start, end: win.end, durSec,
+      x2: Math.min(lastBarSec + barSec, win.end),
+      hi, lo, mid: (hi + lo) * 0.5,
+      forming: lastBarSec < win.start + durSec, isOpen
+    });
+  }
+  if (config.ibView === 'Live session only') {
+    return liveStart > 0 ? results.filter(r => r.start === liveStart) : [];
+  }
+  return results;
 }
 
 function resampleBars(bars, bucketSec) {
@@ -3035,6 +3184,8 @@ function recalcAllDCC() {
     }
   }
 
+  ibLevelsData = computeInitialBalanceLevels(candles, tfSeconds, currentSymbol, currentSource, cfg);
+
   const adxCell = document.getElementById('t-adx-val');
   if (adxCell) {
     document.getElementById('row-vw').style.display  = cfg.showTblVwBias ? '' : 'none';
@@ -3562,7 +3713,8 @@ function renderOverlayFrame() {
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
     const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
+    const ibSig = [cfg.ibShow,cfg.ibSel,cfg.ibDurSel,cfg.ibView,cfg.ibShowMid,cfg.ibShowText,cfg.ibSydSess,cfg.ibTokSess,cfg.ibLonSess,cfg.ibNySess,cfg.ibIdxSess,cfg.ibOilSess,cfg.ibSydColor,cfg.ibTokColor,cfg.ibLonColor,cfg.ibNyColor,ibLevelsData.length,ibLevelsData.map(x=>`${x.name}:${x.hi}:${x.lo}:${x.forming?1:0}:${x.x2}`).join(',')].join(':');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, ibSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { scheduleOverlayLoop(); return; }
     lastSig = sig;
 
@@ -3617,6 +3769,66 @@ function renderOverlayFrame() {
         ctx.save(); ctx.strokeStyle = k.col; ctx.lineWidth = Number(k.wid) || 1;
         ctx.setLineDash(k.sty === 'Solid' ? [] : k.sty === 'Dashed' ? [4, 4] : [2, 3]);
         ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(rawX, y); ctx.stroke(); ctx.restore();
+      }
+
+      const ibLabels = [];
+      if (cfg.ibShow !== false && ibLevelsData.length && tfSeconds <= 1800) {
+        const crispY = y => (Math.floor(y * dpr) + 0.5) / dpr;
+        ctx.save();
+        ctx.lineWidth = 0.5;
+        ctx.lineCap = 'butt';
+        for (let i = 0; i < ibLevelsData.length; i++) {
+          const ib = ibLevelsData[i];
+          const startIdx = findFirstBarAtOrAfter(candles, ib.start);
+          if (startIdx >= candles.length) continue;
+          const x1 = ts.logicalToCoordinate(startIdx);
+          if (!Number.isFinite(x1)) continue;
+          let x2;
+          if (ib.isOpen && ib.x2 >= lastBarTime) {
+            x2 = rawX + barPx * 0.5;
+          } else {
+            const endIdx = findLastBarAtOrBefore(candles, ib.x2 - 1);
+            if (endIdx < 0) continue;
+            x2 = ts.logicalToCoordinate(endIdx);
+          }
+          if (!Number.isFinite(x2)) continue;
+          if (x2 < x1 + 2) x2 = x1 + 2;
+          const yHi = candleSeries.priceToCoordinate(ib.hi);
+          const yLo = candleSeries.priceToCoordinate(ib.lo);
+          if (yHi == null && yLo == null) continue;
+          ctx.strokeStyle = ib.col || '#9BB0CC';
+          if (ib.forming) {
+            ctx.setLineDash([2, 2]);
+            ctx.globalAlpha = 0.62;
+          } else {
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 0.90;
+          }
+          if (yHi != null && yHi >= -2 && yHi <= paneH + 2) {
+            const cy = crispY(yHi);
+            ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x2, cy); ctx.stroke();
+            if (cfg.ibShowText !== false) {
+              ibLabels.push({ text: `${ib.name} IBH ${ib.hi.toFixed(priceDec)}`, x: x2 + 4, y: yHi, col: ib.col || '#9BB0CC', alpha: ib.forming ? 0.72 : 0.95 });
+            }
+          }
+          if (yLo != null && yLo >= -2 && yLo <= paneH + 2) {
+            const cy = crispY(yLo);
+            ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x2, cy); ctx.stroke();
+            if (cfg.ibShowText !== false) {
+              ibLabels.push({ text: `${ib.name} IBL ${ib.lo.toFixed(priceDec)}`, x: x2 + 4, y: yLo, col: ib.col || '#9BB0CC', alpha: ib.forming ? 0.72 : 0.95 });
+            }
+          }
+          if (cfg.ibShowMid) {
+            const yMid = candleSeries.priceToCoordinate((ib.hi + ib.lo) * 0.5);
+            if (yMid != null && yMid >= -2 && yMid <= paneH + 2) {
+              const cy = crispY(yMid);
+              ctx.setLineDash([4, 3]);
+              ctx.globalAlpha = 0.45;
+              ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x2, cy); ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
       }
 
       const groups = [];
@@ -3930,6 +4142,18 @@ function renderOverlayFrame() {
         fillRoundBadge(ctx, it.x - 3, it.drawY - 6.5, width, 13, 3.5, hexToRgba(cfg.cBg || '#ece1cd', 0.94), hexToRgba(it.col || '#8C8174', 0.45));
         ctx.fillStyle = it.col;
         ctx.fillText(it.text, it.x + 1, it.drawY);
+      }
+      if (ibLabels.length) {
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = '600 8px sans-serif';
+        for (let i = 0; i < ibLabels.length; i++) {
+          const it = ibLabels[i];
+          if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 4 || it.y > paneH - 4) continue;
+          ctx.globalAlpha = it.alpha;
+          ctx.fillStyle = it.col;
+          ctx.fillText(it.text, it.x, it.y);
+        }
       }
       ctx.restore();
 
@@ -4261,6 +4485,28 @@ function buildSettingsUI() {
       <div class="row"><button type="button" onclick="window.exportChartBackup && window.exportChartBackup()">Export Backup</button><button type="button" onclick="window.requestChartBackupImport && window.requestChartBackupImport()">Import Backup</button></div>
       <div id="backup-status" style="font-size:11px;color:var(--muted,#9AA3B2);padding:4px 0">Backup includes chart configuration and drawings for all saved symbols.</div>
     </div>
+    <div class="tab-pane" id="pane-9">
+      <div class="grp-title">INITIAL BALANCE</div>
+      <div class="row"><span>Show IB levels</span><input type="checkbox" ${cfg.ibShow !== false ? 'checked' : ''} onchange="upd('ibShow',this.checked)"></div>
+      <div class="row"><span>Session</span><select onchange="upd('ibSel',this.value)"><option value="Auto" ${(cfg.ibSel||'Auto')==='Auto'?'selected':''}>Auto</option><option value="Sydney" ${cfg.ibSel==='Sydney'?'selected':''}>Sydney</option><option value="Tokyo" ${cfg.ibSel==='Tokyo'?'selected':''}>Tokyo</option><option value="London" ${cfg.ibSel==='London'?'selected':''}>London</option><option value="New York" ${cfg.ibSel==='New York'?'selected':''}>New York</option></select></div>
+      <div class="row"><span>IB duration</span><select onchange="upd('ibDurSel',this.value)"><option value="M30" ${cfg.ibDurSel==='M30'?'selected':''}>M30</option><option value="H1" ${(cfg.ibDurSel||'H1')==='H1'?'selected':''}>H1</option><option value="H3" ${cfg.ibDurSel==='H3'?'selected':''}>H3</option></select></div>
+      <div class="row"><span>Display</span><select onchange="upd('ibView',this.value)"><option value="All of today's sessions" ${(cfg.ibView||"All of today's sessions")==="All of today's sessions"?'selected':''}>All of today's sessions</option><option value="Live session only" ${cfg.ibView==='Live session only'?'selected':''}>Live session only</option></select></div>
+      <div class="row"><span>Show IB midpoint</span><input type="checkbox" ${cfg.ibShowMid ? 'checked' : ''} onchange="upd('ibShowMid',this.checked)"></div>
+      <div class="row"><span>Show IB labels</span><input type="checkbox" ${cfg.ibShowText !== false ? 'checked' : ''} onchange="upd('ibShowText',this.checked)"></div>
+      <div class="row"><span style="font-size:11px;line-height:1.4;color:var(--muted,#9AA3B2)">Lines are fixed at 0.5px (faint dotted while developing, solid once locked). Active on intraday timeframes up to M30.</span></div>
+      <div class="grp-title">SESSION HOURS (CITY TIME)</div>
+      <div class="row"><span>Sydney session</span><input type="text" maxlength="9" value="${cfg.ibSydSess||'0800-1700'}" onchange="const v=normalizeIbSession(this.value,'0800-1700');this.value=v;upd('ibSydSess',v)"></div>
+      <div class="row"><span>Tokyo session</span><input type="text" maxlength="9" value="${cfg.ibTokSess||'0900-1800'}" onchange="const v=normalizeIbSession(this.value,'0900-1800');this.value=v;upd('ibTokSess',v)"></div>
+      <div class="row"><span>London session</span><input type="text" maxlength="9" value="${cfg.ibLonSess||'0800-1700'}" onchange="const v=normalizeIbSession(this.value,'0800-1700');this.value=v;upd('ibLonSess',v)"></div>
+      <div class="row"><span>New York session</span><input type="text" maxlength="9" value="${cfg.ibNySess||'0800-1700'}" onchange="const v=normalizeIbSession(this.value,'0800-1700');this.value=v;upd('ibNySess',v)"></div>
+      <div class="row"><span>US index cash (Auto)</span><input type="text" maxlength="9" value="${cfg.ibIdxSess||'0930-1600'}" onchange="const v=normalizeIbSession(this.value,'0930-1600');this.value=v;upd('ibIdxSess',v)"></div>
+      <div class="row"><span>Oil New York (Auto)</span><input type="text" maxlength="9" value="${cfg.ibOilSess||'0900-1700'}" onchange="const v=normalizeIbSession(this.value,'0900-1700');this.value=v;upd('ibOilSess',v)"></div>
+      <div class="grp-title">SESSION COLOURS</div>
+      <div class="row"><span>Sydney</span><div class="controls"><input type="color" value="${cfg.ibSydColor||'#B89DB5'}" onchange="upd('ibSydColor',this.value)"></div></div>
+      <div class="row"><span>Tokyo</span><div class="controls"><input type="color" value="${cfg.ibTokColor||'#C9B39B'}" onchange="upd('ibTokColor',this.value)"></div></div>
+      <div class="row"><span>London</span><div class="controls"><input type="color" value="${cfg.ibLonColor||'#9BB0CC'}" onchange="upd('ibLonColor',this.value)"></div></div>
+      <div class="row"><span>New York</span><div class="controls"><input type="color" value="${cfg.ibNyColor||'#D4B886'}" onchange="upd('ibNyColor',this.value)"></div></div>
+    </div>
   `;
   enhanceColorInputs(body);
 }
@@ -4412,10 +4658,12 @@ window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parse
 window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
 window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
+const SETTINGS_PANE_GROUPS = [[0], [1], [2], [9], [3,4], [5], [6], [7], [8]];
 const SETTINGS_GUIDES = [
   'Moving Averages: chart and higher-timeframe averages, style and bias.',
   'VWAPs: anchored, session, swing and higher-timeframe VWAPs.',
   'Volume Profile: automatic lower-timeframe selection with Anchored Daily, Look Back and Visible Range profiles.',
+  'IB Levels: session Initial Balance high/low levels (0.5px, faint dotted while developing, solid once locked).',
   'Trend Strength: TSM, ADX and Squeeze settings.',
   'Dashboard: choose which status panels and values appear on the chart.',
   'Sessions & Levels: trading hours, session ranges and key price levels.',
@@ -4428,8 +4676,7 @@ window.switchTab = function(idx) {
   const buttons = modal.querySelectorAll('.tabs .tab-btn'), panes = body.querySelectorAll('.tab-pane');
   if (!panes.length) { console.warn('Settings tabs are not built yet'); return; }
   const requested = Number(idx), selected = Number.isFinite(requested) ? Math.max(0, Math.min(Math.trunc(requested), buttons.length - 1)) : 0;
-  const paneGroups = [[0], [1], [2], [3,4], [5], [6], [7], [8]];
-  const visiblePanes = paneGroups[selected] || [0];
+  const visiblePanes = SETTINGS_PANE_GROUPS[selected] || [0];
   buttons.forEach((button, i) => { button.classList.toggle('active', i === selected); button.setAttribute('aria-selected', i === selected ? 'true' : 'false'); });
   panes.forEach((pane, i) => { const visible = visiblePanes.includes(i); pane.classList.toggle('active', visible); pane.hidden = !visible; });
   const guide = document.getElementById('settings-guide');
@@ -4445,7 +4692,7 @@ window.filterSettings = function(query) {
     let hits = 0;
     pane.querySelectorAll('.row').forEach(row => { const match = row.textContent.toLowerCase().includes(q); row.style.display = match ? '' : 'none'; if (match) hits++; });
     pane.querySelectorAll('.grp-title').forEach(title => title.style.display = '');
-    if (hits && firstMatch < 0) firstMatch = idx >= 5 ? idx - 1 : (idx === 4 ? 3 : idx);
+    if (hits && firstMatch < 0) firstMatch = SETTINGS_PANE_GROUPS.findIndex(g => g.includes(idx));
   });
   if (firstMatch >= 0) {
     window.switchTab(firstMatch);
@@ -4470,14 +4717,14 @@ window.toggleSettingsPanel = function() {
     m.classList.add('show');
   };
   const body = document.getElementById('settings-body');
-  if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 9) { show(); window.switchTab(0); return; }
+  if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 10) { show(); window.switchTab(0); return; }
   settingsBuilt = false;
   showLoader('Opening settings...');
   requestAnimationFrame(() => setTimeout(() => {
     try {
       buildSettingsUI();
       const panes = body ? body.querySelectorAll('.tab-pane') : [];
-      if (!body || panes.length !== 9) throw new Error('Settings UI did not create all 9 tabs (created ' + panes.length + ')');
+      if (!body || panes.length !== 10) throw new Error('Settings UI did not create all 10 tabs (created ' + panes.length + ')');
       settingsBuilt = true;
       window.switchTab(0);
       show();
@@ -5029,7 +5276,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   if (!sameChart) {
     currentSpread = null;
     resetAnchoredVwapCache();
-    sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
+    sessionBoxes = []; keyLevels = []; ibLevelsData = []; activeVwapEndpoints = [];
     // Clear previous market's MA/VWAP values BEFORE fitting so they never drag the new price scale.
     clearIndicatorSeriesForSwitch();
   }
