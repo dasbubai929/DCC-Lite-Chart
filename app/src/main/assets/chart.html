@@ -22,7 +22,8 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     #wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
-    #chart { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; contain: layout paint; }
+    #chart { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; contain: layout paint; opacity: 1; transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+    #wrap.chart-swapping #chart { opacity: 0.72; }
     #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 20; pointer-events: none; }
     #live-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 21; pointer-events: none; }
     #draw-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 12; pointer-events: none; will-change: contents; }
@@ -38,7 +39,13 @@
       border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
       backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
       pointer-events: none;
+      transition: border-color 180ms ease, opacity 180ms ease;
     }
+    #tz-badge.syncing {
+      border-color: rgba(230, 212, 172, 0.55);
+      animation: tzSyncPulse 1.1s ease-in-out infinite;
+    }
+    @keyframes tzSyncPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.62; } }
 
     /* Snap-to-Live Arrow Button (dynamically positioned above bottom histogram) */
     #snap-live-btn {
@@ -398,7 +405,7 @@
     @keyframes loaderCardIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 42%, transparent); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
     @media (prefers-reduced-motion: reduce) {
-      #loader, #loader .progress-card, #loader .progress-fill,
+      #chart, #tz-badge, #loader, #loader .progress-card, #loader .progress-fill,
       #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage,
       #draw-custom-overlay, #draw-custom-modal, #draw-hint, #tsm-overlay, .d-btn {
         transition: none !important; animation: none !important;
@@ -4227,20 +4234,63 @@ chart.subscribeCrosshairMove(param => {
   renderDrawings();
 });
 
+function normalizeCandleSeries(raw) {
+  if (!Array.isArray(raw) || !raw.length) return [];
+  if (!Array.isArray(raw[0])) return raw;
+  const out = new Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    const t = raw[i];
+    out[i] = { time: t[0], open: t[1], high: t[2], low: t[3], close: t[4], volume: t[5] || 0 };
+  }
+  return out;
+}
+
+function sameCandlePoint(left, right) {
+  if (!left || !right) return false;
+  return Number(left.time) === Number(right.time) &&
+    Number(left.open) === Number(right.open) &&
+    Number(left.high) === Number(right.high) &&
+    Number(left.low) === Number(right.low) &&
+    Number(left.close) === Number(right.close) &&
+    Number(left.volume || 0) === Number(right.volume || 0);
+}
+
 function sameCandleArrayData(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-  const fields = ['time', 'open', 'high', 'low', 'close', 'volume'];
-  for (let i = 0; i < a.length; i++) {
-    const left = a[i], right = b[i];
-    if (!left || !right) return false;
-    for (const field of fields) {
-      const x = field === 'volume' ? Number(left[field] || 0) : Number(left[field]);
-      const y = field === 'volume' ? Number(right[field] || 0) : Number(right[field]);
-      if (!Number.isFinite(x) || !Number.isFinite(y) || x !== y) return false;
+  const n = a.length;
+  if (n === 0) return true;
+  if (n <= 64) {
+    for (let i = 0; i < n; i++) {
+      if (!sameCandlePoint(a[i], b[i])) return false;
     }
+    return true;
+  }
+  if (!sameCandlePoint(a[0], b[0])) return false;
+  if (!sameCandlePoint(a[n - 1], b[n - 1])) return false;
+  if (!sameCandlePoint(a[n - 2], b[n - 2])) return false;
+  const step = Math.max(1, Math.floor(n / 12));
+  for (let i = step; i < n - 2; i += step) {
+    if (!sameCandlePoint(a[i], b[i])) return false;
   }
   return true;
 }
+
+function isTailOnlyCandleUpdate(prev, next) {
+  if (!Array.isArray(prev) || !Array.isArray(next) || !prev.length || !next.length) return false;
+  if (next.length < prev.length || next.length > prev.length + 3) return false;
+  const checkEnd = prev.length - 1;
+  if (Number(next[checkEnd].time) < Number(prev[checkEnd].time)) return false;
+  if (!sameCandlePoint(prev[0], next[0])) return false;
+  if (checkEnd > 1) {
+    const step = Math.max(1, Math.floor(checkEnd / 10));
+    for (let i = step; i < checkEnd; i += step) {
+      if (!sameCandlePoint(prev[i], next[i])) return false;
+    }
+    if (!sameCandlePoint(prev[checkEnd - 1], next[checkEnd - 1])) return false;
+  }
+  return true;
+}
+
 let loadedVpAutoTf = '';
 function sameBundleData(bundle) {
   return !!bundle &&
@@ -4255,56 +4305,140 @@ function sameBundleData(bundle) {
     sameCandleArrayData(bundle.d1, d1Candles);
 }
 
-window.loadDccBundle = function(bundle, symbol, tf, sourceTag, preserveViewport) {
+window.setChartSyncing = function(active) {
+  const badge = document.getElementById('tz-badge');
+  if (badge) badge.classList.toggle('syncing', !!active);
+};
+
+window.patchMtfBundle = function(patch) {
+  if (!patch || typeof patch !== 'object') return;
+  let updated = false;
+  const applySlot = (key, current) => {
+    if (!Array.isArray(patch[key]) || !patch[key].length) return current;
+    const next = normalizeCandleSeries(patch[key]);
+    if (!sameCandleArrayData(next, current)) updated = true;
+    return next;
+  };
+  m5Candles = applySlot('m5', m5Candles);
+  m15Candles = applySlot('m15', m15Candles);
+  m30Candles = applySlot('m30', m30Candles);
+  h1Candles = applySlot('h1', h1Candles);
+  h4Candles = applySlot('h4', h4Candles);
+  d1Candles = applySlot('d1', d1Candles);
+  if (updated && feedReady && candles.length) {
+    scheduleRecalc(20);
+  }
+};
+
+window.patchVpSource = function(vpArr, vpAutoTf) {
+  if (!Array.isArray(vpArr) || !vpArr.length) return;
+  const next = normalizeCandleSeries(vpArr);
+  const nextTf = vpAutoTf || loadedVpAutoTf;
+  if (nextTf === loadedVpAutoTf && sameCandleArrayData(next, vpCandles)) return;
+  vpCandles = next;
+  loadedVpAutoTf = nextTf;
+  developingPocCache = null;
+  incrementalVpCache = null;
+  if (feedReady) {
+    dataVer++;
+    if (typeof renderDrawings === 'function') renderDrawings();
+  }
+};
+
+let swapFadeTimer = null;
+window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewport, isWarmPreview) {
+  if (!rawBundle) return;
+  const bundle = {
+    vpAutoTf: rawBundle.vpAutoTf || '',
+    main: normalizeCandleSeries(rawBundle.main),
+    vpAuto: normalizeCandleSeries(rawBundle.vpAuto || rawBundle.vpM1),
+    m5: normalizeCandleSeries(rawBundle.m5),
+    m15: normalizeCandleSeries(rawBundle.m15),
+    m30: normalizeCandleSeries(rawBundle.m30),
+    h1: normalizeCandleSeries(rawBundle.h1),
+    h4: normalizeCandleSeries(rawBundle.h4),
+    d1: normalizeCandleSeries(rawBundle.d1)
+  };
   const sameChart = !!preserveViewport && currentSymbol === symbol && currentTf === tf && candles.length > 0;
   // A cache-first paint followed by an identical provider response does not need
   // another full candle setData(), indicator pass, or drawing reload.
   if (sameChart && sameBundleData(bundle)) {
     currentSource = sourceTag;
     feedReady = true;
-    window.completeChartLoading();
+    if (!isWarmPreview) window.completeChartLoading();
     return;
   }
-  const previousCount = candles.length, previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
+
+  const prevCandles = candles;
+  const previousCount = prevCandles.length;
+  const previousRange = sameChart ? chart.timeScale().getVisibleLogicalRange() : null;
+  const canTailPatch = sameChart && isTailOnlyCandleUpdate(prevCandles, bundle.main);
+
+  const wrapEl = document.getElementById('wrap');
+  if (!sameChart && wrapEl) {
+    wrapEl.classList.add('chart-swapping');
+    if (swapFadeTimer) clearTimeout(swapFadeTimer);
+  }
+
   currentSource = sourceTag;
   developingPocCache = null;
   incrementalVpCache = null;
   loadedVpAutoTf = bundle.vpAutoTf || '';
-  candles = bundle.main || []; vpCandles = bundle.vpAuto || bundle.vpM1 || []; m5Candles = bundle.m5 || []; m15Candles = bundle.m15 || []; m30Candles = bundle.m30 || []; h1Candles = bundle.h1 || []; h4Candles = bundle.h4 || []; d1Candles = bundle.d1 || [];
+  candles = bundle.main;
+  vpCandles = bundle.vpAuto;
+  if (!sameChart || bundle.m5.length) m5Candles = bundle.m5;
+  if (!sameChart || bundle.m15.length) m15Candles = bundle.m15;
+  if (!sameChart || bundle.m30.length) m30Candles = bundle.m30;
+  if (!sameChart || bundle.h1.length) h1Candles = bundle.h1;
+  if (!sameChart || bundle.h4.length) h4Candles = bundle.h4;
+  if (!sameChart || bundle.d1.length) d1Candles = bundle.d1;
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
-  resetAnchoredVwapCache();
-  sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
-  maSeriesList.forEach(s => applyLineSeriesData(s, [])); Object.keys(vwapSeriesMap).forEach(k => applyLineSeriesData(vwapSeriesMap[k], []));
+  if (!sameChart) {
+    resetAnchoredVwapCache();
+    sessionBoxes = []; keyLevels = []; activeVwapEndpoints = [];
+  }
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
   const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
   document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} - ${tzName}`;
 
   const dec = candles.length && candles[candles.length - 1].close > 50 ? 2 : 5; priceDec = dec;
-  candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
-  candleSeries.setData(candles);
-  // Re-assert configured candle palette after every symbol/timeframe data refresh.
-  candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
-  // Fit the new dataset once, then hand vertical scale control back to the user.
-  chart.priceScale('right').applyOptions({ autoScale: true });
   const n = candles.length;
-  if (n) {
-    if (previousRange && previousCount > 0 && sameChart) {
-      const shift = n - previousCount;
-      chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
-    } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 24 });
-    currentLivePrice = candles[n - 1].close;
+  if (canTailPatch) {
+    const startIdx = Math.max(0, previousCount - 1);
+    for (let i = startIdx; i < n; i++) candleSeries.update(candles[i]);
+    if (n) currentLivePrice = candles[n - 1].close;
+  } else {
+    candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
+    candleSeries.setData(candles);
+    // Re-assert configured candle palette after every symbol/timeframe data refresh.
+    candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
+    // Fit the new dataset once, then hand vertical scale control back to the user.
+    chart.priceScale('right').applyOptions({ autoScale: true });
+    if (n) {
+      if (previousRange && previousCount > 0 && sameChart) {
+        const shift = n - previousCount;
+        chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
+      } else chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 24 });
+      currentLivePrice = candles[n - 1].close;
+    }
+    loadDrawingsForSymbol(symbol);
   }
-  loadDrawingsForSymbol(symbol);
-  syncVolumeProfileSourceRequirement();
+  if (!isWarmPreview) syncVolumeProfileSourceRequirement();
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
   requestAnimationFrame(() => {
-    chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-    applyBottomHistogramScaleMargin();
-    // The initial auto-fit is complete. Disable continuous auto-scale so vertical
-    // touch-drag and manual price-range adjustments remain under user control.
-    chart.priceScale('right').applyOptions({ autoScale: false });
-    runRecalc(); renderDrawings(); window.completeChartLoading();
+    if (!canTailPatch) {
+      chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+      applyBottomHistogramScaleMargin();
+      // The initial auto-fit is complete. Disable continuous auto-scale so vertical
+      // touch-drag and manual price-range adjustments remain under user control.
+      chart.priceScale('right').applyOptions({ autoScale: false });
+    }
+    runRecalc(); renderDrawings();
+    if (!isWarmPreview) window.completeChartLoading();
+    if (wrapEl && wrapEl.classList.contains('chart-swapping')) {
+      swapFadeTimer = setTimeout(() => { wrapEl.classList.remove('chart-swapping'); }, 20);
+    }
   });
 };
 

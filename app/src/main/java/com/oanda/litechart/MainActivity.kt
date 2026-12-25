@@ -67,6 +67,12 @@ class MainActivity : AppCompatActivity() {
 
     private var streamJob: Job? = null
     private var dataJob: Job? = null
+    private var mtfJob: Job? = null
+    private var vpJob: Job? = null
+    private var prefetchJob: Job? = null
+    private lateinit var syncBar: View
+    private var syncBarAnimator: ObjectAnimator? = null
+    private var lastFeedSyncAtMs: Long = 0L
     private var currentHistoryCount: Int = 10000
     private var currentVpLookbackBars: Int = 360
     private var currentVpSourceTf: String = "M1"
@@ -115,6 +121,46 @@ class MainActivity : AppCompatActivity() {
         val content = pill(color, radiusDp, strokeColor)
         val mask = pill("#FFFFFF", radiusDp)
         return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleColor)), content, mask)
+    }
+
+    private fun animateButtonText(tv: TextView, newText: String) {
+        if (tv.text.toString() == newText) return
+        tv.animate().cancel()
+        tv.animate().alpha(0.55f).setDuration(65L).withEndAction {
+            tv.text = newText
+            tv.animate().alpha(1f).setDuration(120L).setInterpolator(DecelerateInterpolator()).start()
+        }.start()
+    }
+
+    private fun setSyncingIndicator(active: Boolean) {
+        if (!::syncBar.isInitialized) return
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            if (active) {
+                syncBar.visibility = View.VISIBLE
+                syncBar.animate().cancel()
+                syncBar.animate().alpha(1f).setDuration(140L).start()
+                if (syncBarAnimator == null) {
+                    val parentW = (syncBar.parent as? View)?.width?.toFloat()?.takeIf { it > 0f }
+                        ?: resources.displayMetrics.widthPixels.toFloat()
+                    syncBarAnimator = ObjectAnimator.ofFloat(syncBar, View.TRANSLATION_X, -parentW * 0.45f, parentW).apply {
+                        duration = 920L
+                        repeatCount = ValueAnimator.INFINITE
+                        interpolator = AccelerateDecelerateInterpolator()
+                    }
+                }
+                if (syncBarAnimator?.isRunning != true) syncBarAnimator?.start()
+            } else {
+                syncBar.animate().cancel()
+                syncBar.animate().alpha(0f).setDuration(180L).withEndAction {
+                    syncBarAnimator?.cancel()
+                    syncBar.visibility = View.INVISIBLE
+                }.start()
+            }
+            if (pageReady) {
+                webView.evaluateJavascript("window.setChartSyncing && window.setChartSyncing($active);", null)
+            }
+        }
     }
 
     private fun showTimeframeSheet() {
@@ -231,7 +277,7 @@ class MainActivity : AppCompatActivity() {
         if (idx < 0 || idx >= markets.size) return
         currentMarketIdx = idx
         val m = markets[idx]
-        symbolBtn.text = "${m.name} \u25BE"
+        animateButtonText(symbolBtn, "${m.name} \u25BE")
         prefs().edit().putString("last_symbol", m.symbol).apply()
         updateAlertBadge()
         reloadFeed(forceReload)
@@ -240,13 +286,14 @@ class MainActivity : AppCompatActivity() {
     private fun selectTimeframe(tf: String) {
         currentTf = tf
         prefs().edit().putString("last_tf", tf).apply()
-        timeframeBtn.text = "$tf  ▾"
+        animateButtonText(timeframeBtn, "$tf  ▾")
         reloadFeed(false)
     }
 
     // ---------------- Swipe-up BottomSheet Symbol Selector ----------------
 
     private fun showSymbolBottomSheet() {
+        prefetchForWatchlistSheet()
         val dialog = BottomSheetDialog(this)
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1048,7 +1095,6 @@ class MainActivity : AppCompatActivity() {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 it.animate().rotationBy(360f).setDuration(420L).setInterpolator(DecelerateInterpolator()).start()
                 if (pageReady) {
-                    js("window.beginLoading('Refreshing candles…');")
                     reloadFeed(true)
                 }
             }
@@ -1221,7 +1267,7 @@ class MainActivity : AppCompatActivity() {
                         if (chartTf != currentTf) return@runOnUiThread
                         if (currentVpLookbackBars != safeLookback) {
                             currentVpLookbackBars = safeLookback
-                            reloadFeed(false, currentHistoryCount)
+                            refreshVpSourceOnly(safeLookback)
                         }
                     }
                 }
@@ -1248,15 +1294,40 @@ class MainActivity : AppCompatActivity() {
                     webView.evaluateJavascript("window.getHistoryLength ? window.getHistoryLength() : 10000") { value ->
                         val count = value?.trim('\"')?.toIntOrNull()?.coerceIn(1, 100000) ?: 10000
                         currentHistoryCount = count
-                        reloadFeed(true, count)
+                        reloadFeed(false, count)
                     }
                     syncAlertsToChart()
                 }
             }
         }
 
+        val syncBarContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+            setBackgroundColor(Color.parseColor("#111722"))
+        }
+        syncBar = View(this).apply {
+            alpha = 0f
+            visibility = View.INVISIBLE
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.parseColor("#E6D4AC"),
+                    Color.parseColor("#7FB69A"),
+                    Color.TRANSPARENT
+                )
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels * 0.45f).toInt().coerceAtLeast(dp(120)),
+                dp(2),
+                Gravity.START
+            )
+        }
+        syncBarContainer.addView(syncBar)
+
         root.addView(topBar)
         root.addView(topDivider)
+        root.addView(syncBarContainer)
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1285,6 +1356,89 @@ class MainActivity : AppCompatActivity() {
         return chartTf
     }
 
+    private fun adjacentTimeframesFor(tf: String): List<String> = when (tf) {
+        "M1" -> listOf("M5", "M15")
+        "M5" -> listOf("M15", "M1")
+        "M15" -> listOf("M5", "H1")
+        "M30" -> listOf("M15", "H1")
+        "H1" -> listOf("M15", "H4")
+        "H4" -> listOf("H1", "D")
+        else -> listOf("H4", "H1")
+    }
+
+    private fun scheduleIdlePrefetch(activeKey: String, instrument: String, tf: String, token: String, isLive: Boolean, historyCount: Int, vpSourceTf: String, vpLookback: Int) {
+        prefetchJob?.cancel()
+        prefetchJob = lifecycleScope.launch {
+            delay(1800L)
+            if (!isActive || loadedKey != activeKey || markets.isEmpty()) return@launch
+            val neighbors = mutableListOf<Pair<String, String>>()
+            if (markets.size > 1) {
+                val nextSym = markets[(currentMarketIdx + 1) % markets.size].symbol
+                val prevSym = markets[(currentMarketIdx - 1 + markets.size) % markets.size].symbol
+                if (nextSym != instrument) neighbors.add(nextSym to tf)
+                if (prevSym != instrument && prevSym != nextSym) neighbors.add(prevSym to tf)
+            }
+            adjacentTimeframesFor(tf).firstOrNull()?.let { adjTf ->
+                if (adjTf != tf) neighbors.add(instrument to adjTf)
+            }
+            for ((sym, targetTf) in neighbors) {
+                if (!isActive || loadedKey != activeKey) break
+                val targetVpTf = resolveVolumeProfileSourceTf(targetTf, vpLookback)
+                oanda.prefetchMarketSeries(token, isLive, sym, targetTf, historyCount, targetVpTf, vpLookback)
+            }
+        }
+    }
+
+    private fun prefetchForWatchlistSheet() {
+        if (!pageReady || markets.size <= 1) return
+        val token = getToken()
+        val isLive = isLiveAccount()
+        val tf = currentTf
+        val historyCount = currentHistoryCount.coerceIn(1, 100000)
+        val vpLookback = currentVpLookbackBars.coerceIn(1, 100000)
+        val vpTf = resolveVolumeProfileSourceTf(tf, vpLookback)
+        val activeKey = loadedKey
+        val idx = currentMarketIdx
+        val targets = linkedSetOf<String>()
+        listOf(1, -1, 2).forEach { offset ->
+            val pos = (idx + offset + markets.size) % markets.size
+            val sym = markets[pos].symbol
+            if (sym != markets[idx].symbol) targets.add(sym)
+        }
+        prefetchJob?.cancel()
+        prefetchJob = lifecycleScope.launch {
+            for (sym in targets) {
+                if (!isActive || loadedKey != activeKey) break
+                oanda.prefetchMarketSeries(token, isLive, sym, tf, historyCount, vpTf, vpLookback)
+            }
+        }
+    }
+
+    private fun refreshVpSourceOnly(lookbackBars: Int) {
+        if (!pageReady || markets.isEmpty()) return
+        val market = markets[currentMarketIdx]
+        val instrument = market.symbol
+        val token = getToken()
+        val tf = currentTf
+        val isLive = isLiveAccount()
+        val safeVpLookback = lookbackBars.coerceIn(1, 100000)
+        val vpSourceTf = resolveVolumeProfileSourceTf(tf, safeVpLookback)
+        currentVpSourceTf = vpSourceTf
+        val activeKey = loadedKey
+
+        vpJob?.cancel()
+        vpJob = lifecycleScope.launch {
+            val res = oanda.fetchVpOnly(token, isLive, instrument, tf, vpSourceTf, safeVpLookback)
+            if (!isActive || loadedKey != activeKey) return@launch
+            res.onSuccess { patch ->
+                webView.evaluateJavascript(
+                    "window.patchVpSource && window.patchVpSource(${patch.json}, ${JSONObject.quote(patch.vpAutoTf)});",
+                    null
+                )
+            }
+        }
+    }
+
     private fun reloadFeed(force: Boolean, historyCount: Int = currentHistoryCount) {
         if (!pageReady || markets.isEmpty()) return
         if (force) oanda.clearCache()
@@ -1299,37 +1453,45 @@ class MainActivity : AppCompatActivity() {
         val safeVpLookback = currentVpLookbackBars.coerceIn(1, 100000)
         val vpSourceTf = resolveVolumeProfileSourceTf(tf, safeVpLookback)
         currentVpSourceTf = vpSourceTf
-        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount|$vpSourceTf|$safeVpLookback"
-        if (!force && key == loadedKey) return
+        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
+        val recentlySynced = (System.currentTimeMillis() - lastFeedSyncAtMs) < 10_000L
+        if (!force && key == loadedKey && recentlySynced) return
         loadedKey = key
 
         val sourceTag = if (isCrypto) "BINANCE" else "OANDA"
         val label = "${market.name} \u00B7 $tf"
-        js("window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, 8, 'Fetching market series…');")
 
         dataJob?.cancel()
-        dataJob = lifecycleScope.launch {
-            var hasCachedBundle = false
+        mtfJob?.cancel()
+        vpJob?.cancel()
+        prefetchJob?.cancel()
 
-            // Show the last complete chart bundle immediately while the provider refresh runs.
-            val cachedJson = oanda.loadCachedBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
-            if (cachedJson != null && isActive && loadedKey == key) {
-                hasCachedBundle = true
-                try {
-                    val cachedMain = JSONObject(cachedJson).getJSONArray("main")
-                    if (cachedMain.length() > 0) {
-                        latestKnownPrice = cachedMain.getJSONObject(cachedMain.length() - 1).getDouble("close")
-                    }
-                } catch (_: Exception) {}
-                val cachedCall = "window.loadDccBundle($cachedJson, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
-                webView.evaluateJavascript(cachedCall, null)
+        dataJob = lifecycleScope.launch {
+            var hasWarmBundle = false
+
+            // Step 1: Zero-network warm-start from RAM LRU or persisted disk cache.
+            val warm = oanda.loadWarmBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
+            if (warm != null && isActive && loadedKey == key) {
+                hasWarmBundle = true
+                if (warm.lastClose.isFinite() && warm.lastClose > 0.0) {
+                    latestKnownPrice = warm.lastClose
+                }
+                setSyncingIndicator(true)
+                val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true);"
+                webView.evaluateJavascript(warmCall, null)
                 syncAlertsToChart()
+            } else if (isActive && loadedKey == key) {
+                // Show the blocking frosted loading card only on a true cold start.
+                val coldStartCall = "window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, 2, 'Connecting to market feed…');"
+                webView.evaluateJavascript(coldStartCall, null)
             }
 
-            val res = oanda.fetchBundle(
+            // Step 2 (Stage A): Fetch/delta-sync main + vpAuto in parallel.
+            val primaryRes = oanda.fetchPrimaryStage(
                 token, isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback,
+                forceRefresh = force,
                 onProgress = { done, total, detail ->
-                    if (!hasCachedBundle && isActive && loadedKey == key) {
+                    if (!hasWarmBundle && isActive && loadedKey == key) {
                         runOnUiThread {
                             if (isFinishing || isDestroyed || loadedKey != key) return@runOnUiThread
                             webView.evaluateJavascript(
@@ -1341,20 +1503,46 @@ class MainActivity : AppCompatActivity() {
                 }
             )
             if (!isActive || loadedKey != key) return@launch
-            res.onSuccess { json ->
-                try {
-                    val rootObj = JSONObject(json)
-                    val mainArr = rootObj.getJSONArray("main")
-                    if (mainArr.length() > 0) {
-                        latestKnownPrice = mainArr.getJSONObject(mainArr.length() - 1).getDouble("close")
-                    }
-                } catch (_: Exception) {}
 
-                val call = "window.prepareChartLoading && window.prepareChartLoading('Updating candles, VWAPs and Volume Profile…'); window.loadDccBundle($json, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true);"
+            primaryRes.onSuccess { primary ->
+                if (primary.lastClose.isFinite() && primary.lastClose > 0.0) {
+                    latestKnownPrice = primary.lastClose
+                }
+                lastFeedSyncAtMs = System.currentTimeMillis()
+                val prefix = if (!hasWarmBundle) {
+                    "window.prepareChartLoading && window.prepareChartLoading('Computing candles, VWAPs and Volume Profile…');"
+                } else ""
+                val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.name)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false);"
                 webView.evaluateJavascript(call, null)
                 syncAlertsToChart()
+
+                // Step 3 (Stage B): Refresh secondary MTF series in the background without blocking candles.
+                mtfJob = lifecycleScope.launch {
+                    try {
+                        val mtfRes = oanda.fetchMtfStage(
+                            token, isLive, instrument, tf,
+                            forceRefresh = force,
+                            includeUnchanged = !primary.hasAllMtf
+                        )
+                        if (!isActive || loadedKey != key) return@launch
+                        mtfRes.onSuccess { patch ->
+                            if (patch.updatedCount > 0) {
+                                webView.evaluateJavascript(
+                                    "window.patchMtfBundle && window.patchMtfBundle(${patch.json});",
+                                    null
+                                )
+                            }
+                        }
+                    } finally {
+                        if (loadedKey == key) {
+                            setSyncingIndicator(false)
+                            scheduleIdlePrefetch(key, instrument, tf, token, isLive, safeHistoryCount, vpSourceTf, safeVpLookback)
+                        }
+                    }
+                }
             }.onFailure { err ->
-                if (!hasCachedBundle) {
+                setSyncingIndicator(false)
+                if (!hasWarmBundle) {
                     if (loadedKey == key) loadedKey = ""
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1486,12 +1674,13 @@ class MainActivity : AppCompatActivity() {
         if (::webView.isInitialized) webView.onResume()
         if (hasResumedOnce && pageReady) {
             js("window.refreshChartLayout && window.refreshChartLayout();")
-            reloadFeed(true)
+            reloadFeed(false)
         }
         hasResumedOnce = true
     }
 
     override fun onPause() {
+        prefetchJob?.cancel()
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
@@ -1523,9 +1712,14 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         statusPulseAnimator?.cancel()
         statusPulseAnimator = null
+        syncBarAnimator?.cancel()
+        syncBarAnimator = null
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
         streamJob?.cancel()
         dataJob?.cancel()
+        mtfJob?.cancel()
+        vpJob?.cancel()
+        prefetchJob?.cancel()
         super.onDestroy()
     }
 }

@@ -563,4 +563,31 @@ const maSlice = calcVolMa(maBars, 3, 3);
 assert(maSlice.length === 2 && maSlice[0] === 30 && maSlice[1] === 40, 'Volume Histogram MA warms up from prior bars before startIndex');
 console.log('Volume Histogram MA and mode-aware VP checks passed.');
 
+// Fast chart-loading helpers (compact tuples, sampled diff, tail-only updates, patch APIs).
+const normMatch = html.match(/function normalizeCandleSeries\([\s\S]*?\n\}/);
+const ptMatch = html.match(/function sameCandlePoint\([\s\S]*?\n\}/);
+const arrMatch = html.match(/function sameCandleArrayData\([\s\S]*?\n\}/);
+const tailMatch = html.match(/function isTailOnlyCandleUpdate\([\s\S]*?\n\}/);
+assert(normMatch && ptMatch && arrMatch && tailMatch, 'fast chart-loading helper functions exist');
+const loadSandbox = vm.runInNewContext(
+  `(${normMatch[0]}); const sameCandlePoint = (${ptMatch[0]}); const sameCandleArrayData = (${arrMatch[0]}); const isTailOnlyCandleUpdate = (${tailMatch[0]}); ({ normalizeCandleSeries: ${normMatch[0]}, sameCandleArrayData, isTailOnlyCandleUpdate })`,
+  { Array, Math, Number }
+);
+const expanded = loadSandbox.normalizeCandleSeries([[100, 1, 3, 0.5, 2, 50], [200, 2, 4, 1.5, 3, 75]]);
+assert(expanded.length === 2 && expanded[0].time === 100 && expanded[1].close === 3 && expanded[1].volume === 75, 'normalizeCandleSeries expands compact candle tuples accurately');
+const passthrough = [{ time: 100, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 }];
+assert(loadSandbox.normalizeCandleSeries(passthrough) === passthrough, 'normalizeCandleSeries passes existing candle objects through untouched');
+const largeA = Array.from({ length: 200 }, (_, i) => ({ time: i * 60, open: 10, high: 12, low: 9, close: 11, volume: i + 1 }));
+const largeB = largeA.map(c => ({ ...c }));
+assert(loadSandbox.sameCandleArrayData(largeA, largeB) === true, 'sameCandleArrayData matches identical large histories');
+largeB[199].close = 11.5;
+assert(loadSandbox.sameCandleArrayData(largeA, largeB) === false, 'sameCandleArrayData detects forming tail change');
+assert(loadSandbox.isTailOnlyCandleUpdate(largeA, largeB) === true, 'isTailOnlyCandleUpdate allows forming-bar patch');
+const largeC = largeA.slice();
+largeC[199] = { ...largeC[199], time: largeC[199].time - 60 };
+assert(loadSandbox.isTailOnlyCandleUpdate(largeA, largeC) === false, 'isTailOnlyCandleUpdate blocks non-monotonic timestamps');
+assert(inlineChartScript.includes('window.patchMtfBundle = function(') && inlineChartScript.includes('window.patchVpSource = function(') && inlineChartScript.includes('window.setChartSyncing = function('), 'non-blocking MTF, VP, and sync-state bridge APIs exist');
+console.log('Fast chart-loading regression checks passed.');
+
+
 
