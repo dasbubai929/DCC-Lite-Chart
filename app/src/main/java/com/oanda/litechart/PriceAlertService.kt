@@ -200,24 +200,7 @@ class PriceAlertService : Service() {
         return id
     }
 
-    private fun formatPrice(symbol: String, price: Double): String {
-        val up = symbol.uppercase(Locale.US)
-        val dec = when {
-            up.contains("JPY") -> 3
-            up.startsWith("XAG") || up.startsWith("WTICO") || up.startsWith("BCO") || up.startsWith("NATGAS") -> 3
-            up.startsWith("XAU") || up.contains("US30") || up.contains("NAS100") || up.contains("SPX500") -> 2
-            isCrypto(up) -> when {
-                price >= 100.0 -> 2
-                price >= 1.0 -> 4
-                price >= 0.01 -> 5
-                price >= 0.001 -> 6
-                else -> 8
-            }
-            price > 50.0 -> 2
-            else -> 5
-        }
-        return String.format(Locale.US, "%.${dec}f", price)
-    }
+    private fun formatPrice(symbol: String, price: Double): String = MarketSymbolUtils.formatPrice(symbol, price)
 
     private fun fireTriggeredNotification(symbol: String, targetPrice: Double, currentPrice: Double, direction: String) {
         val notifId = nextNotifId()
@@ -248,19 +231,9 @@ class PriceAlertService : Service() {
 
     private fun prefs() = getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
 
-    private fun isCrypto(sym: String): Boolean {
-        val up = sym.uppercase(Locale.US)
-        return up == "BTC_USD" || up == "ETH_USD" || up.endsWith("USDT") || up.endsWith("USDC")
-    }
+    private fun isCrypto(sym: String): Boolean = MarketSymbolUtils.isCryptoSymbol(sym)
 
-    private fun toBinanceSym(sym: String): String {
-        val up = sym.uppercase(Locale.US)
-        return when (up) {
-            "BTC_USD" -> "BTCUSDT"
-            "ETH_USD" -> "ETHUSDT"
-            else -> up.replace("_", "")
-        }
-    }
+    private fun toBinanceSym(sym: String): String = MarketSymbolUtils.toBinanceSymbol(sym)
 
     private suspend fun executeCallCancellable(request: Request): Response =
         suspendCancellableCoroutine { cont ->
@@ -395,6 +368,8 @@ class PriceAlertService : Service() {
                         authBackoffUntilMs = 0L
                         return out to false
                     }
+                    // HTTP 200 with zero valid quotes (e.g. holiday/illiquid halt): avoid hammering every 2.5s.
+                    return out to true
                 } else {
                     hadError = true
                 }
@@ -730,6 +705,10 @@ class PriceAlertService : Service() {
                 }
             }
         }
+    }
+
+    override fun onTimeout(startId: Int) {
+        stopSelf(startId)
     }
 
     override fun onDestroy() {

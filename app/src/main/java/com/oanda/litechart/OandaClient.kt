@@ -965,17 +965,9 @@ class OandaClient private constructor(context: Context) {
         throw lastError ?: IOException("Request failed after retries")
     }
 
-    fun isCryptoSymbol(instrument: String): Boolean {
-        val up = instrument.uppercase(Locale.US)
-        return up == "BTC_USD" || up == "ETH_USD" || up.endsWith("USDT") || up.endsWith("USDC")
-    }
+    fun isCryptoSymbol(instrument: String): Boolean = MarketSymbolUtils.isCryptoSymbol(instrument)
 
-    private fun toBinanceSymbol(instrument: String): String {
-        val up = instrument.uppercase(Locale.US)
-        if (up == "BTC_USD") return "BTCUSDT"
-        if (up == "ETH_USD") return "ETHUSDT"
-        return up.replace("_", "")
-    }
+    private fun toBinanceSymbol(instrument: String): String = MarketSymbolUtils.toBinanceSymbol(instrument)
 
     private fun toBinanceInterval(granularity: String): String = when (granularity) {
         "M1" -> "1m"
@@ -1679,6 +1671,15 @@ class OandaClient private constructor(context: Context) {
                 }
                 if (resp.code == 400) {
                     suggestedDelay = 30_000L
+                    return suggestedDelay
+                }
+                if (resp.code == 429) {
+                    val retryAfterSec = resp.header("Retry-After")?.trim()?.toLongOrNull()
+                    suggestedDelay = if (retryAfterSec != null && retryAfterSec > 0L) {
+                        (retryAfterSec * 1000L).coerceIn(10_000L, 60_000L)
+                    } else {
+                        20_000L
+                    }
                     return suggestedDelay
                 }
                 if (!resp.isSuccessful) {

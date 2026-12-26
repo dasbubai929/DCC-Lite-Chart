@@ -688,7 +688,7 @@ function isCryptoSymbolJs(symbol) {
 function getPricePrecision(symbol, price) {
   const up = String(symbol || '').toUpperCase();
   if (up.includes('JPY')) return 3;
-  if (up.startsWith('XAG')) return 3;
+  if (up.startsWith('XAG') || up.startsWith('WTICO') || up.startsWith('BCO') || up.startsWith('NATGAS')) return 3;
   if (up.startsWith('XAU') || up.includes('US30') || up.includes('NAS100') || up.includes('SPX500')) return 2;
   const p = Number(price);
   if (isCryptoSymbolJs(up)) {
@@ -5082,10 +5082,17 @@ window.importChartBackup = function(json) {
         !backup.drawings || typeof backup.drawings !== 'object' || Array.isArray(backup.drawings)) {
       throw new Error('Unsupported or invalid backup file.');
     }
+    const ALLOWED_DRAWING_TYPES = new Set(['hline', 'trend', 'rect', 'fib', 'frvp']);
     const nextDrawings = {};
     for (const [sym, items] of Object.entries(backup.drawings)) {
       if (!sym || !Array.isArray(items)) throw new Error('Invalid drawings data in backup.');
-      nextDrawings[sym] = items.filter(d => d && typeof d === 'object' && typeof d.type === 'string' && d.p1 && Number.isFinite(Number(d.p1.price)) && (d.type === 'hline' || (d.p2 && Number.isFinite(Number(d.p2.price)))));
+      nextDrawings[sym] = items.filter(d => {
+        if (!d || typeof d !== 'object' || !ALLOWED_DRAWING_TYPES.has(d.type)) return false;
+        if (!d.p1 || !Number.isFinite(Number(d.p1.price)) || Number(d.p1.price) <= 0) return false;
+        if (d.type === 'hline') return true;
+        if (!Number.isFinite(Number(d.p1.time))) return false;
+        return !!(d.p2 && Number.isFinite(Number(d.p2.price)) && Number(d.p2.price) > 0 && Number.isFinite(Number(d.p2.time)));
+      });
     }
     ['ma1','ma2','ma3','ma4'].forEach(k => {
       if (backup.config[k] != null && (typeof backup.config[k] !== 'object' || Array.isArray(backup.config[k]))) {
@@ -5111,41 +5118,61 @@ window.importChartBackup = function(json) {
       throw new Error('Invalid zoom settings in backup.');
     }
     const nextCfg = normalizeConfig(backup.config);
-    // All data is validated before changing local storage.
-    localStorage.setItem('dcc_ma_vwap_cfg_v8', JSON.stringify(nextCfg));
-    // Colour-only portable backups can preserve the user's existing drawings.
-    if (backup.preserveExistingDrawings !== true) {
-      const nextKeys = new Set();
-      for (const [sym, items] of Object.entries(nextDrawings)) {
-        const key = 'dcc_drawings_' + sym;
-        localStorage.setItem(key, JSON.stringify(items));
-        nextKeys.add(key);
-      }
-      const staleKeys = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('dcc_drawings_') && !nextKeys.has(key)) staleKeys.push(key);
-      }
-      staleKeys.forEach(key => localStorage.removeItem(key));
+    // Snapshot affected localStorage entries so QuotaExceededError rolls back atomically.
+    const backupSnapshot = {};
+    const touchedKeys = new Set(['dcc_ma_vwap_cfg_v8', FIB_SETTINGS_KEY, ZOOM_BARS_STORAGE_KEY]);
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('dcc_drawings_') || k.startsWith(DRAWING_TEMPLATE_PREFIX))) touchedKeys.add(k);
     }
-    if (backup.fibSettings) {
-      localStorage.setItem(FIB_SETTINGS_KEY, JSON.stringify(backup.fibSettings));
-    }
-    if (nextTemplates && Object.keys(nextTemplates).length > 0) {
-      const nextTplKeys = new Set(Object.keys(nextTemplates));
-      const staleTplKeys = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith(DRAWING_TEMPLATE_PREFIX) && !nextTplKeys.has(key)) staleTplKeys.push(key);
+    const backupHasDrawings = Object.keys(nextDrawings).some(sym => nextDrawings[sym].length > 0);
+    const shouldReplaceDrawings = backup.preserveExistingDrawings !== true && backupHasDrawings;
+    Object.keys(nextDrawings).forEach(sym => touchedKeys.add('dcc_drawings_' + sym));
+    if (nextTemplates) Object.keys(nextTemplates).forEach(k => touchedKeys.add(k));
+    touchedKeys.forEach(k => { backupSnapshot[k] = localStorage.getItem(k); });
+    try {
+      localStorage.setItem('dcc_ma_vwap_cfg_v8', JSON.stringify(nextCfg));
+      if (shouldReplaceDrawings) {
+        const nextKeys = new Set();
+        for (const [sym, items] of Object.entries(nextDrawings)) {
+          const key = 'dcc_drawings_' + sym;
+          localStorage.setItem(key, JSON.stringify(items));
+          nextKeys.add(key);
+        }
+        const staleKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('dcc_drawings_') && !nextKeys.has(key)) staleKeys.push(key);
+        }
+        staleKeys.forEach(key => localStorage.removeItem(key));
       }
-      staleTplKeys.forEach(key => localStorage.removeItem(key));
-      for (const [key, tpl] of Object.entries(nextTemplates)) {
-        localStorage.setItem(key, JSON.stringify(tpl));
+      if (backup.fibSettings) {
+        localStorage.setItem(FIB_SETTINGS_KEY, JSON.stringify(backup.fibSettings));
       }
-    }
-    if (backup.zoomBars) {
-      localStorage.setItem(ZOOM_BARS_STORAGE_KEY, JSON.stringify(backup.zoomBars));
-      if (typeof savedZoomBarsMap !== 'undefined') savedZoomBarsMap = null;
+      if (nextTemplates && Object.keys(nextTemplates).length > 0) {
+        const nextTplKeys = new Set(Object.keys(nextTemplates));
+        const staleTplKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(DRAWING_TEMPLATE_PREFIX) && !nextTplKeys.has(key)) staleTplKeys.push(key);
+        }
+        staleTplKeys.forEach(key => localStorage.removeItem(key));
+        for (const [key, tpl] of Object.entries(nextTemplates)) {
+          localStorage.setItem(key, JSON.stringify(tpl));
+        }
+      }
+      if (backup.zoomBars) {
+        localStorage.setItem(ZOOM_BARS_STORAGE_KEY, JSON.stringify(backup.zoomBars));
+        if (typeof savedZoomBarsMap !== 'undefined') savedZoomBarsMap = null;
+      }
+    } catch (storageErr) {
+      Object.keys(backupSnapshot).forEach(k => {
+        try {
+          if (backupSnapshot[k] === null) localStorage.removeItem(k);
+          else localStorage.setItem(k, backupSnapshot[k]);
+        } catch (_) {}
+      });
+      throw storageErr;
     }
     cfg = nextCfg;
     const prevTab = activeSettingsTab;
@@ -5167,7 +5194,7 @@ window.importChartBackup = function(json) {
     if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
     const status = document.getElementById('backup-status');
     if (status) {
-      status.textContent = backup.preserveExistingDrawings === true
+      status.textContent = !shouldReplaceDrawings
         ? 'Backup restored successfully. Chart settings restored; existing drawings preserved.'
         : 'Backup restored successfully. Chart settings and drawings restored.';
     }
@@ -6109,7 +6136,9 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
   scheduleSaveZoomBars();
 });
 const handleChartContainerResize = () => {
-  chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+  const cw = chartEl.clientWidth, ch = chartEl.clientHeight;
+  if (cw <= 0 || ch <= 0) return;
+  chart.applyOptions({ width: cw, height: ch });
   applyBottomHistogramScaleMargin();
   lastSig = '';
   lastLiveOverlaySig = '';

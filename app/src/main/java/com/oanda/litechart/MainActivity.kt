@@ -105,24 +105,7 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backTimeoutRunnable: Runnable? = null
 
-    private fun formatPriceForSymbol(symbol: String, price: Double): String {
-        val up = symbol.uppercase(java.util.Locale.US)
-        val dec = when {
-            up.contains("JPY") -> 3
-            up.startsWith("XAG") || up.startsWith("WTICO") || up.startsWith("BCO") || up.startsWith("NATGAS") -> 3
-            up.startsWith("XAU") || up.contains("US30") || up.contains("NAS100") || up.contains("SPX500") -> 2
-            oanda.isCryptoSymbol(up) -> when {
-                price >= 100.0 -> 2
-                price >= 1.0 -> 4
-                price >= 0.01 -> 5
-                price >= 0.001 -> 6
-                else -> 8
-            }
-            price > 50.0 -> 2
-            else -> 5
-        }
-        return String.format(java.util.Locale.US, "%.${dec}f", price)
-    }
+    private fun formatPriceForSymbol(symbol: String, price: Double): String = MarketSymbolUtils.formatPrice(symbol, price)
 
     private fun tokenKey(token: String): String =
         if (token.isBlank()) "0" else "${tokenEpoch}_${token.hashCode()}"
@@ -135,18 +118,26 @@ class MainActivity : AppCompatActivity() {
     private var loadedKey = ""
     private var pageReady = false
     private var pendingBackupJson: String? = null
+    private fun pendingBackupFile(): java.io.File = java.io.File(cacheDir, "pending_backup_export.json")
     private var lastStreamAuthWarnKey = ""
     private val exportBackupLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val payload = pendingBackupJson
+        val inMemory = pendingBackupJson
         pendingBackupJson = null
-        if (uri == null || payload == null) return@registerForActivityResult
+        val backupFile = pendingBackupFile()
+        if (uri == null) {
+            try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+            return@registerForActivityResult
+        }
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    val payload = inMemory ?: (if (backupFile.isFile) backupFile.readText(Charsets.UTF_8) else null)
+                        ?: throw IllegalStateException("Export expired. Please try exporting again.")
                     contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
                         ?: throw IllegalStateException("Unable to write backup file")
+                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
                 }
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this@MainActivity, "Chart backup exported", Toast.LENGTH_LONG).show()
@@ -154,6 +145,7 @@ class MainActivity : AppCompatActivity() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this@MainActivity, "Backup failed: " + (e.message ?: "Unable to write"), Toast.LENGTH_LONG).show()
                 }
@@ -199,6 +191,8 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_LONG
                         ).show()
                     }
+                } else if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "Chart is still loading. Please retry backup import.", Toast.LENGTH_LONG).show()
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -1718,9 +1712,13 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         pendingBackupJson = json
                         try {
+                            pendingBackupFile().writeText(json, Charsets.UTF_8)
+                        } catch (_: Exception) {}
+                        try {
                             exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
                         } catch (_: ActivityNotFoundException) {
                             pendingBackupJson = null
+                            try { pendingBackupFile().delete() } catch (_: Exception) {}
                             Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
                         }
                     }

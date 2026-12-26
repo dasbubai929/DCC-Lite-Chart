@@ -913,4 +913,17 @@ assert(mainKt.includes('registerForActivityResult') && !mainKt.includes('onActiv
 assert(mainKt.includes('onAuthError') && mainKt.includes('AtomicBoolean') && oandaKt.includes('onAuthError?.invoke(resp.code)'), 'auth error handling stops retry loop cleanly and thread-safely');
 assert(mainKt.includes('ACTION_APP_NOTIFICATION_SETTINGS'), 'alert sheet surfaces blocked-notification banner with settings link');
 
-console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3 fixes, and UX polish checks passed.');
+// 12. beta-build-571 audit hardening invariants
+const marketUtilsKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/MarketSymbolUtils.kt'), 'utf8');
+assert(marketUtilsKt.includes('object MarketSymbolUtils') && marketUtilsKt.includes('SOL') && marketUtilsKt.includes('WTICO'), 'MarketSymbolUtils centralizes crypto and oil/gas precision');
+assert(oandaKt.includes('MarketSymbolUtils.isCryptoSymbol') && oandaKt.includes('MarketSymbolUtils.toBinanceSymbol'), 'OandaClient delegates crypto helpers to MarketSymbolUtils');
+assert(alertKt.includes('MarketSymbolUtils.isCryptoSymbol') && alertKt.includes('MarketSymbolUtils.toBinanceSymbol') && alertKt.includes('MarketSymbolUtils.formatPrice'), 'PriceAlertService delegates crypto and formatting helpers to MarketSymbolUtils');
+assert(mainKt.includes('MarketSymbolUtils.formatPrice'), 'MainActivity delegates price formatting to MarketSymbolUtils');
+assert(inlineChartScript.includes("up.startsWith('XAG') || up.startsWith('WTICO') || up.startsWith('BCO') || up.startsWith('NATGAS')"), 'chart.html getPricePrecision formats WTICO/BCO/NATGAS to 3 decimals');
+assert(inlineChartScript.includes('ALLOWED_DRAWING_TYPES') && inlineChartScript.includes('backupSnapshot') && inlineChartScript.includes('shouldReplaceDrawings'), 'importChartBackup validates drawing types/timestamps, rolls back on QuotaExceededError, and protects against empty wipes');
+assert(inlineChartScript.includes('if (cw <= 0 || ch <= 0) return;'), 'handleChartContainerResize guards zero-size layout passes');
+assert(oandaKt.includes('resp.code == 429') && oandaKt.includes('Retry-After'), 'streamOandaHttp honors Retry-After on HTTP 429');
+assert(alertKt.includes('override fun onTimeout(startId: Int)'), 'PriceAlertService overrides onTimeout defensively');
+assert(mainKt.includes('pending_backup_export.json') && mainKt.includes('Export expired'), 'MainActivity persists pending backup export across process death');
+
+console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');
