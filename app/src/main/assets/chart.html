@@ -785,8 +785,8 @@ const DEFAULT_CFG = {
   lblSizeTxt: 'Tiny', lblBgOn: true, avLabelOffset: 3, avLblGap: 4, avLblTolAtr: 0.35,
   enableADX: true, adxTF: '60', adxLen: 14, adxSmooth: 14, adxTrendThresh: 25.0,
   showTable: true, tablePosInput: 'Top Left', dashboardSize: 'tiny',
-  showTblMaBias: true, maBiasMode: 'Majority',
-  biasUseMA1: true, biasUseMA2: true, biasUseMA3: true, biasUseMA4: true,
+  showTblMaBias: true,
+  biasUseMA12: true, biasUseMA34: true,
   showTblVwBias: true, vwBiasMode: 'Majority',
   biasUseVwSes: true, biasUseVwSwg: true, biasUseVwLb: true,
   biasUseVwDay: true, biasUseVwWk: true, biasUseVwMo: true,
@@ -826,9 +826,9 @@ const DEFAULT_CFG = {
 };
 
 // User-provided DCC-Lite-Chart backup is the canonical baseline for new installs and Reset.
-Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":80,"vpBarLenMult":31,"vpPocOpacity":75,"vpVaPercent":68,"vpVaLineOpacity":75,"vpDisplayVaLines":true,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"maBiasMode":"Majority","biasUseMA1":true,"biasUseMA2":true,"biasUseMA3":true,"biasUseMA4":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","enableNY":true,"nyName":"New York","nyTime":"0800-1700","enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","vpHistogramScale":4,"vpBuySellColumnOpacity":100,"vpSentimentWidthPct":100,"vpSentimentMinWidthPct":0,"vpPocMode":"Developing POC","vpPolarityMethod":"Bar Polarity","vpShowSentiment":true});
+Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":80,"vpBarLenMult":31,"vpPocOpacity":75,"vpVaPercent":68,"vpVaLineOpacity":75,"vpDisplayVaLines":true,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"biasUseMA12":true,"biasUseMA34":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","enableNY":true,"nyName":"New York","nyTime":"0800-1700","enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","vpHistogramScale":4,"vpBuySellColumnOpacity":100,"vpSentimentWidthPct":100,"vpSentimentMinWidthPct":0,"vpPocMode":"Developing POC","vpPolarityMethod":"Bar Polarity","vpShowSentiment":true});
 const obsoleteVpKeys=['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
-const RETIRED_CFG_KEYS=['tblTextInput','cTxtSize','vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP','tsmTf1','showPoc','showLvlRows','enableSR','swingLen','srchAtr','nodeMin','evidMin','pullMax','scoreMin','maxLvl','mergeAtr','breakAtr','srLvlStyle','widSR','showRaw','showEdge','londonAutoDST','nyAutoDST','sydneyAutoDST'];
+const RETIRED_CFG_KEYS=['tblTextInput','cTxtSize','vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP','tsmTf1','showPoc','showLvlRows','enableSR','swingLen','srchAtr','nodeMin','evidMin','pullMax','scoreMin','maxLvl','mergeAtr','breakAtr','srLvlStyle','widSR','showRaw','showEdge','londonAutoDST','nyAutoDST','sydneyAutoDST','maBiasMode','biasUseMA1','biasUseMA2','biasUseMA3','biasUseMA4'];
 const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;
 let cfg = loadSavedConfig();
 if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
@@ -942,6 +942,12 @@ function normalizeConfig(parsed) {
     ma3: maObj('ma3'),
     ma4: maObj('ma4'),
   });
+  if (safeParsed.biasUseMA12 === undefined && (safeParsed.biasUseMA1 !== undefined || safeParsed.biasUseMA2 !== undefined)) {
+    merged.biasUseMA12 = safeParsed.biasUseMA1 !== false && safeParsed.biasUseMA2 !== false;
+  }
+  if (safeParsed.biasUseMA34 === undefined && (safeParsed.biasUseMA3 !== undefined || safeParsed.biasUseMA4 !== undefined)) {
+    merged.biasUseMA34 = safeParsed.biasUseMA3 !== false && safeParsed.biasUseMA4 !== false;
+  }
   RETIRED_CFG_KEYS.forEach(key => delete merged[key]);
   obsoleteVpKeys.forEach(key => delete merged[key]);
   if (safeParsed.tsmTf1 !== undefined && safeParsed.tsmTf4 === undefined) {
@@ -3115,6 +3121,37 @@ function applyLineSeriesData(series, points) {
   }
 }
 
+function evaluateMaCrossoverBias(maVals, cfgObj) {
+  const c = cfgObj || {};
+  const pairs = [
+    { label: 'MA1/2', fast: maVals[0], slow: maVals[1], on: c.biasUseMA12 !== false, b1: !c.ma1 || c.ma1.bias !== false, b2: !c.ma2 || c.ma2.bias !== false },
+    { label: 'MA3/4', fast: maVals[2], slow: maVals[3], on: c.biasUseMA34 !== false, b1: !c.ma3 || c.ma3.bias !== false, b2: !c.ma4 || c.ma4.bias !== false }
+  ];
+  const states = [];
+  for (let i = 0; i < pairs.length; i++) {
+    const p = pairs[i];
+    if (!p.on || !p.b1 || !p.b2 || p.fast == null || p.slow == null) continue;
+    const s = p.fast > p.slow ? 1 : p.fast < p.slow ? -1 : 0;
+    states.push({ tag: `${p.label}${s === 1 ? '▲' : s === -1 ? '▼' : '•'}`, s });
+  }
+  const bull = states.filter(x => x.s === 1).length;
+  const bear = states.filter(x => x.s === -1).length;
+  const total = states.length;
+  const isLong = total > 0 && bull === total;
+  const isShort = total > 0 && bear === total;
+  const verdict = total === 0 ? 'N/A' : isLong ? `LONG ${bull}/${total}` : isShort ? `SHORT ${bear}/${total}` : 'NEUT';
+  return {
+    states,
+    bull,
+    bear,
+    total,
+    isLong,
+    isShort,
+    verdict,
+    text: total === 0 ? 'N/A' : `${states.map(x => x.tag).join(' ')}   ${verdict}`
+  };
+}
+
 function updateMtfDashboardRows(close, maVals) {
   const adxCell = document.getElementById('t-adx-val');
   if (!adxCell) return;
@@ -3143,18 +3180,10 @@ function updateMtfDashboardRows(close, maVals) {
     adxCell.textContent = `${dmi.adx.toFixed(1)}  +DI ${dmi.pDI.toFixed(1)} / -DI ${dmi.mDI.toFixed(1)}  ${isTrend ? 'TREND' : 'RANGE'}`;
     adxCell.className = !isTrend ? 'val' : (dmi.pDI > dmi.mDI ? 'val bull' : 'val bear');
   }
-  const maStates = maVals.map((v, i) => {
-    if (v == null || !cfg[`ma${i+1}`].bias || !cfg[`biasUseMA${i+1}`]) return null;
-    const s = close > v ? 1 : close < v ? -1 : 0;
-    return { tag: `MA${i + 1}${s === 1 ? '▲' : s === -1 ? '▼' : '•'}`, s };
-  }).filter(Boolean);
-  const maBull = maStates.filter(x => x.s === 1).length, maBear = maStates.filter(x => x.s === -1).length, maTot = maStates.length;
-  const maLong = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBull === maTot : maBull > maBear);
-  const maShort = maTot > 0 && (cfg.maBiasMode === 'All agree' ? maBear === maTot : maBear > maBull);
-  const maVerdict = maTot === 0 ? 'N/A' : maLong ? `LONG ${maBull}/${maTot}` : maShort ? `SHORT ${maBear}/${maTot}` : 'NEUT';
+  const maBias = evaluateMaCrossoverBias(maVals, cfg);
   const maCell = document.getElementById('t-ma-val');
-  maCell.textContent = maTot === 0 ? 'N/A' : `${maStates.map(x => x.tag).join(' ')}   ${maVerdict}`;
-  maCell.className = maLong ? 'val bull' : maShort ? 'val bear' : 'val';
+  maCell.textContent = maBias.text;
+  maCell.className = maBias.isLong ? 'val bull' : maBias.isShort ? 'val bear' : 'val';
 }
 
 function recalcMtfOnly() {
@@ -4733,8 +4762,8 @@ function buildSettingsUI() {
       <div class="grp-title">04a • DCC Table Layout</div>
       <div class="row"><span>Show Table / Position</span><div class="controls"><input type="checkbox" ${cfg.showTable ? 'checked' : ''} onchange="upd('showTable',this.checked)"><select onchange="upd('tablePosInput',this.value)">${['Bottom Left', 'Bottom Right', 'Top Left', 'Top Right', 'Bottom Center', 'Middle Left', 'Middle Right', 'Top Center'].map(p => `<option ${cfg.tablePosInput === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div></div>
       <div class="grp-title">04b • MA Bias Row</div>
-      <div class="row"><span>Show MA Bias / Verdict Mode</span><div class="controls"><input type="checkbox" ${cfg.showTblMaBias ? 'checked' : ''} onchange="upd('showTblMaBias',this.checked)"><select onchange="upd('maBiasMode',this.value)"><option ${cfg.maBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option ${cfg.maBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
-      <div class="row"><span>Include MA 1 / 2 / 3 / 4</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseMA1 ? 'checked' : ''} onchange="upd('biasUseMA1',this.checked)"> M1</label><label><input type="checkbox" ${cfg.biasUseMA2 ? 'checked' : ''} onchange="upd('biasUseMA2',this.checked)"> M2</label><label><input type="checkbox" ${cfg.biasUseMA3 ? 'checked' : ''} onchange="upd('biasUseMA3',this.checked)"> M3</label><label><input type="checkbox" ${cfg.biasUseMA4 ? 'checked' : ''} onchange="upd('biasUseMA4',this.checked)"> M4</label></div></div>
+      <div class="row"><span>Show MA Bias (Crossover)</span><input type="checkbox" ${cfg.showTblMaBias ? 'checked' : ''} onchange="upd('showTblMaBias',this.checked)"></div>
+      <div class="row"><span>Include Pairs</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseMA12 !== false ? 'checked' : ''} onchange="upd('biasUseMA12',this.checked)"> MA1/2</label><label><input type="checkbox" ${cfg.biasUseMA34 !== false ? 'checked' : ''} onchange="upd('biasUseMA34',this.checked)"> MA3/4</label></div></div>
       <div class="grp-title">04c • VWAP Bias Row</div>
       <div class="row"><span>Show VWAP Bias / Verdict Mode</span><div class="controls"><input type="checkbox" ${cfg.showTblVwBias ? 'checked' : ''} onchange="upd('showTblVwBias',this.checked)"><select onchange="upd('vwBiasMode',this.value)"><option ${cfg.vwBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option ${cfg.vwBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
       <div class="row"><span>Include Ses / Swg / Lb</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseVwSes ? 'checked' : ''} onchange="upd('biasUseVwSes',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.biasUseVwSwg ? 'checked' : ''} onchange="upd('biasUseVwSwg',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.biasUseVwLb ? 'checked' : ''} onchange="upd('biasUseVwLb',this.checked)"> Lb</label></div></div>

@@ -835,4 +835,23 @@ assert(oandaKt.includes('fun getInstance(') && oandaKt.includes('seriesCacheMaxB
 assert(alertKt.includes('internal object AlertStore') && alertKt.includes('isOandaMarketClosedNy(') && alertKt.includes('EXTRA_RESET_AUTH_BACKOFF'), 'PriceAlertService uses AlertStore lock, NY DST market hours, and auth backoff reset');
 assert(mainKt.includes('window.completeChartLoading') && mainKt.includes('streamGen.incrementAndGet()') && mainKt.includes('AlertStore.'), 'MainActivity handles warm-switch completion, onPause streamGen bump, and AlertStore sync');
 
+// I. MA crossover bias (replaces Price vs MA & removes maBiasMode)
+const maBiasMatch = html.match(/function evaluateMaCrossoverBias\([\s\S]*?\n\}/);
+assert(maBiasMatch, 'evaluateMaCrossoverBias helper exists');
+const evalMaBias = vm.runInNewContext('(' + maBiasMatch[0] + ')', { Array, Number });
+assert(defaultCfgObj.biasUseMA12 === true && defaultCfgObj.biasUseMA34 === true && !('maBiasMode' in defaultCfgObj), 'DEFAULT_CFG uses biasUseMA12/biasUseMA34 without maBiasMode');
+assert(!html.includes("upd('maBiasMode'") && html.includes("upd('biasUseMA12'") && html.includes("upd('biasUseMA34'"), 'Settings UI replaces M1-M4 and Verdict Mode with MA1/2 and MA3/4 checkboxes');
+assert(!inlineChartScript.includes('close > v ? 1 : close < v ? -1 : 0'), 'Price-vs-MA bias calculation is completely removed');
+const fullOn = { biasUseMA12: true, biasUseMA34: true, ma1: { bias: true }, ma2: { bias: true }, ma3: { bias: true }, ma4: { bias: true } };
+assert(evalMaBias([10, 9, 20, 18], fullOn).text === 'MA1/2▲ MA3/4▲   LONG 2/2' && evalMaBias([10, 9, 20, 18], fullOn).isLong, 'both bullish pairs yield LONG 2/2');
+assert(evalMaBias([9, 10, 18, 20], fullOn).text === 'MA1/2▼ MA3/4▼   SHORT 2/2' && evalMaBias([9, 10, 18, 20], fullOn).isShort, 'both bearish pairs yield SHORT 2/2');
+assert(evalMaBias([10, 9, 18, 20], fullOn).text === 'MA1/2▲ MA3/4▼   NEUT' && !evalMaBias([10, 9, 18, 20], fullOn).isLong, 'split pairs yield NEUT');
+assert(evalMaBias([10, 9, 20, 20], fullOn).text === 'MA1/2▲ MA3/4•   NEUT', 'bullish + equal pair yields NEUT without Majority mode');
+assert(evalMaBias([10, 9, 18, 20], { ...fullOn, biasUseMA34: false }).text === 'MA1/2▲   LONG 1/1', 'only MA1/2 checked yields LONG 1/1');
+assert(evalMaBias([10, 9, 18, 20], { ...fullOn, biasUseMA12: false }).text === 'MA3/4▼   SHORT 1/1', 'only MA3/4 checked yields SHORT 1/1');
+assert(evalMaBias([10, 9, 18, 20], { ...fullOn, biasUseMA12: false, biasUseMA34: false }).text === 'N/A', 'no pairs checked yields N/A');
+assert(evalMaBias([10, null, 18, 20], fullOn).text === 'MA3/4▼   SHORT 1/1', 'missing MA in pair skips only that pair');
+assert(evalMaBias([10, 9, 20, 18], { ...fullOn, ma2: { bias: false } }).text === 'MA3/4▲   LONG 1/1', 'per-MA bias=false disables its pair');
+assert(inlineChartScript.includes('merged.biasUseMA12 = safeParsed.biasUseMA1 !== false && safeParsed.biasUseMA2 !== false;'), 'normalizeConfig migrates legacy biasUseMA1..4 flags');
+
 console.log('Performance, DST offset, SQZ, IB Levels, audit fixes, and UX polish checks passed.');
