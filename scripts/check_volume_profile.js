@@ -103,7 +103,7 @@ function near(actual, expected, tolerance, message) {
 
 assert(inlineChartScript.includes('const x = rawX + it.rel;') && inlineChartScript.includes('items.push({ text: k.name'), 'DO/PDH/PDL tags move with the latest chart candle instead of the pane edge');
 assert(inlineChartScript.includes('ctx.lineTo(rawX, y)') && !inlineChartScript.includes('rightEdgeLabels'), 'key-level lines and labels share a chart-relative endpoint');
-assert(html.includes('KL Lane Offset / Gap')&&html.includes('${cfg.labOffset}')&&html.includes("Number(cfg.labOffset) || 9"), 'chart-relative key-level spacing controls remain available');
+assert(html.includes('KL Lane Offset / Gap')&&html.includes('${cfg.labOffset}')&&html.includes("clampNum(cfg.labOffset, 0, 100, 9)"), 'chart-relative key-level spacing controls remain available');
 const layoutMatch = html.match(/function calculateChartAnchoredVolumeProfileLayout\([\s\S]*?\n\}/);
 assert(layoutMatch, 'chart-anchored Volume Profile layout helper exists');
 const calculateProfileLayout = vm.runInNewContext('(' + layoutMatch[0] + ')', { Math, Number });
@@ -506,7 +506,7 @@ assert(html.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'VP anchor
 
 // Fixed Range Volume Profile drawing integration.
 assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
-assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
+assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d && d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
 assert(html.includes('if (dd && dd.type === \'frvp\' && dd.p1 && dd.p2) { activeFrvpForSig = dd; break; }') && html.includes('const activeFrvp = activeFrvpForSig;'), 'completed FRVP drawing activates the fixed-range profile');
 assert(html.includes('sliceBarsInTimeRange(vpSourceBars, frvpStartTime, frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
 assert(html.includes('if (activeFrvp && candles.length)') && html.includes('rangeChartBars = sliceBarsInTimeRange(candles, frvpStartTime, frvpEndTime)'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
@@ -528,7 +528,7 @@ assert(!html.includes('previousHandleTouch') && html.includes('Math.hypot(x - a.
 assert(html.includes('drawHandle(dctx, s1.x, s1.y);') && html.includes('drawHandle(dctx, s2.x, s2.y);'), 'anchor handles stay strictly locked to their snapped chart anchor coordinates');
 assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
 assert(html.includes('Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
-assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
+assert(html.includes("hasSel && selected && selected.type !== 'frvp' ? '' : 'none'"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 assert(html.includes('function getVolumeProfileRequiredLookbackBars()'), 'FRVP expands the shared source-history requirement to cover the loaded chart history');
 assert(html.includes('if(hasFrvp)return Math.max(1,candles.length||clampNum(cfg.vpLookbackBars,1,100000,360));'), 'FRVP uses the shared automatic source timeframe policy across its anchored range');
 assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars())'), 'FRVP source timeframe and history request are synchronized through the Android bridge');
@@ -768,8 +768,9 @@ assert(!inlineChartScript.includes('subscribeVisiblePriceRangeChange'), 'dead su
 
 // B. DEFAULT_CFG baseline uses DGT values directly (fresh installs & Reset)
 const defCfgMatch = html.match(/const DEFAULT_CFG = \{[\s\S]*?\n\};/);
-assert(defCfgMatch, 'DEFAULT_CFG declaration exists');
-const defaultCfgObj = vm.runInNewContext('(' + defCfgMatch[0].replace(/^const DEFAULT_CFG = /, '').replace(/;$/, '') + ')', {});
+const defAssignMatch = html.match(/Object\.assign\(DEFAULT_CFG, \{[\s\S]*?\}\);/);
+assert(defCfgMatch && defAssignMatch, 'DEFAULT_CFG declaration and baseline Object.assign exist');
+const defaultCfgObj = vm.runInNewContext(defCfgMatch[0] + '\n' + defAssignMatch[0] + '\nDEFAULT_CFG;', { Object });
 assert(defaultCfgObj.vpBarThickness === 80 && defaultCfgObj.vpBarLenMult === 31 && defaultCfgObj.vpHistogramScale === 4, 'DEFAULT_CFG ships DGT VP defaults directly');
 assert(defaultCfgObj.vpNumBars === 100 && defaultCfgObj.vpPocMode === 'Developing POC' && defaultCfgObj.vpShowSentiment === true, 'DEFAULT_CFG ships DGT row count, POC mode, and sentiment defaults');
 
@@ -854,4 +855,43 @@ assert(evalMaBias([10, null, 18, 20], fullOn).text === 'MA3/4▼   SHORT 1/1', '
 assert(evalMaBias([10, 9, 20, 18], { ...fullOn, ma2: { bias: false } }).text === 'MA3/4▲   LONG 1/1', 'per-MA bias=false disables its pair');
 assert(inlineChartScript.includes('merged.biasUseMA12 = safeParsed.biasUseMA1 !== false && safeParsed.biasUseMA2 !== false;'), 'normalizeConfig migrates legacy biasUseMA1..4 flags');
 
-console.log('Performance, DST offset, SQZ, IB Levels, audit fixes, and UX polish checks passed.');
+// J. Deep audit v2 (beta-build-567) invariants & regression tests
+// 1. Trailing-timer frame scheduler (no silent 33ms dropped frames)
+assert(inlineChartScript.includes('let overlayThrottleTimer = null;') && inlineChartScript.includes('let liveOverlayThrottleTimer = null;'), 'overlay & live overlay loops use trailing throttle timers instead of dropping frames');
+// 2. Visible Range VP includes rightmost visible bar intrabars
+assert(inlineChartScript.includes('const visibleEndTime = veCandle ? Number(veCandle.time) + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1 : undefined;'), 'Visible Range VP includes full rightmost candle span');
+// 3. 0000-0000 session range in recalcAllDCC & chronological lastSessKey
+assert(inlineChartScript.includes('state.startM === state.endM') && inlineChartScript.includes('state.lastActiveIdx >= latestSessBarIdx'), 'recalcAllDCC handles 0000-0000 and picks chronological lastSessKey');
+// 4. NaN safety in evaluateMaCrossoverBias
+assert(evalMaBias([NaN, 10, 20, 18], fullOn).text === 'MA3/4▲   LONG 1/1', 'evaluateMaCrossoverBias skips NaN values cleanly');
+// 5. resetDccConfig calls runRecalc & syncs native/UI state
+assert(/window\.resetDccConfig = function\(\)[\s\S]*?runRecalc\(\);[\s\S]*?renderDrawings\(\);/.test(inlineChartScript), 'resetDccConfig triggers runRecalc and full UI/overlay sync');
+// 6. updateLiveVolumeProfileCandle preserves zero-volume ticks (0, not 1)
+const zeroVolBars = [{ time: 1700000040, open: 10, high: 10, low: 10, close: 10, volume: 5 }];
+updateLiveVolumeProfileCandle(zeroVolBars, 10.5, 1700000045, 0, 10.5, 10, 60);
+assert(zeroVolBars[0].volume === 5, 'updateLiveVolumeProfileCandle preserves explicit 0 volume ticks');
+// 7. formatTz hour === 24 guard & clampNum empty string guard
+assert(inlineChartScript.includes("if (h === '24') h = '00';"), 'formatTz guards hour 24 -> 00');
+const clampMatch = html.match(/function clampNum\([^)]*\)\{[^\n]*\}/);
+assert(clampMatch, 'clampNum helper exists');
+const clampFn = vm.runInNewContext('(' + clampMatch[0] + ')', { Math, Number });
+assert(clampFn('', 0, 100, 80) === 80 && clampFn('   ', 0, 100, 80) === 80 && clampFn('0', 0, 100, 80) === 0, 'clampNum returns fallback for blank strings and keeps explicit 0');
+// 8. Retired AutoDST keys removed from DEFAULT_CFG & VP keys moved to VISUAL_ONLY_KEYS
+assert(!('londonAutoDST' in defaultCfgObj) && !('nyAutoDST' in defaultCfgObj) && !('sydneyAutoDST' in defaultCfgObj), 'retired AutoDST keys removed from DEFAULT_CFG');
+assert(inlineChartScript.includes("'vpMode','vpLookbackBars','vpNumBars','vpVaPercent','vpPolarityMethod','vpPocMode'"), 'VP-only keys live in VISUAL_ONLY_KEYS');
+// 9. isCryptoSymbolJs recognizes OANDA non-BTC/ETH crypto pairs
+const isCryptoFn = vm.runInNewContext('(' + isCryptoMatch[0] + ')', { String });
+assert(isCryptoFn('SOL_USD') === true && isCryptoFn('LTC_USD') === true && isCryptoFn('EUR_USD') === false, 'isCryptoSymbolJs matches marketDaySpec crypto coverage');
+// 10. Kotlin & Android invariants for beta-build-567
+const manifestXml = fs.readFileSync(path.resolve(__dirname, '../app/src/main/AndroidManifest.xml'), 'utf8');
+assert(manifestXml.includes('uiMode|density'), 'AndroidManifest handles uiMode/density configChanges');
+assert(fs.existsSync(path.resolve(__dirname, '../app/src/main/res/drawable/ic_alert_chart.xml')), 'monochrome ic_alert_chart notification icon exists');
+assert(mainKt.includes('mtfSyncPending') && mainKt.includes('vpSyncPending'), 'MainActivity tracks pending MTF/VP sync across pause/resume');
+assert(mainKt.includes('!mtfSyncPending && !vpSyncPending'), 'reloadFeed does not short-circuit when MTF/VP sync is pending');
+assert(mainKt.includes('settings.allowContentAccess = false') && mainKt.includes('shouldOverrideUrlLoading'), 'WebView disables content access and allowlists local assets');
+assert(mainKt.includes('val safeSpread = if (spread.isFinite() && spread >= 0.0) spread else -1.0'), 'MainActivity passes -1.0 for unknown spread instead of 0.0');
+assert(mainKt.includes('!url.startsWith("file:///android_asset/")'), 'shouldOverrideUrlLoading blocks non-asset origins');
+assert(oandaKt.includes('entry.tuples === tuples') && oandaKt.includes('cacheEpoch') && oandaKt.includes('accountMutex'), 'OandaClient guards disk writes, cache epoch, and accountId resolution');
+assert(alertKt.includes('nextOandaPollAtMs') && alertKt.includes('nextBinancePollAtMs') && alertKt.includes('R.drawable.ic_alert_chart') && alertKt.includes('batchBadRequest'), 'PriceAlertService uses per-provider poll deadlines, custom alert icon, and 400-only fallback');
+
+console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2 fixes, and UX polish checks passed.');
