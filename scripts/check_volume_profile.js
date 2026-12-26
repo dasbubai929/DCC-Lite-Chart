@@ -931,5 +931,6 @@ assert(mainKt.includes('fun toggleFullscreen()') && mainKt.includes('WindowInset
 assert(mainKt.includes('headerContainer') && mainKt.includes('headerContent') && mainKt.includes('minimumWidth = dp(29)'), 'MainActivity wraps compact top header for animated fullscreen collapse');
 assert(inlineChartScript.includes('const DEFAULT_VISIBLE_BARS = 65;') && inlineChartScript.includes('const DEFAULT_RIGHT_OFFSET = 14;'), 'chart uses wider default visible bars and compact right offset');
 assert(inlineChartScript.includes("({tiny:'6px',small:'7px',normal:'8.5px'}[dashSize] || '6px')"), 'dashboard table uses compact font sizing');
+assert(inlineChartScript.includes('const VERTICAL_FIT_PAD_MULT = 1.85;') && inlineChartScript.includes('const VERTICAL_FIT_MIN_BARS = 28;') && inlineChartScript.includes('fitRightPriceScaleToVisibleCandles(initialTargetRange)'), 'double-tap, triple-tap, and initial load share compact ~30% vertical fit');
 
 console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');

@@ -1292,6 +1292,8 @@ chartEl.addEventListener('pointercancel', finishLongPressGesture, { passive: tru
 // ---------------- Essential Tap Gestures ----------------
 const DEFAULT_VISIBLE_BARS = 65;
 const DEFAULT_RIGHT_OFFSET = 14;
+const VERTICAL_FIT_PAD_MULT = 1.85;
+const VERTICAL_FIT_MIN_BARS = 28;
 const DOUBLE_TAP_WINDOW_MS = 320;
 const AXIS_DOUBLE_TAP_WAIT_MS = 280;
 const DOUBLE_TAP_DIST_PX = 32;
@@ -1356,8 +1358,8 @@ function fitRightPriceScaleToVisibleCandles(targetRange) {
   if (!Number.isFinite(visMin) || !Number.isFinite(visMax) || visMax <= visMin) return false;
   const visSpan = visMax - visMin;
   const refBarRange = getMedianCandleRange();
-  const minConsistentSpan = refBarRange > 0 ? refBarRange * 10 : 0;
-  const effectiveSpan = Math.max(visSpan, minConsistentSpan);
+  const minConsistentSpan = refBarRange > 0 ? refBarRange * VERTICAL_FIT_MIN_BARS : 0;
+  const effectiveSpan = Math.max(visSpan * VERTICAL_FIT_PAD_MULT, minConsistentSpan);
   const mid = (visMin + visMax) * 0.5;
   ps.setVisibleRange({ from: mid - effectiveSpan * 0.5, to: mid + effectiveSpan * 0.5 });
   return true;
@@ -6106,6 +6108,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   const dec = getPricePrecision(symbol, candles.length ? candles[candles.length - 1].close : 0); priceDec = dec;
   const n = candles.length;
   let myFitGen = fitGeneration;
+  let initialTargetRange = null;
   if (canTailPatch) {
     const startIdx = Math.max(0, previousCount - 1);
     for (let i = startIdx; i < n; i++) candleSeries.update(candles[i]);
@@ -6136,7 +6139,8 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
         chart.timeScale().setVisibleLogicalRange(shiftedRange);
       } else {
         const preferredBars = getSavedZoomBarCount(tf);
-        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - preferredBars), to: n + DEFAULT_RIGHT_OFFSET });
+        initialTargetRange = { from: Math.max(0, n - preferredBars), to: n + DEFAULT_RIGHT_OFFSET };
+        chart.timeScale().setVisibleLogicalRange(initialTargetRange);
       }
       currentLivePrice = candles[n - 1].close;
     }
@@ -6157,7 +6161,16 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
     }
     runRecalc();
     if (!canTailPatch && needsFreshFit) {
-      // Re-assert autoScale AFTER indicators populate and the new visible logical range is applied,
+      if (fitRightPriceScaleToVisibleCandles(initialTargetRange)) {
+        fitPending = false;
+        renderDrawings();
+        if (!isWarmPreview) window.completeChartLoading();
+        if (wrapEl && wrapEl.classList.contains('chart-swapping')) {
+          swapFadeTimer = setTimeout(() => { wrapEl.classList.remove('chart-swapping'); }, 20);
+        }
+        return;
+      }
+      // Fallback: re-assert autoScale AFTER indicators populate and the new visible logical range is applied,
       // then lock autoScale off on the following animation frame so vertical manual panning stays free.
       enableRightAutoScale();
       requestAnimationFrame(() => {
