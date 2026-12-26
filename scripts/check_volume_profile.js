@@ -655,6 +655,8 @@ assert(inlineChartScript.includes('const SETTINGS_PANE_GROUPS = [[0], [1], [2], 
 assert(inlineChartScript.includes('ctx.lineWidth = 0.5;') && inlineChartScript.includes('ctx.setLineDash([2, 2]);') && inlineChartScript.includes('ctx.setLineDash([]);'), 'IB lines render at fixed 0.5px, faint dotted while developing and solid once locked');
 assert(!html.includes('ibWidth') && !html.includes('ibLineStyle') && !html.includes('ibStyle'), 'IB line style/width customization controls are intentionally omitted');
 assert(!html.includes('ibSel') && html.includes("upd('ibShowSyd'") && html.includes("upd('ibShowTok'") && html.includes("upd('ibShowLon'") && html.includes("upd('ibShowNy'") && html.includes("upd('ibView'"), 'IB uses SYD/TOK/LDN/NY checkboxes without Session dropdown while keeping Display mode intact');
+assert(inlineChartScript.includes('if (ib.isOpen && ib.x2 >= lastBarTime) {\n            x2 = rawX;') && inlineChartScript.includes('if (x2 > rawX) x2 = rawX;'), 'IB line endpoints match Key levels/VWAPs at rawX and never extend past current candle');
+assert(inlineChartScript.includes('fillRoundBadge(ctx, it.x - 3, it.y - 6, w, 12, 3.5, hexToRgba(cfg.cBg || \'#ece1cd\', 0.92), hexToRgba(it.col || \'#8C8174\', 0.38));'), 'IB labels use the same rounded badge background as Key levels and VWAPs');
 const parseSessMatch = html.match(/function parseSessionRange\([\s\S]*?\n\}/);
 const ibHelpersMatch = html.match(/const ibZoneFmtCache = new Map\(\);[\s\S]*?function computeInitialBalanceLevels\([\s\S]*?\n\}/);
 assert(parseSessMatch && ibHelpersMatch, 'IB helper functions exist');

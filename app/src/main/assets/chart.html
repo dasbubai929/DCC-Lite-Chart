@@ -3783,13 +3783,14 @@ function renderOverlayFrame() {
           if (!Number.isFinite(x1)) continue;
           let x2;
           if (ib.isOpen && ib.x2 >= lastBarTime) {
-            x2 = rawX + barPx * 0.5;
+            x2 = rawX;
           } else {
             const endIdx = findLastBarAtOrBefore(candles, ib.x2 - 1);
             if (endIdx < 0) continue;
             x2 = ts.logicalToCoordinate(endIdx);
           }
           if (!Number.isFinite(x2)) continue;
+          if (x2 > rawX) x2 = rawX;
           if (x2 < x1 + 2) x2 = x1 + 2;
           const yHi = candleSeries.priceToCoordinate(ib.hi);
           const yLo = candleSeries.priceToCoordinate(ib.lo);
@@ -4144,13 +4145,16 @@ function renderOverlayFrame() {
       if (ibLabels.length) {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.font = '600 8px sans-serif';
+        ctx.font = `700 ${lblSize} sans-serif`;
         for (let i = 0; i < ibLabels.length; i++) {
           const it = ibLabels[i];
-          if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 4 || it.y > paneH - 4) continue;
+          if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 6 || it.y > paneH - 6) continue;
+          const w = Math.ceil(ctx.measureText(it.text).width) + 6;
+          if (it.x + w < 0 || it.x > paneW) continue;
           ctx.globalAlpha = it.alpha;
+          fillRoundBadge(ctx, it.x - 3, it.y - 6, w, 12, 3.5, hexToRgba(cfg.cBg || '#ece1cd', 0.92), hexToRgba(it.col || '#8C8174', 0.38));
           ctx.fillStyle = it.col;
-          ctx.fillText(it.text, it.x, it.y);
+          ctx.fillText(it.text, it.x, it.y + 0.5);
         }
       }
       ctx.restore();
