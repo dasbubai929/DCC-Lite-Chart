@@ -32,11 +32,19 @@
     /* Hide TradingView attribution logo completely */
     a#tv-attr-logo, a[href*="tradingview"] { display: none !important; opacity: 0 !important; pointer-events: none !important; }
 
+    #top-hud {
+      position: absolute; top: 7px; left: 8px; right: 64px; z-index: 4;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      pointer-events: none;
+    }
     #tz-badge {
-      position: absolute; top: 7px; left: 8px; z-index: 4;
+      flex: 0 1 auto; min-width: 0; max-width: 100%;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      background: rgba(15, 18, 24, 0.78);
       background: color-mix(in srgb, var(--bg-color) 76%, transparent); color: var(--text-color);
       font-size: 9.5px; font-weight: 600; letter-spacing: .03em; padding: 3px 8px; border-radius: 99px;
-      border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
+      border: 1px solid rgba(178, 181, 190, 0.22);
+      border-color: color-mix(in srgb, var(--text-color) 16%, transparent);
       backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
       pointer-events: none;
       transition: border-color 180ms ease, opacity 180ms ease;
@@ -47,7 +55,7 @@
     }
     @keyframes tzSyncPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.62; } }
     #conn-pill {
-      position: absolute; top: 7px; right: 64px; z-index: 4;
+      flex: 0 0 auto;
       display: none; align-items: center; gap: 5px;
       background: rgba(24, 20, 16, 0.88); color: #E6C17A;
       font-size: 9px; font-weight: 600; letter-spacing: .02em;
@@ -77,7 +85,7 @@
 
     /* Clean frosted drawing-tool dock */
     #draw-popup-overlay {
-      display: none; position: absolute; inset: 0; z-index: 100;
+      display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 100;
       align-items: center; justify-content: center;
       background: rgba(6, 10, 18, 0.56); padding: 16px;
       backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
@@ -108,8 +116,8 @@
     .d-btn.danger { color: #F28B8F; }
     .d-btn:active { transform: scale(0.92); }
     #draw-manage {
-      display: none; position: absolute; top: 96px; left: 8px; z-index: 26;
-      flex-direction: column; gap: 4px; padding: 5px;
+      display: none; position: absolute; bottom: 38px; left: 8px; z-index: 26;
+      flex-direction: row; gap: 4px; padding: 5px;
       background: rgba(17,23,34,0.92); border: 1px solid rgba(230,212,172,0.20);
       border-radius: 13px; box-shadow: 0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.06);
       backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
@@ -120,7 +128,7 @@
     #draw-manage .d-btn:active { background: rgba(230,212,172,0.14); }
     #draw-manage .d-btn.active { background: var(--ui-accent); color: #141A24; }
     #draw-manage .d-btn.danger:active { background: rgba(242,139,143,0.16); }
-    #draw-custom-overlay { display:none; position:absolute; inset:0; z-index:210; align-items:flex-start; justify-content:center; padding:12px 18px; background:rgba(6,10,18,.62); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
+    #draw-custom-overlay { display:none; position:absolute; top:0; right:0; bottom:0; left:0; z-index:210; align-items:flex-start; justify-content:center; padding:12px 18px; background:rgba(6,10,18,.62); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
     #draw-custom-overlay.open { display:flex; animation: uiFadeIn 150ms ease both; }
     #draw-custom-modal { width:min(324px,100%); max-height:calc(100% - 24px); min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; display:flex; flex-direction:column; gap:12px; margin:auto 0; padding:16px; border-radius:16px; color:#E5E7EB; background:linear-gradient(160deg,rgba(31,42,58,0.98) 0%,rgba(17,24,36,0.98) 100%); border:1px solid rgba(230,212,172,0.20); box-shadow:0 22px 54px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,0.07); animation: uiPopIn 210ms cubic-bezier(.2,.78,.22,1) both; }
     .draw-custom-head { display:flex; align-items:center; justify-content:space-between; color:var(--ui-accent); font-size:14px; letter-spacing:.01em; }
@@ -304,8 +312,9 @@
     #legend .spr { color: var(--ch-color); opacity: .78; margin-left: 6px; font-weight: 500; }
     #legend .tm { display: block; color: var(--ch-color); font-size: var(--symbol-date-font, 7px); opacity: .78; }
     #loader {
-      position: absolute; inset: 0; z-index: 40; display: none; pointer-events: none;
+      position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 40; display: none; pointer-events: none;
       align-items: center; justify-content: center;
+      background: rgba(15, 18, 24, 0.78);
       background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--bg-color) 62%, transparent), color-mix(in srgb, var(--bg-color) 86%, transparent));
       backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
       opacity: 0; transition: opacity .22s cubic-bezier(.22,.72,.2,1);
@@ -316,8 +325,11 @@
     #loader .progress-card {
       width: min(86vw, 318px); box-sizing: border-box;
       padding: 16px 17px 14px; border-radius: 18px;
-      border: 1px solid color-mix(in srgb, var(--line-color) 55%, transparent);
+      border: 1px solid rgba(240, 243, 250, 0.16);
+      border-color: color-mix(in srgb, var(--line-color) 55%, transparent);
+      background: rgba(24, 28, 36, 0.96);
       background: color-mix(in srgb, var(--bg-color) 93%, var(--text-color) 7%);
+      box-shadow: 0 18px 48px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,0.08);
       box-shadow: 0 18px 48px rgba(0,0,0,.38), inset 0 1px 0 color-mix(in srgb, var(--text-color) 10%, transparent);
       transform: translateY(0) scale(1);
       transition: transform .22s cubic-bezier(.22,.72,.2,1), opacity .22s ease, border-color .25s ease;
@@ -328,12 +340,15 @@
     #loader .loader-status-icon {
       width: 28px; height: 28px; flex: 0 0 28px; border-radius: 99px;
       display: flex; align-items: center; justify-content: center;
+      background: rgba(178, 181, 190, 0.12);
       background: color-mix(in srgb, var(--text-color) 10%, transparent);
-      border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+      border: 1px solid rgba(178, 181, 190, 0.22);
+      border-color: color-mix(in srgb, var(--text-color) 18%, transparent);
       position: relative; transition: background .25s ease, border-color .25s ease;
     }
     #loader .loader-pulse-dot {
       width: 8px; height: 8px; border-radius: 50%; background: var(--text-color);
+      box-shadow: 0 0 0 0 rgba(178, 181, 190, 0.45);
       box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 45%, transparent);
       animation: loaderPulse 1.55s ease-out infinite;
     }
@@ -352,7 +367,8 @@
     }
     #loader.error #loader-txt { color: #E7A0A4; }
     #loader-phase {
-      font-size: 10px; color: color-mix(in srgb, var(--text-color) 62%, transparent);
+      font-size: 10px; color: rgba(178, 181, 190, 0.72);
+      color: color-mix(in srgb, var(--text-color) 62%, transparent);
       letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     #loader-pct {
@@ -363,17 +379,20 @@
     #loader.error #loader-pct { display: none; }
     #loader .progress-track {
       height: 5px; width: 100%; overflow: hidden; border-radius: 99px;
+      background: rgba(178, 181, 190, 0.16);
       background: color-mix(in srgb, var(--text-color) 13%, transparent); position: relative;
     }
     #loader .progress-fill {
       height: 100%; width: 0%; border-radius: 99px; position: relative; overflow: hidden;
+      background: linear-gradient(90deg, rgba(178, 181, 190, 0.75), #E6D4AC);
       background: linear-gradient(90deg, color-mix(in srgb, var(--text-color) 72%, transparent), var(--text-color));
       transition: width .16s linear, background .25s ease;
     }
     #loader.done .progress-fill { background: linear-gradient(90deg, #438965, #63B58C); }
     #loader.error .progress-fill { background: #C86E74; width: 100% !important; opacity: .55; }
     #loader.loading:not(.done):not(.error) .progress-fill::after {
-      content: ""; position: absolute; inset: 0; width: 46%;
+      content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 46%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25), transparent);
       background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg-color) 65%, transparent), transparent);
       animation: loaderSweep 1.25s ease-in-out infinite;
     }
@@ -384,41 +403,46 @@
     #loader .loader-step {
       display: flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 500;
       letter-spacing: .03em; text-transform: uppercase;
+      color: rgba(178, 181, 190, 0.48);
       color: color-mix(in srgb, var(--text-color) 42%, transparent);
       transition: color .2s ease;
     }
     #loader .loader-step::before {
       content: ""; width: 6px; height: 6px; border-radius: 50%;
+      background: rgba(178, 181, 190, 0.24);
       background: color-mix(in srgb, var(--text-color) 20%, transparent);
       transition: background .2s ease, box-shadow .2s ease;
     }
     #loader .loader-step.active { color: var(--text-color); }
     #loader .loader-step.active::before {
       background: var(--text-color);
+      box-shadow: 0 0 0 3px rgba(178, 181, 190, 0.18);
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-color) 16%, transparent);
     }
     #loader .loader-step.done { color: #4F9B75; }
     #loader .loader-step.done::before { background: #4F9B75; }
     #loader.error .loader-steps { opacity: .4; }
-    #loader .loader-step-line { flex: 1; height: 1px; background: color-mix(in srgb, var(--text-color) 12%, transparent); }
+    #loader .loader-step-line { flex: 1; height: 1px; background: rgba(178, 181, 190, 0.16); background: color-mix(in srgb, var(--text-color) 12%, transparent); }
     #loader .progress-foot {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--text-color) 9%, transparent);
+      padding-top: 9px; border-top: 1px solid rgba(178, 181, 190, 0.12); border-top-color: color-mix(in srgb, var(--text-color) 9%, transparent);
     }
     #loader .progress-detail {
-      font-size: 10px; color: color-mix(in srgb, var(--text-color) 66%, transparent);
+      font-size: 10px; color: rgba(178, 181, 190, 0.72);
+      color: color-mix(in srgb, var(--text-color) 66%, transparent);
       font-variant-numeric: tabular-nums; letter-spacing: .01em;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
     }
-    #loader.error .progress-detail { white-space: normal; line-height: 1.38; color: color-mix(in srgb, #E7A0A4 90%, var(--text-color)); }
+    #loader.error .progress-detail { white-space: normal; line-height: 1.38; color: #E7A0A4; color: color-mix(in srgb, #E7A0A4 90%, var(--text-color)); }
     #loader-elapsed {
-      font-size: 10px; font-weight: 600; color: color-mix(in srgb, var(--text-color) 52%, transparent);
+      font-size: 10px; font-weight: 600; color: rgba(178, 181, 190, 0.58);
+      color: color-mix(in srgb, var(--text-color) 52%, transparent);
       font-variant-numeric: tabular-nums; flex: 0 0 auto;
     }
     #loader.error #loader-elapsed { display: none; }
     @keyframes loaderSweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(240%); } }
     @keyframes loaderCardIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
-    @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-color) 42%, transparent); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
+    @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 rgba(178, 181, 190, 0.42); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
     @media (prefers-reduced-motion: reduce) {
       #chart, #tz-badge, #conn-pill, #loader, #loader .progress-card, #loader .progress-fill,
       #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage,
@@ -432,8 +456,10 @@
 </head>
 <body>
 <div id="wrap">
-  <div id="tz-badge">UTC+5:30 IST</div>
-  <div id="conn-pill"><span class="cp-dot"></span><span id="conn-pill-txt">Reconnecting…</span></div>
+  <div id="top-hud">
+    <div id="tz-badge">UTC+5:30 IST</div>
+    <div id="conn-pill"><span class="cp-dot"></span><span id="conn-pill-txt">Reconnecting…</span></div>
+  </div>
   <div id="legend"></div>
   <div id="draw-hint"></div>
   <div id="loader" role="status" aria-live="polite">
@@ -617,30 +643,62 @@ window.setConnectionState = function(state) {
 };
 
 let vpSourceVersion = 0;
+function getActiveFrvpDrawing() {
+  if (typeof drawings === 'undefined' || !Array.isArray(drawings)) return null;
+  for (let di = drawings.length - 1; di >= 0; di--) {
+    const dd = drawings[di];
+    if (dd && dd.type === 'frvp' && dd.p1 && dd.p2) return dd;
+  }
+  return null;
+}
+function isCryptoSymbolJs(symbol) {
+  const up = String(symbol || '').toUpperCase();
+  return up === 'BTC_USD' || up === 'ETH_USD' || up.endsWith('USDT') || up.endsWith('USDC');
+}
 function getPricePrecision(symbol, price) {
   const up = String(symbol || '').toUpperCase();
   if (up.includes('JPY')) return 3;
   if (up.startsWith('XAG')) return 3;
-  if (up.startsWith('XAU') || up.includes('US30') || up.includes('NAS100') || up.includes('SPX500') || up.endsWith('USDT') || up.endsWith('USDC') || up.includes('BTC') || up.includes('ETH') || Number(price) > 50) return 2;
+  if (up.startsWith('XAU') || up.includes('US30') || up.includes('NAS100') || up.includes('SPX500')) return 2;
+  const p = Number(price);
+  if (isCryptoSymbolJs(up)) {
+    if (!Number.isFinite(p) || p >= 100) return 2;
+    if (p >= 1) return 4;
+    if (p >= 0.01) return 5;
+    if (p >= 0.001) return 6;
+    return 8;
+  }
+  if (p > 50) return 2;
   return 5;
 }
 
 window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
   if (!feedReady || !candles.length || !Number.isFinite(price) || price <= 0 || !Number.isFinite(epochSec)) return;
   if (Number.isFinite(spread) && spread >= 0) currentSpread = spread;
+  const activeFrvp = getActiveFrvpDrawing();
+  const frvpMinTime = activeFrvp ? Math.min(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : Infinity;
   const selectedVpTf = loadedVpAutoTf || getActiveVolumeProfileSourceTf();
   const selectedVpTfSec = getVolumeProfileTfSeconds(selectedVpTf);
   const selectedVpDailySource = selectedVpTf === 'D' ? currentSource : undefined;
   if (vpCandles.length) {
     updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, selectedVpTfSec, selectedVpDailySource);
-    if (vpCandles.length > 10500) vpCandles.splice(0, vpCandles.length - 10500);
+    if (vpCandles.length > 10500 && (!activeFrvp || Number(vpCandles[0].time) < frvpMinTime)) {
+      const excess = vpCandles.length - 10500;
+      let trimCount = excess;
+      if (activeFrvp) {
+        let safeCut = 0;
+        while (safeCut < excess && Number(vpCandles[safeCut].time) < frvpMinTime) safeCut++;
+        trimCount = safeCut;
+      }
+      if (trimCount > 0) vpCandles.splice(0, trimCount);
+    }
   }
   if (h1Candles.length && h1Candles !== vpCandles) {
     updateLiveVolumeProfileCandle(h1Candles, price, epochSec, volumeDelta, hi, lo, 3600);
     if (h1Candles.length > 10500) h1Candles.splice(0, h1Candles.length - 10500);
   }
   currentLivePrice = price;
-  const liveVolumeDelta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
+  const liveVolumeDelta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 0;
   const h = (hi === undefined || !Number.isFinite(Number(hi))) ? price : Math.max(Number(hi), price);
   const l = (lo === undefined || !Number.isFinite(Number(lo))) ? price : Math.min(Number(lo), price);
   const dailyBounds = currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null;
@@ -651,14 +709,31 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
   else if (bucket > last.time) {
     const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: liveVolumeDelta };
     candles.push(nextBar);
-    candleSeries.update(nextBar);
+    const maxLiveBars = Math.max(10500, clampNum(cfg && cfg.maxPts, 500, 100000, 10000) + 500);
+    if (candles.length > maxLiveBars && !activeFrvp) {
+      // Keep chart series indices aligned when trimming historical overflow.
+      candles.splice(0, candles.length - maxLiveBars);
+      candleSeries.setData(candles);
+    } else {
+      candleSeries.update(nextBar);
+    }
     newChartBar = true;
   }
 
-  // The animation-frame loop coalesces rapid feed ticks to the display refresh rate.
+  // Keep the live price tag immediate while throttling full VP/IB/session redraws.
   dataVer++;
-  // Kotlin already receives every stream tick directly; avoid a redundant
-  // synchronous JavaScript-to-Android bridge call on the chart thread.
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+  if (newChartBar || !window.__dccLiveOverlayThrottle) {
+    if (newChartBar) {
+      if (window.__dccLiveOverlayThrottle) { clearTimeout(window.__dccLiveOverlayThrottle); window.__dccLiveOverlayThrottle = null; }
+      if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    } else {
+      window.__dccLiveOverlayThrottle = setTimeout(() => {
+        window.__dccLiveOverlayThrottle = null;
+        if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+      }, 200);
+    }
+  }
 
   if (!crosshairActive) updateLegend(null, false);
   // Keep price/candle updates immediate, but do expensive historical indicator
@@ -751,7 +826,9 @@ const DEFAULT_CFG = {
 };
 
 // User-provided DCC-Lite-Chart backup is the canonical baseline for new installs and Reset.
-Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":1,"vpBarLenMult":15,"vpPocOpacity":75,"vpVaPercent":68,"vpVaLineOpacity":75,"vpDisplayVaLines":true,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"maBiasMode":"Majority","biasUseMA1":true,"biasUseMA2":true,"biasUseMA3":true,"biasUseMA4":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","londonAutoDST":true,"enableNY":true,"nyName":"New York","nyTime":"0800-1700","nyAutoDST":true,"enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","sydneyAutoDST":true,"enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","tsmTf1":"60","showPoc":true,"showLvlRows":true,"enableSR":false,"swingLen":4,"srchAtr":0.85,"nodeMin":0.15,"evidMin":0.35,"pullMax":0.6,"scoreMin":45,"maxLvl":8,"mergeAtr":0.25,"breakAtr":0.12,"srLvlStyle":"Dashed","widSR":1,"showRaw":false,"showEdge":true});
+Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"lowTfMode":"Fallback to chart TF","almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":80,"vpBarLenMult":31,"vpPocOpacity":75,"vpVaPercent":68,"vpVaLineOpacity":75,"vpDisplayVaLines":true,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"sessKeep":1,"sessLowFade":35,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"swingKeep":1,"swingExtend":false,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"dailyKeep":1,"dailyExtend":false,"showWkO":true,"showWkH":true,"showWkL":true,"weeklyKeep":1,"weeklyExtend":false,"showMoO":true,"showMoH":true,"showMoL":true,"monthlyKeep":1,"monthlyExtend":false,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","lblBgOn":true,"avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"maBiasMode":"Majority","biasUseMA1":true,"biasUseMA2":true,"biasUseMA3":true,"biasUseMA4":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","enableNY":true,"nyName":"New York","nyTime":"0800-1700","enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","cuTblLabel":"#1A1C20","cuTblValue":"#1A1C20","cuTblText":"#F7F7F7","cuTblVal":"#B2B5BE","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmConfirmMode":"Live HTF","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmMacdSignal":9,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"cuSqzComp":"#C15912","cuSqzRel":"#4F7965","showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cVwapColor":"#B2B5BE","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","vpHistogramScale":4,"vpBuySellColumnOpacity":100,"vpSentimentWidthPct":100,"vpSentimentMinWidthPct":0,"vpPocMode":"Developing POC","vpPolarityMethod":"Bar Polarity","vpShowSentiment":true});
+const obsoleteVpKeys=['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
+const RETIRED_CFG_KEYS=['tblTextInput','cTxtSize','vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP','tsmTf1','showPoc','showLvlRows','enableSR','swingLen','srchAtr','nodeMin','evidMin','pullMax','scoreMin','maxLvl','mergeAtr','breakAtr','srLvlStyle','widSR','showRaw','showEdge','londonAutoDST','nyAutoDST','sydneyAutoDST'];
 const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;
 let cfg = loadSavedConfig();
 if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
@@ -848,34 +925,42 @@ if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
   saveConfig();localStorage.setItem('dcc_muted_signal_palette_migration_v8','1');
 }
 // Remove any obsolete VP fields reintroduced by older saved backups or one-time palette migrations.
-const obsoleteVpKeys=['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
 if(obsoleteVpKeys.some(k=>Object.prototype.hasOwnProperty.call(cfg,k))){obsoleteVpKeys.forEach(k=>delete cfg[k]);saveConfig();}
+
+function normalizeConfig(parsed) {
+  const safeParsed = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+  const maObj = (k) => {
+    const src = (safeParsed[k] && typeof safeParsed[k] === 'object' && !Array.isArray(safeParsed[k])) ? safeParsed[k] : {};
+    return Object.assign({}, DEFAULT_CFG[k], src);
+  };
+  const merged = Object.assign({}, DEFAULT_CFG, safeParsed, {
+    symbolInfoSize: safeParsed.symbolInfoSize || 'tiny',
+    priceScaleSize: safeParsed.priceScaleSize || 'tiny',
+    dashboardSize: safeParsed.dashboardSize || (safeParsed.tblTextInput === 'Normal' ? 'normal' : safeParsed.tblTextInput === 'Small' ? 'small' : 'tiny'),
+    ma1: maObj('ma1'),
+    ma2: maObj('ma2'),
+    ma3: maObj('ma3'),
+    ma4: maObj('ma4'),
+  });
+  RETIRED_CFG_KEYS.forEach(key => delete merged[key]);
+  obsoleteVpKeys.forEach(key => delete merged[key]);
+  if (safeParsed.tsmTf1 !== undefined && safeParsed.tsmTf4 === undefined) {
+    merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = 'D';
+  }
+  ['tsmTf2','tsmTf3','tsmTf4'].forEach(k => { if (merged[k] === '1D') merged[k] = 'D'; });
+  if (merged.vpBarThickness === undefined || Number(merged.vpBarThickness) <= 30) {
+    if (safeParsed.vpBarThickness === 1) merged.vpBarThickness = 80;
+  }
+  if (safeParsed.vpBarLenMult === 15) merged.vpBarLenMult = 31;
+  if (merged.vpHistogramScale === undefined) merged.vpHistogramScale = 4;
+  return merged;
+}
 
 function loadSavedConfig() {
   try {
     const raw = localStorage.getItem('dcc_ma_vwap_cfg_v8');
     if (raw) {
-      const parsed = JSON.parse(raw);
-      const merged = {
-        ...DEFAULT_CFG, ...parsed,
-        symbolInfoSize: parsed.symbolInfoSize || 'tiny',
-        priceScaleSize: parsed.priceScaleSize || 'tiny',
-        dashboardSize: parsed.dashboardSize || (parsed.tblTextInput === 'Normal' ? 'normal' : parsed.tblTextInput === 'Small' ? 'small' : 'tiny'),
-        ma1: { ...DEFAULT_CFG.ma1, ...(parsed.ma1 || {}) },
-        ma2: { ...DEFAULT_CFG.ma2, ...(parsed.ma2 || {}) },
-        ma3: { ...DEFAULT_CFG.ma3, ...(parsed.ma3 || {}) },
-        ma4: { ...DEFAULT_CFG.ma4, ...(parsed.ma4 || {}) },
-      };
-      // Retire legacy size controls after migrating their values to Appearance.
-      delete merged.tblTextInput;
-      delete merged.cTxtSize;
-      ['vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP'].forEach(key => delete merged[key]);
-      // Migrate saved three-timeframe app settings to the JOAT four-frame model.
-      if (parsed.tsmTf1 !== undefined && parsed.tsmTf4 === undefined) {
-        merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = 'D';
-      }
-      ['tsmTf2','tsmTf3','tsmTf4'].forEach(k => { if (merged[k] === '1D') merged[k] = 'D'; });
-      return merged;
+      return normalizeConfig(JSON.parse(raw));
     }
   } catch (e) {}
   return JSON.parse(JSON.stringify(DEFAULT_CFG));
@@ -1306,9 +1391,14 @@ function drawingTemplateKey(type) { return DRAWING_TEMPLATE_PREFIX + String(type
 function applyDrawingTemplate(type, drawing) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(drawingTemplateKey(type)) || '{}') || {}; } catch(e) {}
-  if (type === 'fib' && saved && typeof saved === 'object') delete saved.reverse;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) saved = {};
+  const clean = {};
+  ['color','opacity','fillColor','fillOpacity','lineStyle','lineWidth','showMidline','levels','showTrend','trendColor','labelMode','levelStyle','levelWidth','extendRight'].forEach(k => {
+    if (Object.prototype.hasOwnProperty.call(saved, k)) clean[k] = saved[k];
+  });
+  if (type === 'fib') delete clean.reverse;
   const base = { color: type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#654541', opacity: 100, fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity, 0, 100, 12), lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
-  Object.assign(drawing, base, drawing, saved);
+  Object.assign(drawing, base, drawing, clean);
   if (type === 'fib') drawing.reverse = false;
   return drawing;
 }
@@ -1344,12 +1434,14 @@ function recordDrawingHistory() {
   drawingRedoStack = [];
 }
 function restoreDrawingSnapshot(snapshot) {
+  if (drawPointerState && drawPointerState.lockedChart) {
+    chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true }, handleScale: { pinch: true } });
+  }
   drawings = cloneDrawingsFrom(snapshot);
   selectedDrawIdx = -1;
   selectedDrawTouch = null;
   selectedDrawHandle = null;
   drawPointerState = null;
-  drawCanvas.classList.remove('editing-active');
   updateSelectedUI();
   saveDrawingsForSymbol();
   renderDrawings();
@@ -1396,6 +1488,9 @@ function loadDrawingsForSymbol(sym, legacyName) {
   }
   const frvp = drawings.filter(d => d && d.type === 'frvp');
   if (frvp.length > 1) drawings = drawings.filter(d => d.type !== 'frvp').concat(frvp.slice(-1));
+  if (drawPointerState && drawPointerState.lockedChart) {
+    chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true }, handleScale: { pinch: true } });
+  }
   draftDrawing = null;
   drawPointerState = null;
   lastMagnetSnap = null;
@@ -1455,9 +1550,10 @@ function openDrawingCustomization() {
   const fibBox = document.getElementById('fib-custom-fields');
   fibBox.style.display = d.type === 'fib' ? 'grid' : 'none';
   if (d.type === 'fib') {
+    const validColorHex = (v, fb) => /^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb;
     document.getElementById('fib-reverse').checked = !!d.reverse;
     document.getElementById('fib-trend-visible').checked = d.showTrend !== false;
-    document.getElementById('fib-trend-color').value = d.trendColor || '#434651';
+    document.getElementById('fib-trend-color').value = validColorHex(d.trendColor, '#434651');
     document.getElementById('fib-label-mode').value = d.labelMode || 'both';
     document.getElementById('fib-line-style').value = d.levelStyle || 'solid';
     document.getElementById('fib-line-width').value = String(d.levelWidth || 1);
@@ -1471,7 +1567,7 @@ function openDrawingCustomization() {
       row.innerHTML='<input type="checkbox" data-fib-visible="'+i+'" aria-label="Show level"><input type="number" inputmode="decimal" step="0.001" data-fib-value="'+i+'" aria-label="Level value"><input type="color" data-fib-color="'+i+'" aria-label="Level colour">';
       row.querySelector('[data-fib-visible]').checked=lv.visible!==false;
       row.querySelector('[data-fib-value]').value=lv.value;
-      row.querySelector('[data-fib-color]').value=lv.color||'#7C8290';
+      row.querySelector('[data-fib-color]').value=validColorHex(lv.color,'#7C8290');
       editor.appendChild(row);
     });
   }
@@ -1541,9 +1637,9 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
     drawingUndoStack.push(preSaveSnapshot);
     if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
     drawingRedoStack = [];
+    saveDrawingTemplate(d);
     updateSelectedUI();
   }
-  saveDrawingTemplate(d);
   saveDrawingsForSymbol();
   closeDrawingCustomization();
   renderDrawings();
@@ -1559,6 +1655,13 @@ function updateSelectedUI() {
   document.getElementById('btn-draw-redo').style.opacity = drawingRedoStack.length ? '1' : '0.35';
 }
 
+function formatActiveToolHint(tool) {
+  const prefix = drawMagnetEnabled ? 'Magnet ON · ' : '';
+  return tool === 'hline'
+    ? prefix + 'Tap chart to place Horizontal Line'
+    : (prefix + 'Tap start point, then end point for ' + (tool === 'fib' ? 'Fibonacci Retracement' : tool === 'frvp' ? 'Fixed Range Volume Profile' : tool.toUpperCase()));
+}
+
 function setActiveTool(tool) {
   activeDrawTool = tool;
   draftDrawing = null;
@@ -1567,17 +1670,12 @@ function setActiveTool(tool) {
   document.querySelectorAll('#draw-popup .d-btn[data-tool]').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-tool') === tool);
   });
-  drawCanvas.classList.remove('editing-active');
   if (tool) {
     drawCanvas.classList.add('drawing-active');
     drawHint.style.display = 'block';
-    const prefix = drawMagnetEnabled ? 'Magnet ON · ' : '';
-    drawHint.textContent = tool === 'hline'
-      ? prefix + 'Tap chart to place Horizontal Line'
-      : (prefix + 'Tap start point, then end point for ' + (tool === 'fib' ? 'Fibonacci Retracement' : tool === 'frvp' ? 'Fixed Range Volume Profile' : tool.toUpperCase()));
+    drawHint.textContent = formatActiveToolHint(tool);
   } else {
     drawCanvas.classList.remove('drawing-active');
-    drawCanvas.classList.toggle('editing-active', selectedDrawIdx >= 0);
     drawHint.style.display = 'none';
   }
   renderDrawings();
@@ -1611,7 +1709,6 @@ btnDelSelected.addEventListener('click', () => {
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
     selectedDrawHandle = null;
-    drawCanvas.classList.remove('editing-active');
     updateSelectedUI();
     saveDrawingsForSymbol();
     renderDrawings();
@@ -1639,7 +1736,7 @@ function toggleDrawMagnet() {
   try { localStorage.setItem(MAGNET_STORAGE_KEY, drawMagnetEnabled ? '1' : '0'); } catch (_) {}
   syncMagnetUi();
   if (typeof drawHint !== 'undefined' && drawHint && activeDrawTool) {
-    drawHint.textContent = drawMagnetEnabled ? 'Magnet ON · Snaps within 12px of OHLC' : 'Tap or drag on chart';
+    drawHint.textContent = formatActiveToolHint(activeDrawTool);
   }
   renderDrawings();
 }
@@ -1743,14 +1840,16 @@ function getCanvasPoint(e) {
 // target so they remain usable without making the whole drawing sensitive.
 const DRAWING_HIT_SLOP = 6;
 const DRAWING_HANDLE_HIT_SLOP = 12;
+const HLINE_HIT_SLOP = 14;
 function pointHitsDrawing(d, x, y) {
   const a = anchorToScreen(d.p1);
   if (!a) return false;
   const paneW = Math.max(0, chartEl.clientWidth - (chart.priceScale('right').width() || 54));
   const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
+  if (x < 0 || x > paneW || y < 0 || y > paneH) return false;
   const tol = DRAWING_HIT_SLOP + Math.max(0, (Number(d.lineWidth) || 1.5) / 2);
   const nearSegment = (x1,y1,x2,y2) => pointToSegDist(x,y,x1,y1,x2,y2) <= tol;
-  if (d.type === 'hline') return x >= 0 && x <= paneW && nearSegment(0,a.y,paneW,a.y);
+  if (d.type === 'hline') return x >= 0 && x <= paneW && Math.abs(y - a.y) <= Math.max(HLINE_HIT_SLOP, tol);
   const b = anchorToScreen(d.p2);
   if (!b) return false;
   if (d.type === 'frvp') {
@@ -1822,14 +1921,32 @@ function shiftAnchor(anchor, bars, priceDelta) {
   const next = Math.max(0, Math.min(candles.length - 1, base + bars));
   return { ...anchor, time: candles[next].time, offsetBars: (anchor.offsetBars || 0), price: anchor.price + priceDelta };
 }
+function abortActiveDrawingDragForPinch() {
+  if (!drawPointerState || (drawPointerState.mode === 'create-first' || drawPointerState.mode === 'create-second')) return;
+  const st = drawPointerState;
+  const d = drawings[selectedDrawIdx];
+  if (d && st.original1) {
+    d.p1 = { ...st.original1 };
+    if (st.original2) d.p2 = { ...st.original2 };
+  }
+  if (st.lockedChart) {
+    chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true }, handleScale: { pinch: true } });
+  }
+  drawPointerState = null;
+  lastMagnetSnap = null;
+  renderDrawings();
+}
 function tryBeginSelectedDrawingDrag(e, x, y, captureTarget) {
   if (activeDrawTool || selectedDrawIdx < 0 || selectedDrawIdx >= drawings.length) return false;
+  const paneW = Math.max(0, chartEl.clientWidth - (chart.priceScale('right').width() || 54));
+  const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
+  if (x < 0 || x > paneW || y < 0 || y > paneH) return false;
   const d = drawings[selectedDrawIdx];
   const a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
   if (!a) return false;
   let mode = null;
   if (d.type === 'hline') {
-    if (Math.abs(y - a.y) <= 18) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
+    if (Math.abs(y - a.y) <= HLINE_HIT_SLOP) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
   } else if (b) {
     if (Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
     else if (Math.hypot(x - b.x, y - b.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p2'; selectedDrawHandle = 'p2'; }
@@ -1840,12 +1957,16 @@ function tryBeginSelectedDrawingDrag(e, x, y, captureTarget) {
     }
   }
   if (!mode) return false;
+  clearTimeout(lpTimer);
+  lpTimer = null;
+  lastChartTap.time = 0;
+  lastChartTap.moved = true;
   if (e.cancelable) e.preventDefault();
   e.stopPropagation();
   if (captureTarget && e.pointerId !== undefined) {
     try { captureTarget.setPointerCapture(e.pointerId); } catch (_) {}
   }
-  const anchor = screenToAnchor(x, y);
+  const anchor = screenToAnchor(x, y, true);
   selectedDrawTouch = { x, y };
   chart.applyOptions({ handleScroll: { horzTouchDrag: false, vertTouchDrag: false }, handleScale: { pinch: false } });
   drawPointerState = {
@@ -1853,12 +1974,17 @@ function tryBeginSelectedDrawingDrag(e, x, y, captureTarget) {
     original1: { ...d.p1 }, original2: d.p2 ? { ...d.p2 } : null,
     preDragSnapshot: null, lockedChart: true, moved: false
   };
+  boostOverlayFrames(320);
   renderDrawings();
   return true;
 }
 
 chartEl.addEventListener('pointerdown', (e) => {
   if (e.button !== undefined && e.button !== 0) return;
+  if (drawPointerState && drawPointerState.lockedChart && drawPointerState.id !== e.pointerId) {
+    abortActiveDrawingDragForPinch();
+    return;
+  }
   if (activeDrawTool || selectedDrawIdx < 0) return;
   if (e.target && e.target.closest && e.target.closest('#draw-manage, #draw-popup, #draw-custom-modal, #settings-modal, #snap-live-btn')) return;
   const { x, y } = getCanvasPoint(e);
@@ -1866,20 +1992,32 @@ chartEl.addEventListener('pointerdown', (e) => {
 }, { capture: true, passive: false });
 
 chartEl.addEventListener('touchstart', (e) => {
+  if (e.touches.length > 1) {
+    abortActiveDrawingDragForPinch();
+    return;
+  }
   if (activeDrawTool || selectedDrawIdx < 0 || e.touches.length !== 1) return;
   if (e.target && e.target.closest && e.target.closest('#draw-manage, #draw-popup, #draw-custom-modal, #settings-modal, #snap-live-btn')) return;
   const t = e.touches[0];
   const r = drawCanvas.getBoundingClientRect();
   const x = t.clientX - r.left, y = t.clientY - r.top;
+  const paneW = Math.max(0, chartEl.clientWidth - (chart.priceScale('right').width() || 54));
+  const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
+  if (x < 0 || x > paneW || y < 0 || y > paneH) return;
   const d = drawings[selectedDrawIdx];
   if (!d) return;
   const a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
   if (!a) return;
   const hit = d.type === 'hline'
-    ? Math.abs(y - a.y) <= 18
+    ? Math.abs(y - a.y) <= HLINE_HIT_SLOP
     : (b && (Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP || Math.hypot(x - b.x, y - b.y) <= DRAWING_HANDLE_HIT_SLOP || pointHitsDrawing(d, x, y)));
-  if (hit && e.cancelable) {
-    e.preventDefault();
+  if (hit) {
+    clearTimeout(lpTimer);
+    lpTimer = null;
+    lastChartTap.time = 0;
+    lastChartTap.moved = true;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
   }
 }, { capture: true, passive: false });
 
@@ -1917,24 +2055,29 @@ drawCanvas.addEventListener('pointerdown', (e) => {
 
 function handleDrawingPointerMove(e) {
   if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
-  const { x, y } = getCanvasPoint(e), a = screenToAnchor(x, y);
-  if (!a) return;
+  boostOverlayFrames(260);
+  const { x, y } = getCanvasPoint(e);
   const st = drawPointerState;
   if (st.mode !== 'create-first' && st.mode !== 'create-second') selectedDrawTouch = { x, y };
   if (st.mode === 'create-first' || st.mode === 'create-second') {
+    const a = screenToAnchor(x, y);
+    if (!a) return;
     if (Math.hypot(x - st.startX, y - st.startY) > 3) st.moved = true;
     if (draftDrawing) draftDrawing.p2 = a;
     renderDrawings(); return;
   }
   const d = drawings[selectedDrawIdx];
   if (!d) return;
-  if (!st.moved && Math.hypot(x - st.startX, y - st.startY) > 3) {
+  if (!st.moved) {
+    if (Math.hypot(x - st.startX, y - st.startY) <= 3) return;
     st.moved = true;
     if (!st.preDragSnapshot) {
       const preDragSnapshot = cloneDrawings();
       st.preDragSnapshot = preDragSnapshot;
     }
   }
+  const a = screenToAnchor(x, y);
+  if (!a) return;
   if (st.mode === 'move-p1') d.p1 = a;
   else if (st.mode === 'move-p2') d.p2 = a;
   else if (st.mode === 'move-shape') {
@@ -2021,8 +2164,6 @@ chart.subscribeClick(param => {
   selectedDrawTouch = found >= 0 ? {x,y} : null;
   selectedDrawHandle = null;
   updateSelectedUI();
-  drawCanvas.classList.toggle('editing-active', found >= 0 && !activeDrawTool);
-  drawManage.classList.toggle('visible', found >= 0);
   renderDrawings();
 });
 
@@ -2252,7 +2393,7 @@ function applyCanvasSettings() {
   document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
   document.documentElement.style.setProperty('--scale-border-color', hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100));
   document.documentElement.style.setProperty('--ch-color', cfg.cChCol || '#9598A1');
-  let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);const headText=tb(cfg.tableHeaderText||'#F3F0E9',cfg.tableHeaderTextOpacity??100),bodyText=tb(cfg.tableText||'#434651',cfg.tableTextOpacity??100);ts.textContent='#dcc-table{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td,#tsm-overlay td,#tsm-overlay th{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val,#tsm-overlay,#tsm-overlay table,#tsm-overlay td{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.bull,#tsm-overlay .tsm-bull{color:'+tb(cfg.tableBull,cfg.tableBullOpacity)+'!important;font-weight:800!important}#dcc-table td.bear,#tsm-overlay .tsm-bear{color:'+tb(cfg.tableBear,cfg.tableBearOpacity)+'!important;font-weight:800!important}#tsm-overlay .tsm-neutral{color:'+bodyText+'!important;font-weight:700!important}';
+  let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);const headText=tb(cfg.tableHeaderText||'#F3F0E9',cfg.tableHeaderTextOpacity!=null?cfg.tableHeaderTextOpacity:100),bodyText=tb(cfg.tableText||'#434651',cfg.tableTextOpacity!=null?cfg.tableTextOpacity:100);ts.textContent='#dcc-table{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td,#tsm-overlay td,#tsm-overlay th{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val,#tsm-overlay,#tsm-overlay table,#tsm-overlay td{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.bull,#tsm-overlay .tsm-bull{color:'+tb(cfg.tableBull,cfg.tableBullOpacity)+'!important;font-weight:800!important}#dcc-table td.bear,#tsm-overlay .tsm-bear{color:'+tb(cfg.tableBear,cfg.tableBearOpacity)+'!important;font-weight:800!important}#tsm-overlay .tsm-neutral{color:'+bodyText+'!important;font-weight:700!important}';
 
   chart.applyOptions({
     layout: {
@@ -2342,7 +2483,8 @@ function inSession(epochSec, sess) {
   if (!enabled) return false;
   const mins = getMinutesInZone(fmt, epochSec);
   const [startM, endM] = parseSessionRange(rangeStr);
-  return startM <= endM ? (mins >= startM && mins < endM) : (mins >= startM || mins < endM);
+  if (startM === endM) return true;
+  return startM < endM ? (mins >= startM && mins < endM) : (mins >= startM || mins < endM);
 }
 
 const ibZoneFmtCache = new Map();
@@ -2479,11 +2621,13 @@ function resampleBars(bars, bucketSec) {
   const out = [];
   for (const b of bars) {
     const bt = Math.floor(b.time / bucketSec) * bucketSec;
+    const bv = Number(b.volume);
+    const vol = Number.isFinite(bv) && bv > 0 ? bv : 0;
     const last = out[out.length - 1];
     if (last && last.time === bt) {
-      last.high = Math.max(last.high, b.high); last.low = Math.min(last.low, b.low); last.close = b.close; last.volume += (b.volume || 1);
+      last.high = Math.max(last.high, b.high); last.low = Math.min(last.low, b.low); last.close = b.close; last.volume += vol;
     } else {
-      out.push({ time: bt, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 1 });
+      out.push({ time: bt, open: b.open, high: b.high, low: b.low, close: b.close, volume: vol });
     }
   }
   return out;
@@ -2539,11 +2683,13 @@ function computeMA(bars, typ, len, srcName) {
     // Maintain rolling price-volume and volume totals for constant work per bar.
     let sumPV = 0, sumV = 0;
     for (let i = 0; i < n; i++) {
-      const v = Math.max(bars[i].volume || 1, 1);
+      const rv = Number(bars[i].volume);
+      const v = Number.isFinite(rv) && rv > 0 ? rv : 0;
       sumPV += src[i] * v;
       sumV += v;
       if (i >= L) {
-        const oldV = Math.max(bars[i - L].volume || 1, 1);
+        const orv = Number(bars[i - L].volume);
+        const oldV = Number.isFinite(orv) && orv > 0 ? orv : 0;
         sumPV -= src[i - L] * oldV;
         sumV -= oldV;
       }
@@ -2694,7 +2840,7 @@ function buildAnchoredVWAP(startIdx, isHigh, isLow) {
   const stableEnd = Math.max(startIdx, candles.length - 2);
   let cache = anchoredVwapCache.get(cacheKey);
   const cacheValid = !!(cache && cache.endIndex <= stableEnd &&
-    (cache.endIndex === startIdx || candles[cache.endIndex - 1]?.time === cache.lastStableTime));
+    (cache.endIndex === startIdx || (candles[cache.endIndex - 1] && candles[cache.endIndex - 1].time === cache.lastStableTime)));
   if (!cacheValid) {
     cache = { endIndex: startIdx, points: [], sumPV: 0, sumV: 0, lastStableTime: null };
   }
@@ -2703,7 +2849,9 @@ function buildAnchoredVWAP(startIdx, isHigh, isLow) {
   let sumPV = cache.sumPV, sumV = cache.sumV;
   for (let i = cache.endIndex; i < candles.length; i++) {
     const c = candles[i], price = (i === startIdx) ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
-    const vol = Math.max(c.volume || 1, 1), pv = price * vol;
+    const rv = Number(c.volume);
+    const vol = Number.isFinite(rv) && rv > 0 ? rv : 0;
+    const pv = price * vol;
     if (i === startIdx) { sumPV = pv; sumV = vol; }
     else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
     else { sumPV += pv; sumV += vol; }
@@ -2731,7 +2879,9 @@ function buildAnchoredVWAP(startIdx, isHigh, isLow) {
       sumPV = 0; sumV = 0;
       for (let i = startIdx; i < stableEnd; i++) {
         const c = candles[i], price = i === startIdx ? (isHigh ? c.high : isLow ? c.low : c.open) : getPriceSrc(c, srcOption);
-        const vol = Math.max(c.volume || 1, 1), pv = price * vol;
+        const rv = Number(c.volume);
+        const vol = Number.isFinite(rv) && rv > 0 ? rv : 0;
+        const pv = price * vol;
         if (i === startIdx) { sumPV = pv; sumV = vol; }
         else if (smW > 0) { sumPV += smW * (pv - sumPV); sumV += smW * (vol - sumV); }
         else { sumPV += pv; sumV += vol; }
@@ -2772,9 +2922,9 @@ function calcTSMFrame(bars){
 function tsmBarsForTf(tf){
  if(tf==='CHART'||tf==='')return candles;
  if(tf==='5')return m5Candles.length?m5Candles:(currentTf==='M5'?candles:[]);
- if(tf==='15')return m15Candles;
- if(tf==='30')return m30Candles;
- if(tf==='60')return h1Candles;
+ if(tf==='15')return m15Candles.length?m15Candles:(tfSeconds<=900?resampleBars(candles,900):[]);
+ if(tf==='30')return m30Candles.length?m30Candles:(tfSeconds<=1800?resampleBars(candles,1800):[]);
+ if(tf==='60')return h1Candles.length?h1Candles:(tfSeconds<=3600?resampleBars(candles,3600):[]);
  if(tf==='240')return h4Candles.length?h4Candles:resampleBars(candles,14400);
  if(tf==='1D'||tf==='D')return d1Candles.length?d1Candles:resampleBars(candles,86400);
  return candles;
@@ -2789,17 +2939,21 @@ function calcTSM(){
  return {frames:frames.map(x=>({...x.result,tf:x.tf})),score,allBull:frames.every(x=>x.result.composite>0),allBear:frames.every(x=>x.result.composite<0)};
 }
 function calcSQZ(){
- if(!cfg.enableSqz||candles.length<cfg.sqzLen+2)return null;
- const seed=getPriceSrc(candles[0],cfg.sqzSrc);
+ const sqzLen=Math.max(2,Number(cfg.sqzLen)||20);
+ const sqzConv=Math.max(1,Number(cfg.sqzConv)||40);
+ if(!cfg.enableSqz||candles.length<sqzLen+2)return null;
+ const rawSeed=getPriceSrc(candles[0],cfg.sqzSrc);
+ const seed=Number.isFinite(rawSeed)?rawSeed:0;
  let mx=seed,mn=seed;
  const len=candles.length,values=new Array(len);
  for(let i=0;i<len;i++){
-  const v=getPriceSrc(candles[i],cfg.sqzSrc);
-  mx=Math.max(v,mx-(mx-v)/cfg.sqzConv);
-  mn=Math.min(v,mn+(v-mn)/cfg.sqzConv);
+  const rv=getPriceSrc(candles[i],cfg.sqzSrc);
+  const v=Number.isFinite(rv)?rv:mx;
+  mx=Math.max(v,mx-(mx-v)/sqzConv);
+  mn=Math.min(v,mn+(v-mn)/sqzConv);
   values[i]=Math.log(Math.max(mx-mn,1e-12));
  }
- const n=cfg.sqzLen;
+ const n=sqzLen;
  const psiAt=(endIdx)=>{
   let ay=0;
   for(let i=0;i<n;i++)ay+=values[endIdx-n+i];
@@ -2907,7 +3061,7 @@ function renderTSMOverlay() {
   const show=cfg.enableTSM&&cfg.tsmDisplayMode==='Full Mobile TSM Table'&&!!tsmResult;
   el.classList.toggle('visible',show);
   if(!show){el.innerHTML='';return;}
-  const tfLabel=tf=>({'CHART':'Chart','5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','1D':'1D'}[String(tf)]||String(tf));
+  const tfLabel=tf=>({'':'Chart','CHART':'Chart','5':'M5','15':'M15','30':'M30','60':'1H','240':'4H','D':'1D','1D':'1D'}[String(tf)]||String(tf));
   const rows=tsmResult.frames.map(f=>{
     const pct=f.composite*100,cls=pct>20?'tsm-bull':pct< -20?'tsm-bear':'tsm-neutral';
     const cell=(v)=>{const n=v*100,c=n>0?'tsm-bull':n<0?'tsm-bear':'tsm-neutral';return '<td class="'+c+'">'+n.toFixed(0)+'%</td>';};
@@ -2949,14 +3103,12 @@ function applyLineSeriesData(series, points) {
   }
   const tail = next[next.length - 1];
   const oldTail = prev[prev.length - 1];
-  if (!oldTail || tail.time >= oldTail.time) {
+  if (next.length === prev.length && oldTail && tail.time === oldTail.time) {
     series.update(tail);
-    if (next.length === prev.length) {
-      prev[prev.length - 1].time = tail.time;
-      prev[prev.length - 1].value = tail.value;
-    } else {
-      prev.push({ time: tail.time, value: tail.value });
-    }
+    prev[prev.length - 1].value = tail.value;
+  } else if (next.length === prev.length + 1 && (!oldTail || tail.time > oldTail.time)) {
+    series.update(tail);
+    prev.push({ time: tail.time, value: tail.value });
   } else {
     series.setData(next);
     lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
@@ -3021,6 +3173,8 @@ function recalcMtfOnly() {
   });
   updateMtfDashboardRows(close, maVals);
   dataVer++;
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
 }
 
 function recalcAllDCC() {
@@ -3301,7 +3455,12 @@ let lastPriceScaleKey = '';
 let lastOverlayFrameAt = 0;
 let overlayInteractionUntil = 0;
 // Spend extra redraw budget only while the user is actively manipulating the chart.
-const boostOverlayFrames = (ms) => { const until = performance.now() + ms; if (until > overlayInteractionUntil) overlayInteractionUntil = until; };
+const boostOverlayFrames = (ms) => {
+  const until = performance.now() + ms;
+  if (until > overlayInteractionUntil) overlayInteractionUntil = until;
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+};
 chartEl.addEventListener('pointerdown', () => boostOverlayFrames(1200), { passive:true });
 chartEl.addEventListener('pointermove', e => { if (e.buttons || e.pressure > 0) boostOverlayFrames(260); }, { passive:true });
 chartEl.addEventListener('pointerup', () => boostOverlayFrames(260), { passive:true });
@@ -3434,6 +3593,7 @@ function getOandaDailySessionStart(epochSec) {
   const parts = formatter.formatToParts(new Date(sec * 1000));
   const local = {};
   for (const part of parts) if (part.type !== 'literal') local[part.type] = Number(part.value);
+  if (local.hour === 24) local.hour = 0;
   let localDate = Date.UTC(local.year, local.month - 1, local.day);
   if (local.hour < 17) localDate -= 86400000;
   const sessionDate = new Date(localDate);
@@ -3443,6 +3603,7 @@ function getOandaDailySessionStart(epochSec) {
     const boundaryParts = formatter.formatToParts(new Date(guess));
     const boundaryLocal = {};
     for (const part of boundaryParts) if (part.type !== 'literal') boundaryLocal[part.type] = Number(part.value);
+    if (boundaryLocal.hour === 24) boundaryLocal.hour = 0;
     const representedUtc = Date.UTC(boundaryLocal.year, boundaryLocal.month - 1, boundaryLocal.day,
       boundaryLocal.hour, boundaryLocal.minute, boundaryLocal.second);
     const correction = targetWallTime - representedUtc;
@@ -3457,8 +3618,10 @@ function getOandaDailySessionStart(epochSec) {
 
 function getDailyVolumeProfileSessionBounds(epochSec, sourceTag) {
   const isBinance = String(sourceTag || '').toUpperCase().includes('BINANCE');
+  const isCryptoSym = (typeof currentSymbol !== 'undefined' && typeof isCryptoSymbolJs === 'function')
+    ? isCryptoSymbolJs(currentSymbol) : false;
   const sec = Number(epochSec);
-  if (isBinance) {
+  if (isBinance || isCryptoSym) {
     const start = Math.floor(sec / 86400) * 86400;
     return { start, end: start + 86400 };
   }
@@ -3627,12 +3790,16 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, range
   context.save();
   // Subtle baseline strictly under the active Volume Profile's candle range.
   if (Number.isFinite(firstX) && Number.isFinite(lastX) && lastX >= firstX) {
-    context.strokeStyle = hexToRgba(cfg.cLines || '#8A8A8A', 0.24);
-    context.lineWidth = 1;
-    context.beginPath();
-    context.moveTo(Math.round(firstX) - 1, Math.round(baselineY) + 0.5);
-    context.lineTo(Math.round(lastX) + 1, Math.round(baselineY) + 0.5);
-    context.stroke();
+    const bx1 = Math.max(0, Math.min(paneWidth, Math.round(firstX) - 1));
+    const bx2 = Math.max(0, Math.min(paneWidth, Math.round(lastX) + 1));
+    if (bx2 > bx1) {
+      context.strokeStyle = hexToRgba(cfg.cLines || '#8A8A8A', 0.24);
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(bx1, Math.round(baselineY) + 0.5);
+      context.lineTo(bx2, Math.round(baselineY) + 0.5);
+      context.stroke();
+    }
   }
   const palette = getVolumeProfileBuySellPalette();
   for (let i = 0; i < rangeBars.length; i++) {
@@ -3738,12 +3905,11 @@ function renderOverlayFrame() {
   overlayRafPending = false;
   if (document.hidden) return;
   const frameNow = performance.now();
-  // During direct manipulation, render on every display animation frame.
-  // requestAnimationFrame naturally follows the device/WebView refresh cadence
-  // (including 90/120 Hz where the platform actually delivers it). Keep the
-  // lighter 30 FPS cadence while idle to avoid wasting battery on static charts.
-  const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
-  if (frameNow - lastOverlayFrameAt < frameInterval) { scheduleOverlayLoop(); return; }
+  const interacting = frameNow < overlayInteractionUntil;
+  const frameInterval = interacting ? 0 : 33;
+  if (!interacting && frameNow - lastOverlayFrameAt < frameInterval) {
+    return;
+  }
   lastOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -3761,10 +3927,9 @@ function renderOverlayFrame() {
 
     // Lightweight Charts does not emit a dependable public event for every
     // finger-move while the user drags the price scale. Probe two fixed prices
-    // every animation frame so vertical scale changes are detected immediately.
-    // Probe fixed historical prices: using the moving live close here would
-    // invalidate the historical overlay on every tick even when the scale is fixed.
-    const scaleBase = candles.length ? Number(candles[0].close) : 0;
+    // while active/scheduled so vertical scale changes are detected immediately.
+    const probeIdx = nLast >= 0 ? (lr ? Math.max(0, Math.min(nLast, Math.floor((lr.from + lr.to) / 2))) : nLast) : -1;
+    const scaleBase = probeIdx >= 0 ? Number(candles[probeIdx].close) : 0;
     const scaleProbe = scaleBase > 0 ? scaleBase * 1.01 : scaleBase + 1;
     const yRef = scaleBase > 0 ? candleSeries.priceToCoordinate(scaleBase) : null;
     const yProbe = scaleBase > 0 ? candleSeries.priceToCoordinate(scaleProbe) : null;
@@ -3787,7 +3952,10 @@ function renderOverlayFrame() {
     const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear,frvpSig].join(':');
     const ibSig = [cfg.ibShow,cfg.ibShowSyd,cfg.ibShowTok,cfg.ibShowLon,cfg.ibShowNy,cfg.ibDurSel,cfg.ibView,cfg.ibShowMid,cfg.ibShowText,cfg.ibSydSess,cfg.ibTokSess,cfg.ibLonSess,cfg.ibNySess,cfg.ibIdxSess,cfg.ibOilSess,cfg.ibSydColor,cfg.ibTokColor,cfg.ibLonColor,cfg.ibNyColor,ibLevelsData.length,ibLevelsData.map(x=>`${x.name}:${x.hi}:${x.lo}:${x.forming?1:0}:${x.x2}`).join(',')].join(':');
     const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, ibSig, cfg.cBg, cfg.lblSizeTxt, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
-    if (sig === lastSig) { scheduleOverlayLoop(); return; }
+    if (sig === lastSig) {
+      if (performance.now() < overlayInteractionUntil) scheduleOverlayLoop();
+      return;
+    }
     lastSig = sig;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -3802,12 +3970,14 @@ function renderOverlayFrame() {
       ctx.rect(0, 0, paneW, paneH);
       ctx.clip();
 
-      const alphaHex = Math.round(((100 - (Number(cfg.rangeTransparency) || 95)) / 100) * 255).toString(16).padStart(2, '0');
+      const rangeAlpha = (100 - clampNum(cfg.rangeTransparency, 0, 100, 95)) / 100;
+      const outlineAlpha = (100 - clampNum(cfg.outlineTransp, 0, 100, 75)) / 100;
       ctx.font = '600 9px sans-serif'; ctx.textAlign = 'center';
 
       // Resolve the latest chart candle coordinate before any overlay uses it.
-      let rawX = ts.timeToCoordinate(candles[nLast].time);
-      if (rawX == null) rawX = paneW;
+      let rawX = ts.logicalToCoordinate(nLast);
+      if (!Number.isFinite(rawX)) rawX = ts.timeToCoordinate(candles[nLast].time);
+      if (!Number.isFinite(rawX)) rawX = paneW;
 
       const rangeLabels = [];
 
@@ -3817,17 +3987,20 @@ function renderOverlayFrame() {
         if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
         const left = Math.min(x1, x2), width = Math.max(Math.abs(x2 - x1), 2), top = Math.min(y1, y2), height = Math.max(Math.abs(y2 - y1), 2);
 
-        ctx.fillStyle = (b.col || '#ffffff') + alphaHex;
+        ctx.fillStyle = hexToRgba(b.col || '#ffffff', rangeAlpha);
         ctx.fillRect(left, top, width, height);
         if (cfg.showRangeOutline) {
-          ctx.strokeStyle = (b.col || '#ffffff') + Math.round(((100 - (Number(cfg.outlineTransp) || 75)) / 100) * 255).toString(16).padStart(2, '0');
+          ctx.strokeStyle = hexToRgba(b.col || '#ffffff', outlineAlpha);
           ctx.lineWidth = 1; ctx.strokeRect(left, top, width, height);
         }
         if (cfg.showRangeLabel && top > 12) rangeLabels.push({ text: b.name, x: left + width / 2, y: top - 3, col: b.col });
       }
 
-      const xl1 = nLast > 0 ? ts.timeToCoordinate(candles[nLast - 1].time) : rawX - 7;
-      const barPx = (xl1 != null && rawX - xl1 > 0.5) ? (rawX - xl1) : 7;
+      const tsOpts = ts.options ? ts.options() : null;
+      const spacingFallback = tsOpts && Number.isFinite(tsOpts.barSpacing) && tsOpts.barSpacing > 0 ? tsOpts.barSpacing : 7;
+      const xl1 = nLast > 0 ? ts.logicalToCoordinate(nLast - 1) : (rawX - spacingFallback);
+      const rawBarPx = (Number.isFinite(xl1) && rawX - xl1 > 0.5) ? (rawX - xl1) : spacingFallback;
+      const barPx = Math.max(1, Math.min(120, rawBarPx));
 
       const tick = Math.pow(10, -priceDec);
       const atr = atr14Val > 0 ? atr14Val : tick * 10;
@@ -3837,7 +4010,8 @@ function renderOverlayFrame() {
       for (const k of keyLevels) {
         const y = candleSeries.priceToCoordinate(k.price);
         if (y == null || y < 6 || y > paneH - 6) continue;
-        const sx = ts.timeToCoordinate(k.startT) ?? getChartTimeCoordinate(k.startT);
+        const sxDirect = ts.timeToCoordinate(k.startT);
+        const sx = sxDirect != null ? sxDirect : getChartTimeCoordinate(k.startT);
         if (!Number.isFinite(sx)) continue;
         ctx.save(); ctx.strokeStyle = k.col; ctx.lineWidth = Number(k.wid) || 1;
         ctx.setLineDash(k.sty === 'Solid' ? [] : k.sty === 'Dashed' ? [4, 4] : [2, 3]);
@@ -3946,13 +4120,18 @@ function renderOverlayFrame() {
       if (candles.length && cfg.vpNumBars > 0) {
         const visibleFrom = lr ? Math.max(0, Math.floor(lr.from)) : Math.max(0, candles.length - 100);
         const visibleTo = lr ? Math.min(nLast, Math.ceil(lr.to)) : nLast;
-        const visibleStartTime = candles[Math.min(nLast, visibleFrom)]?.time;
-        const visibleEndTime = candles[Math.max(0, visibleTo)]?.time;
+        const vsCandle = candles[Math.min(nLast, visibleFrom)];
+        const veCandle = candles[Math.max(0, visibleTo)];
+        const visibleStartTime = vsCandle ? vsCandle.time : undefined;
+        const visibleEndTime = veCandle ? veCandle.time : undefined;
         const vpSourceBars = getVolumeProfileSourceCandles();
         const activeFrvp = activeFrvpForSig;
         const frvpStartTime = activeFrvp ? Math.min(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
         const frvpEndTime = activeFrvp ? Math.max(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
-        const frvpEndIndex = activeFrvp ? findBarIndexByTime(candles, frvpEndTime) : -1;
+        let frvpEndIndex = activeFrvp ? findBarIndexByTime(candles, frvpEndTime) : -1;
+        if (activeFrvp && frvpEndIndex < 0 && candles.length) {
+          frvpEndIndex = findLastBarAtOrBefore(candles, frvpEndTime);
+        }
         const frvpSampleEndTime = activeFrvp ? (frvpEndIndex >= 0 && candles[frvpEndIndex + 1] ? Number(candles[frvpEndIndex + 1].time) - 1 : frvpEndTime + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1) : null;
         const frvpSourceReady = !activeFrvp || (vpSourceBars.length > 0 && Number(vpSourceBars[0].time) <= frvpStartTime);
         const sample = activeFrvp
@@ -4042,9 +4221,17 @@ function renderOverlayFrame() {
                 if (s.width > maxSentimentWidth) maxSentimentWidth = s.width;
               }
             }
-            // Compute each row boundary coordinate once (rowCount + 1 calls instead of 4 * rowCount).
+            // Linearly interpolate VP row boundary coordinates on linear price scale
+            // (2 priceToCoordinate calls instead of rowCount + 1), with direct fallback.
             const rowY = new Array(rowCount + 1);
-            for (let j = 0; j <= rowCount; j++) rowY[j] = candleSeries.priceToCoordinate(vpLow + j * step);
+            const yVpLow = candleSeries.priceToCoordinate(vpLow);
+            const yVpHigh = candleSeries.priceToCoordinate(vpHigh);
+            if (Number.isFinite(yVpLow) && Number.isFinite(yVpHigh)) {
+              const spanY = yVpHigh - yVpLow;
+              for (let j = 0; j <= rowCount; j++) rowY[j] = yVpLow + spanY * (j / rowCount);
+            } else {
+              for (let j = 0; j <= rowCount; j++) rowY[j] = candleSeries.priceToCoordinate(vpLow + j * step);
+            }
             ctx.save();
             // DGT's sentiment profile is one signed buy-minus-sell histogram,
             // drawn on the opposite side of the main VP's central anchor.
@@ -4229,16 +4416,25 @@ function renderOverlayFrame() {
         }
         placedIb.sort((a, b) => a.drawY - b.drawY);
         const ibGap = 13;
+        const ibHorzOverlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x;
+        // Forward pass against ALL previously placed overlapping labels (not just i - 1).
         for (let i = 1; i < placedIb.length; i++) {
-          const prev = placedIb[i - 1], cur = placedIb[i];
-          if (Math.abs(cur.x - prev.x) < Math.max(cur.w, prev.w) && cur.drawY < prev.drawY + ibGap) {
-            cur.drawY = Math.min(paneH - 6, prev.drawY + ibGap);
+          const cur = placedIb[i];
+          for (let j = 0; j < i; j++) {
+            const prev = placedIb[j];
+            if (ibHorzOverlap(cur, prev) && cur.drawY < prev.drawY + ibGap) {
+              cur.drawY = Math.min(paneH - 6, prev.drawY + ibGap);
+            }
           }
         }
-        for (let i = placedIb.length - 1; i > 0; i--) {
-          const cur = placedIb[i], prev = placedIb[i - 1];
-          if (Math.abs(cur.x - prev.x) < Math.max(cur.w, prev.w) && prev.drawY > cur.drawY - ibGap) {
-            prev.drawY = Math.max(6, cur.drawY - ibGap);
+        // Backward pass to keep stacked labels inside [6, paneH - 6].
+        for (let i = placedIb.length - 2; i >= 0; i--) {
+          const prev = placedIb[i];
+          for (let j = placedIb.length - 1; j > i; j--) {
+            const cur = placedIb[j];
+            if (ibHorzOverlap(cur, prev) && prev.drawY > cur.drawY - ibGap) {
+              prev.drawY = Math.max(6, cur.drawY - ibGap);
+            }
           }
         }
         for (let i = 0; i < placedIb.length; i++) {
@@ -4258,7 +4454,7 @@ function renderOverlayFrame() {
   } catch(e) {
     console.error("Overlay Render Error", e);
   }
-  scheduleOverlayLoop();
+  if (performance.now() < overlayInteractionUntil) scheduleOverlayLoop();
 }
 scheduleOverlayLoop();
 
@@ -4281,8 +4477,11 @@ function renderLiveOverlayFrame() {
   liveOverlayRafPending = false;
   if (document.hidden) return;
   const frameNow = performance.now();
-  const frameInterval = frameNow < overlayInteractionUntil ? 0 : 33;
-  if (frameNow - lastLiveOverlayFrameAt < frameInterval) { scheduleLiveOverlayLoop(); return; }
+  const interacting = frameNow < overlayInteractionUntil;
+  const frameInterval = interacting ? 0 : 33;
+  if (!interacting && frameNow - lastLiveOverlayFrameAt < frameInterval) {
+    return;
+  }
   lastLiveOverlayFrameAt = frameNow;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
@@ -4301,7 +4500,7 @@ function renderLiveOverlayFrame() {
   const lastBarTime = nLast >= 0 ? Number(candles[nLast].time) : Math.floor(Date.now() / 1000);
   const lastBarOpen = nLast >= 0 ? Number(candles[nLast].open) : 0;
   const nowSec = cfg.showCountdown !== false && !showCursorTag && !showHLineTag ? Math.floor(Date.now() / 1000) : 0;
-  const sig = [w,h,dpr,feedReady,priceAxisW,priceDec,tfSeconds,lastBarTime,lastBarOpen,livePrice,liveY,cfg.cLiveLineVisible,cfg.livePriceLineStyle,cfg.livePriceLineColor,cfg.showCountdown,nowSec,showHLineTag,activeHLine ? activeHLine.p1.price : '',activeHLine ? activeHLine.color : '',showCursorTag,cursorPriceLabelY,cfg.cUpBody,cfg.cDnBody,cfg.cBg,cfg.cText].join('|');
+  const sig = [w,h,dpr,feedReady,priceAxisW,priceDec,tfSeconds,currentTf,currentSource,lastBarTime,lastBarOpen,livePrice,liveY,cfg.cLiveLineVisible,cfg.livePriceLineStyle,cfg.livePriceLineColor,cfg.showCountdown,nowSec,showHLineTag,activeHLine ? activeHLine.p1.price : '',activeHLine ? activeHLine.color : '',showCursorTag,cursorPriceLabelY,cfg.cUpBody,cfg.cDnBody,cfg.cBg,cfg.cText].join('|');
   if (sig !== lastLiveOverlaySig) {
     lastLiveOverlaySig = sig;
     liveCtx.setTransform(dpr,0,0,dpr,0,0);
@@ -4336,7 +4535,8 @@ function renderLiveOverlayFrame() {
       }
       if (showHLineTag) {
         const p = Number(activeHLine.p1.price);
-        drawAxisTag(p.toFixed(priceDec),candleSeries.priceToCoordinate(p),activeHLine.color || '#654541','#FFFFFF');
+        const hCol = activeHLine.color || '#654541';
+        drawAxisTag(p.toFixed(priceDec),candleSeries.priceToCoordinate(p),hCol,pickReadableTextColor(hCol));
       } else if (showCursorTag) {
         const p = candleSeries.coordinateToPrice(cursorPriceLabelY);
         if (Number.isFinite(p)) drawAxisTag(p.toFixed(priceDec),cursorPriceLabelY,cfg.cText || '#2f3e46',pickReadableTextColor(cfg.cText || '#2f3e46'));
@@ -4344,8 +4544,11 @@ function renderLiveOverlayFrame() {
         const bg = livePrice >= lastBarOpen ? cfg.cUpBody : cfg.cDnBody;
         drawAxisTag(livePrice.toFixed(priceDec),liveY,bg,pickReadableTextColor(bg));
       }
-      if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY)) {
-        const remain = Math.max(0,lastBarTime+tfSeconds-nowSec);
+      if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
+        const barCloseSec = currentTf === 'D'
+          ? getDailyVolumeProfileSessionBounds(lastBarTime, currentSource).end
+          : (lastBarTime + tfSeconds);
+        const remain = Math.max(0, barCloseSec - nowSec);
         const clampedLiveY = Math.max(axisTagH/2+1,Math.min(paneH-axisTagH/2-1,liveY));
         const flipAbove = clampedLiveY + axisTagH + 2 > paneH - axisTagH/2 - 1;
         const timerY = flipAbove ? clampedLiveY - axisTagH - 1 : clampedLiveY + axisTagH + 1;
@@ -4354,10 +4557,25 @@ function renderLiveOverlayFrame() {
       }
     }
   }
-  scheduleLiveOverlayLoop();
+  if (performance.now() < overlayInteractionUntil) scheduleLiveOverlayLoop();
 }
 scheduleLiveOverlayLoop();
+let countdownTimerId = null;
+function syncCountdownTimer() {
+  const shouldRun = !document.hidden && cfg.showCountdown !== false;
+  if (shouldRun && !countdownTimerId) {
+    countdownTimerId = setInterval(() => {
+      if (document.hidden || cfg.showCountdown === false) { syncCountdownTimer(); return; }
+      if (feedReady && candles.length > 0 && !crosshairPriceLabelActive) scheduleLiveOverlayLoop();
+    }, 1000);
+  } else if (!shouldRun && countdownTimerId) {
+    clearInterval(countdownTimerId);
+    countdownTimerId = null;
+  }
+}
+syncCountdownTimer();
 document.addEventListener('visibilitychange', () => {
+  syncCountdownTimer();
   if (!document.hidden) {
     lastSig = '';
     lastLiveOverlaySig = '';
@@ -4396,9 +4614,9 @@ function buildSettingsUI() {
       <div class="grp-title">01${String.fromCharCode(96 + num)} • MA ${num}</div>
       <div class="row"><span>Enable & Include in Bias</span><div class="controls"><label><input type="checkbox" ${m.en ? 'checked' : ''} onchange="updMa('${key}','en',this.checked)"> On</label><label><input type="checkbox" ${m.bias ? 'checked' : ''} onchange="updMa('${key}','bias',this.checked)"> Bias</label></div></div>
       <div class="row"><span>Timeframe & Type</span><div class="controls"><select onchange="updMa('${key}','tf',this.value)">${tfHtml}</select><select onchange="updMa('${key}','typ',this.value)">${typHtml}</select></div></div>
-      <div class="row"><span>Length & Source</span><div class="controls"><input type="number" min="1" max="500" value="${m.len}" onchange="updMa('${key}','len',parseInt(this.value)||9)"><select onchange="updMa('${key}','src',this.value)">${srcHtml}</select></div></div>
+      <div class="row"><span>Length & Source</span><div class="controls"><input type="number" min="1" max="500" value="${m.len}" onchange="updMa('${key}','len',Math.round(clampNum(this.value,1,500,9)))"><select onchange="updMa('${key}','src',this.value)">${srcHtml}</select></div></div>
       <div class="row"><span>HTF Mode</span><div class="controls"><select onchange="updMa('${key}','dsp',this.value)"><option value="Actual HTF MA" ${dspAct}>Actual HTF</option><option value="Smoothed Approximation" ${dspSm}>Smoothed</option></select></div></div>
-      <div class="row"><span>Line Style / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',parseInt(this.value)||1)"></div></div><div class="row"><span>MA ${num} Colour / Opacity %</span><div class="controls"><input type="color" value="${m.col}" onchange="updMa('${key}','col',this.value)"><input type="number" min="0" max="100" value="${m.opacity ?? 100}" onchange="updMa('${key}','opacity',clampNum(this.value,0,100,100))"></div></div>`;
+      <div class="row"><span>Line Style / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',Math.round(clampNum(this.value,1,4,1)))"></div></div><div class="row"><span>MA ${num} Colour / Opacity %</span><div class="controls"><input type="color" value="${m.col}" onchange="updMa('${key}','col',this.value)"><input type="number" min="0" max="100" value="${m.opacity != null ? m.opacity : 100}" onchange="updMa('${key}','opacity',clampNum(this.value,0,100,100))"></div></div>`;
   }
 
   body.innerHTML = `
@@ -4406,32 +4624,32 @@ function buildSettingsUI() {
       ${renderMaBlock(1, 'ma1')}${renderMaBlock(2, 'ma2')}${renderMaBlock(3, 'ma3')}${renderMaBlock(4, 'ma4')}
       <div class="grp-title">01e • MA Options (shared)</div>
       <div class="row"><span>MA on Lower Timeframe</span><select onchange="upd('lowTfMode',this.value)"><option ${cfg.lowTfMode === 'Fallback to chart TF' ? 'selected' : ''}>Fallback to chart TF</option><option ${cfg.lowTfMode === 'Disable MA' ? 'selected' : ''}>Disable MA</option></select></div>
-      <div class="row"><span>ALMA Offset / Sigma</span><div class="controls"><input type="number" step="0.01" value="${cfg.almaOffset}" onchange="upd('almaOffset',parseFloat(this.value)||0.85)"><input type="number" step="0.1" value="${cfg.almaSigma}" onchange="upd('almaSigma',parseFloat(this.value)||6.0)"></div></div>
+      <div class="row"><span>ALMA Offset / Sigma</span><div class="controls"><input type="number" min="0" max="1" step="0.01" value="${cfg.almaOffset}" onchange="upd('almaOffset',clampNum(this.value,0,1,0.85))"><input type="number" min="0.1" max="20" step="0.1" value="${cfg.almaSigma}" onchange="upd('almaSigma',clampNum(this.value,0.1,20,6.0))"></div></div>
     </div>
     <div class="tab-pane" id="pane-1">
       <div class="grp-title">02a • Anchored VWAP General</div>
       <div class="row"><span>Enable Anchored VWAPs</span><input type="checkbox" ${cfg.enableAV ? 'checked' : ''} onchange="upd('enableAV',this.checked)"></div>
-      <div class="row"><span>Smoothing Method & Period</span><div class="controls"><select onchange="upd('smMethod',this.value)"><option ${cfg.smMethod === 'Standard' ? 'selected' : ''}>Standard</option><option ${cfg.smMethod === 'EMA' ? 'selected' : ''}>EMA</option><option ${cfg.smMethod === 'RMA' ? 'selected' : ''}>RMA</option></select><input type="number" value="${cfg.smPeriod}" onchange="upd('smPeriod',parseInt(this.value)||20)"></div></div>
-      <div class="row"><span>VWAP Length (Candles) / Style / Width</span><div class="controls"><input type="number" style="width:58px" value="${cfg.maxPts}" onchange="upd('maxPts',parseInt(this.value)||5000)"><select onchange="upd('vwStyleIn',this.value)"><option ${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option ${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="${cfg.vwWidth}" onchange="upd('vwWidth',parseInt(this.value)||1)"></div></div>
+      <div class="row"><span>Smoothing Method & Period</span><div class="controls"><select onchange="upd('smMethod',this.value)"><option ${cfg.smMethod === 'Standard' ? 'selected' : ''}>Standard</option><option ${cfg.smMethod === 'EMA' ? 'selected' : ''}>EMA</option><option ${cfg.smMethod === 'RMA' ? 'selected' : ''}>RMA</option></select><input type="number" min="1" max="500" value="${cfg.smPeriod}" onchange="upd('smPeriod',Math.round(clampNum(this.value,1,500,20)))"></div></div>
+      <div class="row"><span>VWAP Length (Candles) / Style / Width</span><div class="controls"><input type="number" min="1" max="100000" style="width:58px" value="${cfg.maxPts}" onchange="upd('maxPts',Math.round(clampNum(this.value,1,100000,5000)))"><select onchange="upd('vwStyleIn',this.value)"><option ${cfg.vwStyleIn === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.vwStyleIn === 'Dashed' ? 'selected' : ''}>Dashed</option><option ${cfg.vwStyleIn === 'Solid' ? 'selected' : ''}>Solid</option></select><input type="number" min="1" max="4" value="${cfg.vwWidth}" onchange="upd('vwWidth',Math.round(clampNum(this.value,1,4,1)))"></div></div>
       <div class="row"><span>Source: High / Low / Open VWAPs</span><div class="controls"><select class="av-src" onchange="upd('srcHiIn',this.value)">${avOpts(cfg.srcHiIn)}</select><select class="av-src" onchange="upd('srcLoIn',this.value)">${avOpts(cfg.srcLoIn)}</select><select class="av-src" onchange="upd('srcOpIn',this.value)">${avOpts(cfg.srcOpIn)}</select></div></div>
       <div class="grp-title">02b • Session VWAPs</div>
       <div class="row"><span>Sy / Tk / Ln / NY</span><div class="controls"><label><input type="checkbox" ${cfg.showAvSy ? 'checked' : ''} onchange="upd('showAvSy',this.checked)"> Sy</label><label><input type="checkbox" ${cfg.showAvTk ? 'checked' : ''} onchange="upd('showAvTk',this.checked)"> Tk</label><label><input type="checkbox" ${cfg.showAvLn ? 'checked' : ''} onchange="upd('showAvLn',this.checked)"> Ln</label><label><input type="checkbox" ${cfg.showAvNy ? 'checked' : ''} onchange="upd('showAvNy',this.checked)"> NY</label></div></div>
-      <div class="row"><span>Keep count / Low Fade %</span><div class="controls"><input type="number" value="${cfg.sessKeep}" onchange="upd('sessKeep',parseInt(this.value)||1)"><input type="number" value="${cfg.sessLowFade}" onchange="upd('sessLowFade',parseInt(this.value)||35)"></div></div>
+      <div class="row"><span>Keep count / Low Fade %</span><div class="controls"><input type="number" min="1" max="50" value="${cfg.sessKeep}" onchange="upd('sessKeep',Math.round(clampNum(this.value,1,50,1)))"><input type="number" min="0" max="100" value="${cfg.sessLowFade}" onchange="upd('sessLowFade',clampNum(this.value,0,100,35))"></div></div>
       <div class="grp-title">02c • Swing Anchors</div>
       <div class="row"><span>Swing High / Low</span><div class="controls"><label><input type="checkbox" ${cfg.showSwH ? 'checked' : ''} onchange="upd('showSwH',this.checked)"> High</label><label><input type="checkbox" ${cfg.showSwL ? 'checked' : ''} onchange="upd('showSwL',this.checked)"> Low</label></div></div>
-      <div class="row"><span>Bars Left / Right</span><div class="controls"><input type="number" value="${cfg.swingLeft}" onchange="upd('swingLeft',parseInt(this.value)||12)"><input type="number" value="${cfg.swingRight}" onchange="upd('swingRight',parseInt(this.value)||12)"></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.swingKeep}" onchange="upd('swingKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.swingExtend ? 'checked' : ''} onchange="upd('swingExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>Bars Left / Right</span><div class="controls"><input type="number" min="1" max="200" value="${cfg.swingLeft}" onchange="upd('swingLeft',Math.round(clampNum(this.value,1,200,12)))"><input type="number" min="1" max="200" value="${cfg.swingRight}" onchange="upd('swingRight',Math.round(clampNum(this.value,1,200,12)))"></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" min="1" max="50" value="${cfg.swingKeep}" onchange="upd('swingKeep',Math.round(clampNum(this.value,1,50,1)))"><label><input type="checkbox" ${cfg.swingExtend ? 'checked' : ''} onchange="upd('swingExtend',this.checked)"> Ext</label></div></div>
       <div class="grp-title">02d • Lookback Anchors</div>
-      <div class="row"><span>HH / LL & Lookback Len</span><div class="controls"><input type="checkbox" ${cfg.showHH ? 'checked' : ''} onchange="upd('showHH',this.checked);upd('showLL',this.checked)"><input type="number" value="${cfg.lookbackLen}" onchange="upd('lookbackLen',parseInt(this.value)||50)"></div></div>
+      <div class="row"><span>HH / LL & Lookback Len</span><div class="controls"><input type="checkbox" ${cfg.showHH ? 'checked' : ''} onchange="upd('showHH',this.checked);upd('showLL',this.checked)"><input type="number" min="2" max="5000" value="${cfg.lookbackLen}" onchange="upd('lookbackLen',Math.round(clampNum(this.value,2,5000,50)))"></div></div>
       <div class="grp-title">02e • Daily Anchors</div>
       <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" ${cfg.showDyO ? 'checked' : ''} onchange="upd('showDyO',this.checked)"> O</label><label><input type="checkbox" ${cfg.showDyH ? 'checked' : ''} onchange="upd('showDyH',this.checked)"> H</label><label><input type="checkbox" ${cfg.showDyL ? 'checked' : ''} onchange="upd('showDyL',this.checked)"> L</label></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.dailyKeep}" onchange="upd('dailyKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.dailyExtend ? 'checked' : ''} onchange="upd('dailyExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" min="1" max="50" value="${cfg.dailyKeep}" onchange="upd('dailyKeep',Math.round(clampNum(this.value,1,50,1)))"><label><input type="checkbox" ${cfg.dailyExtend ? 'checked' : ''} onchange="upd('dailyExtend',this.checked)"> Ext</label></div></div>
       <div class="grp-title">02f • Weekly Anchors</div>
       <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" ${cfg.showWkO ? 'checked' : ''} onchange="upd('showWkO',this.checked)"> O</label><label><input type="checkbox" ${cfg.showWkH ? 'checked' : ''} onchange="upd('showWkH',this.checked)"> H</label><label><input type="checkbox" ${cfg.showWkL ? 'checked' : ''} onchange="upd('showWkL',this.checked)"> L</label></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.weeklyKeep}" onchange="upd('weeklyKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.weeklyExtend ? 'checked' : ''} onchange="upd('weeklyExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" min="1" max="50" value="${cfg.weeklyKeep}" onchange="upd('weeklyKeep',Math.round(clampNum(this.value,1,50,1)))"><label><input type="checkbox" ${cfg.weeklyExtend ? 'checked' : ''} onchange="upd('weeklyExtend',this.checked)"> Ext</label></div></div>
       <div class="grp-title">02g • Monthly Anchors</div>
       <div class="row"><span>O / H / L VWAPs</span><div class="controls"><label><input type="checkbox" ${cfg.showMoO ? 'checked' : ''} onchange="upd('showMoO',this.checked)"> O</label><label><input type="checkbox" ${cfg.showMoH ? 'checked' : ''} onchange="upd('showMoH',this.checked)"> H</label><label><input type="checkbox" ${cfg.showMoL ? 'checked' : ''} onchange="upd('showMoL',this.checked)"> L</label></div></div>
-      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" value="${cfg.monthlyKeep}" onchange="upd('monthlyKeep',parseInt(this.value)||1)"><label><input type="checkbox" ${cfg.monthlyExtend ? 'checked' : ''} onchange="upd('monthlyExtend',this.checked)"> Ext</label></div></div>
+      <div class="row"><span>Keep / Extend All</span><div class="controls"><input type="number" min="1" max="50" value="${cfg.monthlyKeep}" onchange="upd('monthlyKeep',Math.round(clampNum(this.value,1,50,1)))"><label><input type="checkbox" ${cfg.monthlyExtend ? 'checked' : ''} onchange="upd('monthlyExtend',this.checked)"> Ext</label></div></div>
        <div class="grp-title">VWAP COLOURS & OPACITY</div>
        <div class="caption">Each anchor family uses a related hue; Open is the mid-tone, High lighter, and Low darker.</div>
        <div class="grp-title">Sydney Session</div>
@@ -4469,16 +4687,16 @@ function buildSettingsUI() {
       <div class="row"><span>Ses / Swg / Lb Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblSessOn ? 'checked' : ''} onchange="upd('lblSessOn',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.lblSwingOn ? 'checked' : ''} onchange="upd('lblSwingOn',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.lblLookbackOn ? 'checked' : ''} onchange="upd('lblLookbackOn',this.checked)"> Lb</label></div></div>
       <div class="row"><span>Dy / Wk / Mo Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblDailyOn ? 'checked' : ''} onchange="upd('lblDailyOn',this.checked)"> Dy</label><label><input type="checkbox" ${cfg.lblWeeklyOn ? 'checked' : ''} onchange="upd('lblWeeklyOn',this.checked)"> Wk</label><label><input type="checkbox" ${cfg.lblMonthlyOn ? 'checked' : ''} onchange="upd('lblMonthlyOn',this.checked)"> Mo</label></div></div>
        <div class="row"><span>Label Size / Background</span><div class="controls"><select onchange="upd('lblSizeTxt',this.value)"><option ${cfg.lblSizeTxt === 'Tiny' ? 'selected' : ''}>Tiny</option><option ${cfg.lblSizeTxt === 'Small' ? 'selected' : ''}>Small</option></select><span style="font-size:11px;color:var(--text-color)">Chart color</span></div></div>
-      <div class="row"><span>VWAP Lane Offset / Gap</span><div class="controls"><input type="number" value="${cfg.avLabelOffset}" onchange="upd('avLabelOffset',parseInt(this.value)||3)"><input type="number" value="${cfg.avLblGap}" onchange="upd('avLblGap',parseInt(this.value)||4)"></div></div>
-      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',parseFloat(this.value)||0.35)"></div>
+      <div class="row"><span>VWAP Lane Offset / Gap</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.avLabelOffset}" onchange="upd('avLabelOffset',clampNum(this.value,0,100,3))"><input type="number" min="0" max="100" value="${cfg.avLblGap}" onchange="upd('avLblGap',clampNum(this.value,0,100,4))"></div></div>
+      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" min="0" max="20" step="0.05" value="${cfg.avLblTolAtr}" onchange="upd('avLblTolAtr',clampNum(this.value,0,20,0.35))"></div>
     </div>
     <div class="tab-pane" id="pane-2">
       <div class="grp-title">PROFILE RANGE</div>
       <div class="row"><span>VP Type</span><select onchange="upd('vpMode',this.value)"><option value="Anchored Daily" ${cfg.vpMode==='Anchored Daily'?'selected':''}>Anchored Daily</option><option value="Look Back" ${cfg.vpMode==='Look Back'?'selected':''}>Lookback</option><option value="Visible Range" ${cfg.vpMode==='Visible Range'?'selected':''}>Visible Range</option></select></div>
       <div class="row"><span>Lookback Bars</span><input type="number" min="1" max="100000" value="${cfg.vpLookbackBars}" onchange="upd('vpLookbackBars',clampNum(this.value,1,100000,360))"></div>
       <div class="grp-title">PROFILE DISPLAY</div>
-      <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,72))"></div>
-      <div class="row"><span>Profile Row Fill (%)</span><input type="number" min="10" max="90" value="${cfg.vpBarThickness??80}" onchange="upd('vpBarThickness',clampNum(this.value,10,90,80))"></div>
+      <div class="row"><span>Price Rows</span><input type="number" min="10" max="490" value="${cfg.vpNumBars}" onchange="upd('vpNumBars',clampNum(this.value,10,490,100))"></div>
+      <div class="row"><span>Profile Row Fill (%)</span><input type="number" min="10" max="90" value="${cfg.vpBarThickness != null ? cfg.vpBarThickness : 80}" onchange="upd('vpBarThickness',clampNum(this.value,10,90,80))"></div>
       <div class="row"><span>Profile Width</span><input type="number" min="1" max="100" value="${cfg.vpBarLenMult}" onchange="upd('vpBarLenMult',clampNum(this.value,1,100,31))"></div>
             <div class="row"><span>Point of Control</span><select onchange="upd('vpPocMode',this.value)"><option value="None" ${cfg.vpPocMode==='None'?'selected':''}>None</option><option value="Developing POC" ${cfg.vpPocMode==='Developing POC'?'selected':''}>Developing POC</option><option value="Last (Line)" ${!cfg.vpPocMode||cfg.vpPocMode==='Last (Line)'?'selected':''}>Last (Line)</option></select></div>
       <div class="row"><span>Value Area (%)</span><input type="number" min="0" max="100" value="${cfg.vpVaPercent}" onchange="upd('vpVaPercent',clampNum(this.value,0,100,68))"></div>
@@ -4488,15 +4706,15 @@ function buildSettingsUI() {
       <div class="row"><span>Profile Polarity</span><select onchange="upd('vpPolarityMethod',this.value)"><option value="Bar Polarity" ${cfg.vpPolarityMethod!=='Bar Buying/Selling Pressure'?'selected':''}>Bar Polarity</option><option value="Bar Buying/Selling Pressure" ${cfg.vpPolarityMethod==='Bar Buying/Selling Pressure'?'selected':''}>Buying / Selling Pressure</option></select></div>
       <div class="grp-title">PROFILE FEATURES</div>
       <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
-      <div class="row"><span>Volume Histogram Height (1–10)</span><input type="number" min="1" max="10" step="1" value="${cfg.vpHistogramScale??4}" onchange="const v=Math.round(clampNum(this.value,1,10,4));this.value=v;upd('vpHistogramScale',v)"></div>
+      <div class="row"><span>Volume Histogram Height (1–10)</span><input type="number" min="1" max="10" step="1" value="${cfg.vpHistogramScale != null ? cfg.vpHistogramScale : 4}" onchange="const v=Math.round(clampNum(this.value,1,10,4));this.value=v;upd('vpHistogramScale',v)"></div>
       <div class="row"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
-      <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength??21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
+      <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength != null ? cfg.vpVolumeMaLength : 21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
       <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${cfg.vpVolumeMaColor||'#2962FF'}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
       <div class="grp-title">BUY / SELL SENTIMENT</div>
-      <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity??100}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,100))"></div>
-      <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="120" step="5" value="${cfg.vpSentimentWidthPct??100}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,120,100))"></div>
-      <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct??0}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,0))"></div>
+      <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity != null ? cfg.vpBuySellColumnOpacity : 100}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,100))"></div>
+      <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="120" step="5" value="${cfg.vpSentimentWidthPct != null ? cfg.vpSentimentWidthPct : 100}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,120,100))"></div>
+      <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct != null ? cfg.vpSentimentMinWidthPct : 0}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,0))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
       <div class="row"><span>Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master buy colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
       <div class="row"><span>Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master sell colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
@@ -4511,7 +4729,7 @@ function buildSettingsUI() {
       <div class="grp-title">03 • ADX</div>
       <div class="row"><span>Enable ADX Row</span><input type="checkbox" ${cfg.enableADX ? 'checked' : ''} onchange="upd('enableADX',this.checked)"></div>
       <div class="row"><span>ADX Timeframe</span><select onchange="upd('adxTF',this.value)">${tfOpts.map(([v, l]) => `<option value="${v}" ${cfg.adxTF === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="row"><span>Length / Smooth / Thresh</span><div class="controls"><input type="number" value="${cfg.adxLen}" onchange="upd('adxLen',parseInt(this.value)||14)"><input type="number" value="${cfg.adxSmooth}" onchange="upd('adxSmooth',parseInt(this.value)||14)"><input type="number" value="${cfg.adxTrendThresh}" onchange="upd('adxTrendThresh',parseFloat(this.value)||25)"></div></div>
+      <div class="row"><span>Length / Smooth / Thresh</span><div class="controls"><input type="number" min="1" max="200" value="${cfg.adxLen}" onchange="upd('adxLen',Math.round(clampNum(this.value,1,200,14)))"><input type="number" min="1" max="200" value="${cfg.adxSmooth}" onchange="upd('adxSmooth',Math.round(clampNum(this.value,1,200,14)))"><input type="number" min="1" max="100" value="${cfg.adxTrendThresh}" onchange="upd('adxTrendThresh',clampNum(this.value,1,100,25))"></div></div>
       <div class="grp-title">04a • DCC Table Layout</div>
       <div class="row"><span>Show Table / Position</span><div class="controls"><input type="checkbox" ${cfg.showTable ? 'checked' : ''} onchange="upd('showTable',this.checked)"><select onchange="upd('tablePosInput',this.value)">${['Bottom Left', 'Bottom Right', 'Top Left', 'Top Right', 'Bottom Center', 'Middle Left', 'Middle Right', 'Top Center'].map(p => `<option ${cfg.tablePosInput === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div></div>
       <div class="grp-title">04b • MA Bias Row</div>
@@ -4543,7 +4761,7 @@ function buildSettingsUI() {
       <div class="row"><span>Keep screen awake while using the app</span><label><input type="checkbox" ${cfg.keepScreenAwake === true ? 'checked' : ''} onchange="upd('keepScreenAwake',this.checked)"> Keep awake</label></div>
       <div class="grp-title">PROVIDER & SCALE BORDERS</div>
       <div class="row"><span>Border Colour</span><input type="color" value="${cfg.scaleBorderColor || cfg.cLines || '#F0F3FA'}" onchange="updCan('scaleBorderColor',this.value)"></div>
-      <div class="row"><span>Border Opacity %</span><input type="number" min="0" max="100" value="${cfg.scaleBorderOpacity ?? 100}" onchange="updCan('scaleBorderOpacity',clampNum(this.value,0,100,100))"></div>
+      <div class="row"><span>Border Opacity %</span><input type="number" min="0" max="100" value="${cfg.scaleBorderOpacity != null ? cfg.scaleBorderOpacity : 100}" onchange="updCan('scaleBorderOpacity',clampNum(this.value,0,100,100))"></div>
       <div class="grp-title">CHART DISPLAY SIZES</div>
       <div class="row"><span>Symbol Information Size</span><select onchange="upd('symbolInfoSize',this.value)"><option value="tiny" ${cfg.symbolInfoSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.symbolInfoSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.symbolInfoSize==='normal'?'selected':''}>Normal</option></select></div>
       <div class="row"><span>Price Scale Size</span><select onchange="upd('priceScaleSize',this.value)"><option value="tiny" ${cfg.priceScaleSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.priceScaleSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.priceScaleSize==='normal'?'selected':''}>Normal</option></select></div>
@@ -4574,7 +4792,7 @@ function buildSettingsUI() {
       <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
       <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"><input type="number" min="0" max="100" value="${cfg.cGridOpacity}" onchange="updCan('cGridOpacity',clampNum(this.value,0,100,100))" title="Grid opacity %"></div></div>
       <div class="row"><span>Text Colour</span><div class="controls"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
-      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',parseInt(this.value)||1)"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="number" min="0" max="100" value="${cfg.cCrossOpacity}" onchange="updCan('cCrossOpacity',clampNum(this.value,0,100,100))" title="Crosshair opacity %"></div></div>
+      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',Math.round(clampNum(this.value,1,4,1)))"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="number" min="0" max="100" value="${cfg.cCrossOpacity}" onchange="updCan('cCrossOpacity',clampNum(this.value,0,100,100))" title="Crosshair opacity %"></div></div>
       <div class="row"><span>Crosshair vertical / horizontal</span><div class="controls"><label><input type="checkbox" ${cfg.cCrossVVisible !== false ? 'checked' : ''} onchange="updCan('cCrossVVisible',this.checked)"> Vertical</label><label><input type="checkbox" ${cfg.cCrossHVisible !== false ? 'checked' : ''} onchange="updCan('cCrossHVisible',this.checked)"> Horizontal</label></div></div>
       <div class="row"><span>Live price line</span><label><input type="checkbox" ${cfg.cLiveLineVisible !== false ? 'checked' : ''} onchange="updCan('cLiveLineVisible',this.checked)"> Show</label></div>
     </div>
@@ -4702,14 +4920,30 @@ window.importChartBackup = function(json) {
       if (!sym || !Array.isArray(items)) throw new Error('Invalid drawings data in backup.');
       nextDrawings[sym] = items;
     }
-    const nextCfg = {
-      ...DEFAULT_CFG, ...backup.config,
-      ma1: { ...DEFAULT_CFG.ma1, ...(backup.config.ma1 || {}) },
-      ma2: { ...DEFAULT_CFG.ma2, ...(backup.config.ma2 || {}) },
-      ma3: { ...DEFAULT_CFG.ma3, ...(backup.config.ma3 || {}) },
-      ma4: { ...DEFAULT_CFG.ma4, ...(backup.config.ma4 || {}) }
-    };
-    ['tsmTf2','tsmTf3','tsmTf4'].forEach(k => { if (nextCfg[k] === '1D') nextCfg[k] = 'D'; });
+    ['ma1','ma2','ma3','ma4'].forEach(k => {
+      if (backup.config[k] != null && (typeof backup.config[k] !== 'object' || Array.isArray(backup.config[k]))) {
+        throw new Error('Invalid moving average config in backup.');
+      }
+    });
+    if (backup.fibSettings != null && (typeof backup.fibSettings !== 'object' || Array.isArray(backup.fibSettings))) {
+      throw new Error('Invalid Fibonacci settings in backup.');
+    }
+    let nextTemplates = null;
+    if (backup.drawingTemplates != null) {
+      if (typeof backup.drawingTemplates !== 'object' || Array.isArray(backup.drawingTemplates)) {
+        throw new Error('Invalid drawing templates in backup.');
+      }
+      nextTemplates = {};
+      for (const [key, tpl] of Object.entries(backup.drawingTemplates)) {
+        if (!key.startsWith(DRAWING_TEMPLATE_PREFIX)) continue;
+        if (!tpl || typeof tpl !== 'object' || Array.isArray(tpl)) throw new Error('Invalid drawing template entry in backup.');
+        nextTemplates[key] = tpl;
+      }
+    }
+    if (backup.zoomBars != null && (typeof backup.zoomBars !== 'object' || Array.isArray(backup.zoomBars))) {
+      throw new Error('Invalid zoom settings in backup.');
+    }
+    const nextCfg = normalizeConfig(backup.config);
     // All data is validated before changing local storage.
     localStorage.setItem('dcc_ma_vwap_cfg_v8', JSON.stringify(nextCfg));
     // Colour-only portable backups can preserve the user's existing drawings.
@@ -4727,17 +4961,22 @@ window.importChartBackup = function(json) {
       }
       staleKeys.forEach(key => localStorage.removeItem(key));
     }
-    if (backup.fibSettings && typeof backup.fibSettings === 'object' && !Array.isArray(backup.fibSettings)) {
+    if (backup.fibSettings) {
       localStorage.setItem(FIB_SETTINGS_KEY, JSON.stringify(backup.fibSettings));
     }
-    if (backup.drawingTemplates && typeof backup.drawingTemplates === 'object' && !Array.isArray(backup.drawingTemplates)) {
-      for (const [key, tpl] of Object.entries(backup.drawingTemplates)) {
-        if (key.startsWith(DRAWING_TEMPLATE_PREFIX) && tpl && typeof tpl === 'object' && !Array.isArray(tpl)) {
-          localStorage.setItem(key, JSON.stringify(tpl));
-        }
+    if (nextTemplates) {
+      const nextTplKeys = new Set(Object.keys(nextTemplates));
+      const staleTplKeys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(DRAWING_TEMPLATE_PREFIX) && !nextTplKeys.has(key)) staleTplKeys.push(key);
+      }
+      staleTplKeys.forEach(key => localStorage.removeItem(key));
+      for (const [key, tpl] of Object.entries(nextTemplates)) {
+        localStorage.setItem(key, JSON.stringify(tpl));
       }
     }
-    if (backup.zoomBars && typeof backup.zoomBars === 'object' && !Array.isArray(backup.zoomBars)) {
+    if (backup.zoomBars) {
       localStorage.setItem(ZOOM_BARS_STORAGE_KEY, JSON.stringify(backup.zoomBars));
       if (typeof savedZoomBarsMap !== 'undefined') savedZoomBarsMap = null;
     }
@@ -4748,6 +4987,7 @@ window.importChartBackup = function(json) {
     window.switchTab(prevTab);
     applyCanvasSettings();
     applyBottomHistogramScaleMargin();
+    syncCountdownTimer();
     syncVolumeProfileSourceRequirement();
     if (window.AndroidBridge) {
       if (AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!cfg.keepScreenAwake);
@@ -4759,7 +4999,11 @@ window.importChartBackup = function(json) {
     if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
     if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
     const status = document.getElementById('backup-status');
-    if (status) status.textContent = 'Backup restored successfully. Chart settings restored; existing drawings preserved where requested.';
+    if (status) {
+      status.textContent = backup.preserveExistingDrawings === true
+        ? 'Backup restored successfully. Chart settings restored; existing drawings preserved.'
+        : 'Backup restored successfully. Chart settings and drawings restored.';
+    }
     return true;
   } catch (e) {
     const status = document.getElementById('backup-status');
@@ -4778,7 +5022,14 @@ const VISUAL_ONLY_KEYS = new Set([
   'cDrawOpacity','cDrawFillOpacity','cDrawingBoxColor','tableBg','tableBgOpacity',
   'tableHeaderBg','tableHeaderOpacity','tableHeaderText','tableHeaderTextOpacity',
   'tableText','tableTextOpacity','tableLine','tableLineOpacity','tableBull',
-  'tableBullOpacity','tableBear','tableBearOpacity'
+  'tableBullOpacity','tableBear','tableBearOpacity',
+  'vpBuyColor','vpSellColor','vpPocColor','vpVahColor','vpValColor',
+  'vpPocOpacity','vpVaLineOpacity','vpDisplayVaLines','vpShowPriceLabels',
+  'vpBarThickness','vpBarLenMult','vpShowSentiment','vpBuySellColumnOpacity',
+  'vpSentimentWidthPct','vpSentimentMinWidthPct','vpHistogramScale',
+  'vpShowVolumeMa','vpVolumeMaLength','vpVolumeMaColor',
+  'ibShowMid','ibShowText','ibSydColor','ibTokColor','ibLonColor','ibNyColor',
+  'rangeTransparency','outlineTransp','showRangeOutline','showRangeLabel','lblSizeTxt'
 ]);
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
 window.upd = function(key, val) {
@@ -4786,6 +5037,7 @@ window.upd = function(key, val) {
   saveConfig();
   if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement();
   if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val);
+  if (key === 'showCountdown') syncCountdownTimer();
   if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); }
   if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings();
   if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin();
@@ -4840,21 +5092,27 @@ window.switchTab = function(idx) {
 window.filterSettings = function(query) {
   const body = document.getElementById('settings-body'); if (!body) return;
   const q = String(query || '').trim().toLowerCase(), panes = Array.from(body.querySelectorAll('.tab-pane'));
-  if (!q) { body.querySelectorAll('.row, .grp-title').forEach(el => el.style.display = ''); window.switchTab(activeSettingsTab); return; }
+  if (!q) { body.querySelectorAll('.row, .grp-title, .caption, p').forEach(el => el.style.display = ''); window.switchTab(activeSettingsTab); return; }
   const matchedTabs = [];
   panes.forEach((pane, idx) => {
     let hits = 0, currentTitle = null, titleHits = 0;
+    const extras = [];
     Array.from(pane.children).forEach(el => {
       if (el.classList.contains('grp-title')) {
         if (currentTitle) currentTitle.style.display = titleHits ? '' : 'none';
+        extras.forEach(ex => ex.style.display = titleHits ? '' : 'none');
+        extras.length = 0;
         currentTitle = el; titleHits = 0;
       } else if (el.classList.contains('row')) {
         const match = el.textContent.toLowerCase().includes(q);
         el.style.display = match ? '' : 'none';
         if (match) { hits++; titleHits++; }
+      } else if (el.classList.contains('caption') || el.tagName === 'P') {
+        extras.push(el);
       }
     });
     if (currentTitle) currentTitle.style.display = titleHits ? '' : 'none';
+    extras.forEach(ex => ex.style.display = titleHits ? '' : 'none');
     if (hits) {
       const tabIdx = SETTINGS_PANE_GROUPS.findIndex(g => g.includes(idx));
       if (tabIdx >= 0 && !matchedTabs.includes(tabIdx)) matchedTabs.push(tabIdx);
@@ -4866,7 +5124,7 @@ window.filterSettings = function(query) {
     const guide = document.getElementById('settings-guide');
     const tabBtns = document.querySelectorAll('.tabs .tab-btn');
     if (guide) {
-      const names = matchedTabs.map(t => tabBtns[t]?.textContent || '').filter(Boolean);
+      const names = matchedTabs.map(t => (tabBtns[t] ? tabBtns[t].textContent : '') || '').filter(Boolean);
       guide.textContent = 'Search results for “' + q + '” in ' + names.join(', ') + '.';
     }
   } else {
@@ -4877,12 +5135,15 @@ window.filterSettings = function(query) {
 };
 
 let settingsBuilt = false;
+let settingsOpening = false;
 window.toggleSettingsPanel = function() {
   const m = document.getElementById('settings-modal');
   if (!m) { console.error('Settings modal element is missing'); return; }
   if (m.style.display === 'flex') { window.closeSettingsModal(); return; }
+  if (settingsOpening) return;
   if (settingsCloseTimer) { clearTimeout(settingsCloseTimer); settingsCloseTimer = null; }
   const show = () => {
+    settingsOpening = false;
     m.style.transition = 'transform 210ms cubic-bezier(.2,.75,.25,1)';
     m.style.transform = 'translateY(0)';
     m.style.display = 'flex';
@@ -4895,7 +5156,9 @@ window.toggleSettingsPanel = function() {
     show(); window.switchTab(activeSettingsTab); return;
   }
   settingsBuilt = false;
+  settingsOpening = true;
   requestAnimationFrame(() => {
+    settingsOpening = false;
     try {
       buildSettingsUI();
       const panes = body ? body.querySelectorAll('.tab-pane') : [];
@@ -5156,7 +5419,12 @@ window.feedError = function(message) {
   loaderTimer = setTimeout(hideLoader, 9000);
 };
 
-function runRecalc() { try { recalcAllDCC(); } catch (e) { console.error(e); } dataVer++; }
+function runRecalc() {
+  try { recalcAllDCC(); } catch (e) { console.error(e); }
+  dataVer++;
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+}
 function scheduleRecalc(delay) { const due = performance.now() + delay; if (recalcTimer) { if (due >= recalcDue) return; clearTimeout(recalcTimer); } recalcDue = due; recalcTimer = setTimeout(() => { recalcTimer = null; runRecalc(); }, delay); }
 
 const legendEl = document.getElementById('legend');
@@ -5207,16 +5475,16 @@ function updateLegend(bar, showTime) {
     nd.spr.style.display = 'none';
   }
   let previousDaily = null;
-  if (d1Candles.length >= 1) {
+  if (!showTime && d1Candles.length >= 1) {
     const lastChartSec = Number(candles[candles.length - 1].time);
     const lastD1 = d1Candles[d1Candles.length - 1];
     const lastD1Sec = Number(lastD1.time);
-    const dayKey = currentSource + ':' + Math.floor(lastChartSec / 3600);
+    const dayKey = currentSource + ':' + currentSymbol + ':' + Math.floor(lastChartSec / 3600);
     let currentDayStart;
     if (cachedLegendDayBounds.key === dayKey) {
       currentDayStart = cachedLegendDayBounds.start;
     } else {
-      currentDayStart = currentSource === 'BINANCE'
+      currentDayStart = (currentSource === 'BINANCE' || isCryptoSymbolJs(currentSymbol))
         ? Math.floor(lastChartSec / 86400) * 86400
         : getDailyVolumeProfileSessionBounds(lastChartSec, currentSource).start;
       cachedLegendDayBounds = { key: dayKey, start: currentDayStart };
@@ -5365,6 +5633,8 @@ window.patchVpSource = function(vpArr, vpAutoTf) {
   incrementalVpCache = null;
   if (feedReady) {
     dataVer++;
+    if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
     if (typeof renderDrawings === 'function') renderDrawings();
   }
 };
@@ -5412,11 +5682,15 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   if (sameChart && sameBundleData(bundle)) {
     if (currentSource !== sourceTag) {
       currentSource = sourceTag;
+      cachedLegendDayBounds = { key: '', start: 0 };
       const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
       const tzName = tzParts[tzParts.length - 1].replace(/_/g, ' ');
       document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} - ${tzName}`;
+      updateLegend(null, false);
     }
     feedReady = true;
+    if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
     if (!isWarmPreview) window.completeChartLoading();
     return;
   }
@@ -5502,6 +5776,8 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   }
   if (!isWarmPreview) syncVolumeProfileSourceRequirement();
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
   requestAnimationFrame(() => {
     if (!canTailPatch && myFitGen !== fitGeneration) return;
     if (!canTailPatch) {
@@ -5551,7 +5827,11 @@ window.refreshChartLayout = function() {
 // Redraw drawings only when their coordinate system changes, not on every
 // overlay animation frame. RAF coalescing prevents bursts during pinch/pan.
 if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
-const scheduleDrawingRender = () => renderDrawings();
+const scheduleDrawingRender = () => {
+  renderDrawings();
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+};
 let visibleVpSyncTimer = null;
 function scheduleVisibleRangeVpSync() {
   if (cfg.vpMode !== 'Visible Range' || !feedReady || !candles.length) return;
@@ -5562,7 +5842,8 @@ function scheduleVisibleRangeVpSync() {
     const lr = chart.timeScale().getVisibleLogicalRange();
     if (!lr || !candles.length) return;
     const visibleFrom = Math.max(0, Math.floor(lr.from));
-    const visibleStartTime = Number(candles[visibleFrom]?.time);
+    const visCandle = candles[visibleFrom];
+    const visibleStartTime = Number(visCandle ? visCandle.time : NaN);
     const vpCoversStart = vpCandles.length > 0 && Number.isFinite(visibleStartTime) && Number(vpCandles[0].time) <= visibleStartTime;
     const activeTf = getActiveVolumeProfileSourceTf();
     if (!vpCoversStart || (loadedVpAutoTf && loadedVpAutoTf !== activeTf)) {
@@ -5626,6 +5907,14 @@ window.closeTopOverlay = function() {
     if (typeof setActiveTool === 'function') setActiveTool(null);
     return 'closed';
   }
+  if (typeof selectedDrawIdx !== 'undefined' && selectedDrawIdx >= 0) {
+    selectedDrawIdx = -1;
+    selectedDrawTouch = null;
+    selectedDrawHandle = null;
+    if (typeof updateSelectedUI === 'function') updateSelectedUI();
+    if (typeof renderDrawings === 'function') renderDrawings();
+    return 'closed';
+  }
   return 'none';
 };
 chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
@@ -5633,18 +5922,21 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
   scheduleVisibleRangeVpSync();
   scheduleSaveZoomBars();
 });
-try {
-  const priceScaleApi = candleSeries.priceScale();
-  if (priceScaleApi && priceScaleApi.subscribeVisiblePriceRangeChange) {
-    priceScaleApi.subscribeVisiblePriceRangeChange(scheduleDrawingRender);
-  }
-} catch (e) {}
-new ResizeObserver(() => {
+const handleChartContainerResize = () => {
   chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
   applyBottomHistogramScaleMargin();
+  lastSig = '';
+  lastLiveOverlaySig = '';
   renderDrawings();
-}).observe(chartEl);
-window.addEventListener('orientationchange', () => setTimeout(renderDrawings, 80), { passive: true });
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+};
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(handleChartContainerResize).observe(chartEl);
+} else {
+  window.addEventListener('resize', handleChartContainerResize, { passive: true });
+}
+window.addEventListener('orientationchange', () => setTimeout(handleChartContainerResize, 80), { passive: true });
 </script>
 </body>
 </html>

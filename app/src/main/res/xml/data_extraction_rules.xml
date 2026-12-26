@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="oanda_prefs.xml" />
+        <exclude domain="file" path="dcc_candle_history" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="oanda_prefs.xml" />
+        <exclude domain="file" path="dcc_candle_history" />
     </device-transfer>
 </data-extraction-rules>

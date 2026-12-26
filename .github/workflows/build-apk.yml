@@ -53,7 +53,7 @@ jobs:
 
           Commit: ${{ github.sha }}
 
-          Source baseline: stable release #178." \
+          Channel: beta pre-release." \
             --prerelease
 
       # Keep the newly published pre-release and remove older beta pre-releases only.
