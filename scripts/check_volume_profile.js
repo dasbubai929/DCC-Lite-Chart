@@ -894,4 +894,22 @@ assert(mainKt.includes('!url.startsWith("file:///android_asset/")'), 'shouldOver
 assert(oandaKt.includes('entry.tuples === tuples') && oandaKt.includes('cacheEpoch') && oandaKt.includes('accountMutex'), 'OandaClient guards disk writes, cache epoch, and accountId resolution');
 assert(alertKt.includes('nextOandaPollAtMs') && alertKt.includes('nextBinancePollAtMs') && alertKt.includes('R.drawable.ic_alert_chart') && alertKt.includes('batchBadRequest'), 'PriceAlertService uses per-provider poll deadlines, custom alert icon, and 400-only fallback');
 
-console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2 fixes, and UX polish checks passed.');
+// 11. beta-build-568 audit polish, cleanup, and upgrade-safety invariants
+const buildGradle = fs.readFileSync(path.resolve(__dirname, '../app/build.gradle.kts'), 'utf8');
+const themesXml = fs.readFileSync(path.resolve(__dirname, '../app/src/main/res/values/themes.xml'), 'utf8');
+assert(buildGradle.includes('1_800_000_000 + ciRun') && buildGradle.includes('versionName = "1.0.$ciRun"'), 'build.gradle.kts uses upgrade-safe deterministic versionCode/versionName');
+assert(fs.existsSync(path.resolve(__dirname, '../app/proguard-rules.pro')), 'app/proguard-rules.pro exists for JavascriptInterface preservation');
+assert(!inlineChartScript.includes('lastDrawingTap'), 'drawing double-tap quick-edit is removed');
+assert(inlineChartScript.includes("mode = 'move-shape'"), 'selected two-point drawings support whole-shape body drag');
+assert(inlineChartScript.includes('openResetConfirmModal') && !html.includes("confirm('Reset all chart settings"), 'styled dark reset confirmation modal replaces window.confirm');
+assert(inlineChartScript.includes('POC Opacity (%)') && inlineChartScript.includes('vp-lookback-row') && inlineChartScript.includes('tsm-pos-row'), 'POC Opacity control and conditional row IDs exist');
+assert(inlineChartScript.includes('btn-fib-add-level') && inlineChartScript.includes('normalizeIbSession') && inlineChartScript.includes('function escAttr('), 'Fib level add button, IB validation, and escAttr exist');
+assert(!html.includes('inset: 0;'), 'avoid CSS inset shorthand for older Android WebView compatibility');
+assert(mainKt.includes('import androidx.appcompat.app.AlertDialog') && !mainKt.includes('import android.app.AlertDialog'), 'MainActivity uses AppCompat AlertDialog matching Theme.OandaLite.Dialog');
+assert(themesXml.includes('android:colorAccent'), 'themes.xml sets android:colorAccent alongside colorAccent');
+assert(mainKt.includes('TYPE_TEXT_FLAG_NO_SUGGESTIONS'), 'OANDA token input disables keyboard suggestions while remaining unmasked');
+assert(mainKt.includes('registerForActivityResult') && !mainKt.includes('onActivityResult('), 'backup export/import uses Activity Result API');
+assert(mainKt.includes('onAuthError') && mainKt.includes('AtomicBoolean') && oandaKt.includes('onAuthError?.invoke(resp.code)'), 'auth error handling stops retry loop cleanly and thread-safely');
+assert(mainKt.includes('ACTION_APP_NOTIFICATION_SETTINGS'), 'alert sheet surfaces blocked-notification banner with settings link');
+
+console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3 fixes, and UX polish checks passed.');

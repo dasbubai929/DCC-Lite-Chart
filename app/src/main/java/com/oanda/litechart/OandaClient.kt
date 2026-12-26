@@ -1564,12 +1564,13 @@ class OandaClient private constructor(context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
+        onAuthError: ((Int) -> Unit)? = null,
         onTick: (price: Double, epochSec: Long, volumeDelta: Double, spread: Double) -> Unit
     ): Long = withContext(Dispatchers.IO) {
         if (isCryptoSymbol(instrument)) {
             streamBinanceWs(toBinanceSymbol(instrument), onStatus, onTick)
         } else {
-            streamOandaHttp(token, isLive, instrument, onStatus, onTick)
+            streamOandaHttp(token, isLive, instrument, onStatus, onAuthError, onTick)
         }
     }
 
@@ -1635,6 +1636,7 @@ class OandaClient private constructor(context: Context) {
         isLive: Boolean,
         instrument: String,
         onStatus: (Boolean) -> Unit,
+        onAuthError: ((Int) -> Unit)?,
         onTick: (price: Double, epochSec: Long, volumeDelta: Double, spread: Double) -> Unit
     ): Long {
         if (token.isBlank()) {
@@ -1648,6 +1650,8 @@ class OandaClient private constructor(context: Context) {
         } catch (e: Exception) {
             onStatus(false)
             val msg = e.message ?: ""
+            if (msg.contains("HTTP 401")) onAuthError?.invoke(401)
+            else if (msg.contains("HTTP 403")) onAuthError?.invoke(403)
             return if (msg.contains("HTTP 401") || msg.contains("HTTP 403") || msg.contains("HTTP 400")) 30_000L else 5_000L
         }
 
@@ -1668,6 +1672,8 @@ class OandaClient private constructor(context: Context) {
             call.execute().use { resp ->
                 if (resp.code == 401 || resp.code == 403) {
                     cachedAccount = null
+                    onStatus(false)
+                    onAuthError?.invoke(resp.code)
                     suggestedDelay = 30_000L
                     return suggestedDelay
                 }

@@ -4,6 +4,7 @@
         <item name="android:statusBarColor">#111722</item>
         <item name="android:navigationBarColor">#101620</item>
         <item name="colorAccent">#E6D4AC</item>
+        <item name="android:colorAccent">#E6D4AC</item>
         <item name="colorControlActivated">#E6D4AC</item>
         <item name="android:colorEdgeEffect">#2A3648</item>
         <item name="android:textColorPrimary">#F3F4F6</item>
@@ -15,6 +16,7 @@
     <style name="Theme.OandaLite.Dialog" parent="Theme.AppCompat.Dialog.Alert">
         <item name="android:windowBackground">#181F2C</item>
         <item name="colorAccent">#E6D4AC</item>
+        <item name="android:colorAccent">#E6D4AC</item>
         <item name="colorControlActivated">#E6D4AC</item>
         <item name="android:textColorPrimary">#F3F4F6</item>
         <item name="android:textColorSecondary">#A5AFBE</item>

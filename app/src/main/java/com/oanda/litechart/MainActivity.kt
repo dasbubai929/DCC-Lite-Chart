@@ -2,8 +2,8 @@ package com.oanda.litechart
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.app.Dialog
+import androidx.appcompat.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
@@ -135,8 +135,80 @@ class MainActivity : AppCompatActivity() {
     private var loadedKey = ""
     private var pageReady = false
     private var pendingBackupJson: String? = null
-    private val backupExportRequest = 7401
-    private val backupImportRequest = 7402
+    private var lastStreamAuthWarnKey = ""
+    private val exportBackupLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val payload = pendingBackupJson
+        pendingBackupJson = null
+        if (uri == null || payload == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
+                        ?: throw IllegalStateException("Unable to write backup file")
+                }
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "Chart backup exported", Toast.LENGTH_LONG).show()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "Backup failed: " + (e.message ?: "Unable to write"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+    private val importBackupLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            try {
+                val payload = withContext(Dispatchers.IO) {
+                    val maxBytes = 5L * 1024L * 1024L
+                    val text = contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                throw IllegalArgumentException("Backup file is too large (max 5 MB)")
+                            }
+                            out.write(buf, 0, read)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    } ?: throw IllegalStateException("Unable to read backup file")
+                    val parsed = JSONObject(text)
+                    if (parsed.optString("app") != "DCC-Lite-Chart" || parsed.optInt("formatVersion", 0) != 1) {
+                        throw IllegalArgumentException("This is not a supported DCC Lite Chart backup")
+                    }
+                    text
+                }
+                if (!isFinishing && !isDestroyed && ::webView.isInitialized && pageReady) {
+                    webView.evaluateJavascript("window.importChartBackup ? window.importChartBackup(" + JSONObject.quote(payload) + ") : false") { result ->
+                        if (isFinishing || isDestroyed) return@evaluateJavascript
+                        val ok = result?.trim() == "true"
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "Chart backup restored" else "Backup restore failed. Check Settings status.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
     private var apiDialogShowing = false
     private var lastPromptedMarketKey = ""
 
@@ -523,8 +595,9 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(10) }
         }
 
+        val listHeight = (resources.displayMetrics.heightPixels * 0.52f).toInt().coerceIn(dp(180), dp(420))
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, listHeight)
             isFillViewport = true
             isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -1032,6 +1105,31 @@ class MainActivity : AppCompatActivity() {
             addView(symbolSubtitle)
         }
 
+        val notifDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        val notifBanner: TextView? = if (notifDenied) {
+            TextView(this).apply {
+                text = "Notifications are blocked. Tap to enable alerts in system settings."
+                setTextColor(Color.parseColor("#F5D79B"))
+                textSize = 11.5f
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = ripplePill("#3A2E1B", 8, "#A68346")
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+                setOnClickListener {
+                    try {
+                        startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                        })
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Enable notifications in App Info", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        } else null
+
         val curTv = TextView(this).apply {
             text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Current price unavailable — pick direction below"
             setTextColor(Color.parseColor("#9CA3AF"))
@@ -1126,8 +1224,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(7))
         }
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val alertListHeight = (resources.displayMetrics.heightPixels * 0.34f).toInt().coerceIn(dp(140), dp(260))
         val alertScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alertListHeight)
             isFillViewport = true
             isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -1292,6 +1391,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         sheet.addView(alertHeader)
+        if (notifBanner != null) sheet.addView(notifBanner)
         sheet.addView(curTv)
         sheet.addView(dirRow)
         sheet.addView(inputRow)
@@ -1476,7 +1576,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val dccBtn = styledIconButton(R.drawable.ic_settings).apply {
+        val settingsBtn = styledIconButton(R.drawable.ic_settings).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) }
             contentDescription = "DCC Settings"
             setOnClickListener {
@@ -1485,7 +1585,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val apiBtn = styledIconButton(R.drawable.ic_draw).apply {
+        val drawBtn = styledIconButton(R.drawable.ic_draw).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             contentDescription = "Drawing tools"
             setOnClickListener {
@@ -1499,8 +1599,8 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(timeframeBtn)
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
-        topBar.addView(dccBtn)
-        topBar.addView(apiBtn)
+        topBar.addView(settingsBtn)
+        topBar.addView(drawBtn)
 
         val topDivider = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
@@ -1617,13 +1717,8 @@ class MainActivity : AppCompatActivity() {
                 fun exportChartBackup(json: String) {
                     runOnUiThread {
                         pendingBackupJson = json
-                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/json"
-                            putExtra(Intent.EXTRA_TITLE, "DCC-Lite-Chart-Backup.json")
-                        }
                         try {
-                            startActivityForResult(intent, backupExportRequest)
+                            exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
                         } catch (_: ActivityNotFoundException) {
                             pendingBackupJson = null
                             Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
@@ -1634,13 +1729,8 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun importChartBackup() {
                     runOnUiThread {
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "*/*"
-                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
-                        }
                         try {
-                            startActivityForResult(intent, backupImportRequest)
+                            importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(this@MainActivity, "No file picker available to open backup", Toast.LENGTH_LONG).show()
                         }
@@ -2118,19 +2208,39 @@ class MainActivity : AppCompatActivity() {
             }
 
             try {
-                while (isActive) {
+                val authRejected = java.util.concurrent.atomic.AtomicBoolean(false)
+                while (isActive && !authRejected.get()) {
                     val retryDelayMs = oanda.streamPrices(
                         token = token,
                         isLive = isLive,
                         instrument = instrument,
                         onStatus = { connected ->
-                            if (gen == streamGen.get()) {
+                            if (gen == streamGen.get() && !authRejected.get()) {
                                 runOnUiThread {
-                                    if (gen == streamGen.get()) {
+                                    if (gen == streamGen.get() && !authRejected.get()) {
                                         val st = if (connected) "live" else "connecting"
                                         val col = if (connected) "#4F9B75" else "#D39B58"
                                         val desc = if (connected) "Market data live" else "Market data connecting or retrying"
                                         updateConnectionUi(st, col, desc)
+                                    }
+                                }
+                            }
+                        },
+                        onAuthError = { code ->
+                            authRejected.set(true)
+                            val warnKey = "$token|$isLive"
+                            if (gen == streamGen.get()) {
+                                runOnUiThread {
+                                    if (gen == streamGen.get() && !isFinishing && !isDestroyed) {
+                                        updateConnectionUi("offline", "#D65B5B", "OANDA API token rejected (HTTP $code)")
+                                        if (lastStreamAuthWarnKey != warnKey) {
+                                            lastStreamAuthWarnKey = warnKey
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "OANDA API token rejected (HTTP $code). Open API Settings to update it.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
                                     }
                                 }
                             }
@@ -2171,6 +2281,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     )
+                    if (authRejected.get()) break
                     delay(retryDelayMs.coerceAtLeast(2_000L))
                 }
             } finally {
@@ -2201,6 +2312,7 @@ class MainActivity : AppCompatActivity() {
         }
         val tokenInput = EditText(this).apply {
             hint = "OANDA API Token (optional for Crypto)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_DONE
             // Intentionally keep token visible in plain text so the user can inspect/copy it.
@@ -2230,6 +2342,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (newToken.isNotBlank()) {
                     lastPromptedMarketKey = ""
+                    lastStreamAuthWarnKey = ""
                     ensureAlertServiceRunning(resetAuthBackoff = true)
                 } else if (markets.isNotEmpty() && !oanda.isCryptoSymbol(markets[currentMarketIdx].symbol)) {
                     lastPromptedMarketKey = "${markets[currentMarketIdx].symbol}|$currentTf|${liveCheck.isChecked}"
@@ -2324,68 +2437,6 @@ class MainActivity : AppCompatActivity() {
         streamKey = ""
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data
-        if (resultCode != RESULT_OK || uri == null) {
-            pendingBackupJson = null
-            return
-        }
-        val exportPayload = if (requestCode == backupExportRequest) pendingBackupJson else null
-        pendingBackupJson = null
-        lifecycleScope.launch {
-            try {
-                when (requestCode) {
-                    backupExportRequest -> {
-                        withContext(Dispatchers.IO) {
-                            val payload = exportPayload ?: throw IllegalStateException("No backup data prepared")
-                            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
-                                ?: throw IllegalStateException("Unable to write backup file")
-                        }
-                        if (!isFinishing && !isDestroyed) {
-                            Toast.makeText(this@MainActivity, "Chart backup exported", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    backupImportRequest -> {
-                        val payload = withContext(Dispatchers.IO) {
-                            val maxBytes = 5L * 1024L * 1024L
-                            val text = contentResolver.openInputStream(uri)?.use { input ->
-                                val out = java.io.ByteArrayOutputStream()
-                                val buf = ByteArray(8192)
-                                var total = 0L
-                                while (true) {
-                                    val read = input.read(buf)
-                                    if (read <= 0) break
-                                    total += read
-                                    if (total > maxBytes) {
-                                        throw IllegalArgumentException("Backup file is too large (max 5 MB)")
-                                    }
-                                    out.write(buf, 0, read)
-                                }
-                                out.toString(Charsets.UTF_8.name())
-                            } ?: throw IllegalStateException("Unable to read backup file")
-                            val parsed = JSONObject(text)
-                            if (parsed.optString("app") != "DCC-Lite-Chart" || parsed.optInt("formatVersion", 0) != 1) {
-                                throw IllegalArgumentException("This is not a supported DCC Lite Chart backup")
-                            }
-                            text
-                        }
-                        if (!isFinishing && !isDestroyed) {
-                            js("window.importChartBackup && window.importChartBackup(" + JSONObject.quote(payload) + ");")
-                        }
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@MainActivity, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
-                }
-            }
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
