@@ -1138,7 +1138,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
-  rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.08, bottom: 0.18 } },
+  rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.16, bottom: 0.16 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
     borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: 24,
@@ -1156,7 +1156,7 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
 // free-moving chart-anchored histogram, without reserving a pinned pixel strip.
 function applyBottomHistogramScaleMargin() {
   const timeAxis = chart.timeScale().height() || 24;
-  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.16 } });
+  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.16, bottom: 0.16 } });
   const snap = document.getElementById('snap-live-btn');
   if (snap) snap.style.bottom = Math.ceil(timeAxis + 10) + 'px';
 }
@@ -1167,10 +1167,10 @@ function getHistogramHeightScale() {
   return Math.round(clampNum(cfg.vpHistogramScale, 1, 10, 4));
 }
 const maSeriesList = [
-  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
-  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
-  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
-  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false }),
+  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider: () => null }),
+  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider: () => null }),
+  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider: () => null }),
+  chart.addSeries(LightweightCharts.LineSeries, { priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider: () => null }),
 ];
 
 const vwapSeriesMap = {};
@@ -1178,7 +1178,7 @@ function getVwapSeries(kind, color) {
   const styleEnum = cfg.vwStyleIn === 'Solid' ? 0 : cfg.vwStyleIn === 'Dashed' ? 2 : 1;
   if (!vwapSeriesMap[kind]) {
     vwapSeriesMap[kind] = chart.addSeries(LightweightCharts.LineSeries, {
-      color, lineWidth: Number(cfg.vwWidth) || 1, lineStyle: styleEnum, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+      color, lineWidth: Number(cfg.vwWidth) || 1, lineStyle: styleEnum, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null,
     });
   } else {
     vwapSeriesMap[kind].applyOptions({ color, lineWidth: Number(cfg.vwWidth) || 1, lineStyle: styleEnum });
@@ -1299,10 +1299,12 @@ function autoFitPriceScaleOnly() {
   if (!candles.length || typeof enableRightAutoScale !== 'function') return;
   const myFitGen = ++fitGeneration;
   fitPending = true;
+  applyBottomHistogramScaleMargin();
   enableRightAutoScale();
   boostOverlayFrames(320);
   requestAnimationFrame(() => {
     if (myFitGen !== fitGeneration) return;
+    enableRightAutoScale();
     requestAnimationFrame(() => {
       if (myFitGen !== fitGeneration) return;
       chart.priceScale('right').applyOptions({ autoScale: false });
@@ -1318,11 +1320,13 @@ function resetChartToDefaultView() {
   const myFitGen = ++fitGeneration;
   fitPending = true;
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - DEFAULT_VISIBLE_BARS), to: n + 24 });
+  applyBottomHistogramScaleMargin();
   enableRightAutoScale();
   snapBtn.style.display = 'none';
   boostOverlayFrames(400);
   requestAnimationFrame(() => {
     if (myFitGen !== fitGeneration) return;
+    enableRightAutoScale();
     requestAnimationFrame(() => {
       if (myFitGen !== fitGeneration) return;
       chart.priceScale('right').applyOptions({ autoScale: false });

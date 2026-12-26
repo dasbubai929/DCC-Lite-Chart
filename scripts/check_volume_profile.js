@@ -254,7 +254,7 @@ assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, topPx, 2,
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh)"), 'free-moving histogram renders over the active Volume Profile range and price anchor');
 assert(inlineChartScript.includes('histBars = rangeChartBars;') && inlineChartScript.includes('histLow = vpLow;') && inlineChartScript.includes('histHigh = vpHigh;'), 'histogram range tracks Anchored Daily, Visible Range, Look Back, and FRVP');
 assert(inlineChartScript.includes("const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';") && inlineChartScript.includes("const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';"), 'bottom dashboards sit cleanly above the time axis without a dead strip offset');
-assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.08, bottom: 0.16 }"), 'price scale keeps clean breathing room below the active range low without reserving a pinned strip');
+assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.16, bottom: 0.16 }"), 'price scale keeps candles vertically centered while reserving bottom breathing room for the histogram');
 assert(inlineChartScript.includes("if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin()"), 'changing histogram scale updates chart layout cleanly');
 assert(inlineChartScript.includes("clampNum(cfg.vpHistogramScale, 1, 10, 4)"), 'histogram height uses DGT 1-10 scale with compact default 4');
 assert(inlineChartScript.includes('function tickLoaderProgress()') && inlineChartScript.includes('loader-elapsed'), 'loading overlay smoothly tracks elapsed time and progress');
@@ -623,6 +623,7 @@ assert(inlineChartScript.includes('function recalcMtfOnly()') && inlineChartScri
 assert(inlineChartScript.includes('function ensureLegendNodes()') && inlineChartScript.includes('window.setConnectionState = function(') && inlineChartScript.includes('window.closeTopOverlay = function(') && inlineChartScript.includes('function getSavedZoomBarCount('), 'legend DOM reuse, connection pill, Back overlay dismiss, and zoom memory exist');
 assert(!inlineChartScript.includes('DRAWING_DOUBLE_TAP_SLOP') && !inlineChartScript.includes('findDrawingAtPoint') && !inlineChartScript.includes('selectDrawingForQuickEdit'), 'drawing double-tap quick-edit shortcut is removed');
 assert(inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function handleChartDoubleTap(clientX, clientY)'), 'double-tap price axis and main chart reset handlers exist');
+assert((inlineChartScript.match(/autoscaleInfoProvider: \(\) => null/g) || []).length >= 5, 'MA and Anchored VWAP overlay series are excluded from right price-scale auto-fit');
 const isCryptoMatch = html.match(/function isCryptoSymbolJs\([\s\S]*?\n\}/);
 const precMatch = html.match(/function getPricePrecision\([\s\S]*?\n\}/);
 assert(isCryptoMatch && precMatch, 'isCryptoSymbolJs and getPricePrecision helpers exist');
