@@ -49,6 +49,9 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -68,6 +71,11 @@ class MainActivity : AppCompatActivity() {
     private class Market(var symbol: String, var name: String)
 
     private lateinit var webView: WebView
+    private lateinit var headerContainer: FrameLayout
+    private lateinit var headerContent: LinearLayout
+    private var isFullscreen: Boolean = false
+    private var headerAnimator: ValueAnimator? = null
+    private var headerMeasuredHeight: Int = 0
     private lateinit var statusDot: View
     private var statusPulseAnimator: ObjectAnimator? = null
     private lateinit var symbolBtn: TextView
@@ -1430,15 +1438,122 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- UI Setup ----------------
 
+    private fun applySystemStatusBarFullscreen(fullscreen: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (fullscreen) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    private fun resolveHeaderFullHeight(): Int {
+        if (headerMeasuredHeight > 0) return headerMeasuredHeight
+        if (headerContent.height > 0) {
+            headerMeasuredHeight = headerContent.height
+            return headerMeasuredHeight
+        }
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(
+            resources.displayMetrics.widthPixels,
+            View.MeasureSpec.EXACTLY
+        )
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        headerContent.measure(widthSpec, heightSpec)
+        headerMeasuredHeight = headerContent.measuredHeight.coerceAtLeast(dp(34))
+        return headerMeasuredHeight
+    }
+
+    private fun setFullscreen(fullscreen: Boolean, animate: Boolean = true) {
+        if (!::headerContainer.isInitialized || !::headerContent.isInitialized) return
+        if (isFullscreen == fullscreen && headerAnimator == null) {
+            applySystemStatusBarFullscreen(fullscreen)
+            return
+        }
+        isFullscreen = fullscreen
+        applySystemStatusBarFullscreen(fullscreen)
+        headerAnimator?.cancel()
+        headerAnimator = null
+
+        val fullH = resolveHeaderFullHeight()
+        if (!animate) {
+            val lp = headerContainer.layoutParams
+            if (fullscreen) {
+                lp.height = 0
+                headerContainer.layoutParams = lp
+                headerContent.translationY = -fullH.toFloat()
+                headerContainer.visibility = View.GONE
+            } else {
+                headerContainer.visibility = View.VISIBLE
+                lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                headerContainer.layoutParams = lp
+                headerContent.translationY = 0f
+            }
+            if (pageReady) js("window.refreshChartLayout && window.refreshChartLayout();")
+            return
+        }
+
+        val startH = if (headerContainer.visibility == View.VISIBLE && headerContainer.height > 0) {
+            headerContainer.height
+        } else if (fullscreen) {
+            fullH
+        } else {
+            0
+        }
+        val endH = if (fullscreen) 0 else fullH
+        if (!fullscreen) {
+            headerContainer.visibility = View.VISIBLE
+            val lp = headerContainer.layoutParams
+            lp.height = startH
+            headerContainer.layoutParams = lp
+            headerContent.translationY = (startH - fullH).toFloat()
+        }
+
+        headerAnimator = ValueAnimator.ofInt(startH, endH).apply {
+            duration = 200L
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener { anim ->
+                val curH = anim.animatedValue as Int
+                val lp = headerContainer.layoutParams
+                lp.height = curH
+                headerContainer.layoutParams = lp
+                headerContent.translationY = (curH - fullH).toFloat()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    cancelled = true
+                }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (cancelled) return
+                    headerAnimator = null
+                    val lp = headerContainer.layoutParams
+                    if (isFullscreen) {
+                        lp.height = 0
+                        headerContainer.layoutParams = lp
+                        headerContent.translationY = -fullH.toFloat()
+                        headerContainer.visibility = View.GONE
+                    } else {
+                        lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                        headerContainer.layoutParams = lp
+                        headerContent.translationY = 0f
+                    }
+                    if (pageReady) js("window.refreshChartLayout && window.refreshChartLayout();")
+                }
+            })
+            start()
+        }
+    }
+
     private fun styledIconButton(iconRes: Int, bg: String = "#1D2736", stroke: String = "#2E3B4E"): ImageButton {
         return ImageButton(this).apply {
             setImageResource(iconRes)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            background = ripplePill(bg, 10, stroke)
-            minimumWidth = dp(40)
-            minimumHeight = dp(40)
+            background = ripplePill(bg, 8, stroke)
+            minimumWidth = dp(29)
+            minimumHeight = dp(29)
             isFocusable = true
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
     }
 
@@ -1457,15 +1572,15 @@ class MainActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(5), dp(2), dp(5), dp(2))
             setBackgroundColor(Color.parseColor("#111722"))
             elevation = dp(4).toFloat()
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
-                rightMargin = dp(8)
-                leftMargin = dp(2)
+            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply {
+                rightMargin = dp(4)
+                leftMargin = dp(1)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -1482,16 +1597,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         symbolBtn = TextView(this).apply {
-            textSize = 12.5f
+            textSize = 10.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F3F4F7"))
-            background = ripplePill("#1D2736", 10, "#2E3B4E")
-            setPadding(dp(10), dp(6), dp(9), dp(6))
+            background = ripplePill("#1D2736", 8, "#2E3B4E")
+            setPadding(dp(6), dp(2), dp(5), dp(2))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            minHeight = dp(40)
+            minHeight = dp(29)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(29), 1f)
             contentDescription = "Select market and watchlist"
             isFocusable = true
             setOnClickListener {
@@ -1501,17 +1616,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         timeframeBtn = TextView(this).apply {
-            textSize = 11.5f
+            textSize = 9.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#E6D4AC"))
             gravity = Gravity.CENTER
             text = "$currentTf  ▾"
-            background = ripplePill("#1D2736", 10, "#3A4659")
-            setPadding(dp(8), dp(6), dp(7), dp(6))
-            minWidth = dp(52)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply {
-                leftMargin = dp(5)
-                rightMargin = dp(5)
+            background = ripplePill("#1D2736", 8, "#3A4659")
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            minWidth = dp(38)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(29)).apply {
+                leftMargin = dp(3)
+                rightMargin = dp(3)
             }
             contentDescription = "Select chart timeframe"
             setOnClickListener {
@@ -1521,7 +1636,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         reloadBtn = styledIconButton(R.drawable.ic_reload).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { rightMargin = dp(2) }
             contentDescription = "Reload chart data"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -1534,33 +1649,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         alertBadgeTv = TextView(this).apply {
-            textSize = 9f
+            textSize = 7f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#141A24"))
             background = pill("#E6D4AC", 9)
             gravity = Gravity.CENTER
-            setPadding(dp(4), 0, dp(4), 0)
+            setPadding(dp(3), 0, dp(3), 0)
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                dp(15),
+                dp(11),
                 Gravity.TOP or Gravity.END
             ).apply {
-                topMargin = dp(2)
-                rightMargin = dp(2)
+                topMargin = dp(1)
+                rightMargin = dp(1)
             }
         }
 
         alertBtn = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) }
-            background = ripplePill("#1D2736", 10, "#2E3B4E")
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { rightMargin = dp(2) }
+            background = ripplePill("#1D2736", 8, "#2E3B4E")
             isClickable = true
             isFocusable = true
             contentDescription = "Price alerts"
             val bellIcon = ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_bell)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
             }
             addView(bellIcon)
             addView(alertBadgeTv)
@@ -1571,7 +1686,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val settingsBtn = styledIconButton(R.drawable.ic_settings).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { rightMargin = dp(2) }
             contentDescription = "DCC Settings"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -1580,7 +1695,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val drawBtn = styledIconButton(R.drawable.ic_draw).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29))
             contentDescription = "Drawing tools"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -1631,9 +1746,13 @@ class MainActivity : AppCompatActivity() {
                         if (backDispatchInFlight) {
                             backDispatchInFlight = false
                             if (!isFinishing && !isDestroyed) {
-                                isEnabled = false
-                                onBackPressedDispatcher.onBackPressed()
-                                isEnabled = true
+                                if (isFullscreen) {
+                                    setFullscreen(false)
+                                } else {
+                                    isEnabled = false
+                                    onBackPressedDispatcher.onBackPressed()
+                                    isEnabled = true
+                                }
                             }
                         }
                     }
@@ -1648,15 +1767,23 @@ class MainActivity : AppCompatActivity() {
                         if (isFinishing || isDestroyed) return@evaluateJavascript
                         val cleaned = result?.trim()?.trim('"') ?: "none"
                         if (cleaned != "closed") {
-                            isEnabled = false
-                            onBackPressedDispatcher.onBackPressed()
-                            isEnabled = true
+                            if (isFullscreen) {
+                                setFullscreen(false)
+                            } else {
+                                isEnabled = false
+                                onBackPressedDispatcher.onBackPressed()
+                                isEnabled = true
+                            }
                         }
                     }
                 } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
+                    if (isFullscreen) {
+                        setFullscreen(false)
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
                 }
             }
         })
@@ -1694,6 +1821,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             addJavascriptInterface(object {
+                @JavascriptInterface
+                fun toggleFullscreen() {
+                    runOnUiThread { setFullscreen(!isFullscreen) }
+                }
+
                 @JavascriptInterface
                 fun setKeepScreenAwake(enabled: Boolean) {
                     runOnUiThread {
@@ -1829,8 +1961,31 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        root.addView(topBar)
-        root.addView(topDivider)
+        headerContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(topBar)
+            addView(topDivider)
+        }
+        headerContent.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.height > 0 && headerAnimator == null && !isFullscreen) {
+                headerMeasuredHeight = v.height
+            }
+        }
+        headerContainer = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(headerContent)
+        }
+
+        root.addView(headerContainer)
         root.addView(syncBarContainer)
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -2392,8 +2547,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isFullscreen) {
+            applySystemStatusBarFullscreen(true)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (isFullscreen) applySystemStatusBarFullscreen(true)
         if (::webView.isInitialized) webView.onResume()
         if (lastConnectionState == "connecting") {
             statusPulseAnimator?.let { anim ->
@@ -2464,6 +2627,8 @@ class MainActivity : AppCompatActivity() {
         activePopupDialog = null
         statusPulseAnimator?.cancel()
         statusPulseAnimator = null
+        headerAnimator?.cancel()
+        headerAnimator = null
         syncBarAnimator?.cancel()
         syncBarAnimator = null
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}

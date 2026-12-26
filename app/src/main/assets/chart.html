@@ -181,14 +181,14 @@
     /* Mobile-Responsive DCC Table */
     #dcc-table {
       position: absolute; z-index: 5; border-collapse: separate; border-spacing: 0; font-size: 9px;
-      max-width: calc(100% - 64px); border-radius: 7px; overflow: hidden;
+      max-width: calc(100% - 64px); border-radius: 5px; overflow: hidden;
       box-shadow: 0 6px 18px rgba(0,0,0,0.22); pointer-events: none;
       backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
       border: 1px solid rgba(140,127,106,0.55); font-variant-numeric: tabular-nums;
     }
     #dcc-table td {
-      padding: var(--dashboard-cell-y, 2px) var(--dashboard-cell-x, 4px); border: 1px solid #9E917B;
-      font-size: var(--dashboard-font, 7px); font-weight: 600; line-height: 1.16;
+      padding: var(--dashboard-cell-y, 0.5px) var(--dashboard-cell-x, 1.5px); border: 1px solid #9E917B;
+      font-size: var(--dashboard-font, 6px); font-weight: 600; line-height: 1.06;
     }
     #dcc-table td.lbl { white-space: nowrap; letter-spacing: .02em; }
     #dcc-table td.val { word-break: break-word; }
@@ -196,15 +196,15 @@
     #dcc-table td.bear { color: #C86E74 !important; font-weight: 700; }
 
     #tsm-overlay {
-      display:none; position:absolute; z-index:6; min-width:190px; max-width:calc(100% - 76px);
-      border:1px solid rgba(140,127,106,0.55); border-radius:7px; overflow:hidden; pointer-events:none;
+      display:none; position:absolute; z-index:6; min-width:150px; max-width:calc(100% - 76px);
+      border:1px solid rgba(140,127,106,0.55); border-radius:5px; overflow:hidden; pointer-events:none;
       background:rgba(236,225,205,.96); color:#2f3e46; box-shadow:0 8px 24px rgba(0,0,0,.28);
       backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
-      font-size:10px; line-height:1.3; font-variant-numeric:tabular-nums;
+      font-size:9px; line-height:1.1; font-variant-numeric:tabular-nums;
     }
     #tsm-overlay.visible { display:block; animation: uiFadeIn 180ms ease both; }
     #tsm-overlay table { width:100%; border-collapse:collapse; }
-    #tsm-overlay th,#tsm-overlay td { padding:var(--dashboard-cell-y, 2px) var(--dashboard-cell-x, 4px); border:1px solid #9E917B; text-align:center; white-space:nowrap; font-size:var(--dashboard-font, 7px); }
+    #tsm-overlay th,#tsm-overlay td { padding:var(--dashboard-cell-y, 0.5px) var(--dashboard-cell-x, 1.5px); border:1px solid #9E917B; text-align:center; white-space:nowrap; font-size:var(--dashboard-font, 6px); }
     #tsm-overlay th { background:#707A80; color:#fff; font-weight:700; }
     #tsm-overlay .tsm-bull { color:#4F9B75; font-weight:800; }
     #tsm-overlay .tsm-bear { color:#C86E74; font-weight:800; }
@@ -1127,7 +1127,7 @@ const chart = LightweightCharts.createChart(chartEl, {
   layout: {
     background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
     textColor: cfg.cText || '#2f3e46',
-    fontSize: ({tiny:10,small:11,normal:12}[cfg.priceScaleSize] || 10),
+    fontSize: ({tiny:7,small:8.5,normal:10}[cfg.priceScaleSize] || 7),
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
   },
   grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) } },
@@ -1138,10 +1138,10 @@ const chart = LightweightCharts.createChart(chartEl, {
   },
   trackingMode: { exitMode: LightweightCharts.TrackingModeExitMode.OnNextTap },
   kineticScroll: { mouse: false, touch: true },
-  rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 42, scaleMargins: { top: 0.16, bottom: 0.16 } },
+  rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: 26, scaleMargins: { top: 0.22, bottom: 0.22 } },
   localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
   timeScale: {
-    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: 24,
+    borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), timeVisible: true, secondsVisible: false, rightOffset: 14,
     tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
   },
 });
@@ -1156,7 +1156,7 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
 // free-moving chart-anchored histogram, without reserving a pinned pixel strip.
 function applyBottomHistogramScaleMargin() {
   const timeAxis = chart.timeScale().height() || 24;
-  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.16, bottom: 0.16 } });
+  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.22, bottom: 0.22 } });
   const snap = document.getElementById('snap-live-btn');
   if (snap) snap.style.bottom = Math.ceil(timeAxis + 10) + 'px';
 }
@@ -1289,17 +1289,98 @@ chartEl.addEventListener('touchcancel', finishLongPressGesture, { passive: true 
 chartEl.addEventListener('pointerup', finishLongPressGesture, { passive: true });
 chartEl.addEventListener('pointercancel', finishLongPressGesture, { passive: true });
 
-// ---------------- Essential Double-Tap Gestures ----------------
-const DEFAULT_VISIBLE_BARS = 110;
+// ---------------- Essential Tap Gestures ----------------
+const DEFAULT_VISIBLE_BARS = 65;
+const DEFAULT_RIGHT_OFFSET = 14;
 const DOUBLE_TAP_WINDOW_MS = 320;
+const AXIS_DOUBLE_TAP_WAIT_MS = 280;
 const DOUBLE_TAP_DIST_PX = 32;
-let lastChartTap = { time: 0, x: 0, y: 0, downX: 0, downY: 0, moved: false, multi: false };
+let lastChartTap = { time: 0, x: 0, y: 0, downX: 0, downY: 0, moved: false, multi: false, zone: '', count: 0 };
+let axisPendingDoubleTapTimer = null;
+
+function clearPendingAxisDoubleTap() {
+  if (axisPendingDoubleTapTimer) {
+    clearTimeout(axisPendingDoubleTapTimer);
+    axisPendingDoubleTapTimer = null;
+  }
+}
+
+function getMedianCandleRange() {
+  const n = candles.length;
+  if (!n) return 0;
+  const start = Math.max(0, n - 200);
+  const ranges = [];
+  for (let i = start; i < n; i++) {
+    const r = Number(candles[i].high) - Number(candles[i].low);
+    if (Number.isFinite(r) && r > 0) ranges.push(r);
+  }
+  if (!ranges.length) return 0;
+  ranges.sort((a, b) => a - b);
+  const mid = ranges.length >> 1;
+  return (ranges.length % 2 === 1) ? ranges[mid] : (ranges[mid - 1] + ranges[mid]) * 0.5;
+}
+
+function fitRightPriceScaleToVisibleCandles(targetRange) {
+  const n = candles.length;
+  if (!n) return false;
+  const ps = chart.priceScale('right');
+  if (!ps || typeof ps.setVisibleRange !== 'function') return false;
+  const lr = targetRange || chart.timeScale().getVisibleLogicalRange();
+  let startIdx = 0;
+  let endIdx = n - 1;
+  if (lr && Number.isFinite(lr.from) && Number.isFinite(lr.to)) {
+    startIdx = Math.max(0, Math.floor(lr.from));
+    endIdx = Math.min(n - 1, Math.ceil(lr.to));
+  }
+  let visMin = Infinity;
+  let visMax = -Infinity;
+  for (let i = startIdx; i <= endIdx; i++) {
+    const c = candles[i];
+    if (!c) continue;
+    const lo = Number(c.low);
+    const hi = Number(c.high);
+    if (Number.isFinite(lo) && lo < visMin) visMin = lo;
+    if (Number.isFinite(hi) && hi > visMax) visMax = hi;
+  }
+  if (!Number.isFinite(visMin) || !Number.isFinite(visMax) || visMax <= visMin) {
+    const fbStart = Math.max(0, n - DEFAULT_VISIBLE_BARS);
+    visMin = Infinity;
+    visMax = -Infinity;
+    for (let i = fbStart; i < n; i++) {
+      const lo = Number(candles[i].low);
+      const hi = Number(candles[i].high);
+      if (Number.isFinite(lo) && lo < visMin) visMin = lo;
+      if (Number.isFinite(hi) && hi > visMax) visMax = hi;
+    }
+  }
+  if (!Number.isFinite(visMin) || !Number.isFinite(visMax) || visMax <= visMin) return false;
+  const visSpan = visMax - visMin;
+  const refBarRange = getMedianCandleRange();
+  const minConsistentSpan = refBarRange > 0 ? refBarRange * 10 : 0;
+  const effectiveSpan = Math.max(visSpan, minConsistentSpan);
+  const mid = (visMin + visMax) * 0.5;
+  ps.setVisibleRange({ from: mid - effectiveSpan * 0.5, to: mid + effectiveSpan * 0.5 });
+  return true;
+}
+
+function toggleFullscreenMode() {
+  if (window.AndroidBridge && typeof window.AndroidBridge.toggleFullscreen === 'function') {
+    window.AndroidBridge.toggleFullscreen();
+  }
+}
 
 function autoFitPriceScaleOnly() {
-  if (!candles.length || typeof enableRightAutoScale !== 'function') return;
+  if (!candles.length) return;
   const myFitGen = ++fitGeneration;
   fitPending = true;
   applyBottomHistogramScaleMargin();
+  if (fitRightPriceScaleToVisibleCandles(null)) {
+    fitPending = false;
+    boostOverlayFrames(320);
+    renderDrawings();
+    return;
+  }
+  if (typeof enableRightAutoScale !== 'function') { fitPending = false; return; }
   enableRightAutoScale();
   boostOverlayFrames(320);
   requestAnimationFrame(() => {
@@ -1316,13 +1397,21 @@ function autoFitPriceScaleOnly() {
 
 function resetChartToDefaultView() {
   const n = candles.length;
-  if (!n || typeof enableRightAutoScale !== 'function') return;
+  if (!n) return;
   const myFitGen = ++fitGeneration;
   fitPending = true;
-  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - DEFAULT_VISIBLE_BARS), to: n + 24 });
+  const targetRange = { from: Math.max(0, n - DEFAULT_VISIBLE_BARS), to: n + DEFAULT_RIGHT_OFFSET };
+  chart.timeScale().setVisibleLogicalRange(targetRange);
   applyBottomHistogramScaleMargin();
-  enableRightAutoScale();
   snapBtn.style.display = 'none';
+  if (fitRightPriceScaleToVisibleCandles(targetRange)) {
+    fitPending = false;
+    boostOverlayFrames(400);
+    renderDrawings();
+    return;
+  }
+  if (typeof enableRightAutoScale !== 'function') { fitPending = false; return; }
+  enableRightAutoScale();
   boostOverlayFrames(400);
   requestAnimationFrame(() => {
     if (myFitGen !== fitGeneration) return;
@@ -1336,8 +1425,7 @@ function resetChartToDefaultView() {
   });
 }
 
-function handleChartDoubleTap(clientX, clientY) {
-  if (!feedReady || !candles.length || activeDrawTool || lpActive) return;
+function getTapZone(clientX, clientY) {
   const rect = chartEl.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
@@ -1345,21 +1433,30 @@ function handleChartDoubleTap(clientX, clientY) {
   const timeAxisH = chart.timeScale().height() || 24;
   const paneW = Math.max(0, rect.width - priceAxisW);
   const paneH = Math.max(0, rect.height - timeAxisH);
-  if (y < 0 || y > paneH) return;
-  // Double-tap on the right price axis: auto-fit vertical price scale only.
-  if (x >= paneW && x <= rect.width) {
-    autoFitPriceScaleOnly();
+  if (y < 0 || y > paneH) return '';
+  if (x >= paneW && x <= rect.width) return 'axis';
+  if (x >= 0 && x < paneW) return 'chart';
+  return '';
+}
+
+function handleChartDoubleTap(clientX, clientY) {
+  if (!feedReady || !candles.length || activeDrawTool || lpActive) return;
+  const zone = getTapZone(clientX, clientY);
+  if (zone === 'axis') {
+    resetChartToDefaultView();
     return;
   }
-  if (x < 0 || x >= paneW) return;
-  // Double-tap on main chart: reset both price (auto-fit) and time (default zoom at live bar).
-  resetChartToDefaultView();
+  if (zone === 'chart') {
+    toggleFullscreenMode();
+  }
 }
 
 chartEl.addEventListener('touchstart', (e) => {
   if (e.touches.length > 1) {
     lastChartTap.multi = true;
     lastChartTap.time = 0;
+    lastChartTap.count = 0;
+    clearPendingAxisDoubleTap();
     return;
   }
   if (e.touches.length === 1) {
@@ -1375,12 +1472,16 @@ chartEl.addEventListener('touchmove', (e) => {
   if (e.touches.length > 1) {
     lastChartTap.multi = true;
     lastChartTap.time = 0;
+    lastChartTap.count = 0;
+    clearPendingAxisDoubleTap();
     return;
   }
   if (e.touches.length === 1 && !lastChartTap.moved) {
     const t = e.touches[0];
     if (Math.hypot(t.clientX - lastChartTap.downX, t.clientY - lastChartTap.downY) > 12) {
       lastChartTap.moved = true;
+      clearPendingAxisDoubleTap();
+      lastChartTap.count = 0;
     }
   }
 }, { passive: true });
@@ -1388,27 +1489,86 @@ chartEl.addEventListener('touchmove', (e) => {
 let lastHandledDoubleTapAt = 0;
 chartEl.addEventListener('touchend', (e) => {
   if (e.target && e.target.closest && e.target.closest('#snap-live-btn, #draw-manage, #draw-popup, #draw-custom-modal, #settings-modal')) {
+    clearPendingAxisDoubleTap();
     lastChartTap.time = 0;
+    lastChartTap.count = 0;
     return;
   }
   if (activeDrawTool || lpActive || lastChartTap.multi || lastChartTap.moved || e.touches.length > 0) {
+    clearPendingAxisDoubleTap();
     lastChartTap.time = 0;
+    lastChartTap.count = 0;
     return;
   }
   const t = e.changedTouches && e.changedTouches[0];
   if (!t) return;
-  const now = Date.now();
-  if (lastChartTap.time > 0 && now - lastChartTap.time < DOUBLE_TAP_WINDOW_MS &&
-      Math.hypot(t.clientX - lastChartTap.x, t.clientY - lastChartTap.y) < DOUBLE_TAP_DIST_PX) {
+  const zone = getTapZone(t.clientX, t.clientY);
+  if (!zone) {
+    clearPendingAxisDoubleTap();
     lastChartTap.time = 0;
-    lastHandledDoubleTapAt = now;
-    if (e.cancelable) e.preventDefault();
-    handleChartDoubleTap(t.clientX, t.clientY);
+    lastChartTap.count = 0;
     return;
   }
+  const now = Date.now();
+  const isSeq = lastChartTap.time > 0 &&
+    lastChartTap.zone === zone &&
+    (now - lastChartTap.time) < DOUBLE_TAP_WINDOW_MS &&
+    Math.hypot(t.clientX - lastChartTap.x, t.clientY - lastChartTap.y) < DOUBLE_TAP_DIST_PX;
+
+  if (zone === 'chart') {
+    clearPendingAxisDoubleTap();
+    if (isSeq && lastChartTap.count >= 1) {
+      lastChartTap.time = 0;
+      lastChartTap.count = 0;
+      lastChartTap.zone = '';
+      lastHandledDoubleTapAt = now;
+      if (e.cancelable) e.preventDefault();
+      if (feedReady && candles.length && !activeDrawTool && !lpActive) toggleFullscreenMode();
+      return;
+    }
+    lastChartTap.time = now;
+    lastChartTap.x = t.clientX;
+    lastChartTap.y = t.clientY;
+    lastChartTap.zone = 'chart';
+    lastChartTap.count = 1;
+    return;
+  }
+
+  // Right price scale: double-tap resets default view; triple-tap auto-fits vertical scale only.
+  if (isSeq && lastChartTap.count === 2) {
+    clearPendingAxisDoubleTap();
+    lastChartTap.time = 0;
+    lastChartTap.count = 0;
+    lastChartTap.zone = '';
+    lastHandledDoubleTapAt = now;
+    if (e.cancelable) e.preventDefault();
+    if (feedReady && candles.length && !activeDrawTool && !lpActive) autoFitPriceScaleOnly();
+    return;
+  }
+  if (isSeq && lastChartTap.count === 1) {
+    clearPendingAxisDoubleTap();
+    lastChartTap.time = now;
+    lastChartTap.x = t.clientX;
+    lastChartTap.y = t.clientY;
+    lastChartTap.zone = 'axis';
+    lastChartTap.count = 2;
+    lastHandledDoubleTapAt = now;
+    if (e.cancelable) e.preventDefault();
+    axisPendingDoubleTapTimer = setTimeout(() => {
+      axisPendingDoubleTapTimer = null;
+      lastChartTap.time = 0;
+      lastChartTap.count = 0;
+      lastChartTap.zone = '';
+      if (feedReady && candles.length && !activeDrawTool && !lpActive) resetChartToDefaultView();
+    }, AXIS_DOUBLE_TAP_WAIT_MS);
+    return;
+  }
+  clearPendingAxisDoubleTap();
   lastChartTap.time = now;
   lastChartTap.x = t.clientX;
   lastChartTap.y = t.clientY;
+  lastChartTap.zone = 'axis';
+  lastChartTap.count = 1;
 }, { passive: false });
 
 chartEl.addEventListener('dblclick', (e) => {
@@ -2477,9 +2637,9 @@ function applyCanvasSettings() {
   document.documentElement.style.setProperty('--symbol-info-font', ({tiny:'8px',small:'9px',normal:'10.5px'}[infoSize] || '8px'));
   document.documentElement.style.setProperty('--symbol-name-font', ({tiny:'9px',small:'10px',normal:'11.5px'}[infoSize] || '9px'));
   document.documentElement.style.setProperty('--symbol-date-font', ({tiny:'7px',small:'8px',normal:'9px'}[infoSize] || '7px'));
-  document.documentElement.style.setProperty('--dashboard-font', ({tiny:'7px',small:'8px',normal:'9.5px'}[dashSize] || '7px'));
-  document.documentElement.style.setProperty('--dashboard-cell-y', ({tiny:'1px',small:'2px',normal:'3px'}[dashSize] || '1px'));
-  document.documentElement.style.setProperty('--dashboard-cell-x', ({tiny:'2px',small:'3px',normal:'5px'}[dashSize] || '2px'));
+  document.documentElement.style.setProperty('--dashboard-font', ({tiny:'6px',small:'7px',normal:'8.5px'}[dashSize] || '6px'));
+  document.documentElement.style.setProperty('--dashboard-cell-y', ({tiny:'0.5px',small:'1px',normal:'2px'}[dashSize] || '0.5px'));
+  document.documentElement.style.setProperty('--dashboard-cell-x', ({tiny:'1.5px',small:'2.5px',normal:'4px'}[dashSize] || '1.5px'));
   document.documentElement.style.setProperty('--bg-color', cfg.cBg || '#ece1cd');
   document.documentElement.style.setProperty('--text-color', cfg.cText || '#2f3e46');
   document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
@@ -2491,15 +2651,15 @@ function applyCanvasSettings() {
     layout: {
       background: { type: 'solid', color: cfg.cBg || '#ece1cd' },
       textColor: cfg.cText || '#2f3e46',
-      fontSize: ({tiny:9,small:11,normal:13}[scaleSize] || 9)
+      fontSize: ({tiny:7,small:8.5,normal:10}[scaleSize] || 7)
     },
     grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) } },
     crosshair: {
       vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
-    rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
-    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: 24 }
+    rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:22,small:28,normal:36}[scaleSize] || 22) },
+    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: DEFAULT_RIGHT_OFFSET }
   });
 
   candleSeries.applyOptions({
@@ -4654,16 +4814,16 @@ function renderLiveOverlayFrame() {
     liveCtx.setTransform(dpr,0,0,dpr,0,0);
     liveCtx.clearRect(0,0,w,h);
     if (nLast >= 0 && feedReady) {
-      const axisTagW = Math.max(42,priceAxisW-2), axisTagH = 18, axisTagX = paneW+1;
+      const axisTagW = Math.max(24,priceAxisW-2), axisTagH = 14, axisTagX = paneW+1;
       const drawAxisTag = (label,y,background,foreground) => {
         if (!Number.isFinite(y) || y < 0 || y > paneH || !label) return;
         const top = Math.max(1,Math.min(paneH-axisTagH-1,y-axisTagH/2));
         liveCtx.fillStyle = background || '#263244';
         liveCtx.fillRect(axisTagX,top,axisTagW,axisTagH);
         liveCtx.fillStyle = foreground || '#FFFFFF';
-        liveCtx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        liveCtx.font = '600 8px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         liveCtx.textAlign = 'center'; liveCtx.textBaseline = 'middle';
-        liveCtx.fillText(String(label),axisTagX+axisTagW/2,top+axisTagH/2,axisTagW-6);
+        liveCtx.fillText(String(label),axisTagX+axisTagW/2,top+axisTagH/2,axisTagW-2);
         liveCtx.textBaseline = 'alphabetic';
       };
       if (cfg.cLiveLineVisible !== false && !showHLineTag && !showCursorTag && livePrice > 0 && Number.isFinite(liveY) && liveY >= 0 && liveY <= paneH) {
@@ -5976,7 +6136,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
         chart.timeScale().setVisibleLogicalRange(shiftedRange);
       } else {
         const preferredBars = getSavedZoomBarCount(tf);
-        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - preferredBars), to: n + 24 });
+        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - preferredBars), to: n + DEFAULT_RIGHT_OFFSET });
       }
       currentLivePrice = candles[n - 1].close;
     }
@@ -6074,7 +6234,7 @@ function loadSavedZoomBarsMap() {
 function getSavedZoomBarCount(tf) {
   const map = loadSavedZoomBarsMap();
   const val = Number(map[String(tf || currentTf || 'M5')]);
-  return Number.isFinite(val) ? Math.round(clampNum(val, 30, 400, 110)) : 110;
+  return Number.isFinite(val) ? Math.round(clampNum(val, 30, 400, DEFAULT_VISIBLE_BARS)) : DEFAULT_VISIBLE_BARS;
 }
 let zoomSaveTimer = null;
 function scheduleSaveZoomBars() {
@@ -6085,7 +6245,7 @@ function scheduleSaveZoomBars() {
     try {
       const lr = chart.timeScale().getVisibleLogicalRange();
       if (!lr || !Number.isFinite(lr.from) || !Number.isFinite(lr.to)) return;
-      const span = Math.round(lr.to - lr.from - 24);
+      const span = Math.round(lr.to - lr.from - DEFAULT_RIGHT_OFFSET);
       if (!Number.isFinite(span) || span < 30 || span > 400) return;
       const map = loadSavedZoomBarsMap();
       if (map[currentTf] === span) return;

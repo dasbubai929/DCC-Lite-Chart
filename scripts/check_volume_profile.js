@@ -124,7 +124,7 @@ assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 
 assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
 assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange({from:range.from+shift'), 'Volume Profile never clamps or shifts the chart viewport');
 assert(!inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout('), 'screen-space gutter layout is removed');
-assert(html.includes('rightOffset: 24') && html.includes('to: n + 24') && !html.includes("upd('vpRightOffset'") && !html.includes('<span>Right Offset</span>'), 'chart keeps a fixed navigation margin without an obsolete VP/bar-offset setting');
+assert(html.includes('rightOffset: 14') && html.includes('DEFAULT_RIGHT_OFFSET = 14') && html.includes('to: n + DEFAULT_RIGHT_OFFSET') && !html.includes("upd('vpRightOffset'") && !html.includes('<span>Right Offset</span>'), 'chart keeps a fixed compact navigation margin without an obsolete VP/bar-offset setting');
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
 const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
@@ -254,7 +254,7 @@ assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, topPx, 2,
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh)"), 'free-moving histogram renders over the active Volume Profile range and price anchor');
 assert(inlineChartScript.includes('histBars = rangeChartBars;') && inlineChartScript.includes('histLow = vpLow;') && inlineChartScript.includes('histHigh = vpHigh;'), 'histogram range tracks Anchored Daily, Visible Range, Look Back, and FRVP');
 assert(inlineChartScript.includes("const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';") && inlineChartScript.includes("const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';"), 'bottom dashboards sit cleanly above the time axis without a dead strip offset');
-assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.16, bottom: 0.16 }"), 'price scale keeps candles vertically centered while reserving bottom breathing room for the histogram');
+assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.22, bottom: 0.22 }"), 'price scale keeps candles vertically balanced while reserving bottom breathing room for the histogram');
 assert(inlineChartScript.includes("if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin()"), 'changing histogram scale updates chart layout cleanly');
 assert(inlineChartScript.includes("clampNum(cfg.vpHistogramScale, 1, 10, 4)"), 'histogram height uses DGT 1-10 scale with compact default 4');
 assert(inlineChartScript.includes('function tickLoaderProgress()') && inlineChartScript.includes('loader-elapsed'), 'loading overlay smoothly tracks elapsed time and progress');
@@ -622,7 +622,7 @@ assert(sqzOut && Number.isFinite(sqzOut.psi) && Number.isFinite(sqzOut.previous)
 assert(inlineChartScript.includes('function recalcMtfOnly()') && inlineChartScript.includes('recalcMtfOnly();'), 'patchMtfBundle uses lightweight recalcMtfOnly');
 assert(inlineChartScript.includes('function ensureLegendNodes()') && inlineChartScript.includes('window.setConnectionState = function(') && inlineChartScript.includes('window.closeTopOverlay = function(') && inlineChartScript.includes('function getSavedZoomBarCount('), 'legend DOM reuse, connection pill, Back overlay dismiss, and zoom memory exist');
 assert(!inlineChartScript.includes('DRAWING_DOUBLE_TAP_SLOP') && !inlineChartScript.includes('findDrawingAtPoint') && !inlineChartScript.includes('selectDrawingForQuickEdit'), 'drawing double-tap quick-edit shortcut is removed');
-assert(inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function handleChartDoubleTap(clientX, clientY)'), 'double-tap price axis and main chart reset handlers exist');
+assert(inlineChartScript.includes('function fitRightPriceScaleToVisibleCandles(') && inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function toggleFullscreenMode()') && inlineChartScript.includes('axisPendingDoubleTapTimer'), 'chart double-tap toggles fullscreen, axis double-tap resets default view, and axis triple-tap auto-fits vertical scale');
 assert((inlineChartScript.match(/autoscaleInfoProvider: \(\) => null/g) || []).length >= 5, 'MA and Anchored VWAP overlay series are excluded from right price-scale auto-fit');
 const isCryptoMatch = html.match(/function isCryptoSymbolJs\([\s\S]*?\n\}/);
 const precMatch = html.match(/function getPricePrecision\([\s\S]*?\n\}/);
@@ -925,5 +925,11 @@ assert(inlineChartScript.includes('if (cw <= 0 || ch <= 0) return;'), 'handleCha
 assert(oandaKt.includes('resp.code == 429') && oandaKt.includes('Retry-After'), 'streamOandaHttp honors Retry-After on HTTP 429');
 assert(alertKt.includes('override fun onTimeout(startId: Int)'), 'PriceAlertService overrides onTimeout defensively');
 assert(mainKt.includes('pending_backup_export.json') && mainKt.includes('Export expired'), 'MainActivity persists pending backup export across process death');
+
+// 13. Compact header, narrower price scale, balanced default zoom, and fullscreen gestures
+assert(mainKt.includes('fun toggleFullscreen()') && mainKt.includes('WindowInsetsCompat.Type.statusBars()') && mainKt.includes('if (isFullscreen)'), 'MainActivity implements fullscreen header+status-bar toggle with Back exit');
+assert(mainKt.includes('headerContainer') && mainKt.includes('headerContent') && mainKt.includes('minimumWidth = dp(29)'), 'MainActivity wraps compact top header for animated fullscreen collapse');
+assert(inlineChartScript.includes('const DEFAULT_VISIBLE_BARS = 65;') && inlineChartScript.includes('const DEFAULT_RIGHT_OFFSET = 14;'), 'chart uses wider default visible bars and compact right offset');
+assert(inlineChartScript.includes("({tiny:'6px',small:'7px',normal:'8.5px'}[dashSize] || '6px')"), 'dashboard table uses compact font sizing');
 
 console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');
