@@ -1115,8 +1115,8 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 background = ripplePill("#3A2E1B", 8, "#A68346")
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(10) }
                 setOnClickListener {
                     try {
