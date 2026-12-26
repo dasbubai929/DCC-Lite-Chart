@@ -27,7 +27,7 @@
     #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 20; pointer-events: none; }
     #live-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 21; pointer-events: none; }
     #draw-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 12; pointer-events: none; will-change: contents; }
-    #draw-canvas.drawing-active, #draw-canvas.editing-active { pointer-events: auto; touch-action: none; }
+    #draw-canvas.drawing-active { pointer-events: auto; touch-action: none; }
 
     /* Hide TradingView attribution logo completely */
     a#tv-attr-logo, a[href*="tradingview"] { display: none !important; opacity: 0 !important; pointer-events: none !important; }
@@ -47,7 +47,7 @@
     }
     @keyframes tzSyncPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.62; } }
     #conn-pill {
-      position: absolute; top: 30px; left: 8px; z-index: 4;
+      position: absolute; top: 7px; right: 64px; z-index: 4;
       display: none; align-items: center; gap: 5px;
       background: rgba(24, 20, 16, 0.88); color: #E6C17A;
       font-size: 9px; font-weight: 600; letter-spacing: .02em;
@@ -563,7 +563,7 @@
     <div class="modal-header">
       <h3>DCC Settings</h3>
       <div class="modal-actions">
-        <button onclick="resetDccConfig()">Reset</button>
+        <button onclick="if(confirm('Reset all chart settings to defaults?')) resetDccConfig()">Reset</button>
         <button class="primary" onclick="closeSettingsModal()">Done</button>
       </div>
     </div>
@@ -626,20 +626,23 @@ function getPricePrecision(symbol, price) {
 }
 
 window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
-  if (!feedReady || !candles.length || !Number.isFinite(price) || !Number.isFinite(epochSec)) return;
+  if (!feedReady || !candles.length || !Number.isFinite(price) || price <= 0 || !Number.isFinite(epochSec)) return;
   if (Number.isFinite(spread) && spread >= 0) currentSpread = spread;
-  const selectedVpTf = getActiveVolumeProfileSourceTf();
+  const selectedVpTf = loadedVpAutoTf || getActiveVolumeProfileSourceTf();
   const selectedVpTfSec = getVolumeProfileTfSeconds(selectedVpTf);
   const selectedVpDailySource = selectedVpTf === 'D' ? currentSource : undefined;
-  updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, selectedVpTfSec, selectedVpDailySource);
-  const selectedVpBars = getVolumeProfileSourceCandles();
-  if (selectedVpBars !== vpCandles && selectedVpBars !== candles) {
-    updateLiveVolumeProfileCandle(selectedVpBars, price, epochSec, volumeDelta, hi, lo, selectedVpTfSec, selectedVpDailySource);
+  if (vpCandles.length) {
+    updateLiveVolumeProfileCandle(vpCandles, price, epochSec, volumeDelta, hi, lo, selectedVpTfSec, selectedVpDailySource);
+    if (vpCandles.length > 10500) vpCandles.splice(0, vpCandles.length - 10500);
   }
-  if (h1Candles !== selectedVpBars) updateLiveVolumeProfileCandle(h1Candles, price, epochSec, volumeDelta, hi, lo, 3600);
+  if (h1Candles.length && h1Candles !== vpCandles) {
+    updateLiveVolumeProfileCandle(h1Candles, price, epochSec, volumeDelta, hi, lo, 3600);
+    if (h1Candles.length > 10500) h1Candles.splice(0, h1Candles.length - 10500);
+  }
   currentLivePrice = price;
   const liveVolumeDelta = Number.isFinite(Number(volumeDelta)) && Number(volumeDelta) > 0 ? Number(volumeDelta) : 1;
-  const h = (hi === undefined || isNaN(hi)) ? price : Math.max(hi, price), l = (lo === undefined || isNaN(lo)) ? price : Math.min(lo, price);
+  const h = (hi === undefined || !Number.isFinite(Number(hi))) ? price : Math.max(Number(hi), price);
+  const l = (lo === undefined || !Number.isFinite(Number(lo))) ? price : Math.min(Number(lo), price);
   const dailyBounds = currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null;
   const bucket = dailyBounds ? dailyBounds.start : Math.floor(epochSec / tfSeconds) * tfSeconds;
   const last = candles[candles.length - 1];
@@ -648,8 +651,6 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
   else if (bucket > last.time) {
     const nextBar = { time: bucket, open: price, high: h, low: l, close: price, volume: liveVolumeDelta };
     candles.push(nextBar);
-    const maxCap = Math.max(1000, (Number(cfg.maxPts) || 10000) + 500);
-    if (candles.length > maxCap) candles.splice(0, candles.length - maxCap);
     candleSeries.update(nextBar);
     newChartBar = true;
   }
@@ -662,13 +663,14 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
   if (!crosshairActive) updateLegend(null, false);
   // Keep price/candle updates immediate, but do expensive historical indicator
   // work only when a new chart-timeframe candle starts (and on settings changes).
-  if (newChartBar) { vpSourceVersion++; dataVer++; scheduleRecalc(80); }
+  if (newChartBar) { vpSourceVersion++; scheduleRecalc(80); }
   else if (typeof ibLevelsData !== 'undefined' && ibLevelsData.length) {
     for (let i = 0; i < ibLevelsData.length; i++) {
       const ib = ibLevelsData[i];
       if (ib.forming && epochSec >= ib.start && epochSec < ib.start + ib.durSec) {
         if (h > ib.hi) ib.hi = h;
         if (l < ib.lo) ib.lo = l;
+        ib.mid = (ib.hi + ib.lo) * 0.5;
       } else if (ib.forming && epochSec >= ib.start + ib.durSec) {
         ib.forming = false;
       }
@@ -729,7 +731,7 @@ const DEFAULT_CFG = {
   cWkO: '#8C8174', cWkH: '#8C8174', cWkL: '#8C8174',
   cMoO: '#8C8174', cMoH: '#8C8174', cMoL: '#8C8174',
   cuTblLabel: '#E0D2B8', cuTblValue: '#E0D2B8', cuTblText: '#654541', cuTblVal: '#9B9082',
-  enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'1D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
+  enableTSM:true,tsmDisplayMode:'Compact DCC Table Row',tsmDashPos:'Top Right',tsmConfirmMode:'Live HTF',tsmTf2:'60',tsmTf3:'240',tsmTf4:'D',tsmMinStrength:50,tsmRsiLength:14,tsmMacdFast:12,tsmMacdSlow:26,tsmMacdSignal:9,tsmAdxLength:14,tsmMaLength:50,
   enableSqz:true,sqzConv:40,sqzLen:20,sqzSrc:'close',sqzThreshold:80,cuSqzComp:'#C15912',cuSqzRel:'#4F7965',
   showCountdown: true, keepScreenAwake: false, livePriceLineStyle: 'Dotted', livePriceLineColor: '#6d7a80',
   cBg: '#DDD8CE', cLines: '#F0F3FA', cText: '#B2B5BE', symbolInfoSize: 'tiny', priceScaleSize: 'tiny', scaleBorderColor: '#F0F3FA', scaleBorderOpacity: 100,
@@ -870,8 +872,9 @@ function loadSavedConfig() {
       ['vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP'].forEach(key => delete merged[key]);
       // Migrate saved three-timeframe app settings to the JOAT four-frame model.
       if (parsed.tsmTf1 !== undefined && parsed.tsmTf4 === undefined) {
-        merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = '1D';
+        merged.tsmTf2 = '60'; merged.tsmTf3 = '240'; merged.tsmTf4 = 'D';
       }
+      ['tsmTf2','tsmTf3','tsmTf4'].forEach(k => { if (merged[k] === '1D') merged[k] = 'D'; });
       return merged;
     }
   } catch (e) {}
@@ -1064,9 +1067,10 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
 let lpTimer = null;
 let lpActive = false;
 let lpStartX = 0, lpStartY = 0;
+let lpRect = null;
 
 function summonCrosshairAt(clientX, clientY) {
-  const rect = chartEl.getBoundingClientRect();
+  const rect = lpRect || chartEl.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
   const idx = chart.timeScale().coordinateToLogical(x);
@@ -1074,9 +1078,8 @@ function summonCrosshairAt(clientX, clientY) {
   if (idx != null && price != null && candles.length > 0) {
     const clampedIdx = Math.max(0, Math.min(candles.length - 1, Math.round(idx)));
     const bar = candles[clampedIdx];
-    chart.setCrosshairPosition(price, bar.time, candleSeries);
     crosshairActive = true;
-    updateLegend(bar, true);
+    chart.setCrosshairPosition(price, bar.time, candleSeries);
   }
 }
 
@@ -1086,6 +1089,7 @@ chartEl.addEventListener('touchstart', (e) => {
     const t = e.touches[0];
     lpStartX = t.clientX;
     lpStartY = t.clientY;
+    lpRect = chartEl.getBoundingClientRect();
     clearTimeout(lpTimer);
     lpTimer = setTimeout(() => {
       lpActive = true;
@@ -1096,13 +1100,13 @@ chartEl.addEventListener('touchstart', (e) => {
       summonCrosshairAt(t.clientX, t.clientY);
     }, 260);
   } else {
-    clearTimeout(lpTimer);
+    finishLongPressGesture();
   }
 }, { passive: true });
 
 chartEl.addEventListener('touchmove', (e) => {
   if (activeDrawTool) return;
-  if (e.touches.length !== 1) { clearTimeout(lpTimer); return; }
+  if (e.touches.length !== 1) { finishLongPressGesture(); return; }
   const t = e.touches[0];
   if (!lpActive) {
     if (Math.hypot(t.clientX - lpStartX, t.clientY - lpStartY) > 10) {
@@ -1119,6 +1123,7 @@ function finishLongPressGesture() {
   setCrosshairPriceLabelVisible(false);
   clearTimeout(lpTimer);
   lpTimer = null;
+  lpRect = null;
   if (lpActive) {
     lpActive = false;
     chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true } });
@@ -1221,6 +1226,7 @@ chartEl.addEventListener('touchmove', (e) => {
   }
 }, { passive: true });
 
+let lastHandledDoubleTapAt = 0;
 chartEl.addEventListener('touchend', (e) => {
   if (e.target && e.target.closest && e.target.closest('#snap-live-btn, #draw-manage, #draw-popup, #draw-custom-modal, #settings-modal')) {
     lastChartTap.time = 0;
@@ -1236,6 +1242,7 @@ chartEl.addEventListener('touchend', (e) => {
   if (lastChartTap.time > 0 && now - lastChartTap.time < DOUBLE_TAP_WINDOW_MS &&
       Math.hypot(t.clientX - lastChartTap.x, t.clientY - lastChartTap.y) < DOUBLE_TAP_DIST_PX) {
     lastChartTap.time = 0;
+    lastHandledDoubleTapAt = now;
     if (e.cancelable) e.preventDefault();
     handleChartDoubleTap(t.clientX, t.clientY);
     return;
@@ -1246,6 +1253,7 @@ chartEl.addEventListener('touchend', (e) => {
 }, { passive: false });
 
 chartEl.addEventListener('dblclick', (e) => {
+  if (Date.now() - lastHandledDoubleTapAt < 450) return;
   if (e.target && e.target.closest && e.target.closest('#snap-live-btn, #draw-manage, #draw-popup, #draw-custom-modal, #settings-modal')) return;
   handleChartDoubleTap(e.clientX, e.clientY);
 });
@@ -1270,10 +1278,11 @@ function cloneFibLevels(levels) {
 function loadFibTemplate() {
   const defaults = { levels: cloneFibLevels(FIB_DEFAULT_LEVELS), reverse: false, showTrend: true, trendColor: '#434651', labelMode: 'both', lineStyle: 'solid', lineWidth: 1.5, levelStyle: 'solid', levelWidth: 1, extendRight: true };
   try {
-    const raw = localStorage.getItem(FIB_SETTINGS_KEY);
+    const raw = localStorage.getItem(drawingTemplateKey('fib')) || localStorage.getItem(FIB_SETTINGS_KEY);
     if (!raw) return defaults;
     const saved = JSON.parse(raw);
-    if (saved && typeof saved === 'object') delete saved.reverse;
+    if (!saved || typeof saved !== 'object') return defaults;
+    delete saved.reverse;
     return { ...defaults, ...saved, reverse: false, levels: Array.isArray(saved.levels) && saved.levels.length ? cloneFibLevels(saved.levels) : cloneFibLevels(FIB_DEFAULT_LEVELS) };
   } catch(e) { return defaults; }
 }
@@ -1380,19 +1389,23 @@ function loadDrawingsForSymbol(sym, legacyName) {
         try { localStorage.setItem(canonicalKey, legacyRaw); } catch (_) {}
       }
     }
-    drawings = raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    drawings = Array.isArray(parsed) ? parsed : [];
   } catch (e) {
     drawings = [];
   }
-  if (Array.isArray(drawings)) {
-    const frvp = drawings.filter(d => d && d.type === 'frvp');
-    if (frvp.length > 1) drawings = drawings.filter(d => d.type !== 'frvp').concat(frvp.slice(-1));
-  }
+  const frvp = drawings.filter(d => d && d.type === 'frvp');
+  if (frvp.length > 1) drawings = drawings.filter(d => d.type !== 'frvp').concat(frvp.slice(-1));
+  draftDrawing = null;
+  drawPointerState = null;
+  lastMagnetSnap = null;
   selectedDrawIdx = -1;
   selectedDrawTouch = null;
   selectedDrawHandle = null;
   drawingUndoStack = [];
   drawingRedoStack = [];
+  if (drawCustomOverlay && drawCustomOverlay.classList.contains('open')) closeDrawingCustomization();
+  if (activeDrawTool) setActiveTool(null);
   updateSelectedUI();
   renderDrawings();
   syncVolumeProfileSourceRequirement();
@@ -1503,7 +1516,8 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
   if (d.type === 'fib') {
     d.reverse = document.getElementById('fib-reverse').checked;
     d.showTrend = document.getElementById('fib-trend-visible').checked;
-    d.trendColor = document.getElementById('fib-trend-color').value;
+    const validHex = (v, fb) => /^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb;
+    d.trendColor = validHex(document.getElementById('fib-trend-color').value, '#434651');
     d.labelMode = document.getElementById('fib-label-mode').value;
     d.levelStyle = document.getElementById('fib-line-style').value;
     d.levelWidth = Number(document.getElementById('fib-line-width').value) || 1;
@@ -1514,9 +1528,11 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
       const valEl = editorRows[i].querySelector('[data-fib-value]');
       const colEl = editorRows[i].querySelector('[data-fib-color]');
       const visEl = editorRows[i].querySelector('[data-fib-visible]');
-      const v = Number(valEl && valEl.value);
+      const rawVal = valEl ? String(valEl.value).trim() : '';
+      if (!rawVal) continue;
+      const v = Number(rawVal);
       if (Number.isFinite(v)) {
-        nextLevels.push({ value: v, color: (colEl && colEl.value) || '#7C8290', visible: !!(visEl && visEl.checked) });
+        nextLevels.push({ value: v, color: validHex(colEl && colEl.value, '#7C8290'), visible: !!(visEl && visEl.checked) });
       }
     }
     if (nextLevels.length) d.levels = nextLevels.sort((a, b) => a.value - b.value);
@@ -1672,15 +1688,12 @@ function screenToAnchor(x, y, skipMagnet = false) {
     return { time: bar.time, offsetBars: 0, price: snap.price };
   }
   const lastIdx = candles.length - 1;
-  const clampBar = idx < 0 ? candles[0] : candles[lastIdx];
-  const snap = shouldSnap ? snapPriceToBarOhlc(clampBar, y, rawPrice) : { price: rawPrice, snapped: false };
-  if (snap.snapped) {
-    const sy = candleSeries.priceToCoordinate(snap.price);
-    lastMagnetSnap = Number.isFinite(sy) ? { x, y: sy, price: snap.price } : null;
-  } else if (shouldSnap) {
-    lastMagnetSnap = null;
+  if (idx < 0) {
+    if (shouldSnap) lastMagnetSnap = null;
+    return { time: candles[0].time, offsetBars: idx, price: rawPrice };
   }
-  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price: snap.price };
+  if (shouldSnap) lastMagnetSnap = null;
+  return { time: candles[lastIdx].time, offsetBars: idx - lastIdx, price: rawPrice };
 }
 
 function anchorToScreen(pt) {
@@ -1809,111 +1822,146 @@ function shiftAnchor(anchor, bars, priceDelta) {
   const next = Math.max(0, Math.min(candles.length - 1, base + bars));
   return { ...anchor, time: candles[next].time, offsetBars: (anchor.offsetBars || 0), price: anchor.price + priceDelta };
 }
+function tryBeginSelectedDrawingDrag(e, x, y, captureTarget) {
+  if (activeDrawTool || selectedDrawIdx < 0 || selectedDrawIdx >= drawings.length) return false;
+  const d = drawings[selectedDrawIdx];
+  const a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
+  if (!a) return false;
+  let mode = null;
+  if (d.type === 'hline') {
+    if (Math.abs(y - a.y) <= 18) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
+  } else if (b) {
+    if (Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
+    else if (Math.hypot(x - b.x, y - b.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p2'; selectedDrawHandle = 'p2'; }
+    else if (pointHitsDrawing(d, x, y)) {
+      if (d.type === 'frvp') selectedDrawHandle = Math.abs(x - a.x) <= Math.abs(x - b.x) ? 'p1' : 'p2';
+      else selectedDrawHandle = Math.hypot(x - a.x, y - a.y) <= Math.hypot(x - b.x, y - b.y) ? 'p1' : 'p2';
+      mode = selectedDrawHandle === 'p1' ? 'move-p1' : 'move-p2';
+    }
+  }
+  if (!mode) return false;
+  if (e.cancelable) e.preventDefault();
+  e.stopPropagation();
+  if (captureTarget && e.pointerId !== undefined) {
+    try { captureTarget.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+  const anchor = screenToAnchor(x, y);
+  selectedDrawTouch = { x, y };
+  chart.applyOptions({ handleScroll: { horzTouchDrag: false, vertTouchDrag: false }, handleScale: { pinch: false } });
+  drawPointerState = {
+    mode, id: e.pointerId, startX: x, startY: y, startAnchor: anchor,
+    original1: { ...d.p1 }, original2: d.p2 ? { ...d.p2 } : null,
+    preDragSnapshot: null, lockedChart: true, moved: false
+  };
+  renderDrawings();
+  return true;
+}
+
+chartEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== undefined && e.button !== 0) return;
+  if (activeDrawTool || selectedDrawIdx < 0) return;
+  if (e.target && e.target.closest && e.target.closest('#draw-manage, #draw-popup, #draw-custom-modal, #settings-modal, #snap-live-btn')) return;
+  const { x, y } = getCanvasPoint(e);
+  tryBeginSelectedDrawingDrag(e, x, y, drawCanvas);
+}, { capture: true, passive: false });
+
+chartEl.addEventListener('touchstart', (e) => {
+  if (activeDrawTool || selectedDrawIdx < 0 || e.touches.length !== 1) return;
+  if (e.target && e.target.closest && e.target.closest('#draw-manage, #draw-popup, #draw-custom-modal, #settings-modal, #snap-live-btn')) return;
+  const t = e.touches[0];
+  const r = drawCanvas.getBoundingClientRect();
+  const x = t.clientX - r.left, y = t.clientY - r.top;
+  const d = drawings[selectedDrawIdx];
+  if (!d) return;
+  const a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
+  if (!a) return;
+  const hit = d.type === 'hline'
+    ? Math.abs(y - a.y) <= 18
+    : (b && (Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP || Math.hypot(x - b.x, y - b.y) <= DRAWING_HANDLE_HIT_SLOP || pointHitsDrawing(d, x, y)));
+  if (hit && e.cancelable) {
+    e.preventDefault();
+  }
+}, { capture: true, passive: false });
+
 drawCanvas.addEventListener('pointerdown', (e) => {
   if (e.button !== undefined && e.button !== 0) return;
-  const {x,y} = getCanvasPoint(e);
+  const { x, y } = getCanvasPoint(e);
   if (activeDrawTool) {
     e.preventDefault();
-    const anchor = screenToAnchor(x,y);
+    const anchor = screenToAnchor(x, y);
     if (!anchor) return;
-    drawCanvas.setPointerCapture(e.pointerId);
+    try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
     if (activeDrawTool === 'hline') {
       recordDrawingHistory();
-      drawings.push(applyDrawingTemplate('hline',{ type: 'hline', p1: anchor }));
+      drawings.push(applyDrawingTemplate('hline', { type: 'hline', p1: anchor }));
       selectedDrawIdx = drawings.length - 1;
-      selectedDrawTouch = {x,y};
-      drawCanvas.classList.add('editing-active');
+      selectedDrawTouch = { x, y };
       updateSelectedUI();
       saveDrawingsForSymbol(); setActiveTool(null); return;
     }
     if (!draftDrawing) {
-      draftDrawing = applyDrawingTemplate(activeDrawTool,{ type: activeDrawTool, p1: anchor, p2: anchor, ...(activeDrawTool === 'fib' ? applyFibTemplate({}) : {}) });
-      drawPointerState = { mode: 'create-first', id: e.pointerId, startX:x, startY:y, moved:false };
+      draftDrawing = activeDrawTool === 'fib'
+        ? applyFibTemplate({ type: 'fib', p1: anchor, p2: anchor })
+        : applyDrawingTemplate(activeDrawTool, { type: activeDrawTool, p1: anchor, p2: anchor });
+      drawPointerState = { mode: 'create-first', id: e.pointerId, startX: x, startY: y, moved: false };
       drawHint.textContent = 'Drag to draw, or tap a second point';
       renderDrawings();
     } else {
       draftDrawing.p2 = anchor;
-      drawPointerState = { mode: 'create-second', id:e.pointerId };
+      drawPointerState = { mode: 'create-second', id: e.pointerId };
       renderDrawings();
     }
     return;
   }
-  // In edit mode, a tap outside any drawing deselects it and releases the canvas
-  // so the following gesture is handled normally by the chart.
-  let hitIndex = -1;
-  for (let i = drawings.length - 1; i >= 0; i--) {
-    if (pointHitsDrawing(drawings[i], x, y)) { hitIndex = i; break; }
-  }
-  if (hitIndex < 0) {
-    selectedDrawIdx = -1;
-    selectedDrawTouch = null;
-    selectedDrawHandle = null;
-    drawCanvas.classList.remove('editing-active');
-    updateSelectedUI();
-    renderDrawings();
-    return;
-  }
-  const selectionChanged = selectedDrawIdx !== hitIndex;
-  selectedDrawIdx = hitIndex;
-  const d = drawings[hitIndex], a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
-  selectedDrawTouch = {x,y};
-  updateSelectedUI();
-  drawCanvas.classList.add('editing-active');
-  if (!a) { renderDrawings(); return; }
-  let mode = null;
-  if (d.type === 'hline') {
-    if (Math.abs(y-a.y) <= 18) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
-  } else if (b) {
-    if (Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p1'; selectedDrawHandle = 'p1'; }
-    else if (Math.hypot(x-b.x,y-b.y) <= DRAWING_HANDLE_HIT_SLOP) { mode = 'move-p2'; selectedDrawHandle = 'p2'; }
-    else if (pointHitsDrawing(d,x,y)) {
-      // Touching a visible stroke grabs the nearest real anchor handle rather than moving the whole shape.
-      if (d.type === 'frvp') selectedDrawHandle = Math.abs(x-a.x) <= Math.abs(x-b.x) ? 'p1' : 'p2';
-      else selectedDrawHandle = Math.hypot(x-a.x,y-a.y) <= Math.hypot(x-b.x,y-b.y) ? 'p1' : 'p2';
-      mode = selectedDrawHandle === 'p1' ? 'move-p1' : 'move-p2';
-    }
-  }
-  renderDrawings();
-  if (!mode) return;
-  e.preventDefault();
-  const preDragSnapshot = cloneDrawings();
-  drawCanvas.setPointerCapture(e.pointerId);
-  const anchor = screenToAnchor(x,y);
-  selectedDrawTouch = {x,y};
-  drawPointerState = { mode, id:e.pointerId, startX:x, startY:y, startAnchor:anchor, original1:{...d.p1}, original2:d.p2 ? {...d.p2} : null, selectionChanged, preDragSnapshot };
 });
-drawCanvas.addEventListener('pointermove', (e) => {
+
+function handleDrawingPointerMove(e) {
   if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
-  const {x,y} = getCanvasPoint(e), a = screenToAnchor(x,y);
+  const { x, y } = getCanvasPoint(e), a = screenToAnchor(x, y);
   if (!a) return;
   const st = drawPointerState;
-  if (st.mode !== 'create-first' && st.mode !== 'create-second') selectedDrawTouch = {x,y};
+  if (st.mode !== 'create-first' && st.mode !== 'create-second') selectedDrawTouch = { x, y };
   if (st.mode === 'create-first' || st.mode === 'create-second') {
-    if (Math.hypot(x-st.startX,y-st.startY) > 3) st.moved = true;
+    if (Math.hypot(x - st.startX, y - st.startY) > 3) st.moved = true;
     if (draftDrawing) draftDrawing.p2 = a;
     renderDrawings(); return;
   }
   const d = drawings[selectedDrawIdx];
   if (!d) return;
-  if (Math.hypot(x-st.startX,y-st.startY) > 3) st.moved = true;
+  if (!st.moved && Math.hypot(x - st.startX, y - st.startY) > 3) {
+    st.moved = true;
+    if (!st.preDragSnapshot) {
+      const preDragSnapshot = cloneDrawings();
+      st.preDragSnapshot = preDragSnapshot;
+    }
+  }
   if (st.mode === 'move-p1') d.p1 = a;
   else if (st.mode === 'move-p2') d.p2 = a;
   else if (st.mode === 'move-shape') {
     const startLogical = chart.timeScale().coordinateToLogical(st.startX);
     const nowLogical = chart.timeScale().coordinateToLogical(x);
-    const bars = startLogical == null || nowLogical == null ? 0 : Math.round(nowLogical-startLogical);
+    const bars = startLogical == null || nowLogical == null ? 0 : Math.round(nowLogical - startLogical);
     const priceDelta = a.price - st.startAnchor.price;
-    d.p1 = shiftAnchor(st.original1,bars,priceDelta);
-    if (st.original2) d.p2 = shiftAnchor(st.original2,bars,priceDelta);
+    d.p1 = shiftAnchor(st.original1, bars, priceDelta);
+    if (st.original2) d.p2 = shiftAnchor(st.original2, bars, priceDelta);
   }
   renderDrawings();
-});
+}
+window.addEventListener('pointermove', handleDrawingPointerMove);
+
 let lastDrawingTap = { index: -1, time: 0, x: 0, y: 0 };
 function finishDrawingPointer(e) {
   if (!drawPointerState || drawPointerState.id !== e.pointerId) return;
   const st = drawPointerState;
+  const canceled = e.type === 'pointercancel';
+  if (st.lockedChart) {
+    chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true }, handleScale: { pinch: true } });
+  }
   if (st.mode === 'create-first' || st.mode === 'create-second') {
-    if (st.mode === 'create-second' || st.moved) {
+    if (canceled) {
+      draftDrawing = null;
+      renderDrawings();
+    } else if (st.mode === 'create-second' || st.moved) {
       if (draftDrawing) {
         recordDrawingHistory();
         if (draftDrawing.type === 'frvp') drawings = drawings.filter(d => d.type !== 'frvp');
@@ -1929,35 +1977,39 @@ function finishDrawingPointer(e) {
       drawHint.textContent = 'Tap or drag the second point';
     }
   } else {
-    const tap = !st.moved;
+    const tap = !st.moved || canceled;
     if (tap) {
       const d = drawings[selectedDrawIdx];
       if (d && st.original1) { d.p1 = { ...st.original1 }; if (st.original2) d.p2 = { ...st.original2 }; }
-      const now = Date.now(), pt = getCanvasPoint(e);
-      if (lastDrawingTap.index === selectedDrawIdx && now - lastDrawingTap.time < 380 && Math.hypot(pt.x-lastDrawingTap.x, pt.y-lastDrawingTap.y) < 24) {
-        drawPointerState = null;
-        if (d && d.type !== 'frvp') openDrawingCustomization();
-        lastDrawingTap = { index:-1, time:0, x:0, y:0 };
-        return;
+      if (!canceled) {
+        const now = Date.now(), pt = getCanvasPoint(e);
+        if (lastDrawingTap.index === selectedDrawIdx && now - lastDrawingTap.time < 380 && Math.hypot(pt.x - lastDrawingTap.x, pt.y - lastDrawingTap.y) < 24) {
+          lastMagnetSnap = null;
+          drawPointerState = null;
+          if (d && d.type !== 'frvp') openDrawingCustomization();
+          lastDrawingTap = { index: -1, time: 0, x: 0, y: 0 };
+          return;
+        }
+        lastDrawingTap = { index: selectedDrawIdx, time: now, x: pt.x, y: pt.y };
       }
-      lastDrawingTap = { index:selectedDrawIdx, time:now, x:pt.x, y:pt.y };
     } else {
-      lastDrawingTap = { index:-1, time:0, x:0, y:0 };
+      lastDrawingTap = { index: -1, time: 0, x: 0, y: 0 };
       if (st.preDragSnapshot) {
         drawingUndoStack.push(st.preDragSnapshot);
         if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
         drawingRedoStack = [];
+        updateSelectedUI();
       }
+      saveDrawingsForSymbol();
     }
-    saveDrawingsForSymbol();
     renderDrawings();
   }
   lastMagnetSnap = null;
   drawPointerState = null;
   syncDrawingPriceLines();
 }
-drawCanvas.addEventListener('pointerup', finishDrawingPointer);
-drawCanvas.addEventListener('pointercancel', finishDrawingPointer);
+window.addEventListener('pointerup', finishDrawingPointer);
+window.addEventListener('pointercancel', finishDrawingPointer);
 chart.subscribeClick(param => {
   if (activeDrawTool || !param || !param.point || !drawings.length) return;
   const { x, y } = param.point;
@@ -2097,6 +2149,7 @@ function renderDrawingsNow() {
       }
       if (xEnd > xStart && xEnd > 0 && xStart < paneW) {
         const placed=[];
+        dctx.lineCap = d.levelStyle === 'dotted' ? 'round' : 'butt';
         lvls.forEach(lv=>{
           const r=fibRatio(d,lv.value);
           const price=d.p1.price+(d.p2.price-d.p1.price)*r;
@@ -2199,7 +2252,7 @@ function applyCanvasSettings() {
   document.documentElement.style.setProperty('--line-color', cfg.cLines || '#e6e1d5');
   document.documentElement.style.setProperty('--scale-border-color', hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100));
   document.documentElement.style.setProperty('--ch-color', cfg.cChCol || '#9598A1');
-  let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);const headText=tb(cfg.tableHeaderText||'#F3F0E9',cfg.tableHeaderTextOpacity||100),bodyText=tb(cfg.tableText||'#434651',cfg.tableTextOpacity||100);ts.textContent='#dcc-table{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td.lbl{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val,#tsm-overlay,#tsm-overlay table,#tsm-overlay td{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.bull,#tsm-overlay .tsm-bull{color:'+tb(cfg.tableBull,cfg.tableBullOpacity)+'!important;font-weight:800!important}#dcc-table td.bear,#tsm-overlay .tsm-bear{color:'+tb(cfg.tableBear,cfg.tableBearOpacity)+'!important;font-weight:800!important}#tsm-overlay .tsm-neutral{color:'+bodyText+'!important;font-weight:700!important}#tsm-overlay td,#tsm-overlay th{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}';
+  let ts=document.getElementById('dcc-universal-table-style');if(!ts){ts=document.createElement('style');ts.id='dcc-universal-table-style';document.head.appendChild(ts);}const tb=(c,o)=>hexToRgba(c,clampNum(o,0,100,100)/100);const headText=tb(cfg.tableHeaderText||'#F3F0E9',cfg.tableHeaderTextOpacity??100),bodyText=tb(cfg.tableText||'#434651',cfg.tableTextOpacity??100);ts.textContent='#dcc-table{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td,#tsm-overlay td,#tsm-overlay th{border:1px solid '+tb(cfg.tableLine,cfg.tableLineOpacity)+'!important}#dcc-table td.lbl,#tsm-overlay th,#tsm-overlay .tsm-title{background:'+tb(cfg.tableHeaderBg,cfg.tableHeaderOpacity)+'!important;color:'+headText+'!important}#dcc-table td.val,#tsm-overlay,#tsm-overlay table,#tsm-overlay td{background:'+tb(cfg.tableBg,cfg.tableBgOpacity)+'!important;color:'+bodyText+'!important}#dcc-table td.bull,#tsm-overlay .tsm-bull{color:'+tb(cfg.tableBull,cfg.tableBullOpacity)+'!important;font-weight:800!important}#dcc-table td.bear,#tsm-overlay .tsm-bear{color:'+tb(cfg.tableBear,cfg.tableBearOpacity)+'!important;font-weight:800!important}#tsm-overlay .tsm-neutral{color:'+bodyText+'!important;font-weight:700!important}';
 
   chart.applyOptions({
     layout: {
@@ -2207,10 +2260,10 @@ function applyCanvasSettings() {
       textColor: cfg.cText || '#2f3e46',
       fontSize: ({tiny:9,small:11,normal:13}[scaleSize] || 9)
     },
-    grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,100)/100) } },
+    grid: { vertLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) }, horzLines: { color: hexToRgba(cfg.cLines || '#D8CEC0', clampNum(cfg.cGridOpacity,0,100,35)/100) } },
     crosshair: {
       vertLine: { visible: cfg.cCrossVVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' },
-      horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,100)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
+      horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
     rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:34,small:42,normal:50}[scaleSize] || 34) },
     timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: 24 }
@@ -2223,7 +2276,7 @@ function applyCanvasSettings() {
   });
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
-  const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
+  const tzName = tzParts[tzParts.length - 1].replace(/_/g, ' ');
   const badge = document.getElementById('tz-badge');
   if (badge) badge.textContent = `${currentSource || 'LIVE'} - ${tzName}`;
 }
@@ -2737,7 +2790,8 @@ function calcTSM(){
 }
 function calcSQZ(){
  if(!cfg.enableSqz||candles.length<cfg.sqzLen+2)return null;
- let mx=0,mn=0;
+ const seed=getPriceSrc(candles[0],cfg.sqzSrc);
+ let mx=seed,mn=seed;
  const len=candles.length,values=new Array(len);
  for(let i=0;i<len;i++){
   const v=getPriceSrc(candles[i],cfg.sqzSrc);
@@ -2798,6 +2852,7 @@ function zonedParts(epochSec, zone) {
     const p = parts[i];
     if (p.type !== 'literal') out[p.type] = Number(p.value);
   }
+  if (out.hour === 24) out.hour = 0;
   return out;
 }
 function localDateEpoch(y, m, d, hour, zone) {
@@ -2824,22 +2879,23 @@ function buildMarketDailyLevels(bars, symbol, sourceTag) {
   const spec = marketDaySpec(symbol, sourceTag);
   const lastDate = marketTradingDateParts(bars[bars.length - 1].time, spec);
   const todayKey = lastDate.year * 10000 + lastDate.month * 100 + lastDate.day;
-  const prevDate = shiftLocalDate(lastDate.year, lastDate.month, lastDate.day, -1);
-  const prevKey = prevDate.year * 10000 + prevDate.month * 100 + prevDate.day;
   const todayStart = localDateEpoch(lastDate.year, lastDate.month, lastDate.day, spec.hour, spec.zone);
-  let today = null, previous = null;
-  // Derive each candle's market-day key with one cached timezone conversion.
-  // Avoid calling marketDayStart/localDateEpoch (multiple Intl conversions)
-  // for every historical candle on large M1 datasets.
+  let today = null, previous = null, prevKey = -1;
+  // Walk bars once and track the most recent prior trading day that actually
+  // has candles so Monday FX/CFD charts show Friday's PDH/PDL instead of empty.
   for (let i = 0; i < bars.length; i++) {
     const b = bars[i], d = marketTradingDateParts(b.time, spec);
     const key = d.year * 10000 + d.month * 100 + d.day;
     if (key === todayKey) {
-      if (!today) today = { open:b.open, startT:todayStart };
-    } else if (key === prevKey) {
-      if (!previous) previous = { high:b.high, low:b.low, highT:b.time, lowT:b.time };
-      if (b.high > previous.high) { previous.high=b.high; previous.highT=b.time; }
-      if (b.low < previous.low) { previous.low=b.low; previous.lowT=b.time; }
+      if (!today) today = { open: b.open, startT: todayStart };
+    } else if (key < todayKey) {
+      if (key > prevKey) {
+        prevKey = key;
+        previous = { high: b.high, low: b.low, highT: b.time, lowT: b.time };
+      } else if (key === prevKey) {
+        if (b.high > previous.high) { previous.high = b.high; previous.highT = b.time; }
+        if (b.low < previous.low) { previous.low = b.low; previous.lowT = b.time; }
+      }
     }
   }
   return { today, previous };
@@ -2893,9 +2949,18 @@ function applyLineSeriesData(series, points) {
   }
   const tail = next[next.length - 1];
   const oldTail = prev[prev.length - 1];
-  if (!oldTail || tail.time >= oldTail.time) series.update(tail);
-  else series.setData(next);
-  lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+  if (!oldTail || tail.time >= oldTail.time) {
+    series.update(tail);
+    if (next.length === prev.length) {
+      prev[prev.length - 1].time = tail.time;
+      prev[prev.length - 1].value = tail.value;
+    } else {
+      prev.push({ time: tail.time, value: tail.value });
+    }
+  } else {
+    series.setData(next);
+    lineSeriesSnapshots.set(series, next.map(p => ({ time: p.time, value: p.value })));
+  }
 }
 
 function updateMtfDashboardRows(close, maVals) {
@@ -2916,7 +2981,8 @@ function updateMtfDashboardRows(close, maVals) {
   } else {
     document.getElementById('t-tsm-val').textContent = 'Warming up';
   }
-  const adxBars = (cfg.adxTF === '60' && h1Candles.length) ? h1Candles : resampleBars(candles, pineTfSec[cfg.adxTF] || 0);
+  const adxReqSec = pineTfSec[cfg.adxTF] || 0;
+  const adxBars = getCachedHtfBarsForSeconds(adxReqSec) || resampleBars(candles, adxReqSec);
   const tfNames = { '': 'Chart', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '240': '4H', 'D': '1D' };
   document.getElementById('t-adx-lbl').textContent = `ADX (${tfNames[cfg.adxTF] || '1H'})`;
   const dmi = computeDMI(adxBars, Number(cfg.adxLen) || 14, Number(cfg.adxSmooth) || 14);
@@ -3474,7 +3540,7 @@ function selectVolumeProfileCandles(bars, sourceTag, mode, visibleStart, visible
   if (mode === 'Visible Range') {
     const from = Number.isFinite(visibleStart) ? visibleStart : Number(bars[0].time);
     const to = Number.isFinite(visibleEnd) ? visibleEnd : Number(bars[bars.length - 1].time);
-    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) <= to);
+    return sliceBarsInTimeRange(bars, from, to);
   }
   if (mode === 'Look Back') {
     const rangeBars = Array.isArray(chartBars) && chartBars.length ? chartBars : bars;
@@ -3483,8 +3549,8 @@ function selectVolumeProfileCandles(bars, sourceTag, mode, visibleStart, visible
     const endBar = rangeBars[rangeBars.length - 1];
     if (!startBar || !endBar) return [];
     const chartStep = (typeof currentTf !== 'undefined' && typeof getVolumeProfileTfSeconds === 'function') ? getVolumeProfileTfSeconds(currentTf) : 300;
-    const from = Number(startBar.time), to = Number(endBar.time) + Math.max(1, chartStep);
-    return bars.filter(bar => Number(bar.time) >= from && Number(bar.time) < to);
+    const from = Number(startBar.time), to = Number(endBar.time) + Math.max(1, chartStep) - 1;
+    return sliceBarsInTimeRange(bars, from, to);
   }
   return bars.slice(getDailyVolumeProfileStartIndex(bars, sourceTag));
 }
@@ -3710,9 +3776,17 @@ function renderOverlayFrame() {
 
     const activeHLineForLabel = drawPointerState && drawPointerState.mode === 'move-p1' ? drawings[selectedDrawIdx] : null;
     const activeLinePrice = activeHLineForLabel && activeHLineForLabel.type === 'hline' ? Number(activeHLineForLabel.p1.price) : '';
-    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear].join(':');
+    let activeFrvpForSig = null;
+    if (Array.isArray(drawings)) {
+      for (let di = drawings.length - 1; di >= 0; di--) {
+        const dd = drawings[di];
+        if (dd && dd.type === 'frvp' && dd.p1 && dd.p2) { activeFrvpForSig = dd; break; }
+      }
+    }
+    const frvpSig = activeFrvpForSig ? `${activeFrvpForSig.p1.time}:${activeFrvpForSig.p2.time}` : '';
+    const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,cfg.tableBull,cfg.tableBear,frvpSig].join(':');
     const ibSig = [cfg.ibShow,cfg.ibShowSyd,cfg.ibShowTok,cfg.ibShowLon,cfg.ibShowNy,cfg.ibDurSel,cfg.ibView,cfg.ibShowMid,cfg.ibShowText,cfg.ibSydSess,cfg.ibTokSess,cfg.ibLonSess,cfg.ibNySess,cfg.ibIdxSess,cfg.ibOilSess,cfg.ibSydColor,cfg.ibTokColor,cfg.ibLonColor,cfg.ibNyColor,ibLevelsData.length,ibLevelsData.map(x=>`${x.name}:${x.hi}:${x.lo}:${x.forming?1:0}:${x.x2}`).join(',')].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, ibSig, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, ibSig, cfg.cBg, cfg.lblSizeTxt, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp, cfg.vpPocOpacity].join('|');
     if (sig === lastSig) { scheduleOverlayLoop(); return; }
     lastSig = sig;
 
@@ -3763,7 +3837,8 @@ function renderOverlayFrame() {
       for (const k of keyLevels) {
         const y = candleSeries.priceToCoordinate(k.price);
         if (y == null || y < 6 || y > paneH - 6) continue;
-        const sx = ts.timeToCoordinate(k.startT) ?? 0;
+        const sx = ts.timeToCoordinate(k.startT) ?? getChartTimeCoordinate(k.startT);
+        if (!Number.isFinite(sx)) continue;
         ctx.save(); ctx.strokeStyle = k.col; ctx.lineWidth = Number(k.wid) || 1;
         ctx.setLineDash(k.sty === 'Solid' ? [] : k.sty === 'Dashed' ? [4, 4] : [2, 3]);
         ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(rawX, y); ctx.stroke(); ctx.restore();
@@ -3874,7 +3949,7 @@ function renderOverlayFrame() {
         const visibleStartTime = candles[Math.min(nLast, visibleFrom)]?.time;
         const visibleEndTime = candles[Math.max(0, visibleTo)]?.time;
         const vpSourceBars = getVolumeProfileSourceCandles();
-        const activeFrvp = drawings.find(d => d && d.type === 'frvp' && d.p1 && d.p2);
+        const activeFrvp = activeFrvpForSig;
         const frvpStartTime = activeFrvp ? Math.min(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
         const frvpEndTime = activeFrvp ? Math.max(Number(activeFrvp.p1.time), Number(activeFrvp.p2.time)) : null;
         const frvpEndIndex = activeFrvp ? findBarIndexByTime(candles, frvpEndTime) : -1;
@@ -3919,7 +3994,7 @@ function renderOverlayFrame() {
           const profile = getIncrementalVolumeProfile(sample, vpLow, vpHigh, rowCount, cfg.vpPolarityMethod || 'Bar Polarity', cfg.vpVaPercent, [cfg.vpMode,getActiveVolumeProfileSourceTf(),currentTf,currentSource].join(':'));
           const bins = profile.bins;
           const { totalVol, pocIdx, vaLow, vaHigh } = profile;
-          const maxVol = Math.max(...bins);
+          const maxVol = profile.maxVol;
           if (maxVol > 0 && totalVol > 0) {
             // Anchor to the last chart candle included in this profile's data range.
             // One full candle width separates that candle's right edge from the VP.
@@ -3970,7 +4045,6 @@ function renderOverlayFrame() {
             // Compute each row boundary coordinate once (rowCount + 1 calls instead of 4 * rowCount).
             const rowY = new Array(rowCount + 1);
             for (let j = 0; j <= rowCount; j++) rowY[j] = candleSeries.priceToCoordinate(vpLow + j * step);
-            const dpr = window.devicePixelRatio || 1;
             ctx.save();
             // DGT's sentiment profile is one signed buy-minus-sell histogram,
             // drawn on the opposite side of the main VP's central anchor.
@@ -4014,7 +4088,6 @@ function renderOverlayFrame() {
               const rowBottomY = candleSeries.priceToCoordinate(price - step / 2);
               if (!Number.isFinite(y) || !Number.isFinite(rowTopY) || !Number.isFinite(rowBottomY)) return;
               const rowH = Math.max(1, Math.abs(rowBottomY - rowTopY));
-              const dpr = window.devicePixelRatio || 1;
               const baseLineH = strokePx == null ? Math.max(1, rowH * rowFillPct / 100) : strokePx / dpr;
               const lineH = baseLineH * clampNum(thicknessScale, 0.1, 1, 1);
               const pixelLineH = Math.max(1 / dpr, Math.round(lineH * dpr) / dpr);
@@ -4146,15 +4219,34 @@ function renderOverlayFrame() {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.font = `700 ${lblSize} sans-serif`;
+        const placedIb = [];
         for (let i = 0; i < ibLabels.length; i++) {
           const it = ibLabels[i];
           if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 6 || it.y > paneH - 6) continue;
           const w = Math.ceil(ctx.measureText(it.text).width) + 6;
           if (it.x + w < 0 || it.x > paneW) continue;
+          placedIb.push({ ...it, w, drawY: it.y });
+        }
+        placedIb.sort((a, b) => a.drawY - b.drawY);
+        const ibGap = 13;
+        for (let i = 1; i < placedIb.length; i++) {
+          const prev = placedIb[i - 1], cur = placedIb[i];
+          if (Math.abs(cur.x - prev.x) < Math.max(cur.w, prev.w) && cur.drawY < prev.drawY + ibGap) {
+            cur.drawY = Math.min(paneH - 6, prev.drawY + ibGap);
+          }
+        }
+        for (let i = placedIb.length - 1; i > 0; i--) {
+          const cur = placedIb[i], prev = placedIb[i - 1];
+          if (Math.abs(cur.x - prev.x) < Math.max(cur.w, prev.w) && prev.drawY > cur.drawY - ibGap) {
+            prev.drawY = Math.max(6, cur.drawY - ibGap);
+          }
+        }
+        for (let i = 0; i < placedIb.length; i++) {
+          const it = placedIb[i];
           ctx.globalAlpha = it.alpha;
-          fillRoundBadge(ctx, it.x - 3, it.y - 6, w, 12, 3.5, hexToRgba(cfg.cBg || '#ece1cd', 0.92), hexToRgba(it.col || '#8C8174', 0.38));
+          fillRoundBadge(ctx, it.x - 3, it.drawY - 6, it.w, 12, 3.5, hexToRgba(cfg.cBg || '#ece1cd', 0.92), hexToRgba(it.col || '#8C8174', 0.38));
           ctx.fillStyle = it.col;
-          ctx.fillText(it.text, it.x, it.y + 0.5);
+          ctx.fillText(it.text, it.x, it.drawY + 0.5);
         }
       }
       ctx.restore();
@@ -4174,6 +4266,12 @@ scheduleOverlayLoop();
 let lastLiveOverlaySig = '';
 let lastLiveOverlayFrameAt = 0;
 let liveOverlayRafPending = false;
+function pickReadableTextColor(hex) {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(String(hex || ''));
+  if (!m) return '#FFFFFF';
+  const lum = (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255;
+  return lum > 0.58 ? '#141A24' : '#FFFFFF';
+}
 function scheduleLiveOverlayLoop() {
   if (liveOverlayRafPending || document.hidden) return;
   liveOverlayRafPending = true;
@@ -4201,7 +4299,9 @@ function renderLiveOverlayFrame() {
   const showHLineTag = !!(activeHLine && activeHLine.type === 'hline');
   const showCursorTag = crosshairPriceLabelActive && Number.isFinite(cursorPriceLabelY);
   const lastBarTime = nLast >= 0 ? Number(candles[nLast].time) : Math.floor(Date.now() / 1000);
-  const sig = [w,h,dpr,feedReady,priceAxisW,livePrice,liveY,cfg.cLiveLineVisible,cfg.livePriceLineStyle,cfg.livePriceLineColor,cfg.showCountdown,Math.floor(Date.now()/1000),showHLineTag,activeHLine ? activeHLine.p1.price : '',showCursorTag,cursorPriceLabelY,cfg.cUpBody,cfg.cDnBody,cfg.cBg,cfg.cText].join('|');
+  const lastBarOpen = nLast >= 0 ? Number(candles[nLast].open) : 0;
+  const nowSec = cfg.showCountdown !== false && !showCursorTag && !showHLineTag ? Math.floor(Date.now() / 1000) : 0;
+  const sig = [w,h,dpr,feedReady,priceAxisW,priceDec,tfSeconds,lastBarTime,lastBarOpen,livePrice,liveY,cfg.cLiveLineVisible,cfg.livePriceLineStyle,cfg.livePriceLineColor,cfg.showCountdown,nowSec,showHLineTag,activeHLine ? activeHLine.p1.price : '',activeHLine ? activeHLine.color : '',showCursorTag,cursorPriceLabelY,cfg.cUpBody,cfg.cDnBody,cfg.cBg,cfg.cText].join('|');
   if (sig !== lastLiveOverlaySig) {
     lastLiveOverlaySig = sig;
     liveCtx.setTransform(dpr,0,0,dpr,0,0);
@@ -4239,16 +4339,18 @@ function renderLiveOverlayFrame() {
         drawAxisTag(p.toFixed(priceDec),candleSeries.priceToCoordinate(p),activeHLine.color || '#654541','#FFFFFF');
       } else if (showCursorTag) {
         const p = candleSeries.coordinateToPrice(cursorPriceLabelY);
-        if (Number.isFinite(p)) drawAxisTag(p.toFixed(priceDec),cursorPriceLabelY,cfg.cText || '#2f3e46','#FFFFFF');
+        if (Number.isFinite(p)) drawAxisTag(p.toFixed(priceDec),cursorPriceLabelY,cfg.cText || '#2f3e46',pickReadableTextColor(cfg.cText || '#2f3e46'));
       } else if (livePrice > 0) {
-        const bg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
-        drawAxisTag(livePrice.toFixed(priceDec),liveY,bg,cfg.cBg || '#FFFFFF');
+        const bg = livePrice >= lastBarOpen ? cfg.cUpBody : cfg.cDnBody;
+        drawAxisTag(livePrice.toFixed(priceDec),liveY,bg,pickReadableTextColor(bg));
       }
       if (cfg.showCountdown !== false && livePrice > 0 && !showCursorTag && !showHLineTag && Number.isFinite(liveY)) {
-        const remain = Math.max(0,lastBarTime+tfSeconds-Math.floor(Date.now()/1000));
-        const timerY = Math.max(axisTagH+2,Math.min(paneH-axisTagH-2,liveY+axisTagH+2));
-        const bg = livePrice >= Number(candles[nLast].open) ? cfg.cUpBody : cfg.cDnBody;
-        drawAxisTag(fmtCountdown(remain),timerY,bg,cfg.cBg || '#FFFFFF');
+        const remain = Math.max(0,lastBarTime+tfSeconds-nowSec);
+        const clampedLiveY = Math.max(axisTagH/2+1,Math.min(paneH-axisTagH/2-1,liveY));
+        const flipAbove = clampedLiveY + axisTagH + 2 > paneH - axisTagH/2 - 1;
+        const timerY = flipAbove ? clampedLiveY - axisTagH - 1 : clampedLiveY + axisTagH + 1;
+        const bg = livePrice >= lastBarOpen ? cfg.cUpBody : cfg.cDnBody;
+        drawAxisTag(fmtCountdown(remain),timerY,bg,pickReadableTextColor(bg));
       }
     }
   }
@@ -4419,25 +4521,22 @@ function buildSettingsUI() {
       <div class="row"><span>Show VWAP Bias / Verdict Mode</span><div class="controls"><input type="checkbox" ${cfg.showTblVwBias ? 'checked' : ''} onchange="upd('showTblVwBias',this.checked)"><select onchange="upd('vwBiasMode',this.value)"><option ${cfg.vwBiasMode === 'Majority' ? 'selected' : ''}>Majority</option><option ${cfg.vwBiasMode === 'All agree' ? 'selected' : ''}>All agree</option></select></div></div>
       <div class="row"><span>Include Ses / Swg / Lb</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseVwSes ? 'checked' : ''} onchange="upd('biasUseVwSes',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.biasUseVwSwg ? 'checked' : ''} onchange="upd('biasUseVwSwg',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.biasUseVwLb ? 'checked' : ''} onchange="upd('biasUseVwLb',this.checked)"> Lb</label></div></div>
       <div class="row"><span>Include Dy / Wk / Mo</span><div class="controls"><label><input type="checkbox" ${cfg.biasUseVwDay ? 'checked' : ''} onchange="upd('biasUseVwDay',this.checked)"> Dy</label><label><input type="checkbox" ${cfg.biasUseVwWk ? 'checked' : ''} onchange="upd('biasUseVwWk',this.checked)"> Wk</label><label><input type="checkbox" ${cfg.biasUseVwMo ? 'checked' : ''} onchange="upd('biasUseVwMo',this.checked)"> Mo</label></div></div>
-      <div class="grp-title">14 • Colors</div>
-      <div class="row"><span>SWG / HHLL / DY VWAPs</span><div class="controls"><input type="color" value="${cfg.cSwH}" onchange="upd('cSwH',this.value)"><input type="color" value="${cfg.cSwL}" onchange="upd('cSwL',this.value)"><input type="color" value="${cfg.cHH}" onchange="upd('cHH',this.value)"><input type="color" value="${cfg.cLL}" onchange="upd('cLL',this.value)"><input type="color" value="${cfg.cDyO}" onchange="upd('cDyO',this.value)"><input type="color" value="${cfg.cDyH}" onchange="upd('cDyH',this.value)"><input type="color" value="${cfg.cDyL}" onchange="upd('cDyL',this.value)"></div></div>
-      <div class="row"><span>WK / MO VWAPs</span><div class="controls"><input type="color" value="${cfg.cWkO}" onchange="upd('cWkO',this.value)"><input type="color" value="${cfg.cWkH}" onchange="upd('cWkH',this.value)"><input type="color" value="${cfg.cWkL}" onchange="upd('cWkL',this.value)"><input type="color" value="${cfg.cMoO}" onchange="upd('cMoO',this.value)"><input type="color" value="${cfg.cMoH}" onchange="upd('cMoH',this.value)"><input type="color" value="${cfg.cMoL}" onchange="upd('cMoL',this.value)"></div></div>
     </div>
     <div class="tab-pane" id="pane-6">
       <div class="grp-title">05/06 • Trading Sessions & Boxes</div>
       <div class="row"><span>Enable Sessions / Range Boxes</span><div class="controls"><label><input type="checkbox" ${cfg.enableSessions ? 'checked' : ''} onchange="upd('enableSessions',this.checked)"> Sess</label><label><input type="checkbox" ${cfg.enableRangeBoxes ? 'checked' : ''} onchange="upd('enableRangeBoxes',this.checked)"> Boxes</label></div></div>
-      <div class="row"><span>Tokyo (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableTokyo ? 'checked' : ''} onchange="upd('enableTokyo',this.checked)"><input type="text" value="${cfg.tokyoTime}" onchange="upd('tokyoTime',this.value)"><input type="color" value="${cfg.cuTokyo}" onchange="upd('cuTokyo',this.value)"></div></div>
-      <div class="row"><span>London (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableLondon ? 'checked' : ''} onchange="upd('enableLondon',this.checked)"><input type="text" value="${cfg.londonTime}" onchange="upd('londonTime',this.value)"><input type="color" value="${cfg.cuLondon}" onchange="upd('cuLondon',this.value)"><input type="checkbox" ${cfg.londonAutoDST ? 'checked' : ''} onchange="upd('londonAutoDST',this.checked)"></div></div>
-      <div class="row"><span>New York (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableNY ? 'checked' : ''} onchange="upd('enableNY',this.checked)"><input type="text" value="${cfg.nyTime}" onchange="upd('nyTime',this.value)"><input type="color" value="${cfg.cuNY}" onchange="upd('cuNY',this.value)"><input type="checkbox" ${cfg.nyAutoDST ? 'checked' : ''} onchange="upd('nyAutoDST',this.checked)"></div></div>
-      <div class="row"><span>Sydney (Hours / Col / DST)</span><div class="controls"><input type="checkbox" ${cfg.enableSydney ? 'checked' : ''} onchange="upd('enableSydney',this.checked)"><input type="text" value="${cfg.sydneyTime}" onchange="upd('sydneyTime',this.value)"><input type="color" value="${cfg.cuSydney}" onchange="upd('cuSydney',this.value)"><input type="checkbox" ${cfg.sydneyAutoDST ? 'checked' : ''} onchange="upd('sydneyAutoDST',this.checked)"></div></div>
-      <div class="row"><span>Box Label / Outline / Transp</span><div class="controls"><input type="checkbox" ${cfg.showRangeLabel ? 'checked' : ''} onchange="upd('showRangeLabel',this.checked)"><input type="checkbox" ${cfg.showRangeOutline ? 'checked' : ''} onchange="upd('showRangeOutline',this.checked)"><input type="number" value="${cfg.outlineTransp}" onchange="upd('outlineTransp',parseInt(this.value)||75)"></div></div>
-      <div class="row"><span>Box Fill Transp / Hist Limit</span><div class="controls"><input type="number" value="${cfg.rangeTransparency}" onchange="upd('rangeTransparency',parseInt(this.value)||95)"><input type="number" value="${cfg.sessHistLimit}" onchange="upd('sessHistLimit',parseInt(this.value)||4)"></div></div>
+      <div class="row"><span>Tokyo (Hours / Col)</span><div class="controls"><input type="checkbox" ${cfg.enableTokyo ? 'checked' : ''} onchange="upd('enableTokyo',this.checked)"><input type="text" value="${cfg.tokyoTime}" onchange="upd('tokyoTime',this.value)"><input type="color" value="${cfg.cuTokyo}" onchange="upd('cuTokyo',this.value)"></div></div>
+      <div class="row"><span>London (Hours / Col)</span><div class="controls"><input type="checkbox" ${cfg.enableLondon ? 'checked' : ''} onchange="upd('enableLondon',this.checked)"><input type="text" value="${cfg.londonTime}" onchange="upd('londonTime',this.value)"><input type="color" value="${cfg.cuLondon}" onchange="upd('cuLondon',this.value)"></div></div>
+      <div class="row"><span>New York (Hours / Col)</span><div class="controls"><input type="checkbox" ${cfg.enableNY ? 'checked' : ''} onchange="upd('enableNY',this.checked)"><input type="text" value="${cfg.nyTime}" onchange="upd('nyTime',this.value)"><input type="color" value="${cfg.cuNY}" onchange="upd('cuNY',this.value)"></div></div>
+      <div class="row"><span>Sydney (Hours / Col)</span><div class="controls"><input type="checkbox" ${cfg.enableSydney ? 'checked' : ''} onchange="upd('enableSydney',this.checked)"><input type="text" value="${cfg.sydneyTime}" onchange="upd('sydneyTime',this.value)"><input type="color" value="${cfg.cuSydney}" onchange="upd('cuSydney',this.value)"></div></div>
+      <div class="row"><span>Box Label / Outline / Transp</span><div class="controls"><input type="checkbox" ${cfg.showRangeLabel ? 'checked' : ''} onchange="upd('showRangeLabel',this.checked)"><input type="checkbox" ${cfg.showRangeOutline ? 'checked' : ''} onchange="upd('showRangeOutline',this.checked)"><input type="number" min="0" max="100" value="${cfg.outlineTransp}" onchange="upd('outlineTransp',clampNum(this.value,0,100,75))"></div></div>
+      <div class="row"><span>Box Fill Transp / Hist Limit</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.rangeTransparency}" onchange="upd('rangeTransparency',clampNum(this.value,0,100,95))"><input type="number" min="1" max="50" value="${cfg.sessHistLimit}" onchange="upd('sessHistLimit',clampNum(this.value,1,50,4))"></div></div>
       <div class="grp-title">07 • Key Levels (DO / PDH / PDL)</div>
       <div class="row"><span>Enable Key Levels</span><input type="checkbox" ${cfg.enableLevels ? 'checked' : ''} onchange="upd('enableLevels',this.checked)"></div>
-      <div class="row"><span>DO (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showDailyOpen ? 'checked' : ''} onchange="upd('showDailyOpen',this.checked)"><select onchange="upd('styDO',this.value)"><option ${cfg.styDO === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styDO === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styDO === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuDaily}" onchange="upd('cuDaily',this.value)"><input type="number" min="1" max="4" value="${cfg.widDO}" onchange="upd('widDO',parseInt(this.value)||1)"></div></div>
-      <div class="row"><span>PDH/PDL (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showPDLvl ? 'checked' : ''} onchange="upd('showPDLvl',this.checked)"><select onchange="upd('styPDLvl',this.value)"><option ${cfg.styPDLvl === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styPDLvl === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styPDLvl === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuPD}" onchange="upd('cuPD',this.value)"><input type="number" min="1" max="4" value="${cfg.widPDLvl}" onchange="upd('widPDLvl',parseInt(this.value)||1)"></div></div>
-      <div class="row"><span>KL Lane Offset / Gap</span><div class="controls"><input type="number" value="${cfg.labOffset}" onchange="upd('labOffset',parseInt(this.value)||9)"><input type="number" value="${cfg.labSpacing}" onchange="upd('labSpacing',parseInt(this.value)||10)"></div></div>
-      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',parseFloat(this.value)||0.5)"></div>
+      <div class="row"><span>DO (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showDailyOpen ? 'checked' : ''} onchange="upd('showDailyOpen',this.checked)"><select onchange="upd('styDO',this.value)"><option ${cfg.styDO === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styDO === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styDO === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuDaily}" onchange="upd('cuDaily',this.value)"><input type="number" min="1" max="4" value="${cfg.widDO}" onchange="upd('widDO',clampNum(this.value,1,4,1))"></div></div>
+      <div class="row"><span>PDH/PDL (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showPDLvl ? 'checked' : ''} onchange="upd('showPDLvl',this.checked)"><select onchange="upd('styPDLvl',this.value)"><option ${cfg.styPDLvl === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styPDLvl === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styPDLvl === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuPD}" onchange="upd('cuPD',this.value)"><input type="number" min="1" max="4" value="${cfg.widPDLvl}" onchange="upd('widPDLvl',clampNum(this.value,1,4,1))"></div></div>
+      <div class="row"><span>KL Lane Offset / Gap</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.labOffset}" onchange="upd('labOffset',clampNum(this.value,0,100,9))"><input type="number" min="0" max="100" value="${cfg.labSpacing}" onchange="upd('labSpacing',clampNum(this.value,0,100,10))"></div></div>
+      <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" min="0" max="20" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',clampNum(this.value,0,20,0.5))"></div>
     </div>
     <div class="tab-pane" id="pane-7">
       <div class="grp-title">DEVICE</div>
@@ -4610,19 +4709,23 @@ window.importChartBackup = function(json) {
       ma3: { ...DEFAULT_CFG.ma3, ...(backup.config.ma3 || {}) },
       ma4: { ...DEFAULT_CFG.ma4, ...(backup.config.ma4 || {}) }
     };
+    ['tsmTf2','tsmTf3','tsmTf4'].forEach(k => { if (nextCfg[k] === '1D') nextCfg[k] = 'D'; });
     // All data is validated before changing local storage.
     localStorage.setItem('dcc_ma_vwap_cfg_v8', JSON.stringify(nextCfg));
     // Colour-only portable backups can preserve the user's existing drawings.
     if (backup.preserveExistingDrawings !== true) {
-      const oldDrawingKeys = [];
+      const nextKeys = new Set();
+      for (const [sym, items] of Object.entries(nextDrawings)) {
+        const key = 'dcc_drawings_' + sym;
+        localStorage.setItem(key, JSON.stringify(items));
+        nextKeys.add(key);
+      }
+      const staleKeys = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && key.startsWith('dcc_drawings_')) oldDrawingKeys.push(key);
+        if (key && key.startsWith('dcc_drawings_') && !nextKeys.has(key)) staleKeys.push(key);
       }
-      oldDrawingKeys.forEach(key => localStorage.removeItem(key));
-      for (const [sym, items] of Object.entries(nextDrawings)) {
-        localStorage.setItem('dcc_drawings_' + sym, JSON.stringify(items));
-      }
+      staleKeys.forEach(key => localStorage.removeItem(key));
     }
     if (backup.fibSettings && typeof backup.fibSettings === 'object' && !Array.isArray(backup.fibSettings)) {
       localStorage.setItem(FIB_SETTINGS_KEY, JSON.stringify(backup.fibSettings));
@@ -4636,11 +4739,20 @@ window.importChartBackup = function(json) {
     }
     if (backup.zoomBars && typeof backup.zoomBars === 'object' && !Array.isArray(backup.zoomBars)) {
       localStorage.setItem(ZOOM_BARS_STORAGE_KEY, JSON.stringify(backup.zoomBars));
+      if (typeof savedZoomBarsMap !== 'undefined') savedZoomBarsMap = null;
     }
     cfg = nextCfg;
+    const prevTab = activeSettingsTab;
     loadDrawingsForSymbol(currentSymbol);
     buildSettingsUI();
+    window.switchTab(prevTab);
     applyCanvasSettings();
+    applyBottomHistogramScaleMargin();
+    syncVolumeProfileSourceRequirement();
+    if (window.AndroidBridge) {
+      if (AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!cfg.keepScreenAwake);
+      if (AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(window.getHistoryLength());
+    }
     recalcAllDCC();
     lastSig = '';
     lastLiveOverlaySig = '';
@@ -4656,10 +4768,47 @@ window.importChartBackup = function(json) {
   }
 };
 
+const VISUAL_ONLY_KEYS = new Set([
+  'keepScreenAwake','showCountdown','livePriceLineStyle','livePriceLineColor',
+  'symbolInfoSize','priceScaleSize','dashboardSize','cBg','cLines','cGridOpacity',
+  'cText','cChStyle','cChWid','cChCol','cCrossOpacity','cCrossVVisible','cCrossHVisible',
+  'cLiveLineVisible','scaleBorderColor','scaleBorderOpacity','cUpBody','cDnBody',
+  'cUpBord','cDnBord','cUpWick','cDnWick','cUpBodyOpacity','cDnBodyOpacity',
+  'cUpBordOpacity','cDnBordOpacity','cUpWickOpacity','cDnWickOpacity',
+  'cDrawOpacity','cDrawFillOpacity','cDrawingBoxColor','tableBg','tableBgOpacity',
+  'tableHeaderBg','tableHeaderOpacity','tableHeaderText','tableHeaderTextOpacity',
+  'tableText','tableTextOpacity','tableLine','tableLineOpacity','tableBull',
+  'tableBullOpacity','tableBear','tableBearOpacity'
+]);
 window.getHistoryLength = function() { return Math.max(1, Math.min(100000, parseInt(cfg.maxPts, 10) || 10000)); };
-window.upd = function(key, val) { cfg[key] = val; saveConfig(); if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement(); if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val); if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); } if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings(); if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin(); scheduleRecalc(40); };
+window.upd = function(key, val) {
+  cfg[key] = val;
+  saveConfig();
+  if (key === 'vpLookbackBars' || key === 'vpMode') syncVolumeProfileSourceRequirement();
+  if (key === 'keepScreenAwake' && window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!val);
+  if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); }
+  if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings();
+  if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin();
+  if (VISUAL_ONLY_KEYS.has(key)) {
+    lastSig = ''; lastLiveOverlaySig = '';
+    if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+    if (key.startsWith('cDraw')) renderDrawings();
+    return;
+  }
+  scheduleRecalc(40);
+};
 window.updMa = function(maKey, prop, val) { cfg[maKey][prop] = val; saveConfig(); scheduleRecalc(40); };
-window.updCan = function(key, val) { cfg[key] = val; saveConfig(); applyCanvasSettings(); scheduleRecalc(40); };
+window.updCan = function(key, val) {
+  cfg[key] = val;
+  saveConfig();
+  applyCanvasSettings();
+  lastSig = ''; lastLiveOverlaySig = '';
+  if (key === 'timezone') { scheduleRecalc(40); return; }
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+  renderDrawings();
+};
 const SETTINGS_PANE_GROUPS = [[0], [1], [2], [9], [3,4], [5], [6], [7], [8]];
 const SETTINGS_GUIDES = [
   'Moving Averages: chart and higher-timeframe averages, style and bias.',
@@ -4672,12 +4821,15 @@ const SETTINGS_GUIDES = [
   'Appearance: chart colours, candles, scales, grid, crosshair, drawings and universal DCC/TSM table styling.',
   'Account & Backup: connection details and portable chart backups.'
 ];
+let activeSettingsTab = 0;
+let settingsCloseTimer = null;
 window.switchTab = function(idx) {
   const modal = document.getElementById('settings-modal'), body = document.getElementById('settings-body');
   if (!modal || !body) return;
   const buttons = modal.querySelectorAll('.tabs .tab-btn'), panes = body.querySelectorAll('.tab-pane');
   if (!panes.length) { console.warn('Settings tabs are not built yet'); return; }
   const requested = Number(idx), selected = Number.isFinite(requested) ? Math.max(0, Math.min(Math.trunc(requested), buttons.length - 1)) : 0;
+  activeSettingsTab = selected;
   const visiblePanes = SETTINGS_PANE_GROUPS[selected] || [0];
   buttons.forEach((button, i) => { button.classList.toggle('active', i === selected); button.setAttribute('aria-selected', i === selected ? 'true' : 'false'); });
   panes.forEach((pane, i) => { const visible = visiblePanes.includes(i); pane.classList.toggle('active', visible); pane.hidden = !visible; });
@@ -4688,20 +4840,37 @@ window.switchTab = function(idx) {
 window.filterSettings = function(query) {
   const body = document.getElementById('settings-body'); if (!body) return;
   const q = String(query || '').trim().toLowerCase(), panes = Array.from(body.querySelectorAll('.tab-pane'));
-  if (!q) { body.querySelectorAll('.row, .grp-title').forEach(el => el.style.display = ''); window.switchTab(0); return; }
-  let firstMatch = -1;
+  if (!q) { body.querySelectorAll('.row, .grp-title').forEach(el => el.style.display = ''); window.switchTab(activeSettingsTab); return; }
+  const matchedTabs = [];
   panes.forEach((pane, idx) => {
-    let hits = 0;
-    pane.querySelectorAll('.row').forEach(row => { const match = row.textContent.toLowerCase().includes(q); row.style.display = match ? '' : 'none'; if (match) hits++; });
-    pane.querySelectorAll('.grp-title').forEach(title => title.style.display = '');
-    if (hits && firstMatch < 0) firstMatch = SETTINGS_PANE_GROUPS.findIndex(g => g.includes(idx));
+    let hits = 0, currentTitle = null, titleHits = 0;
+    Array.from(pane.children).forEach(el => {
+      if (el.classList.contains('grp-title')) {
+        if (currentTitle) currentTitle.style.display = titleHits ? '' : 'none';
+        currentTitle = el; titleHits = 0;
+      } else if (el.classList.contains('row')) {
+        const match = el.textContent.toLowerCase().includes(q);
+        el.style.display = match ? '' : 'none';
+        if (match) { hits++; titleHits++; }
+      }
+    });
+    if (currentTitle) currentTitle.style.display = titleHits ? '' : 'none';
+    if (hits) {
+      const tabIdx = SETTINGS_PANE_GROUPS.findIndex(g => g.includes(idx));
+      if (tabIdx >= 0 && !matchedTabs.includes(tabIdx)) matchedTabs.push(tabIdx);
+    }
   });
-  if (firstMatch >= 0) {
+  if (matchedTabs.length) {
+    const firstMatch = matchedTabs[0];
     window.switchTab(firstMatch);
     const guide = document.getElementById('settings-guide');
-    if (guide) guide.textContent = 'Search results for “' + q + '” are shown in ' + (document.querySelectorAll('.tabs .tab-btn')[firstMatch]?.textContent || 'this category') + '.';
+    const tabBtns = document.querySelectorAll('.tabs .tab-btn');
+    if (guide) {
+      const names = matchedTabs.map(t => tabBtns[t]?.textContent || '').filter(Boolean);
+      guide.textContent = 'Search results for “' + q + '” in ' + names.join(', ') + '.';
+    }
   } else {
-    window.switchTab(0);
+    window.switchTab(activeSettingsTab);
     const guide = document.getElementById('settings-guide');
     if (guide) guide.textContent = 'No settings found for “' + q + '”. Try a shorter search term.';
   }
@@ -4712,6 +4881,7 @@ window.toggleSettingsPanel = function() {
   const m = document.getElementById('settings-modal');
   if (!m) { console.error('Settings modal element is missing'); return; }
   if (m.style.display === 'flex') { window.closeSettingsModal(); return; }
+  if (settingsCloseTimer) { clearTimeout(settingsCloseTimer); settingsCloseTimer = null; }
   const show = () => {
     m.style.transition = 'transform 210ms cubic-bezier(.2,.75,.25,1)';
     m.style.transform = 'translateY(0)';
@@ -4719,31 +4889,36 @@ window.toggleSettingsPanel = function() {
     m.classList.add('show');
   };
   const body = document.getElementById('settings-body');
-  if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 10) { show(); window.switchTab(0); return; }
+  const search = document.getElementById('settings-search');
+  if (settingsBuilt && body && body.querySelectorAll('.tab-pane').length === 10) {
+    if (search && search.value) { search.value = ''; window.filterSettings(''); }
+    show(); window.switchTab(activeSettingsTab); return;
+  }
   settingsBuilt = false;
-  showLoader('Opening settings...');
-  requestAnimationFrame(() => setTimeout(() => {
+  requestAnimationFrame(() => {
     try {
       buildSettingsUI();
       const panes = body ? body.querySelectorAll('.tab-pane') : [];
       if (!body || panes.length !== 10) throw new Error('Settings UI did not create all 10 tabs (created ' + panes.length + ')');
       settingsBuilt = true;
-      window.switchTab(0);
+      window.switchTab(activeSettingsTab);
       show();
     } catch (e) {
       console.error('Settings build failed:', e);
       if (body) body.innerHTML = '<div class="grp-title">Settings could not load</div><div class="row"><span>' + String(e && e.message || e).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '</span></div><button type="button" onclick="window.closeSettingsModal();setTimeout(window.toggleSettingsPanel,0)">Retry settings</button>';
       show();
-    } finally { hideLoader(); }
-  }, 0));
+    }
+  });
 };
 window.closeSettingsModal = function() {
   if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
   const modal = document.getElementById('settings-modal');
-  if (!modal || modal.style.display === 'none') return;
+  if (!modal || modal.style.display !== 'flex') return;
+  if (settingsCloseTimer) clearTimeout(settingsCloseTimer);
   modal.style.transition = 'transform 190ms cubic-bezier(.22,.7,.25,1)';
   modal.style.transform = 'translateY(105%)';
-  window.setTimeout(() => {
+  settingsCloseTimer = window.setTimeout(() => {
+    settingsCloseTimer = null;
     modal.style.display = 'none';
     modal.classList.remove('show');
     modal.style.transform = 'translateY(0)';
@@ -5014,6 +5189,7 @@ function ensureLegendNodes() {
   return legendNodes;
 }
 function escHtml(t) { return String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+let cachedLegendDayBounds = { key: '', start: 0 };
 function updateLegend(bar, showTime) {
   const b = bar || candles[candles.length - 1];
   if (!b) { if (legendNodes) { legendEl.style.display = 'none'; } else { legendEl.innerHTML = ''; } return; }
@@ -5035,9 +5211,16 @@ function updateLegend(bar, showTime) {
     const lastChartSec = Number(candles[candles.length - 1].time);
     const lastD1 = d1Candles[d1Candles.length - 1];
     const lastD1Sec = Number(lastD1.time);
-    const currentDayStart = currentSource === 'BINANCE'
-      ? Math.floor(lastChartSec / 86400) * 86400
-      : getDailyVolumeProfileSessionBounds(lastChartSec, currentSource).start;
+    const dayKey = currentSource + ':' + Math.floor(lastChartSec / 3600);
+    let currentDayStart;
+    if (cachedLegendDayBounds.key === dayKey) {
+      currentDayStart = cachedLegendDayBounds.start;
+    } else {
+      currentDayStart = currentSource === 'BINANCE'
+        ? Math.floor(lastChartSec / 86400) * 86400
+        : getDailyVolumeProfileSessionBounds(lastChartSec, currentSource).start;
+      cachedLegendDayBounds = { key: dayKey, start: currentDayStart };
+    }
     const d1RolledBehind = lastD1Sec < currentDayStart - 3600;
     previousDaily = d1RolledBehind
       ? lastD1.close
@@ -5066,11 +5249,11 @@ function updateLegend(bar, showTime) {
 let crosshairPriceLabelActive = false;
 let cursorPriceLabelY = null;
 function setCrosshairPriceLabelVisible(visible) {
-  // Price labels are drawn on our topmost drawing canvas; do not rely on the
-  // Lightweight Charts axis label, which can be covered by the countdown.
-  crosshairPriceLabelActive = !!visible;
-  if (!visible) cursorPriceLabelY = null;
-  if (typeof renderDrawings === 'function') renderDrawings();
+  const next = !!visible;
+  if (!next && !crosshairPriceLabelActive && cursorPriceLabelY === null) return;
+  crosshairPriceLabelActive = next;
+  if (!next) cursorPriceLabelY = null;
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
 }
 chartEl.addEventListener('pointerup', () => setCrosshairPriceLabelVisible(false), { passive: true });
 chartEl.addEventListener('pointercancel', () => setCrosshairPriceLabelVisible(false), { passive: true });
@@ -5087,7 +5270,7 @@ chart.subscribeCrosshairMove(param => {
   const bar = param && param.time && param.seriesData ? param.seriesData.get(candleSeries) : null;
   if (!bar) { crosshairActive = false; updateLegend(null, false); }
   else { crosshairActive = true; updateLegend(bar, true); }
-  renderDrawings();
+  if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
 });
 
 function normalizeCandleSeries(raw) {
@@ -5114,18 +5297,7 @@ function sameCandlePoint(left, right) {
 function sameCandleArrayData(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
   const n = a.length;
-  if (n === 0) return true;
-  if (n <= 64) {
-    for (let i = 0; i < n; i++) {
-      if (!sameCandlePoint(a[i], b[i])) return false;
-    }
-    return true;
-  }
-  if (!sameCandlePoint(a[0], b[0])) return false;
-  if (!sameCandlePoint(a[n - 1], b[n - 1])) return false;
-  if (!sameCandlePoint(a[n - 2], b[n - 2])) return false;
-  const step = Math.max(1, Math.floor(n / 12));
-  for (let i = step; i < n - 2; i += step) {
+  for (let i = n - 1; i >= 0; i--) {
     if (!sameCandlePoint(a[i], b[i])) return false;
   }
   return true;
@@ -5136,13 +5308,8 @@ function isTailOnlyCandleUpdate(prev, next) {
   if (next.length < prev.length || next.length > prev.length + 3) return false;
   const checkEnd = prev.length - 1;
   if (Number(next[checkEnd].time) < Number(prev[checkEnd].time)) return false;
-  if (!sameCandlePoint(prev[0], next[0])) return false;
-  if (checkEnd > 1) {
-    const step = Math.max(1, Math.floor(checkEnd / 10));
-    for (let i = step; i < checkEnd; i += step) {
-      if (!sameCandlePoint(prev[i], next[i])) return false;
-    }
-    if (!sameCandlePoint(prev[checkEnd - 1], next[checkEnd - 1])) return false;
+  for (let i = checkEnd - 1; i >= 0; i--) {
+    if (!sameCandlePoint(prev[i], next[i])) return false;
   }
   return true;
 }
@@ -5243,7 +5410,12 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   // A cache-first paint followed by an identical provider response does not need
   // another full candle setData(), indicator pass, or drawing reload.
   if (sameChart && sameBundleData(bundle)) {
-    currentSource = sourceTag;
+    if (currentSource !== sourceTag) {
+      currentSource = sourceTag;
+      const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
+      const tzName = tzParts[tzParts.length - 1].replace(/_/g, ' ');
+      document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} - ${tzName}`;
+    }
     feedReady = true;
     if (!isWarmPreview) window.completeChartLoading();
     return;
@@ -5277,6 +5449,8 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   if (!sameChart) {
     currentSpread = null;
+    currentLivePrice = null;
+    cachedLegendDayBounds = { key: '', start: 0 };
     resetAnchoredVwapCache();
     sessionBoxes = []; keyLevels = []; ibLevelsData = []; activeVwapEndpoints = [];
     // Clear previous market's MA/VWAP values BEFORE fitting so they never drag the new price scale.
@@ -5284,7 +5458,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   }
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');
-  const tzName = tzParts[tzParts.length - 1].replace('_', ' ');
+  const tzName = tzParts[tzParts.length - 1].replace(/_/g, ' ');
   document.getElementById('tz-badge').textContent = `${sourceTag || 'LIVE'} - ${tzName}`;
 
   const dec = getPricePrecision(symbol, candles.length ? candles[candles.length - 1].close : 0); priceDec = dec;
@@ -5300,10 +5474,17 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
       fitPending = true;
       enableRightAutoScale();
     }
-    candleSeries.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) } });
+    candleSeries.applyOptions({
+      priceFormat: { type: 'price', precision: dec, minMove: Math.pow(10, -dec) },
+      upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100),
+      downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100),
+      borderVisible: true,
+      borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100),
+      borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100),
+      wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100),
+      wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100)
+    });
     candleSeries.setData(candles);
-    // Re-assert configured candle palette after every symbol/timeframe data refresh.
-    candleSeries.applyOptions({ upColor: hexToRgba(cfg.cUpBody, clampNum(cfg.cUpBodyOpacity,0,100,65)/100), downColor: hexToRgba(cfg.cDnBody, clampNum(cfg.cDnBodyOpacity,0,100,100)/100), borderVisible: true, borderUpColor: hexToRgba(cfg.cUpBord, clampNum(cfg.cUpBordOpacity,0,100,85)/100), borderDownColor: hexToRgba(cfg.cDnBord, clampNum(cfg.cDnBordOpacity,0,100,85)/100), wickUpColor: hexToRgba(cfg.cUpWick, clampNum(cfg.cUpWickOpacity,0,100,85)/100), wickDownColor: hexToRgba(cfg.cDnWick, clampNum(cfg.cDnWickOpacity,0,100,85)/100) });
     if (n) {
       const shiftedRange = (previousRange && previousCount > 0 && sameChart && !fitPending)
         ? { from: previousRange.from + (n - previousCount), to: previousRange.to + (n - previousCount) }
@@ -5317,14 +5498,17 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
       }
       currentLivePrice = candles[n - 1].close;
     }
-    loadDrawingsForSymbol(symbol, legacyDisplayName);
+    if (!sameChart) loadDrawingsForSymbol(symbol, legacyDisplayName);
   }
   if (!isWarmPreview) syncVolumeProfileSourceRequirement();
   crosshairActive = false; updateLegend(null, false); feedReady = true; dataVer++;
   requestAnimationFrame(() => {
     if (!canTailPatch && myFitGen !== fitGeneration) return;
     if (!canTailPatch) {
-      chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+      const cw = chartEl.clientWidth, ch = chartEl.clientHeight;
+      if (chart.options && (chart.options().width !== cw || chart.options().height !== ch)) {
+        chart.applyOptions({ width: cw, height: ch });
+      }
       applyBottomHistogramScaleMargin();
     }
     runRecalc();

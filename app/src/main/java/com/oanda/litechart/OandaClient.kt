@@ -3,17 +3,25 @@ package com.oanda.litechart
 import android.content.Context
 import java.io.File
 import java.io.IOException
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.LinkedHashMap
 import java.util.TreeMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.ceil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -26,6 +34,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -44,7 +54,8 @@ class OandaClient(private val context: Context) {
         val vpAutoTf: String,
         val hasAllMtf: Boolean,
         val fromCache: Boolean,
-        val barCount: Int
+        val barCount: Int,
+        val changed: Boolean = true
     )
 
     data class MtfPatchPayload(
@@ -70,7 +81,8 @@ class OandaClient(private val context: Context) {
         val lastClose: Double,
         val lastTime: Long,
         var updatedAtMs: Long,
-        val approxBytes: Long
+        val approxBytes: Long,
+        var historyExhausted: Boolean = false
     )
 
     private val restDispatcher = Dispatcher().apply {
@@ -85,16 +97,16 @@ class OandaClient(private val context: Context) {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
-    private val streamClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
+    private val streamClient = restClient.newBuilder()
+        .dispatcher(Dispatcher())
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
     // OANDA emits HEARTBEAT lines every ~5s; a 20s readTimeout forces automatic
     // reconnect on silent Wi-Fi/cellular drops instead of blocking forever.
-    private val oandaStreamClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
+    private val oandaStreamClient = restClient.newBuilder()
+        .dispatcher(Dispatcher())
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
@@ -109,10 +121,13 @@ class OandaClient(private val context: Context) {
     private val diskCacheDir = File(context.filesDir, "dcc_candle_history").apply { mkdirs() }
     private val diskWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val diskWriteLock = Any()
+    private val diskWriteSeq = AtomicLong(0L)
+    private val diskWriteVersions = ConcurrentHashMap<String, Long>()
     private val digestCache = HashMap<String, String>()
 
-    private var cachedAccountId: String? = null
-    private var cachedAccountKey: String = ""
+    @Volatile
+    private var cachedAccount: Pair<String, String>? = null
+    private val nyZoneId = ZoneId.of("America/New_York")
 
     private val secondsByTf = mapOf(
         "M1" to 60,
@@ -162,11 +177,11 @@ class OandaClient(private val context: Context) {
     private fun makeTuple(time: Long, open: Double, high: Double, low: Double, close: Double, volume: Double): JSONArray {
         val arr = JSONArray()
         arr.put(time)
-        arr.put(open)
-        arr.put(high)
-        arr.put(low)
-        arr.put(close)
-        arr.put(volume)
+        arr.put(if (open.isFinite()) open else 0.0)
+        arr.put(if (high.isFinite()) high else 0.0)
+        arr.put(if (low.isFinite()) low else 0.0)
+        arr.put(if (close.isFinite()) close else 0.0)
+        arr.put(if (volume.isFinite() && volume >= 0.0) volume else 0.0)
         return arr
     }
 
@@ -276,24 +291,10 @@ class OandaClient(private val context: Context) {
     private fun sameTupleHistory(a: JSONArray, b: JSONArray): Boolean {
         val n = a.length()
         if (n != b.length()) return false
-        if (n == 0) return true
-        if (n <= 64) {
-            for (i in 0 until n) {
-                val left = a.optJSONArray(i) ?: return false
-                val right = b.optJSONArray(i) ?: return false
-                if (!tupleEqual(left, right)) return false
-            }
-            return true
-        }
-        val lastIdx = n - 1
-        if (!tupleEqual(a.getJSONArray(0), b.getJSONArray(0))) return false
-        if (!tupleEqual(a.getJSONArray(lastIdx), b.getJSONArray(lastIdx))) return false
-        if (!tupleEqual(a.getJSONArray(lastIdx - 1), b.getJSONArray(lastIdx - 1))) return false
-        val step = maxOf(1, n / 12)
-        var i = step
-        while (i < lastIdx - 1) {
-            if (!tupleEqual(a.getJSONArray(i), b.getJSONArray(i))) return false
-            i += step
+        for (i in n - 1 downTo 0) {
+            val left = a.optJSONArray(i) ?: return false
+            val right = b.optJSONArray(i) ?: return false
+            if (!tupleEqual(left, right)) return false
         }
         return true
     }
@@ -305,13 +306,18 @@ class OandaClient(private val context: Context) {
         return null
     }
 
-    private fun putCachedSeries(key: String, tuples: JSONArray, updatedAtMs: Long): CachedSeriesEntry {
+    private fun putCachedSeries(
+        key: String,
+        tuples: JSONArray,
+        updatedAtMs: Long,
+        historyExhausted: Boolean = false
+    ): CachedSeriesEntry {
         val n = tuples.length()
         val last = if (n > 0) tuples.opt(n - 1) else null
         val lastClose = readTupleClose(last).let { if (it.isFinite()) it else 0.0 }
         val lastTime = readTupleTime(last)
-        val approxBytes = n.toLong() * 88L
-        val entry = CachedSeriesEntry(tuples, lastClose, lastTime, updatedAtMs, approxBytes)
+        val approxBytes = n.toLong() * 288L
+        val entry = CachedSeriesEntry(tuples, lastClose, lastTime, updatedAtMs, approxBytes, historyExhausted)
         if (approxBytes <= seriesCacheMaxBytes) {
             synchronized(seriesCache) {
                 val previous = seriesCache.remove(key)
@@ -330,15 +336,19 @@ class OandaClient(private val context: Context) {
     }
 
     private fun readDiskCache(key: String): CachedSeriesEntry? {
+        val gzFile = diskCacheFile(key)
+        val legacyFile = legacyDiskCacheFile(key)
+        var usedGz = false
+        var usedLegacy = false
         return try {
-            val gzFile = diskCacheFile(key)
-            val legacyFile = legacyDiskCacheFile(key)
             val (text, fromLegacy) = when {
                 gzFile.isFile && gzFile.length() > 2L -> {
+                    usedGz = true
                     val content = GZIPInputStream(gzFile.inputStream().buffered()).bufferedReader(Charsets.UTF_8).use { it.readText() }
                     Pair(content, false)
                 }
                 legacyFile.isFile && legacyFile.length() > 2L -> {
+                    usedLegacy = true
                     Pair(legacyFile.readText(Charsets.UTF_8), true)
                 }
                 else -> return null
@@ -351,6 +361,8 @@ class OandaClient(private val context: Context) {
             if (migrated || fromLegacy) scheduleDiskWrite(key, tuples)
             entry
         } catch (_: Exception) {
+            try { if (usedGz && gzFile.isFile) gzFile.delete() } catch (_: Exception) {}
+            try { if (usedLegacy && legacyFile.isFile) legacyFile.delete() } catch (_: Exception) {}
             null
         }
     }
@@ -362,12 +374,18 @@ class OandaClient(private val context: Context) {
     fun getCachedLastPrice(isLive: Boolean, instrument: String): Double? {
         val prefix = providerPrefix(isCryptoSymbol(instrument), hostFor(isLive)) + instrument + ":"
         synchronized(seriesCache) {
+            var bestUpdated = -1L
             var bestTime = -1L
             var bestClose: Double? = null
             for ((k, entry) in seriesCache) {
-                if (k.startsWith(prefix) && entry.lastClose.isFinite() && entry.lastClose > 0.0 && entry.lastTime >= bestTime) {
-                    bestTime = entry.lastTime
-                    bestClose = entry.lastClose
+                if (k.startsWith(prefix) && entry.lastClose.isFinite() && entry.lastClose > 0.0) {
+                    val isBetter = entry.updatedAtMs > bestUpdated ||
+                        (entry.updatedAtMs == bestUpdated && entry.lastTime >= bestTime)
+                    if (isBetter) {
+                        bestUpdated = entry.updatedAtMs
+                        bestTime = entry.lastTime
+                        bestClose = entry.lastClose
+                    }
                 }
             }
             return bestClose
@@ -381,13 +399,42 @@ class OandaClient(private val context: Context) {
         return WatchlistQuote(price, validPrev, abs, pct, updatedAtMs)
     }
 
+    private fun currentTradingDayOpenSec(crypto: Boolean, nowSec: Long): Long {
+        if (crypto) return (nowSec / 86400L) * 86400L
+        val zdt = ZonedDateTime.ofInstant(Instant.ofEpochSecond(nowSec), nyZoneId)
+        val dayStartDate = if (zdt.hour < 17) zdt.toLocalDate().minusDays(1) else zdt.toLocalDate()
+        return dayStartDate.atTime(17, 0).atZone(nyZoneId).toEpochSecond()
+    }
+
+    private fun hasDailyBarRolled(crypto: Boolean, latestBarOpenSec: Long, nowSec: Long): Boolean {
+        if (latestBarOpenSec <= 0L) return true
+        return if (crypto) {
+            nowSec - latestBarOpenSec >= 86400L
+        } else {
+            val zdt = ZonedDateTime.ofInstant(Instant.ofEpochSecond(nowSec), nyZoneId)
+            val dow = zdt.dayOfWeek.value // 1=Mon .. 7=Sun
+            if (dow == 6 || (dow == 7 && zdt.hour < 17) || (dow == 5 && zdt.hour >= 17)) {
+                false
+            } else {
+                latestBarOpenSec < currentTradingDayOpenSec(false, nowSec) - 3600L
+            }
+        }
+    }
+
+    private fun quoteCacheKey(crypto: Boolean, host: String, instrument: String): String =
+        if (crypto) "B|$instrument" else "$host|$instrument"
+
     // Zero-network, zero-disk-I/O daily % change using TradingView's baseline: previous closed D1 bar close.
     fun getCachedDailyChangePct(isLive: Boolean, instrument: String, currentPrice: Double? = null): Double? {
-        val d1Key = seriesKey(isCryptoSymbol(instrument), hostFor(isLive), instrument, "D")
+        val crypto = isCryptoSymbol(instrument)
+        val d1Key = seriesKey(crypto, hostFor(isLive), instrument, "D")
+        val nowSec = System.currentTimeMillis() / 1000L
         synchronized(seriesCache) {
             val d1 = seriesCache[d1Key] ?: return null
             val len = d1.tuples.length()
             if (len < 2) return null
+            val latestBarTime = d1.tuples.optJSONArray(len - 1)?.optLong(0, 0L) ?: 0L
+            if (hasDailyBarRolled(crypto, latestBarTime, nowSec)) return null
             val prevBar = d1.tuples.optJSONArray(len - 2) ?: return null
             val prevClose = prevBar.optDouble(4, Double.NaN)
             val price = currentPrice?.takeIf { it.isFinite() && it > 0.0 } ?: d1.lastClose
@@ -399,25 +446,26 @@ class OandaClient(private val context: Context) {
     private val watchlistQuoteCache = ConcurrentHashMap<String, WatchlistQuote>()
     // (prevClose, latestBarOpenSec, fetchedAtMs)
     private val prevDailyCloseCache = ConcurrentHashMap<String, Triple<Double, Long, Long>>()
+    private val prevCloseFailUntilMs = ConcurrentHashMap<String, Long>()
     private val prevCloseTtlMs = 10L * 60L * 1000L
+    private val prevCloseFailBackoffMs = 2L * 60L * 1000L
 
     private fun getCachedPrevD1Close(isLive: Boolean, instrument: String, nowMs: Long): Double? {
         val crypto = isCryptoSymbol(instrument)
         val host = hostFor(isLive)
         val nowSec = nowMs / 1000L
-        val cached = prevDailyCloseCache["$host|$instrument"]
+        val qKey = quoteCacheKey(crypto, host, instrument)
+        val cached = prevDailyCloseCache[qKey]
         if (cached != null && nowMs - cached.third in 0..prevCloseTtlMs && cached.first.isFinite() && cached.first > 0.0) {
-            val cryptoRolled = crypto && (nowSec - cached.second >= 86400L)
-            if (!cryptoRolled) return cached.first
+            if (!hasDailyBarRolled(crypto, cached.second, nowSec)) return cached.first
         }
         val d1Key = seriesKey(crypto, host, instrument, "D")
         synchronized(seriesCache) {
             val d1 = seriesCache[d1Key]
             val len = d1?.tuples?.length() ?: 0
-            if (len >= 2) {
-                val latestBarTime = d1!!.tuples.optJSONArray(len - 1)?.optLong(0, 0L) ?: 0L
-                val cryptoRolled = crypto && latestBarTime > 0L && (nowSec - latestBarTime >= 86400L)
-                if (!cryptoRolled) {
+            if (len >= 2 && d1 != null && d1.updatedAtMs > 0L && nowMs - d1.updatedAtMs in 0..prevCloseTtlMs) {
+                val latestBarTime = d1.tuples.optJSONArray(len - 1)?.optLong(0, 0L) ?: 0L
+                if (!hasDailyBarRolled(crypto, latestBarTime, nowSec)) {
                     val prevClose = d1.tuples.optJSONArray(len - 2)?.optDouble(4, Double.NaN) ?: Double.NaN
                     if (prevClose.isFinite() && prevClose > 0.0) return prevClose
                 }
@@ -427,11 +475,12 @@ class OandaClient(private val context: Context) {
     }
 
     fun getCachedWatchlistQuote(isLive: Boolean, instrument: String): WatchlistQuote? {
+        val crypto = isCryptoSymbol(instrument)
         val host = hostFor(isLive)
         val nowMs = System.currentTimeMillis()
-        val cached = watchlistQuoteCache["$host|$instrument"]
+        val cached = watchlistQuoteCache[quoteCacheKey(crypto, host, instrument)]
         if (cached != null && cached.price.isFinite() && cached.price > 0.0) {
-            val prev = cached.prevClose ?: getCachedPrevD1Close(isLive, instrument, nowMs)
+            val prev = getCachedPrevD1Close(isLive, instrument, nowMs)
             return buildPrevCloseQuote(cached.price, prev, cached.updatedAtMs)
         }
         val price = getCachedLastPrice(isLive, instrument) ?: return null
@@ -482,20 +531,44 @@ class OandaClient(private val context: Context) {
                         if (livePrices.isEmpty()) return@async
 
                         // Fetch previous UTC 1d close (limit=2) once per symbol/TTL to match TradingView daily change.
-                        val missingPrev = livePrices.keys.filter { getCachedPrevD1Close(isLive, it, nowMs) == null }
-                        if (missingPrev.isNotEmpty()) {
-                            missingPrev.map { sym ->
+                        val missingPrevByBSym = HashMap<String, MutableList<String>>()
+                        for (sym in livePrices.keys) {
+                            val qKey = quoteCacheKey(true, host, sym)
+                            val failUntil = prevCloseFailUntilMs[qKey] ?: 0L
+                            if (nowMs < failUntil) continue
+                            if (getCachedPrevD1Close(isLive, sym, nowMs) == null) {
+                                missingPrevByBSym.getOrPut(toBinanceSymbol(sym)) { mutableListOf() }.add(sym)
+                            }
+                        }
+                        if (missingPrevByBSym.isNotEmpty()) {
+                            missingPrevByBSym.entries.map { (bSym, origList) ->
                                 async(Dispatchers.IO) {
                                     try {
-                                        val dArr = fetchBinanceArray(toBinanceSymbol(sym), "1d", 2)
+                                        val dArr = fetchBinanceArray(bSym, "1d", 2)
+                                        var saved = false
                                         if (dArr.length() >= 2) {
                                             val prevClose = dArr.optJSONArray(dArr.length() - 2)?.optDouble(4, Double.NaN) ?: Double.NaN
                                             val lastBarTime = dArr.optJSONArray(dArr.length() - 1)?.optLong(0, 0L) ?: 0L
                                             if (prevClose.isFinite() && prevClose > 0.0) {
-                                                prevDailyCloseCache["$host|$sym"] = Triple(prevClose, lastBarTime, nowMs)
+                                                origList.forEach { sym ->
+                                                    val qKey = quoteCacheKey(true, host, sym)
+                                                    prevDailyCloseCache[qKey] = Triple(prevClose, lastBarTime, nowMs)
+                                                    prevCloseFailUntilMs.remove(qKey)
+                                                }
+                                                saved = true
                                             }
                                         }
+                                        if (!saved) {
+                                            origList.forEach { sym ->
+                                                prevCloseFailUntilMs[quoteCacheKey(true, host, sym)] = nowMs + prevCloseFailBackoffMs
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (_: Exception) {
+                                        origList.forEach { sym ->
+                                            prevCloseFailUntilMs[quoteCacheKey(true, host, sym)] = nowMs + prevCloseFailBackoffMs
+                                        }
                                     }
                                 }
                             }.awaitAll()
@@ -505,8 +578,10 @@ class OandaClient(private val context: Context) {
                             val prevClose = getCachedPrevD1Close(isLive, sym, nowMs)
                             val quote = buildPrevCloseQuote(price, prevClose, nowMs)
                             out[sym] = quote
-                            watchlistQuoteCache["$host|$sym"] = quote
+                            watchlistQuoteCache[quoteCacheKey(true, host, sym)] = quote
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                     }
                 }
@@ -516,7 +591,7 @@ class OandaClient(private val context: Context) {
                 async(Dispatchers.IO) {
                     try {
                         val accountId = resolveAccountId(token, isLive)
-                        val joined = java.net.URLEncoder.encode(oandaSyms.joinToString(","), "UTF-8")
+                        val joined = URLEncoder.encode(oandaSyms.joinToString(","), "UTF-8")
                         val req = Request.Builder()
                             .url("https://$host/v3/accounts/$accountId/pricing?instruments=$joined")
                             .header("Authorization", "Bearer $token")
@@ -532,8 +607,11 @@ class OandaClient(private val context: Context) {
                                 val bids = item.optJSONArray("bids")
                                 val asks = item.optJSONArray("asks")
                                 if (sym.isNotEmpty() && bids != null && asks != null && bids.length() > 0 && asks.length() > 0) {
-                                    val bid = bids.getJSONObject(0).optString("price", "").toDoubleOrNull() ?: continue
-                                    val ask = asks.getJSONObject(0).optString("price", "").toDoubleOrNull() ?: continue
+                                    val bidObj = bids.optJSONObject(0) ?: continue
+                                    val askObj = asks.optJSONObject(0) ?: continue
+                                    val bid = bidObj.optString("price", "").toDoubleOrNull() ?: continue
+                                    val ask = askObj.optString("price", "").toDoubleOrNull() ?: continue
+                                    if (!bid.isFinite() || !ask.isFinite() || bid <= 0.0 || ask <= 0.0) continue
                                     val mid = (bid + ask) / 2.0
                                     if (mid.isFinite() && mid > 0.0) livePrices[sym] = mid
                                 }
@@ -542,20 +620,31 @@ class OandaClient(private val context: Context) {
                         if (livePrices.isEmpty()) return@async
 
                         // Fetch previous closed D1 bar (count=2) once per symbol/TTL to match TradingView daily change.
-                        val missingPrev = livePrices.keys.filter { getCachedPrevD1Close(isLive, it, nowMs) == null }
+                        val missingPrev = livePrices.keys.filter { sym ->
+                            val qKey = quoteCacheKey(false, host, sym)
+                            nowMs >= (prevCloseFailUntilMs[qKey] ?: 0L) && getCachedPrevD1Close(isLive, sym, nowMs) == null
+                        }
                         if (missingPrev.isNotEmpty()) {
                             missingPrev.map { sym ->
                                 async(Dispatchers.IO) {
+                                    val qKey = quoteCacheKey(false, host, sym)
                                     try {
                                         val dArr = fetchOandaArray(token, host, sym, "D", 2)
+                                        var saved = false
                                         if (dArr.length() >= 2) {
                                             val prevClose = dArr.optJSONArray(dArr.length() - 2)?.optDouble(4, Double.NaN) ?: Double.NaN
                                             val lastBarTime = dArr.optJSONArray(dArr.length() - 1)?.optLong(0, 0L) ?: 0L
                                             if (prevClose.isFinite() && prevClose > 0.0) {
-                                                prevDailyCloseCache["$host|$sym"] = Triple(prevClose, lastBarTime, nowMs)
+                                                prevDailyCloseCache[qKey] = Triple(prevClose, lastBarTime, nowMs)
+                                                prevCloseFailUntilMs.remove(qKey)
+                                                saved = true
                                             }
                                         }
+                                        if (!saved) prevCloseFailUntilMs[qKey] = nowMs + prevCloseFailBackoffMs
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (_: Exception) {
+                                        prevCloseFailUntilMs[qKey] = nowMs + prevCloseFailBackoffMs
                                     }
                                 }
                             }.awaitAll()
@@ -565,8 +654,10 @@ class OandaClient(private val context: Context) {
                             val prevClose = getCachedPrevD1Close(isLive, sym, nowMs)
                             val quote = buildPrevCloseQuote(mid, prevClose, nowMs)
                             out[sym] = quote
-                            watchlistQuoteCache["$host|$sym"] = quote
+                            watchlistQuoteCache[quoteCacheKey(false, host, sym)] = quote
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                     }
                 }
@@ -587,13 +678,16 @@ class OandaClient(private val context: Context) {
         lastDiskPruneMs = nowMs
         try {
             val files = diskCacheDir.listFiles { f ->
-                f.isFile && (f.name.endsWith(".json.gz") || f.name.endsWith(".json"))
+                f.isFile && (f.name.endsWith(".json.gz") || f.name.endsWith(".json") || f.name.endsWith(".tmp"))
             } ?: return
             val cutoff = nowMs - diskCacheMaxAgeMs
+            val tmpCutoff = nowMs - 5L * 60L * 1000L
             val survivors = mutableListOf<File>()
             var totalBytes = 0L
             for (file in files) {
-                if (file.lastModified() < cutoff) {
+                if (file.name.endsWith(".tmp")) {
+                    if (file.lastModified() < tmpCutoff) file.delete()
+                } else if (file.lastModified() < cutoff) {
                     file.delete()
                 } else {
                     survivors.add(file)
@@ -613,20 +707,21 @@ class OandaClient(private val context: Context) {
     }
 
     private fun scheduleDiskWrite(key: String, tuples: JSONArray) {
+        val version = diskWriteSeq.incrementAndGet()
+        diskWriteVersions[key] = version
         diskWriteScope.launch {
             try {
                 val serialized = tuples.toString()
                 synchronized(diskWriteLock) {
+                    if (diskWriteVersions[key] != version) return@launch
                     val file = diskCacheFile(key)
-                    val temp = File(diskCacheDir, file.name + ".tmp")
+                    val temp = File(diskCacheDir, "${file.name}.$version.tmp")
                     GZIPOutputStream(temp.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use {
                         it.write(serialized)
                     }
                     if (!temp.renameTo(file)) {
-                        GZIPOutputStream(file.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use {
-                            it.write(serialized)
-                        }
                         temp.delete()
+                        return@launch
                     }
                     val legacy = legacyDiskCacheFile(key)
                     if (legacy.isFile) legacy.delete()
@@ -642,6 +737,13 @@ class OandaClient(private val context: Context) {
     fun clearCache() {
         synchronized(seriesCache) {
             seriesCache.values.forEach { it.updatedAtMs = 0L }
+        }
+    }
+
+    fun invalidateSeries(isLive: Boolean, instrument: String, granularity: String) {
+        val key = seriesKey(isCryptoSymbol(instrument), hostFor(isLive), instrument, granularity)
+        synchronized(seriesCache) {
+            seriesCache[key]?.updatedAtMs = 0L
         }
     }
 
@@ -676,21 +778,42 @@ class OandaClient(private val context: Context) {
         return payload.toString()
     }
 
+    private suspend fun executeCallCancellable(request: Request): Response =
+        suspendCancellableCoroutine { cont ->
+            val call = restClient.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isActive) cont.resume(response) else response.close()
+                }
+            })
+        }
+
     // Retry transient gateway/server/network failures without asking the user to reconnect.
     private suspend fun executeWithRetry(request: Request): Response {
         var lastError: IOException? = null
         for (attempt in 0..3) {
+            var delayMs = (500L * (1L shl attempt)) + ThreadLocalRandom.current().nextLong(0L, 250L)
             try {
-                val response = restClient.newCall(request).execute()
+                val response = executeCallCancellable(request)
                 val retryable = response.code == 429 || response.code == 500 ||
                     response.code == 502 || response.code == 503 || response.code == 504
                 if (!retryable || attempt == 3) return response
+                val retryAfterSec = response.header("Retry-After")?.trim()?.toLongOrNull()
+                if (retryAfterSec != null && retryAfterSec > 0L) {
+                    delayMs = (retryAfterSec * 1000L).coerceAtMost(10_000L)
+                }
                 response.close()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: IOException) {
                 lastError = e
                 if (attempt == 3) throw e
             }
-            delay(500L * (1L shl attempt))
+            delay(delayMs)
         }
         throw lastError ?: IOException("Request failed after retries")
     }
@@ -725,7 +848,8 @@ class OandaClient(private val context: Context) {
         startTime: Long? = null,
         endTime: Long? = null
     ): JSONArray {
-        val params = StringBuilder("symbol=$symbol&interval=$interval&limit=${limit.coerceIn(1, 1000)}")
+        val encSymbol = URLEncoder.encode(symbol, "UTF-8")
+        val params = StringBuilder("symbol=$encSymbol&interval=$interval&limit=${limit.coerceIn(1, 1000)}")
         if (startTime != null) params.append("&startTime=").append(startTime)
         if (endTime != null) params.append("&endTime=").append(endTime)
         val url = "https://api.binance.com/api/v3/klines?$params"
@@ -795,7 +919,8 @@ class OandaClient(private val context: Context) {
         if (token.isBlank()) throw Exception("OANDA API token required")
         val toParam = if (to != null) "&to=" + java.net.URLEncoder.encode(to, "UTF-8") else ""
         val fromParam = if (from != null) "&from=" + java.net.URLEncoder.encode(from, "UTF-8") else ""
-        val url = "https://$host/v3/instruments/$instrument/candles?granularity=$granularity&count=$count&price=M$toParam$fromParam"
+        val encInst = URLEncoder.encode(instrument, "UTF-8")
+        val url = "https://$host/v3/instruments/$encInst/candles?granularity=$granularity&count=$count&price=M$toParam$fromParam"
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
@@ -817,7 +942,7 @@ class OandaClient(private val context: Context) {
                         mid.getString("h").toDouble(),
                         mid.getString("l").toDouble(),
                         mid.getString("c").toDouble(),
-                        c.optLong("volume", 1L).toDouble()
+                        c.optLong("volume", 0L).toDouble()
                     )
                 )
             }
@@ -895,9 +1020,9 @@ class OandaClient(private val context: Context) {
     ): JSONArray {
         val merged = TreeMap<Long, JSONArray>()
         val nowSec = Instant.now().epochSecond
-        val safeFrom = minOf(lastTimeSec, nowSec - 1L).coerceAtLeast(0L)
-        var cursor = Instant.ofEpochSecond(safeFrom).toString()
+        var cursorSec = minOf(lastTimeSec, nowSec - 1L).coerceAtLeast(0L)
         while (true) {
+            val cursor = Instant.ofEpochSecond(cursorSec).toString()
             val page = fetchOandaArray(token, host, instrument, granularity, 5000, from = cursor)
             if (page.length() == 0) break
             var newest = 0L
@@ -907,11 +1032,11 @@ class OandaClient(private val context: Context) {
                 merged[time] = tuple
                 newest = maxOf(newest, time)
             }
-            if (page.length() < 5000 || newest <= safeFrom) break
-            val nextSec = minOf(newest + 1L, Instant.now().epochSecond - 1L)
-            val nextCursor = Instant.ofEpochSecond(nextSec).toString()
-            if (nextCursor == cursor) break
-            cursor = nextCursor
+            val liveNowSec = Instant.now().epochSecond
+            if (page.length() < 5000 || newest <= cursorSec || newest + 1L >= liveNowSec) break
+            val nextSec = minOf(newest + 1L, liveNowSec - 1L)
+            if (nextSec <= cursorSec) break
+            cursorSec = nextSec
         }
         val out = JSONArray()
         merged.values.forEach { out.put(it) }
@@ -933,17 +1058,25 @@ class OandaClient(private val context: Context) {
         val cached = getOrReadSeries(key)
         val now = System.currentTimeMillis()
         val cachedLen = cached?.tuples?.length() ?: 0
+        val hasEnoughBars = cached != null && (cachedLen >= count || cached.historyExhausted)
 
-        if (!forceRefresh && respectTtl && cached != null && cachedLen >= count && cached.updatedAtMs > 0L) {
+        if (!forceRefresh && respectTtl && hasEnoughBars && cached != null && cached.updatedAtMs > 0L) {
             val ageMs = now - cached.updatedAtMs
             if (ageMs in 0..seriesTtlMs(granularity)) {
                 return Pair(cached, false)
             }
         }
 
+        val tfSec = (secondsByTf[granularity] ?: 300).toLong().coerceAtLeast(1L)
+        val gapBars = if (cached != null && cached.lastTime > 0L) {
+            ((now / 1000L) - cached.lastTime).coerceAtLeast(0L) / tfSec
+        } else Long.MAX_VALUE
+        val maxDeltaGap = maxOf(cachedLen.toLong(), count.toLong())
+
         val freshTuples: JSONArray
         val changed: Boolean
-        if (cached != null && cachedLen >= count && cached.lastTime > 0L) {
+        var exhausted = cached?.historyExhausted == true
+        if (cached != null && hasEnoughBars && cached.lastTime > 0L && gapBars <= maxDeltaGap) {
             // Warm delta sync: 1 HTTP call refreshes the forming bar + any missed bars.
             val newBars = if (crypto) {
                 fetchNewBinanceCandles(toBinanceSymbol(instrument), toBinanceInterval(granularity), cached.lastTime)
@@ -962,12 +1095,13 @@ class OandaClient(private val context: Context) {
             } else {
                 fetchOandaArray(token, host, instrument, granularity, count)
             }
+            exhausted = downloaded.length() in 1 until count
             freshTuples = mergeTuples(cached?.tuples, downloaded, maxOf(count, downloaded.length()))
             changed = cached == null || !sameTupleHistory(cached.tuples, freshTuples)
             if (changed) scheduleDiskWrite(key, freshTuples)
         }
 
-        val updated = putCachedSeries(key, freshTuples, now)
+        val updated = putCachedSeries(key, freshTuples, now, exhausted)
         return Pair(updated, changed)
     }
 
@@ -1043,7 +1177,7 @@ class OandaClient(private val context: Context) {
             val totalSteps = if (needSeparateVp) 2 else 1
             val doneSteps = AtomicInteger(0)
 
-            val (mainPair, vpEntry) = coroutineScope {
+            val (mainPair, vpPair) = coroutineScope {
                 val mainDeferred = async(Dispatchers.IO) {
                     val result = loadSeries(
                         crypto, token, host, instrument, granularity, safeHistory,
@@ -1054,14 +1188,17 @@ class OandaClient(private val context: Context) {
                     onProgress?.invoke(done, totalSteps, "$granularity ready · $done/$totalSteps")
                     result
                 }
+                val vpFetchCount = if (selectedVpTf in mtfSlots) maxOf(vpCount, 500) else vpCount
                 val vpDeferred = if (needSeparateVp) {
                     async(Dispatchers.IO) {
                         val result = try {
                             loadSeries(
-                                crypto, token, host, instrument, selectedVpTf, vpCount,
+                                crypto, token, host, instrument, selectedVpTf, vpFetchCount,
                                 forceRefresh = forceRefresh,
                                 respectTtl = !forceRefresh
-                            ).first
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             null
                         }
@@ -1076,6 +1213,8 @@ class OandaClient(private val context: Context) {
             }
 
             val mainEntry = mainPair.first
+            val vpEntry = vpPair?.first
+            val anyChanged = mainPair.second || (vpPair?.second == true)
             val mainSlice = tailSliceTuples(mainEntry.tuples, safeHistory)
             val vpSlice = when {
                 !needSeparateVp -> tailSliceTuples(mainSlice, vpCount)
@@ -1103,9 +1242,12 @@ class OandaClient(private val context: Context) {
                     vpAutoTf = selectedVpTf,
                     hasAllMtf = hasAllMtf,
                     fromCache = false,
-                    barCount = mainSlice.length()
+                    barCount = mainSlice.length(),
+                    changed = anyChanged
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1154,6 +1296,8 @@ class OandaClient(private val context: Context) {
                 }
             }
             Result.success(MtfPatchPayload(patch.toString(), updatedCount))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1181,6 +1325,8 @@ class OandaClient(private val context: Context) {
             }
             val slice = tailSliceTuples(entry.tuples, vpCount)
             Result.success(VpPatchPayload(slice.toString(), selectedVpTf))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1214,6 +1360,8 @@ class OandaClient(private val context: Context) {
                     respectTtl = true
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Prefetch is strictly opportunistic and never surfaces errors.
         }
@@ -1222,8 +1370,8 @@ class OandaClient(private val context: Context) {
     private suspend fun resolveAccountId(token: String, isLive: Boolean): String {
         if (token.isBlank()) throw Exception("OANDA API token required")
         val acctKey = "$token|$isLive"
-        val known = cachedAccountId
-        if (known != null && cachedAccountKey == acctKey) return known
+        val known = cachedAccount
+        if (known != null && known.first == acctKey) return known.second
         val host = hostFor(isLive)
         val req = Request.Builder()
             .url("https://$host/v3/accounts")
@@ -1236,8 +1384,7 @@ class OandaClient(private val context: Context) {
             val accounts = root.getJSONArray("accounts")
             if (accounts.length() > 0) {
                 val id = accounts.getJSONObject(0).getString("id")
-                cachedAccountId = id
-                cachedAccountKey = acctKey
+                cachedAccount = Pair(acctKey, id)
                 return id
             }
             throw Exception("No accounts found for this token")
@@ -1276,9 +1423,11 @@ class OandaClient(private val context: Context) {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     try {
                         val json = JSONObject(text)
-                        val price = json.getString("p").toDouble()
-                        val epochSec = json.getLong("T") / 1000L
-                        onTick(price, epochSec, json.getString("q").toDouble(), -1.0)
+                        val price = json.optString("p", "").toDoubleOrNull() ?: return
+                        val qty = json.optString("q", "").toDoubleOrNull() ?: return
+                        val epochSec = json.optLong("T", 0L) / 1000L
+                        if (!price.isFinite() || price <= 0.0 || epochSec <= 0L || !qty.isFinite() || qty < 0.0) return
+                        onTick(price, epochSec, qty, -1.0)
                     } catch (_: Exception) {
                     }
                 }
@@ -1313,45 +1462,61 @@ class OandaClient(private val context: Context) {
         }
         val accountId = try {
             resolveAccountId(token, isLive)
+        } catch (e: CancellationException) {
+            onStatus(false)
+            throw e
         } catch (_: Exception) {
             onStatus(false)
             return
         }
 
         val host = if (isLive) "stream-fxtrade.oanda.com" else "stream-fxpractice.oanda.com"
-        val url = "https://$host/v3/accounts/$accountId/pricing/stream?instruments=$instrument"
+        val encInst = URLEncoder.encode(instrument, "UTF-8")
+        val url = "https://$host/v3/accounts/$accountId/pricing/stream?instruments=$encInst"
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
             .build()
+        val call = oandaStreamClient.newCall(req)
+        val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
         try {
-            oandaStreamClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    onStatus(false)
-                    return
-                }
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) return
                 onStatus(true)
                 val source = resp.body?.source() ?: return
                 while (currentCoroutineContext().isActive && !source.exhausted()) {
                     val line = source.readUtf8Line() ?: break
                     if (line.isBlank()) continue
-                    val json = JSONObject(line)
-                    if (json.optString("type") == "PRICE") {
-                        val bids = json.getJSONArray("bids")
-                        val asks = json.getJSONArray("asks")
-                        if (bids.length() > 0 && asks.length() > 0) {
-                            val bid = bids.getJSONObject(0).getString("price").toDouble()
-                            val ask = asks.getJSONObject(0).getString("price").toDouble()
-                            val mid = (bid + ask) / 2.0
-                            val spread = (ask - bid).coerceAtLeast(0.0)
-                            val epochSec = Instant.parse(json.getString("time")).epochSecond
-                            onTick(mid, epochSec, 1.0, spread)
+                    try {
+                        val json = JSONObject(line)
+                        if (json.optString("type") == "PRICE") {
+                            val bids = json.optJSONArray("bids")
+                            val asks = json.optJSONArray("asks")
+                            if (bids != null && asks != null && bids.length() > 0 && asks.length() > 0) {
+                                val bidObj = bids.optJSONObject(0) ?: continue
+                                val askObj = asks.optJSONObject(0) ?: continue
+                                val bid = bidObj.optString("price", "").toDoubleOrNull() ?: continue
+                                val ask = askObj.optString("price", "").toDoubleOrNull() ?: continue
+                                if (!bid.isFinite() || !ask.isFinite() || bid <= 0.0 || ask <= 0.0) continue
+                                val mid = (bid + ask) / 2.0
+                                val spread = (ask - bid).coerceAtLeast(0.0)
+                                val epochSec = Instant.parse(json.getString("time")).epochSecond
+                                if (mid.isFinite() && mid > 0.0 && epochSec > 0L) {
+                                    onTick(mid, epochSec, 1.0, spread)
+                                }
+                            }
                         }
+                    } catch (_: Exception) {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
         } finally {
+            handle?.dispose()
             onStatus(false)
         }
     }

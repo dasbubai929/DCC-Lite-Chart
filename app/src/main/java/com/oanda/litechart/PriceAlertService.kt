@@ -13,10 +13,12 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -25,6 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class PriceAlertService : Service() {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var loopJob: Job? = null
     private val notifSeq = AtomicInteger(2000)
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -40,9 +44,10 @@ class PriceAlertService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        val savedSeq = prefs().getInt("alert_notif_seq", 2000)
+        notifSeq.set(if (savedSeq in 2000..999_999_999) savedSeq else 2000)
         createChannels()
         startForeground(NOTIF_BG_ID, buildBgNotification(0))
-        startMonitoringLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -53,6 +58,8 @@ class PriceAlertService : Service() {
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_BG_ID, buildBgNotification(alerts.length()))
+        ensureMonitoringLoop()
+        wakeChannel.trySend(Unit)
         return START_STICKY
     }
 
@@ -107,7 +114,12 @@ class PriceAlertService : Service() {
     }
 
     private fun fireTriggeredNotification(symbol: String, targetPrice: Double, currentPrice: Double, direction: String) {
-        val notifId = notifSeq.incrementAndGet()
+        val nextId = notifSeq.incrementAndGet()
+        val notifId = if (nextId in 2000..999_999_999) nextId else {
+            notifSeq.set(2000)
+            2000
+        }
+        prefs().edit().putInt("alert_notif_seq", notifId).apply()
         val targetStr = formatPrice(symbol, targetPrice)
         val curStr = formatPrice(symbol, currentPrice)
         val pi = PendingIntent.getActivity(
@@ -140,7 +152,7 @@ class PriceAlertService : Service() {
 
     private fun saveAlerts(arr: JSONArray) {
         prefs().edit().putString("price_alerts_v1", arr.toString()).apply()
-        sendBroadcast(Intent(ACTION_REFRESH))
+        sendBroadcast(Intent(ACTION_REFRESH).setPackage(packageName))
     }
 
     private fun isCrypto(sym: String): Boolean {
@@ -157,17 +169,16 @@ class PriceAlertService : Service() {
         }
     }
 
-    private var cachedAccountId: String? = null
-    private var cachedAccountKey: String = ""
-    private var lastAuthWarnToken: String = ""
-    private var authBackoffUntilMs: Long = 0L
+    @Volatile private var cachedAccount: Pair<String, String>? = null
+    @Volatile private var lastAuthWarnToken: String = ""
+    @Volatile private var authBackoffUntilMs: Long = 0L
+    @Volatile private var consecutiveErrors: Int = 0
 
     private fun handleOandaAuthError(token: String, host: String, code: Int) {
         val warnKey = "$token|$host"
         if (lastAuthWarnToken != warnKey) {
             lastAuthWarnToken = warnKey
-            cachedAccountId = null
-            cachedAccountKey = ""
+            cachedAccount = null
             val pi = PendingIntent.getActivity(
                 this, 1002,
                 Intent(this, MainActivity::class.java),
@@ -189,8 +200,8 @@ class PriceAlertService : Service() {
 
     private fun resolveOandaAccountId(token: String, host: String): String? {
         val acctKey = "$token|$host"
-        val known = cachedAccountId
-        if (known != null && cachedAccountKey == acctKey) return known
+        val known = cachedAccount
+        if (known != null && known.first == acctKey) return known.second
         return try {
             val req = Request.Builder()
                 .url("https://$host/v3/accounts")
@@ -201,16 +212,20 @@ class PriceAlertService : Service() {
                     handleOandaAuthError(token, host, resp.code)
                     return null
                 }
-                if (!resp.isSuccessful) return null
+                if (!resp.isSuccessful) {
+                    consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
+                    return null
+                }
                 val root = JSONObject(resp.body?.string() ?: return null)
-                val accounts = root.getJSONArray("accounts")
+                val accounts = root.optJSONArray("accounts") ?: return null
                 if (accounts.length() == 0) return null
-                val id = accounts.getJSONObject(0).getString("id")
-                cachedAccountId = id
-                cachedAccountKey = acctKey
+                val id = accounts.optJSONObject(0)?.optString("id", "")?.trim() ?: ""
+                if (id.isEmpty()) return null
+                cachedAccount = acctKey to id
                 id
             }
         } catch (_: Exception) {
+            consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
             null
         }
     }
@@ -233,7 +248,7 @@ class PriceAlertService : Service() {
         if (System.currentTimeMillis() < authBackoffUntilMs) return out
         if (accountId != null) {
             try {
-                val joined = java.net.URLEncoder.encode(symbols.joinToString(","), "UTF-8")
+                val joined = URLEncoder.encode(symbols.joinToString(","), "UTF-8")
                 val req = Request.Builder()
                     .url("https://$host/v3/accounts/$accountId/pricing?instruments=$joined")
                     .header("Authorization", "Bearer $token")
@@ -247,24 +262,34 @@ class PriceAlertService : Service() {
                         val root = JSONObject(resp.body?.string() ?: "")
                         val prices = root.optJSONArray("prices") ?: JSONArray()
                         for (i in 0 until prices.length()) {
-                            val item = prices.getJSONObject(i)
-                            val sym = item.optString("instrument", "")
-                            val bids = item.optJSONArray("bids")
-                            val asks = item.optJSONArray("asks")
-                            if (sym.isNotEmpty() && bids != null && asks != null && bids.length() > 0 && asks.length() > 0) {
-                                val bid = bids.getJSONObject(0).getString("price").toDouble()
-                                val ask = asks.getJSONObject(0).getString("price").toDouble()
-                                out[sym] = (bid + ask) / 2.0
+                            try {
+                                val item = prices.optJSONObject(i) ?: continue
+                                val sym = item.optString("instrument", "")
+                                val bids = item.optJSONArray("bids")
+                                val asks = item.optJSONArray("asks")
+                                if (sym.isNotEmpty() && bids != null && asks != null && bids.length() > 0 && asks.length() > 0) {
+                                    val bid = bids.optJSONObject(0)?.optString("price", "")?.toDoubleOrNull()
+                                    val ask = asks.optJSONObject(0)?.optString("price", "")?.toDoubleOrNull()
+                                    if (bid != null && ask != null && bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0) {
+                                        val mid = (bid + ask) / 2.0
+                                        if (mid.isFinite() && mid > 0.0) out[sym] = mid
+                                    }
+                                }
+                            } catch (_: Exception) {
                             }
                         }
                         if (out.isNotEmpty()) {
                             if (lastAuthWarnToken == warnKey) lastAuthWarnToken = ""
                             authBackoffUntilMs = 0L
+                            consecutiveErrors = 0
                             return out
                         }
+                    } else {
+                        consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
                     }
                 }
             } catch (_: Exception) {
+                consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
             }
         }
         // Fallback to individual S5 candle requests if batched pricing fails.
@@ -278,14 +303,21 @@ class PriceAlertService : Service() {
     private fun fetchLatestPrice(symbol: String): Double? {
         return try {
             if (isCrypto(symbol)) {
-                val bSym = toBinanceSym(symbol)
+                val bSym = URLEncoder.encode(toBinanceSym(symbol), "UTF-8")
                 val req = Request.Builder()
                     .url("https://api.binance.com/api/v3/ticker/price?symbol=$bSym")
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return null
+                    if (!resp.isSuccessful) {
+                        consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
+                        return null
+                    }
                     val obj = JSONObject(resp.body?.string() ?: return null)
-                    obj.getString("price").toDouble()
+                    val p = obj.optString("price", "").toDoubleOrNull()
+                    if (p != null && p.isFinite() && p > 0.0) {
+                        consecutiveErrors = 0
+                        p
+                    } else null
                 }
             } else {
                 val p = prefs()
@@ -295,8 +327,9 @@ class PriceAlertService : Service() {
                 val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
                 val warnKey = "$token|$host"
                 if (lastAuthWarnToken == warnKey && System.currentTimeMillis() < authBackoffUntilMs) return null
+                val encSym = URLEncoder.encode(symbol, "UTF-8")
                 val req = Request.Builder()
-                    .url("https://$host/v3/instruments/$symbol/candles?granularity=S5&count=1&price=M")
+                    .url("https://$host/v3/instruments/$encSym/candles?granularity=S5&count=1&price=M")
                     .header("Authorization", "Bearer $token")
                     .build()
                 client.newCall(req).execute().use { resp ->
@@ -304,16 +337,24 @@ class PriceAlertService : Service() {
                         handleOandaAuthError(token, host, resp.code)
                         return null
                     }
-                    if (!resp.isSuccessful) return null
+                    if (!resp.isSuccessful) {
+                        consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
+                        return null
+                    }
                     val root = JSONObject(resp.body?.string() ?: return null)
-                    val candles = root.getJSONArray("candles")
+                    val candles = root.optJSONArray("candles") ?: return null
                     if (candles.length() == 0) return null
-                    if (lastAuthWarnToken == warnKey) lastAuthWarnToken = ""
-                    authBackoffUntilMs = 0L
-                    candles.getJSONObject(0).getJSONObject("mid").getString("c").toDouble()
+                    val close = candles.optJSONObject(0)?.optJSONObject("mid")?.optString("c", "")?.toDoubleOrNull()
+                    if (close != null && close.isFinite() && close > 0.0) {
+                        if (lastAuthWarnToken == warnKey) lastAuthWarnToken = ""
+                        authBackoffUntilMs = 0L
+                        consecutiveErrors = 0
+                        close
+                    } else null
                 }
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
+            consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
             null
         }
     }
@@ -338,77 +379,109 @@ class PriceAlertService : Service() {
             (dow == Calendar.SUNDAY && hour < 21)
     }
 
-    private fun startMonitoringLoop() {
-        scope.launch {
+    private fun ensureMonitoringLoop() {
+        if (loopJob?.isActive == true) return
+        loopJob = scope.launch {
             while (isActive) {
-                val alerts = loadAlerts()
-                if (alerts.length() == 0) {
-                    stopSelf()
-                    break
-                }
-
-                if (!isNetworkAvailable()) {
-                    delay(10_000)
-                    continue
-                }
-
-                val symbolsNeeded = mutableSetOf<String>()
-                for (i in 0 until alerts.length()) {
-                    symbolsNeeded.add(alerts.getJSONObject(i).getString("symbol"))
-                }
-
-                val latestPrices = mutableMapOf<String, Double>()
-                val oandaSymbols = symbolsNeeded.filter { !isCrypto(it) }
-                val cryptoSymbols = symbolsNeeded.filter { isCrypto(it) }
-                val oandaClosed = isOandaMarketClosedUtc()
-                val hasOandaToken = prefs().getString("token", "")?.isNotBlank() == true
-                if (oandaSymbols.isNotEmpty() && !oandaClosed && hasOandaToken) {
-                    latestPrices.putAll(fetchOandaBatchPrices(oandaSymbols))
-                }
-                for (sym in cryptoSymbols) {
-                    fetchLatestPrice(sym)?.let { latestPrices[sym] = it }
-                }
-
-                val remaining = JSONArray()
-                var changed = false
-
-                for (i in 0 until alerts.length()) {
-                    val a = alerts.getJSONObject(i)
-                    val sym = a.getString("symbol")
-                    val target = a.getDouble("target")
-                    val dir = a.getString("dir") // "ABOVE" or "BELOW"
-                    val cur = latestPrices[sym]
-
-                    if (cur != null) {
-                        val hit = (dir == "ABOVE" && cur >= target) || (dir == "BELOW" && cur <= target)
-                        if (hit) {
-                            fireTriggeredNotification(sym, target, cur, if (dir == "ABOVE") "above" else "below")
-                            changed = true
-                            continue // Auto-delete by not adding to remaining
-                        }
-                    }
-                    remaining.put(a)
-                }
-
-                if (changed) {
-                    saveAlerts(remaining)
-                    if (remaining.length() == 0) {
+                var sleepMs = 2_500L
+                try {
+                    val alerts = loadAlerts()
+                    if (alerts.length() == 0) {
                         stopSelf()
                         break
-                    } else {
-                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        nm.notify(NOTIF_BG_ID, buildBgNotification(remaining.length()))
                     }
-                }
 
-                val onlyOandaWaiting = (oandaClosed || !hasOandaToken) && cryptoSymbols.isEmpty()
-                delay(if (onlyOandaWaiting) 60_000 else 2_500)
+                    if (!isNetworkAvailable()) {
+                        withTimeoutOrNull(10_000L) { wakeChannel.receive() }
+                        continue
+                    }
+
+                    val symbolsNeeded = mutableSetOf<String>()
+                    for (i in 0 until alerts.length()) {
+                        val o = alerts.optJSONObject(i) ?: continue
+                        val sym = o.optString("symbol", "").trim()
+                        if (sym.isNotEmpty()) symbolsNeeded.add(sym)
+                    }
+
+                    val latestPrices = mutableMapOf<String, Double>()
+                    val oandaSymbols = symbolsNeeded.filter { !isCrypto(it) }
+                    val cryptoSymbols = symbolsNeeded.filter { isCrypto(it) }
+                    val oandaClosed = isOandaMarketClosedUtc()
+                    val hasOandaToken = prefs().getString("token", "")?.isNotBlank() == true
+                    if (oandaSymbols.isNotEmpty() && !oandaClosed && hasOandaToken) {
+                        latestPrices.putAll(fetchOandaBatchPrices(oandaSymbols))
+                    }
+                    for (sym in cryptoSymbols) {
+                        fetchLatestPrice(sym)?.let { latestPrices[sym] = it }
+                    }
+
+                    val triggeredIds = mutableSetOf<Long>()
+                    val triggeredFallbacks = mutableSetOf<String>()
+                    var changed = false
+
+                    for (i in 0 until alerts.length()) {
+                        val a = alerts.optJSONObject(i) ?: continue
+                        val sym = a.optString("symbol", "").trim()
+                        val target = a.optDouble("target", Double.NaN)
+                        val dir = a.optString("dir", "") // "ABOVE" or "BELOW"
+                        if (sym.isEmpty() || !target.isFinite() || target <= 0.0 || (dir != "ABOVE" && dir != "BELOW")) {
+                            continue
+                        }
+                        val cur = latestPrices[sym]
+
+                        if (cur != null && cur.isFinite() && cur > 0.0) {
+                            val hit = (dir == "ABOVE" && cur >= target) || (dir == "BELOW" && cur <= target)
+                            if (hit) {
+                                fireTriggeredNotification(sym, target, cur, if (dir == "ABOVE") "above" else "below")
+                                val id = a.optLong("id", Long.MIN_VALUE)
+                                if (id != Long.MIN_VALUE) triggeredIds.add(id)
+                                else triggeredFallbacks.add("$sym|$target|$dir")
+                                changed = true
+                            }
+                        }
+                    }
+
+                    if (changed) {
+                        val fresh = loadAlerts()
+                        val remaining = JSONArray()
+                        for (i in 0 until fresh.length()) {
+                            val a = fresh.optJSONObject(i) ?: continue
+                            val id = a.optLong("id", Long.MIN_VALUE)
+                            val key = "${a.optString("symbol", "").trim()}|${a.optDouble("target", Double.NaN)}|${a.optString("dir", "")}"
+                            val isTriggered = (id != Long.MIN_VALUE && id in triggeredIds) || (id == Long.MIN_VALUE && key in triggeredFallbacks)
+                            if (!isTriggered) remaining.put(a)
+                        }
+                        saveAlerts(remaining)
+                        if (remaining.length() == 0) {
+                            stopSelf()
+                            break
+                        } else {
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            nm.notify(NOTIF_BG_ID, buildBgNotification(remaining.length()))
+                        }
+                    }
+
+                    val onlyOandaWaiting = (oandaClosed || !hasOandaToken) && cryptoSymbols.isEmpty()
+                    sleepMs = when {
+                        onlyOandaWaiting -> 60_000L
+                        consecutiveErrors > 0 -> (2_500L shl consecutiveErrors.coerceAtMost(5)).coerceAtMost(60_000L)
+                        else -> 2_500L
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(6)
+                    sleepMs = (2_500L shl consecutiveErrors.coerceAtMost(5)).coerceAtMost(60_000L)
+                }
+                withTimeoutOrNull(sleepMs) { wakeChannel.receive() }
             }
         }
     }
 
     override fun onDestroy() {
+        wakeChannel.close()
         scope.cancel()
+        client.dispatcher.cancelAll()
         super.onDestroy()
     }
 

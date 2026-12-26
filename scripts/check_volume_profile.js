@@ -302,7 +302,9 @@ if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch || !liveMatch) th
 const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', { Intl, Date });
 const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
 const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
-const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, clampNum, Array });
+const bsEarlyMatch = html.match(/function findFirstBarAtOrAfter\([\s\S]*?function sliceBarsInTimeRange\([\s\S]*?\n\}/);
+const bsEarlyCtx = vm.runInNewContext(bsEarlyMatch[0] + '; ({ sliceBarsInTimeRange })', { Number });
+const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, sliceBarsInTimeRange: bsEarlyCtx.sliceBarsInTimeRange, clampNum, Array });
 const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number, getDailyVolumeProfileSessionBounds });
 function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
 assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
@@ -469,7 +471,7 @@ assert(initialUpBins.some((v,i)=>updatedIncremental.upBins[i]<v-1e-8) && initial
 assert(html.includes('getIncrementalVolumeProfile(sample,'), 'render path uses cached incremental VP calculation');
 const liveTickHandler = inlineChartScript.match(/window\.onLiveTick = function\([\s\S]*?\n};/);
 assert(liveTickHandler && !liveTickHandler[0].includes('__dccVpInvalidateAt') && liveTickHandler[0].includes('dataVer++;'), 'each live tick invalidates the overlay without a timer throttle');
-assert(liveTickHandler[0].includes('selectedVpBars !== vpCandles && selectedVpBars !== candles') && liveTickHandler[0].includes('updateLiveVolumeProfileCandle(h1Candles'), 'selected source bars and H1 bars update with live ticks');
+assert(liveTickHandler[0].includes('updateLiveVolumeProfileCandle(vpCandles,') && liveTickHandler[0].includes('h1Candles.length && h1Candles !== vpCandles') && liveTickHandler[0].includes('updateLiveVolumeProfileCandle(h1Candles'), 'VP source bars and H1 bars update with live ticks');
 assert(liveTickHandler[0].includes('last.volume = Number(last.volume || 0) + liveVolumeDelta') && liveTickHandler[0].includes('volume: liveVolumeDelta'), 'live chart candles accumulate the feed volume delta');
 assert(liveTickHandler[0].includes("currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null"), 'live daily chart candles use the provider session boundary');
 assert(!liveTickHandler[0].includes('else return;'), 'live VP ticks are not discarded when chart candle timestamps are behind the stream');
@@ -504,7 +506,7 @@ assert(html.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'VP anchor
 // Fixed Range Volume Profile drawing integration.
 assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
 assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
-assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
+assert(html.includes('if (dd && dd.type === \'frvp\' && dd.p1 && dd.p2) { activeFrvpForSig = dd; break; }') && html.includes('const activeFrvp = activeFrvpForSig;'), 'completed FRVP drawing activates the fixed-range profile');
 assert(html.includes('sliceBarsInTimeRange(vpSourceBars, frvpStartTime, frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
 assert(html.includes('if (activeFrvp && candles.length)') && html.includes('rangeChartBars = sliceBarsInTimeRange(candles, frvpStartTime, frvpEndTime)'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
 assert(html.includes("cfg.vpNumBars") && html.includes("cfg.vpPolarityMethod || 'Bar Polarity'") && html.includes("cfg.vpVaPercent"), 'FRVP and the main chart profile share row count, polarity, and value-area settings through one calculation path');
@@ -521,10 +523,10 @@ assert(html.includes('fibLevels(d).some(lv=>') && html.includes('nearSegment(xSt
 assert(html.includes('[0.25,0.5,1,2,4].some(r=>nearSegment'), 'Gann selection follows its visible angle lines');
 assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same precise hit testing as direct drawing editing');
 assert(html.includes("selectedDrawHandle = 'p1'") && html.includes("selectedDrawHandle = 'p2'"), 'stroke touches select one of the existing anchor handles for repositioning');
-assert(!html.includes('previousHandleTouch') && html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'handle hit testing strictly matches current rendered anchor coordinates');
+assert(!html.includes('previousHandleTouch') && html.includes('Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'handle hit testing strictly matches current rendered anchor coordinates');
 assert(html.includes('drawHandle(dctx, s1.x, s1.y);') && html.includes('drawHandle(dctx, s2.x, s2.y);'), 'anchor handles stay strictly locked to their snapped chart anchor coordinates');
 assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
-assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
+assert(html.includes('Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
 assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 assert(html.includes('function getVolumeProfileRequiredLookbackBars()'), 'FRVP expands the shared source-history requirement to cover the loaded chart history');
 assert(html.includes('if(hasFrvp)return Math.max(1,candles.length||clampNum(cfg.vpLookbackBars,1,100000,360));'), 'FRVP uses the shared automatic source timeframe policy across its anchored range');
@@ -656,7 +658,7 @@ assert(inlineChartScript.includes('ctx.lineWidth = 0.5;') && inlineChartScript.i
 assert(!html.includes('ibWidth') && !html.includes('ibLineStyle') && !html.includes('ibStyle'), 'IB line style/width customization controls are intentionally omitted');
 assert(!html.includes('ibSel') && html.includes("upd('ibShowSyd'") && html.includes("upd('ibShowTok'") && html.includes("upd('ibShowLon'") && html.includes("upd('ibShowNy'") && html.includes("upd('ibView'"), 'IB uses SYD/TOK/LDN/NY checkboxes without Session dropdown while keeping Display mode intact');
 assert(inlineChartScript.includes('if (ib.isOpen && ib.x2 >= lastBarTime) {\n            x2 = rawX;') && inlineChartScript.includes('if (x2 > rawX) x2 = rawX;'), 'IB line endpoints match Key levels/VWAPs at rawX and never extend past current candle');
-assert(inlineChartScript.includes('fillRoundBadge(ctx, it.x - 3, it.y - 6, w, 12, 3.5, hexToRgba(cfg.cBg || \'#ece1cd\', 0.92), hexToRgba(it.col || \'#8C8174\', 0.38));'), 'IB labels use the same rounded badge background as Key levels and VWAPs');
+assert(inlineChartScript.includes('fillRoundBadge(ctx, it.x - 3, it.drawY - 6, it.w, 12, 3.5, hexToRgba(cfg.cBg || \'#ece1cd\', 0.92), hexToRgba(it.col || \'#8C8174\', 0.38));'), 'IB labels use staggered rounded badge backgrounds matching Key levels and VWAPs');
 const parseSessMatch = html.match(/function parseSessionRange\([\s\S]*?\n\}/);
 const ibHelpersMatch = html.match(/const ibZoneFmtCache = new Map\(\);[\s\S]*?function computeInitialBalanceLevels\([\s\S]*?\n\}/);
 assert(parseSessMatch && ibHelpersMatch, 'IB helper functions exist');
@@ -699,4 +701,57 @@ const formingBars = sampleDayBars.filter(b => b.time <= Math.floor(Date.UTC(2026
 const formingIb = ibCtx.computeInitialBalanceLevels(formingBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
 assert(formingIb.find(x => x.name === 'NY').forming === true && formingIb.find(x => x.name === 'LDN').forming === false, 'IB distinguishes developing vs locked sessions accurately');
 assert(ibCtx.computeInitialBalanceLevels(sampleDayBars, 3600, 'EUR_USD', 'OANDA', baseIbCfg).length === 0, 'IB hides on timeframes above M30');
-console.log('Performance, DST offset, SQZ, IB Levels, and UX polish checks passed.');
+
+// Batch audit regression tests
+// 1. calcSQZ seeded from price avoids zero-anchor distortion on high-priced BTC bars
+const btcSqzBars = Array.from({ length: 40 }, (_, i) => ({ close: 95000 + Math.sin(i / 3) * 120 }));
+const btcSqzOut = vm.runInNewContext('(' + sqzMatch[0] + ')()', {
+  cfg: { enableSqz: true, sqzLen: 10, sqzConv: 40, sqzSrc: 'close' },
+  candles: btcSqzBars,
+  getPriceSrc: b => b.close,
+  Array, Math
+});
+assert(btcSqzOut && Number.isFinite(btcSqzOut.psi) && Number.isFinite(btcSqzOut.previous), 'calcSQZ produces finite PSI for high-priced BTC bars');
+
+// 2. Monday PDH/PDL resolves Friday's trading day on OANDA when weekend has no bars
+const localEpochMatch = html.match(/function localDateEpoch\([\s\S]*?\n\}/);
+const dailyLevelsMatch = html.match(/function buildMarketDailyLevels\([\s\S]*?\n\}/);
+assert(localEpochMatch && dailyLevelsMatch, 'localDateEpoch and buildMarketDailyLevels exist');
+const localDateEpochFn = vm.runInNewContext('(' + localEpochMatch[0] + ')', { zonedParts, Date, Math });
+const buildDailyFn = vm.runInNewContext('(' + dailyLevelsMatch[0] + ')', {
+  marketDaySpec, marketTradingDateParts, localDateEpoch: localDateEpochFn, zonedParts, shiftLocalDate, Math, Number, String, Date, Map, Intl,
+  isFinite: Number.isFinite
+});
+// Friday 2026-01-16 bars followed by Monday 2026-01-19 bars (skipping Sat/Sun)
+const monBars = [
+  { time: Math.floor(Date.UTC(2026, 0, 16, 12, 0, 0) / 1000), open: 1.090, high: 1.095, low: 1.085, close: 1.092 },
+  { time: Math.floor(Date.UTC(2026, 0, 16, 16, 0, 0) / 1000), open: 1.092, high: 1.099, low: 1.088, close: 1.094 },
+  { time: Math.floor(Date.UTC(2026, 0, 19, 12, 0, 0) / 1000), open: 1.094, high: 1.096, low: 1.091, close: 1.095 }
+];
+const monLevels = buildDailyFn(monBars, 'EUR_USD', 'OANDA LIVE');
+assert(monLevels && monLevels.previous && monLevels.previous.high === 1.099 && monLevels.previous.low === 1.085, 'Monday PDH/PDL uses Friday trading day when weekend has no bars');
+
+// 3. sameCandleArrayData catches a modified bar in the middle of the series
+const sameCandlePointMatch = html.match(/function sameCandlePoint\([\s\S]*?\n\}/);
+const sameCandlesMatch = html.match(/function sameCandleArrayData\([\s\S]*?\n\}/);
+assert(sameCandlePointMatch && sameCandlesMatch, 'sameCandlePoint and sameCandleArrayData exist');
+const sameCandlePointFn = vm.runInNewContext('(' + sameCandlePointMatch[0] + ')', { Number });
+const sameCandlesFn = vm.runInNewContext('(' + sameCandlesMatch[0] + ')', { sameCandlePoint: sameCandlePointFn, Number, Array });
+const seqA = Array.from({ length: 120 }, (_, i) => ({ time: i * 60, open: 10, high: 12, low: 9, close: 11, volume: 100 }));
+const seqB = seqA.map((b, i) => i === 57 ? { ...b, close: 11.5 } : { ...b });
+assert(sameCandlesFn(seqA, seqA.map(b => ({ ...b }))) === true, 'sameCandleArrayData returns true for identical series');
+assert(sameCandlesFn(seqA, seqB) === false, 'sameCandleArrayData detects middle-bar modification');
+
+// 4. tsmTf4 defaults to 'D' (not '1D') and pickReadableTextColor selects contrasting text
+assert(inlineChartScript.includes("tsmTf4:'D'"), "DEFAULT_CFG.tsmTf4 defaults to 'D'");
+const pickTextMatch = html.match(/function pickReadableTextColor\([\s\S]*?\n\}/);
+assert(pickTextMatch, 'pickReadableTextColor helper exists');
+const pickText = vm.runInNewContext('(' + pickTextMatch[0] + ')', { String, Number, parseInt });
+assert(pickText('#FFFFFF') === '#141A24' && pickText('#000000') === '#FFFFFF', 'pickReadableTextColor picks dark ink on white and light ink on black');
+
+// 5. OANDA token EditText remains unmasked plain text per user preference
+const mainKt = fs.readFileSync(require('path').resolve(__dirname, '../app/src/main/java/com/oanda/litechart/MainActivity.kt'), 'utf8');
+assert(!mainKt.includes('TYPE_TEXT_VARIATION_PASSWORD') && !mainKt.includes('PasswordTransformationMethod'), 'OANDA tokenInput stays unmasked plain text');
+assert(!mainKt.includes('settings.allowFileAccess = true'), 'WebView allowFileAccess is disabled');
+
+console.log('Performance, DST offset, SQZ, IB Levels, audit fixes, and UX polish checks passed.');
