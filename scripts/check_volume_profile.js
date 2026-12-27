@@ -962,7 +962,15 @@ assert(inlineChartScript.includes('cfg.cBg, cfg.cLines, cfg.lblSizeTxt'), 'overl
 assert(inlineChartScript.includes('const x1Direct = ts.timeToCoordinate(b.t1), x2Direct = ts.timeToCoordinate(b.t2);'), 'session boxes fall back to getChartTimeCoordinate when partially off-screen');
 assert(inlineChartScript.includes('if (Math.abs(fibP1 - fibP2) < 1e-12)'), 'Fib customization rejects identical anchor prices');
 assert(inlineChartScript.includes('function updateTabSearchBadges(') && html.includes('.tab-badge'), 'settings search displays match count badges on tab chips');
-assert(inlineChartScript.includes('btn-draw-lock') && inlineChartScript.includes('btn-draw-dup') && inlineChartScript.includes('btn-draw-hide-all') && inlineChartScript.includes('btn-draw-unhide-all'), 'drawing lock, duplicate, and hide-all controls exist');
+assert(inlineChartScript.includes('btn-draw-lock') && inlineChartScript.includes('btn-draw-dup') && !html.includes('btn-draw-hide-all') && !html.includes('btn-draw-unhide-all'), 'drawing lock and duplicate exist; Hide/Show buttons moved to header long-press');
+assert(inlineChartScript.includes('btn-draw-popup-undo') && inlineChartScript.includes('btn-draw-popup-redo') && inlineChartScript.includes("drawManage.classList.toggle('visible', hasSel || hasTool);"), 'Undo/Redo live in drawing popup and floating #draw-manage hides when no drawing is selected or active');
+assert(html.includes('grid-template-columns: repeat(4, 60px)'), 'drawing popup uses symmetric 4-column CSS grid');
+assert(mainKt.includes('setOnLongClickListener') && mainKt.includes('setDrawingsHiddenState') && mainKt.includes('#D67A80') && inlineChartScript.includes('window.toggleDrawingsHidden'), 'header Draw button long-press toggles hidden drawings with Option B muted red tint + border');
+assert(inlineChartScript.includes('if (tool && drawingsHidden)'), 'activating a drawing tool automatically unhides drawings');
+assert(inlineChartScript.includes('Math.max(idx1, idx2) + 3 >= candles.length ? -3 : 3'), 'duplicate drawing shifts left when near live edge');
+assert(mainKt.includes('editAboveChip') && mainKt.includes('editModeChips') && !mainKt.includes('simple_spinner_dropdown_item'), 'Edit Alert dialog uses dark-themed Above/Below and MID/BID/ASK chips');
+assert(mainKt.includes('selectMarket(0)') && alertKt.includes('badSymbolUntilMs.clear()'), 'backup restore switches away from removed active symbol and credential reset clears bad-symbol quarantine');
+assert(inlineChartScript.includes('(n === prevN + 1 && lastT > prevLastT)'), 'native volume histogram supports O(1) new-bar append');
 assert(inlineChartScript.includes('if (!d || d.locked) return false;'), 'locked drawings resist drag editing');
 assert(inlineChartScript.includes("parts.push('R ' + f(rng))") && inlineChartScript.includes("parts.push('V ' +"), 'interactive crosshair readout displays % change, range, and volume');
 assert(mainKt.includes('settings.textZoom = 100'), 'WebView locks textZoom to 100 for system font size resilience');

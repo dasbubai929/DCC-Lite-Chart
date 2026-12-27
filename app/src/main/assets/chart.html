@@ -93,8 +93,8 @@
     }
     #draw-popup-overlay.open { display: flex; animation: uiFadeIn 150ms ease both; }
     #draw-popup {
-      display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center;
-      width: min(352px, 100%); gap: 8px; padding: 12px; border-radius: 18px;
+      display: grid; grid-template-columns: repeat(4, 60px); align-items: center; justify-content: center;
+      width: auto; max-width: 100%; gap: 8px; padding: 12px; border-radius: 18px;
       background: linear-gradient(160deg, rgba(31,42,58,0.96) 0%, rgba(17,24,36,0.96) 100%);
       border: 1px solid rgba(230,212,172,0.22);
       box-shadow: 0 22px 54px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08);
@@ -547,16 +547,16 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M19 4v16" opacity=".45"/><path d="M19 8h-5M19 12h-9M19 16h-6"/></svg>
         <span>FRVP</span>
       </button>
-      <button class="d-btn" id="btn-draw-hide-all" type="button" title="Hide or Show All Drawings" aria-label="Hide or show all drawings" aria-pressed="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-        <span id="lbl-draw-hide-all">Hide</span>
+      <button class="d-btn" id="btn-draw-popup-undo" type="button" title="Undo Last Drawing Change" aria-label="Undo drawing change">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
+        <span>Undo</span>
+      </button>
+      <button class="d-btn" id="btn-draw-popup-redo" type="button" title="Redo Last Drawing Change" aria-label="Redo drawing change">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a5 5 0 0 0 0 10h2"/></svg>
+        <span>Redo</span>
       </button>
     </div>
   </div>
-  <button id="btn-draw-unhide-all" type="button" title="Show hidden drawings" aria-label="Show hidden drawings" style="display:none;position:absolute;bottom:38px;left:8px;z-index:26;align-items:center;gap:5px;height:32px;padding:0 11px;border-radius:99px;background:rgba(17,23,34,0.92);color:#E6D4AC;border:1px solid rgba(230,212,172,0.28);font-size:10px;font-weight:600;box-shadow:0 8px 22px rgba(0,0,0,0.36);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 4.2A10.4 10.4 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-3.2 4.3M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 8 10 8a10.3 10.3 0 0 0 5.4-1.6"/></svg>
-    <span>Show drawings</span>
-  </button>
   <div id="draw-manage">
     <button class="d-btn" id="btn-draw-magnet-bar" type="button" title="Magnet: Snap to OHLC" aria-label="Toggle OHLC Magnet Snap" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M4 4h4M16 4h4M6 8h2M16 8h2"/></svg>
@@ -1769,6 +1769,7 @@ const drawHint = document.getElementById('draw-hint');
 const btnDelSelected = document.getElementById('btn-draw-del');
 
 window.openDrawingPopup = function() {
+  if (typeof updateSelectedUI === 'function') updateSelectedUI();
   drawPopupOverlay.classList.add('open');
 };
 window.closeDrawingPopup = function() {
@@ -1977,40 +1978,32 @@ let drawingsHidden = (() => {
   try { return localStorage.getItem(DRAW_HIDDEN_STORAGE_KEY) === '1'; } catch (_) { return false; }
 })();
 function syncDrawingsHiddenUi() {
-  const hideBtn = document.getElementById('btn-draw-hide-all');
-  const hideLbl = document.getElementById('lbl-draw-hide-all');
-  const unhideBtn = document.getElementById('btn-draw-unhide-all');
-  if (hideBtn) {
-    hideBtn.classList.toggle('active', drawingsHidden);
-    hideBtn.setAttribute('aria-pressed', drawingsHidden ? 'true' : 'false');
-  }
-  if (hideLbl) hideLbl.textContent = drawingsHidden ? 'Show' : 'Hide';
-  if (unhideBtn) {
-    unhideBtn.style.display = (drawingsHidden && drawings.length > 0 && !activeDrawTool && selectedDrawIdx < 0) ? 'inline-flex' : 'none';
+  if (window.AndroidBridge && typeof AndroidBridge.setDrawingsHiddenState === 'function') {
+    try { AndroidBridge.setDrawingsHiddenState(!!drawingsHidden); } catch (_) {}
   }
 }
 function toggleDrawingsHidden() {
   drawingsHidden = !drawingsHidden;
   try { localStorage.setItem(DRAW_HIDDEN_STORAGE_KEY, drawingsHidden ? '1' : '0'); } catch (_) {}
-  if (drawingsHidden && selectedDrawIdx >= 0) {
+  if (drawingsHidden) {
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
     selectedDrawHandle = null;
+    if (activeDrawTool) setActiveTool(null);
   }
   syncDrawingsHiddenUi();
   updateSelectedUI();
   renderDrawings();
+  return drawingsHidden;
 }
-const _hideAllBtn = document.getElementById('btn-draw-hide-all');
-if (_hideAllBtn) _hideAllBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawingsHidden(); window.closeDrawingPopup(); });
-const _unhideAllBtn = document.getElementById('btn-draw-unhide-all');
-if (_unhideAllBtn) _unhideAllBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawingsHidden(); });
+window.toggleDrawingsHidden = toggleDrawingsHidden;
+syncDrawingsHiddenUi();
 
 function updateSelectedUI() {
   const hasSel = selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length;
-  const hasHist = drawingUndoStack.length > 0 || drawingRedoStack.length > 0;
   const hasTool = !!activeDrawTool;
-  drawManage.classList.toggle('visible', hasSel || hasHist || hasTool);
+  // Show the floating action bar ONLY while a drawing is selected or a tool is active.
+  drawManage.classList.toggle('visible', hasSel || hasTool);
   const selected = hasSel ? drawings[selectedDrawIdx] : null;
   const isLocked = !!(selected && selected.locked);
   const magnetBtn = document.getElementById('btn-draw-magnet-bar');
@@ -2026,13 +2019,22 @@ function updateSelectedUI() {
   if (dupBtn) dupBtn.style.display = hasSel && selected && selected.type !== 'frvp' ? '' : 'none';
   document.getElementById('btn-draw-customize').style.display = hasSel && !isLocked && selected && selected.type !== 'frvp' ? '' : 'none';
   btnDelSelected.style.display = hasSel && !isLocked ? '' : 'none';
-  const showHist = hasSel || hasHist;
-  document.getElementById('btn-draw-undo').style.display = showHist ? '' : 'none';
-  document.getElementById('btn-draw-redo').style.display = showHist ? '' : 'none';
-  document.getElementById('btn-draw-undo').disabled = drawingUndoStack.length === 0;
-  document.getElementById('btn-draw-redo').disabled = drawingRedoStack.length === 0;
-  document.getElementById('btn-draw-undo').style.opacity = drawingUndoStack.length ? '1' : '0.35';
-  document.getElementById('btn-draw-redo').style.opacity = drawingRedoStack.length ? '1' : '0.35';
+  const canUndo = drawingUndoStack.length > 0;
+  const canRedo = drawingRedoStack.length > 0;
+  ['btn-draw-undo', 'btn-draw-popup-undo'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (id === 'btn-draw-undo') el.style.display = hasSel ? '' : 'none';
+    el.disabled = !canUndo;
+    el.style.opacity = canUndo ? '1' : '0.35';
+  });
+  ['btn-draw-redo', 'btn-draw-popup-redo'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (id === 'btn-draw-redo') el.style.display = hasSel ? '' : 'none';
+    el.disabled = !canRedo;
+    el.style.opacity = canRedo ? '1' : '0.35';
+  });
   syncDrawingsHiddenUi();
 }
 
@@ -2044,6 +2046,11 @@ function formatActiveToolHint(tool) {
 }
 
 function setActiveTool(tool) {
+  if (tool && drawingsHidden) {
+    drawingsHidden = false;
+    try { localStorage.setItem(DRAW_HIDDEN_STORAGE_KEY, '0'); } catch (_) {}
+    syncDrawingsHiddenUi();
+  }
   activeDrawTool = tool;
   draftDrawing = null;
   drawPointerState = null;
@@ -2073,18 +2080,24 @@ document.querySelectorAll('#draw-popup .d-btn[data-tool]').forEach(btn => {
   });
 });
 
-document.getElementById('btn-draw-undo').addEventListener('click', () => {
+function performDrawingUndo() {
   if (!drawingUndoStack.length) return;
   drawingRedoStack.push(cloneDrawings());
   restoreDrawingSnapshot(drawingUndoStack.pop());
   updateSelectedUI();
-});
-document.getElementById('btn-draw-redo').addEventListener('click', () => {
+}
+function performDrawingRedo() {
   if (!drawingRedoStack.length) return;
   drawingUndoStack.push(cloneDrawings());
   restoreDrawingSnapshot(drawingRedoStack.pop());
   updateSelectedUI();
-});
+}
+document.getElementById('btn-draw-undo').addEventListener('click', performDrawingUndo);
+document.getElementById('btn-draw-redo').addEventListener('click', performDrawingRedo);
+const _popupUndoBtn = document.getElementById('btn-draw-popup-undo');
+if (_popupUndoBtn) _popupUndoBtn.addEventListener('click', (e) => { e.stopPropagation(); performDrawingUndo(); });
+const _popupRedoBtn = document.getElementById('btn-draw-popup-redo');
+if (_popupRedoBtn) _popupRedoBtn.addEventListener('click', (e) => { e.stopPropagation(); performDrawingRedo(); });
 
 btnDelSelected.addEventListener('click', () => {
   if (selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length) {
@@ -2122,8 +2135,11 @@ if (_dupDrawBtn) _dupDrawBtn.addEventListener('click', () => {
   if (copy.type === 'hline') {
     copy.p1.price = Number(copy.p1.price) + priceNudge;
   } else {
-    copy.p1 = shiftAnchor(copy.p1, 3, 0);
-    if (copy.p2) copy.p2 = shiftAnchor(copy.p2, 3, 0);
+    const idx1 = Math.max(0, findLastBarAtOrBefore(candles, Number(copy.p1.time)));
+    const idx2 = copy.p2 ? Math.max(0, findLastBarAtOrBefore(candles, Number(copy.p2.time))) : idx1;
+    const shift = Math.max(idx1, idx2) + 3 >= candles.length ? -3 : 3;
+    copy.p1 = shiftAnchor(copy.p1, shift, 0);
+    if (copy.p2) copy.p2 = shiftAnchor(copy.p2, shift, 0);
   }
   drawings.push(copy);
   selectedDrawIdx = drawings.length - 1;
@@ -4244,16 +4260,21 @@ function syncNativeVolumeHistogram(rangeBars) {
   const lastT = Number(lastBar.time);
   const lastVol = Math.max(0, Number.isFinite(Number(lastBar.volume)) ? Number(lastBar.volume) : 0);
   const lastUp = Number(lastBar.close) > Number(lastBar.open) ? 1 : 0;
-  const rangeSig = [n, firstT, buyFill, sellFill, showMa ? 1 : 0, maLen, maCol].join('|');
+  const rangeTailSig = [buyFill, sellFill, showMa ? 1 : 0, maLen, maCol].join('|');
+  const rangeSig = [n, firstT, rangeTailSig].join('|');
   const fullSig = rangeSig + '|' + lastT + '|' + lastVol + '|' + lastUp;
   if (fullSig === lastNativeVolHistSig) return;
 
-  const prevRangeSig = lastNativeVolHistSig.split('|').slice(0, 7).join('|');
-  // Fast O(1) tail update during live ticks on the forming candle.
-  if (prevRangeSig === rangeSig && lastNativeVolHistSig !== 'empty') {
+  // Fast O(1) tail update or single-bar append during live ticks & bar closes.
+  if (lastNativeVolHistSig && lastNativeVolHistSig !== 'empty') {
     const prevParts = lastNativeVolHistSig.split('|');
+    const prevN = Number(prevParts[0]);
+    const prevFirstT = Number(prevParts[1]);
+    const prevTailSig = prevParts.slice(2, 7).join('|');
     const prevLastT = Number(prevParts[7]);
-    if (lastT === prevLastT) {
+    const canTailUpdate = prevTailSig === rangeTailSig && prevFirstT === firstT &&
+      ((n === prevN && lastT === prevLastT) || (n === prevN + 1 && lastT > prevLastT));
+    if (canTailUpdate) {
       volumeHistSeries.update({ time: lastT, value: lastVol, color: lastUp ? buyFill : sellFill });
       if (showMa && candles.length) {
         const idx = findLastBarAtOrBefore(candles, lastT);

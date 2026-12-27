@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var alertBtn: FrameLayout
     private lateinit var alertBadgeTv: TextView
     private lateinit var reloadBtn: ImageButton
+    private lateinit var drawBtn: ImageButton
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
     private val oanda by lazy { OandaClient.getInstance(applicationContext) }
@@ -1316,7 +1317,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(6))
         }
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val alertListHeight = (resources.displayMetrics.heightPixels * 0.30f).toInt().coerceIn(dp(140), dp(260))
+        val alertListHeight = (resources.displayMetrics.heightPixels * 0.28f).toInt().coerceIn(dp(120), dp(260))
         val alertScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alertListHeight)
             isFillViewport = true
@@ -1341,20 +1342,98 @@ class MainActivity : AppCompatActivity() {
                 isSingleLine = true
                 setText(formatPriceForSymbol(alertSym, oldTarget))
                 setSelectAllOnFocus(true)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
             }
+            var selectedEditDir = if (oldDir == "BELOW") "BELOW" else "ABOVE"
+            val editDirRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            val editAboveChip = TextView(this).apply {
+                text = "▲ Above"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+            }
+            val editBelowChip = TextView(this).apply {
+                text = "▼ Below"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            fun refreshEditDirChips() {
+                val isAbove = selectedEditDir == "ABOVE"
+                editAboveChip.setTextColor(Color.parseColor(if (isAbove) "#141A24" else "#62A383"))
+                editAboveChip.background = ripplePill(if (isAbove) "#62A383" else "#202B3B", 8, "#62A383")
+                editBelowChip.setTextColor(Color.parseColor(if (!isAbove) "#141A24" else "#CC727A"))
+                editBelowChip.background = ripplePill(if (!isAbove) "#CC727A" else "#202B3B", 8, "#CC727A")
+            }
+            editAboveChip.setOnClickListener { selectedEditDir = "ABOVE"; refreshEditDirChips() }
+            editBelowChip.setOnClickListener { selectedEditDir = "BELOW"; refreshEditDirChips() }
+            refreshEditDirChips()
+            editDirRow.addView(editAboveChip)
+            editDirRow.addView(editBelowChip)
+
+            val isSymCrypto = oanda.isCryptoSymbol(alertSym)
+            var selectedEditMode = oldMode.uppercase(java.util.Locale.US).takeIf { it == "BID" || it == "ASK" } ?: "MID"
+            val editModeRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                visibility = if (isSymCrypto) View.GONE else View.VISIBLE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            val editModeLabel = TextView(this).apply {
+                text = "Trigger:"
+                setTextColor(Color.parseColor("#9AA6B7"))
+                textSize = 11f
+                setPadding(0, 0, dp(8), 0)
+            }
+            editModeRow.addView(editModeLabel)
+            val editModeChips = mutableMapOf<String, TextView>()
+            fun refreshEditModeChips() {
+                listOf("MID", "BID", "ASK").forEach { mode ->
+                    val chip = editModeChips[mode] ?: return@forEach
+                    val sel = selectedEditMode == mode
+                    chip.setTextColor(Color.parseColor(if (sel) "#141A24" else "#CBD5E1"))
+                    chip.background = ripplePill(if (sel) "#E0D2B8" else "#202B3B", 7, if (sel) "#E0D2B8" else "#344154")
+                }
+            }
+            listOf("MID", "BID", "ASK").forEach { mode ->
+                val chip = TextView(this).apply {
+                    text = mode
+                    textSize = 10.5f
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(11), dp(5), dp(11), dp(5))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
+                    setOnClickListener { selectedEditMode = mode; refreshEditModeChips() }
+                }
+                editModeChips[mode] = chip
+                editModeRow.addView(chip)
+            }
+            refreshEditModeChips()
+
             val editRepeat = CheckBox(this).apply {
                 text = "Repeat (auto-rearms on cross back)"
                 isChecked = oldRepeat
             }
-            val isSymCrypto = oanda.isCryptoSymbol(alertSym)
-            val editModeSpinner = Spinner(this).apply {
-                val modes = listOf("MID", "BID", "ASK")
-                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modes)
-                setSelection(modes.indexOf(oldMode.uppercase(java.util.Locale.US)).coerceAtLeast(0))
-                visibility = if (isSymCrypto) View.GONE else View.VISIBLE
-            }
             box.addView(editPrice)
-            if (!isSymCrypto) box.addView(editModeSpinner)
+            box.addView(editDirRow)
+            if (!isSymCrypto) box.addView(editModeRow)
             box.addView(editRepeat)
             val ed = AlertDialog.Builder(this)
                 .setTitle("Edit alert · $alertSym")
@@ -1365,10 +1444,10 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
                         return@setPositiveButton
                     }
-                    val nextMode = if (isSymCrypto) "MID" else (editModeSpinner.selectedItem?.toString() ?: "MID")
-                    val nextDir = if (alertSym == m.symbol && latestKnownPrice > 0.0 && kotlin.math.abs(nextTarget - latestKnownPrice) > 1e-9) {
+                    val nextMode = if (isSymCrypto) "MID" else selectedEditMode
+                    val nextDir = if (alertSym == m.symbol && latestKnownPrice > 0.0 && kotlin.math.abs(nextTarget - latestKnownPrice) > 1e-9 && kotlin.math.abs(nextTarget - oldTarget) > 1e-9) {
                         if (nextTarget < latestKnownPrice) "BELOW" else "ABOVE"
-                    } else oldDir
+                    } else selectedEditDir
                     AlertStore.mutate(this) { fresh ->
                         val updated = JSONArray()
                         for (j in 0 until fresh.length()) {
@@ -1615,7 +1694,14 @@ class MainActivity : AppCompatActivity() {
         sheet.addView(scopeRow)
         sheet.addView(listHeader)
         sheet.addView(alertScroll)
-        dialog.setContentView(sheet)
+        val sheetScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Color.parseColor("#181B22"))
+            addView(sheet)
+        }
+        dialog.setContentView(sheetScroll)
         dialog.setOnDismissListener {
             activeAlertListRefresh = null
             activeAlertPriceRefresh = null
@@ -1776,6 +1862,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateDrawHiddenIndicator(hidden: Boolean) {
+        if (!::drawBtn.isInitialized || isFinishing || isDestroyed) return
+        val tint = Color.parseColor(if (hidden) "#D67A80" else "#E6D4AC")
+        drawBtn.imageTintList = ColorStateList.valueOf(tint)
+        drawBtn.background = ripplePill("#1D2736", 8, if (hidden) "#D67A80" else "#2E3B4E")
+        drawBtn.contentDescription = if (hidden) {
+            "Drawing tools — drawings hidden (long-press to show)"
+        } else {
+            "Drawing tools (long-press to hide all drawings)"
+        }
+    }
+
     private fun styledIconButton(iconRes: Int, bg: String = "#1D2736", stroke: String = "#2E3B4E"): ImageButton {
         return ImageButton(this).apply {
             setImageResource(iconRes)
@@ -1925,12 +2023,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val drawBtn = styledIconButton(R.drawable.ic_draw).apply {
+        drawBtn = styledIconButton(R.drawable.ic_draw).apply {
             layoutParams = LinearLayout.LayoutParams(dp(29), dp(29))
-            contentDescription = "Drawing tools"
+            contentDescription = "Drawing tools (long-press to hide or show all drawings)"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 js("window.openDrawingPopup();")
+            }
+            setOnLongClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                if (pageReady) {
+                    webView.evaluateJavascript("window.toggleDrawingsHidden ? window.toggleDrawingsHidden() : false") { result ->
+                        if (isFinishing || isDestroyed) return@evaluateJavascript
+                        val hidden = result?.trim() == "true"
+                        updateDrawHiddenIndicator(hidden)
+                        Toast.makeText(this@MainActivity, if (hidden) "Drawings hidden" else "Drawings visible", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                true
             }
         }
 
@@ -2072,6 +2182,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun setDrawingsHiddenState(hidden: Boolean) {
+                    runOnUiThread { updateDrawHiddenIndicator(hidden) }
+                }
+
+                @JavascriptInterface
                 fun getWatchlistAndAlertsJson(): String {
                     val obj = JSONObject()
                     val rawMarkets = prefs().getString("markets_v1", null)
@@ -2113,9 +2228,15 @@ class MainActivity : AppCompatActivity() {
                                     val activeSym = markets.getOrNull(currentMarketIdx)?.symbol
                                     markets.clear()
                                     markets.addAll(nextMarkets)
-                                    currentMarketIdx = markets.indexOfFirst { it.symbol == activeSym }.takeIf { it >= 0 } ?: 0
+                                    val matchedIdx = markets.indexOfFirst { it.symbol == activeSym }
                                     saveMarkets()
-                                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                    if (matchedIdx >= 0) {
+                                        currentMarketIdx = matchedIdx
+                                        symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                    } else {
+                                        currentMarketIdx = 0
+                                        selectMarket(0)
+                                    }
                                 }
                             }
                             val aArr = obj.optJSONArray("priceAlerts")

@@ -143,6 +143,7 @@ class PriceAlertService : Service() {
             authBackoffUntilMs = 0L
             oandaErrors = 0
             nextOandaPollAtMs = 0L
+            badSymbolUntilMs.clear()
             cachedAccount = null
         }
         val alerts = AlertStore.load(this)
