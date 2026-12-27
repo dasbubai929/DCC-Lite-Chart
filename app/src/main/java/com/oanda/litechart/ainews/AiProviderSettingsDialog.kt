@@ -1,0 +1,518 @@
+package com.oanda.litechart.ainews
+
+import android.app.Activity
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * Main Settings → AI & Data Providers dialog.
+ * Strictly manages EXACTLY TWO providers:
+ *   1. APIHub Forex Factory (80/month local hard cap)
+ *   2. OpenRouter (openrouter/free ONLY, 40/day hard max)
+ *
+ * Key replacement rules enforced:
+ * - Never wipes cached news, calendar, analyses, or chat history.
+ * - Never resets local quota counters.
+ * - Never auto-fetches after saving/replacing a key.
+ * - Masks keys by default, never logs or copies keys to clipboard.
+ */
+object AiProviderSettingsDialog {
+
+    private const val BG_CARD = "#1D2736"
+    private const val STROKE = "#2E3B4E"
+    private const val ACCENT = "#E6D4AC"
+    private const val TEXT_PRIMARY = "#F3F4F6"
+    private const val TEXT_MUTED = "#9AA6B7"
+    private const val OK_GREEN = "#6EE7B7"
+    private const val WARN_AMBER = "#FBBF24"
+    private const val ERR_RED = "#F87171"
+
+    fun show(activity: Activity, repo: AiNewsRepository, onChanged: (() -> Unit)? = null) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+        fun dp(v: Int): Int = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), activity.resources.displayMetrics
+        ).toInt()
+
+        fun cardBg(): GradientDrawable = GradientDrawable().apply {
+            setColor(Color.parseColor(BG_CARD))
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), Color.parseColor(STROKE))
+        }
+
+        fun pillBtnBg(fill: String = "#253245", stroke: String = STROKE): RippleDrawable {
+            val shape = GradientDrawable().apply {
+                setColor(Color.parseColor(fill))
+                cornerRadius = dp(8).toFloat()
+                setStroke(dp(1), Color.parseColor(stroke))
+            }
+            return RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33E6D4AC")), shape, shape)
+        }
+
+        fun makeActionBtn(label: String, textColor: String = TEXT_PRIMARY, fill: String = "#253245"): Button =
+            Button(activity).apply {
+                text = label
+                isAllCaps = false
+                textSize = 11.5f
+                setTextColor(Color.parseColor(textColor))
+                background = pillBtnBg(fill)
+                minimumHeight = dp(34)
+                minHeight = dp(34)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = dp(2)
+                    rightMargin = dp(2)
+                }
+            }
+
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+
+        val intro = TextView(activity).apply {
+            text = "Strictly zero-cost configuration with exactly two providers. API keys are encrypted with Android Keystore and excluded from backups."
+            textSize = 11.5f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(intro)
+
+        // ---------- Provider 1: APIHub Forex Factory ----------
+        val ahStatusTv = TextView(activity).apply { textSize = 11.5f }
+        val ahUsageTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(TEXT_MUTED)) }
+        val ahErrorTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(ERR_RED)); visibility = View.GONE }
+        val ahProgress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = QuotaManager.APIHUB_MONTHLY_LIMIT
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(6)
+            }
+        }
+        val ahInput = EditText(activity).apply {
+            hint = "Enter APIHub Bearer key"
+            setHintTextColor(Color.parseColor("#6E7B8F"))
+            setTextColor(Color.parseColor(TEXT_PRIMARY))
+            textSize = 12.5f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(repo.keyStore.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY).orEmpty())
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#111722"))
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(1), Color.parseColor(STROKE))
+            }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        var ahVisible = false
+        val ahToggleBtn = makeActionBtn("Show")
+        ahToggleBtn.setOnClickListener {
+            ahVisible = !ahVisible
+            ahInput.inputType = if (ahVisible) {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            ahInput.setSelection(ahInput.text.length)
+            ahToggleBtn.text = if (ahVisible) "Hide" else "Show"
+        }
+
+        val ahAck402Btn = Button(activity).apply {
+            text = "Clear HTTP 402 block (after reviewing account)"
+            isAllCaps = false
+            textSize = 11f
+            setTextColor(Color.parseColor(WARN_AMBER))
+            background = pillBtnBg("#2B2418", "#5C4726")
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        }
+
+        fun refreshUi() {
+            val ahHasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
+            val ahState = repo.quotaManager.getApiHubState()
+            val ahMasked = repo.keyStore.maskKey(repo.keyStore.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY))
+            ahStatusTv.text = when {
+                ahState.paymentBlocked402 -> "Status: BLOCKED (HTTP 402 payment required)"
+                ahState.stateCorrupted -> "Status: PAUSED (quota state error)"
+                !ahHasKey -> "Status: Not configured"
+                ahState.limitReached -> "Status: Monthly cap reached (${ahState.usedCount}/${ahState.hardLimit})"
+                ahState.lastSuccessMs > 0L -> "Status: Connected · $ahMasked"
+                else -> "Status: Key saved · $ahMasked"
+            }
+            ahStatusTv.setTextColor(Color.parseColor(when {
+                ahState.paymentBlocked402 || ahState.stateCorrupted -> ERR_RED
+                ahState.limitReached -> WARN_AMBER
+                ahHasKey && ahState.lastSuccessMs > 0L -> OK_GREEN
+                else -> ACCENT
+            }))
+            val lastOkText = if (ahState.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(ahState.lastSuccessMs) else "Never"
+            ahUsageTv.text = "Usage (${ahState.monthKey}): ${ahState.usedCount} / ${ahState.hardLimit} requests (20 safety buffer) · Last OK: $lastOkText"
+            ahProgress.progress = ahState.usedCount.coerceIn(0, ahState.hardLimit)
+            val ahErr = ahState.lastQuotaError ?: ahState.lastError
+            if (!ahErr.isNullOrBlank()) {
+                ahErrorTv.text = ahErr
+                ahErrorTv.visibility = View.VISIBLE
+            } else {
+                ahErrorTv.visibility = View.GONE
+            }
+            ahAck402Btn.visibility = if (ahState.paymentBlocked402) View.VISIBLE else View.GONE
+        }
+
+        val ahCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        ahCard.addView(TextView(activity).apply {
+            text = "1. APIHub Forex Factory"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(ACCENT))
+        })
+        ahCard.addView(TextView(activity).apply {
+            text = "Economic calendar & Forex Factory news · Shared limit: 80 req/month"
+            textSize = 11f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        ahCard.addView(ahStatusTv)
+        ahCard.addView(ahUsageTv)
+        ahCard.addView(ahProgress)
+        ahCard.addView(ahErrorTv)
+        ahCard.addView(ahInput)
+
+        val ahBtnRow1 = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        }
+        val ahSaveBtn = makeActionBtn("Save / Replace", ACCENT, "#2B3242")
+        val ahTestBtn = makeActionBtn("Test")
+        val ahRemoveBtn = makeActionBtn("Remove", ERR_RED)
+        ahSaveBtn.setOnClickListener {
+            val raw = ahInput.text.toString().trim()
+            if (raw.isEmpty()) {
+                Toast.makeText(activity, "Enter an APIHub key first, or tap Remove.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val ok = repo.saveApiKey(ProviderKeyType.APIHUB_FOREX_FACTORY, raw)
+            Toast.makeText(
+                activity,
+                if (ok) "APIHub key saved. Cache and quota counter preserved (no auto-fetch)." else "Failed to encrypt key.",
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshUi()
+            onChanged?.invoke()
+        }
+        ahTestBtn.setOnClickListener {
+            ahTestBtn.isEnabled = false
+            ahTestBtn.text = "Testing…"
+            scope.launch {
+                val res = repo.testApiHubConnection()
+                ahTestBtn.isEnabled = true
+                ahTestBtn.text = "Test"
+                when (res) {
+                    is AiNewsResult.Success -> Toast.makeText(
+                        activity,
+                        "APIHub OK (${res.data} calendar events today). Counted as 1 request.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                }
+                refreshUi()
+                onChanged?.invoke()
+            }
+        }
+        ahRemoveBtn.setOnClickListener {
+            AlertDialog.Builder(activity)
+                .setTitle("Remove APIHub key?")
+                .setMessage("Cached news, calendar data, and monthly quota count will be preserved.")
+                .setPositiveButton("Remove") { _, _ ->
+                    repo.removeApiKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
+                    ahInput.setText("")
+                    refreshUi()
+                    onChanged?.invoke()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        ahAck402Btn.setOnClickListener {
+            AlertDialog.Builder(activity)
+                .setTitle("Clear HTTP 402 block?")
+                .setMessage("Only clear this after confirming your APIHub account is on a free quota with no accidental charges. The monthly request counter will NOT be reset.")
+                .setPositiveButton("Clear Block") { _, _ ->
+                    repo.quotaManager.acknowledgeApiHub402Block()
+                    refreshUi()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        ahBtnRow1.addView(ahToggleBtn)
+        ahBtnRow1.addView(ahSaveBtn)
+        ahBtnRow1.addView(ahTestBtn)
+        ahBtnRow1.addView(ahRemoveBtn)
+        ahCard.addView(ahBtnRow1)
+        ahCard.addView(ahAck402Btn)
+        root.addView(ahCard)
+
+        // ---------- Provider 2: OpenRouter (openrouter/free ONLY) ----------
+        val orStatusTv = TextView(activity).apply { textSize = 11.5f }
+        val orUsageTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(TEXT_MUTED)) }
+        val orModelTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(ACCENT)) }
+        val orErrorTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(ERR_RED)); visibility = View.GONE }
+        val orProgress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = QuotaManager.OPENROUTER_DAILY_HARD_MAX
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(6)
+            }
+        }
+        val orLimitLabel = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(TEXT_MUTED)) }
+        val orLimitSeek = SeekBar(activity).apply {
+            max = QuotaManager.OPENROUTER_DAILY_HARD_MAX - 1
+            progress = (repo.getOpenRouterDailyLimit() - 1).coerceIn(0, QuotaManager.OPENROUTER_DAILY_HARD_MAX - 1)
+        }
+        val orInput = EditText(activity).apply {
+            hint = "Enter OpenRouter API key"
+            setHintTextColor(Color.parseColor("#6E7B8F"))
+            setTextColor(Color.parseColor(TEXT_PRIMARY))
+            textSize = 12.5f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(repo.keyStore.getKey(ProviderKeyType.OPENROUTER).orEmpty())
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#111722"))
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(1), Color.parseColor(STROKE))
+            }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        var orVisible = false
+        val orToggleBtn = makeActionBtn("Show")
+        orToggleBtn.setOnClickListener {
+            orVisible = !orVisible
+            orInput.inputType = if (orVisible) {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            orInput.setSelection(orInput.text.length)
+            orToggleBtn.text = if (orVisible) "Hide" else "Show"
+        }
+
+        fun refreshOrUi() {
+            val orHasKey = repo.keyStore.hasKey(ProviderKeyType.OPENROUTER)
+            val orState = repo.quotaManager.getOpenRouterState()
+            val orMasked = repo.keyStore.maskKey(repo.keyStore.getKey(ProviderKeyType.OPENROUTER))
+            orStatusTv.text = when {
+                orState.stateCorrupted -> "Status: PAUSED (quota state error)"
+                !orHasKey -> "Status: Not configured"
+                orState.usedCount >= orState.configuredLimit -> "Status: Daily cap reached (${orState.usedCount}/${orState.configuredLimit})"
+                orState.lastSuccessMs > 0L -> "Status: Connected · $orMasked"
+                else -> "Status: Key saved · $orMasked"
+            }
+            orStatusTv.setTextColor(Color.parseColor(when {
+                orState.stateCorrupted -> ERR_RED
+                orState.usedCount >= orState.configuredLimit -> WARN_AMBER
+                orHasKey && orState.lastSuccessMs > 0L -> OK_GREEN
+                else -> ACCENT
+            }))
+            val lastOk = if (orState.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(orState.lastSuccessMs) else "Never"
+            orUsageTv.text = "Usage (${orState.dayKey}): ${orState.usedCount} / ${orState.configuredLimit} (max 40/day) · Last OK: $lastOk"
+            orModelTv.text = "Model locked: ${OpenRouterPolicy.REQUIRED_MODEL}" +
+                (orState.lastModelId?.let { " · Last returned: $it" } ?: "")
+            orProgress.max = orState.configuredLimit
+            orProgress.progress = orState.usedCount.coerceIn(0, orState.configuredLimit)
+            orLimitLabel.text = "Daily AI request limit (1–40, cannot exceed 40): ${orState.configuredLimit}"
+            if (!orState.lastError.isNullOrBlank()) {
+                orErrorTv.text = orState.lastError
+                orErrorTv.visibility = View.VISIBLE
+            } else {
+                orErrorTv.visibility = View.GONE
+            }
+        }
+
+        orLimitSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val saved = repo.setOpenRouterDailyLimit(progress + 1)
+                    orLimitLabel.text = "Daily AI request limit (1–40, cannot exceed 40): $saved"
+                    refreshOrUi()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        val orCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        orCard.addView(TextView(activity).apply {
+            text = "2. OpenRouter (Free Router Only)"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(ACCENT))
+        })
+        orCard.addView(TextView(activity).apply {
+            text = "No paid models · No fallbacks · No x402 or wallet payments"
+            textSize = 11f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        orCard.addView(orStatusTv)
+        orCard.addView(orModelTv)
+        orCard.addView(orUsageTv)
+        orCard.addView(orProgress)
+        orCard.addView(orLimitLabel)
+        orCard.addView(orLimitSeek)
+        orCard.addView(orErrorTv)
+        orCard.addView(orInput)
+
+        val orBtnRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        }
+        val orSaveBtn = makeActionBtn("Save / Replace", ACCENT, "#2B3242")
+        val orTestBtn = makeActionBtn("Test")
+        val orRemoveBtn = makeActionBtn("Remove", ERR_RED)
+        orSaveBtn.setOnClickListener {
+            val raw = orInput.text.toString().trim()
+            if (raw.isEmpty()) {
+                Toast.makeText(activity, "Enter an OpenRouter key first, or tap Remove.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val ok = repo.saveApiKey(ProviderKeyType.OPENROUTER, raw)
+            Toast.makeText(
+                activity,
+                if (ok) "OpenRouter key saved. Cache, history, and daily cap preserved." else "Failed to encrypt key.",
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshOrUi()
+            onChanged?.invoke()
+        }
+        orTestBtn.setOnClickListener {
+            orTestBtn.isEnabled = false
+            orTestBtn.text = "Testing…"
+            scope.launch {
+                val res = repo.testOpenRouterConnection()
+                orTestBtn.isEnabled = true
+                orTestBtn.text = "Test"
+                when (res) {
+                    is AiNewsResult.Success -> {
+                        val m = res.data.returnedModelId ?: "free model (unspecified)"
+                        Toast.makeText(activity, "OpenRouter OK via $m. Counted as 1 request.", Toast.LENGTH_LONG).show()
+                    }
+                    is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                }
+                refreshOrUi()
+                onChanged?.invoke()
+            }
+        }
+        orRemoveBtn.setOnClickListener {
+            AlertDialog.Builder(activity)
+                .setTitle("Remove OpenRouter key?")
+                .setMessage("Cached analyses, chat history, and daily usage count will be preserved.")
+                .setPositiveButton("Remove") { _, _ ->
+                    repo.removeApiKey(ProviderKeyType.OPENROUTER)
+                    orInput.setText("")
+                    refreshOrUi()
+                    onChanged?.invoke()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        orBtnRow.addView(orToggleBtn)
+        orBtnRow.addView(orSaveBtn)
+        orBtnRow.addView(orTestBtn)
+        orBtnRow.addView(orRemoveBtn)
+        orCard.addView(orBtnRow)
+        root.addView(orCard)
+
+        // ---------- Behavior & Cache Controls ----------
+        val ctxCheck = CheckBox(activity).apply {
+            text = "Automatic chart context (use active symbol & timeframe as relevance hint)"
+            textSize = 12f
+            setTextColor(Color.parseColor(TEXT_PRIMARY))
+            isChecked = repo.autoChartContextEnabled
+            setOnCheckedChangeListener { _, checked ->
+                repo.autoChartContextEnabled = checked
+                onChanged?.invoke()
+            }
+        }
+        root.addView(ctxCheck)
+
+        val clearCacheBtn = Button(activity).apply {
+            text = "Clear Cached News, Calendar & AI Analyses (keep keys & quota)"
+            isAllCaps = false
+            textSize = 11.5f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            background = pillBtnBg("#182130")
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+            setOnClickListener {
+                AlertDialog.Builder(activity)
+                    .setTitle("Clear cached AI News data?")
+                    .setMessage("Removes cached news stories, calendar events, and AI analyses. Your API keys, bookmarks, and quota counters are NOT affected.")
+                    .setPositiveButton("Clear Cache") { _, _ ->
+                        scope.launch {
+                            repo.clearCachedContent(includeBookmarks = false)
+                            Toast.makeText(activity, "Cache cleared. Keys and quotas preserved.", Toast.LENGTH_SHORT).show()
+                            onChanged?.invoke()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+        root.addView(clearCacheBtn)
+
+        refreshUi()
+        refreshOrUi()
+
+        val scroll = ScrollView(activity).apply { addView(root) }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("AI & Data Providers")
+            .setView(scroll)
+            .setPositiveButton("Done", null)
+            .create()
+        dialog.setOnDismissListener { scope.cancel() }
+        dialog.show()
+    }
+}

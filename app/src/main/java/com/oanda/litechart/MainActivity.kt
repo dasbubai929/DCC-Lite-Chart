@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
     private val oanda by lazy { OandaClient.getInstance(applicationContext) }
+    private val aiNewsRepo by lazy { com.oanda.litechart.ainews.AiNewsRepository.getInstance(applicationContext) }
 
     private var streamJob: Job? = null
     private var dataJob: Job? = null
@@ -96,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private var prefetchJob: Job? = null
     private var watchlistQuoteJob: Job? = null
     private var activeWatchlistDialog: BottomSheetDialog? = null
+    private var activeAiNewsDialog: BottomSheetDialog? = null
     private var activeAlertDialog: BottomSheetDialog? = null
     private var activeTimeframeDialog: BottomSheetDialog? = null
     private var activeApiDialog: AlertDialog? = null
@@ -2021,6 +2023,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val aiNewsBtn = styledIconButton(R.drawable.ic_ai_news).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply {
+                leftMargin = dp(3)
+            }
+            contentDescription = "AI News and Market Intelligence"
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                if (activeAiNewsDialog?.isShowing == true) return@setOnClickListener
+                activeAiNewsDialog = com.oanda.litechart.ainews.AiNewsDialog.show(
+                    activity = this@MainActivity,
+                    repo = aiNewsRepo,
+                    activeSymbolProvider = { markets.getOrNull(currentMarketIdx)?.let { m -> m.symbol to m.name } },
+                    activeTimeframeProvider = { currentTf },
+                    onDismissed = { activeAiNewsDialog = null }
+                )
+            }
+        }
+
         timeframeBtn = TextView(this).apply {
             textSize = 9.5f
             setTypeface(null, Typeface.BOLD)
@@ -2210,6 +2230,7 @@ class MainActivity : AppCompatActivity() {
 
         topBar.addView(statusDot)
         topBar.addView(symbolBtn)
+        topBar.addView(aiNewsBtn)
         topBar.addView(timeframeBtn)
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
@@ -2350,6 +2371,18 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun showApiSettings() {
                     runOnUiThread { showApiDialog() }
+                }
+
+                @JavascriptInterface
+                fun showAiProviderSettings() {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            com.oanda.litechart.ainews.AiProviderSettingsDialog.show(
+                                this@MainActivity,
+                                aiNewsRepo
+                            )
+                        }
+                    }
                 }
 
                 @JavascriptInterface
@@ -3329,10 +3362,11 @@ class MainActivity : AppCompatActivity() {
         if (::symbolBtn.isInitialized) symbolBtn.animate().cancel()
         if (::timeframeBtn.isInitialized) timeframeBtn.animate().cancel()
         if (::reloadBtn.isInitialized) reloadBtn.animate().cancel()
-        listOf(activeWatchlistDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
+        listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
             try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}
         }
         activeWatchlistDialog = null
+        activeAiNewsDialog = null
         activeAlertDialog = null
         activeTimeframeDialog = null
         activeApiDialog = null

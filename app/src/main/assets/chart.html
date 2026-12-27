@@ -5781,6 +5781,7 @@ function buildSettingsUI() {
     <div class="tab-pane" id="pane-8">
       <div class="grp-title">API SETTINGS</div>
       <div class="row api-setting-row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">Oanda Account and API Key</span><button class="api-icon-btn" type="button" aria-label="Paste API key" title="Paste API key" onclick="if(window.AndroidBridge && AndroidBridge.pasteApiKey) AndroidBridge.pasteApiKey()">&#x2398;</button></div>
+      <div class="row api-setting-row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showAiProviderSettings) AndroidBridge.showAiProviderSettings()">AI &amp; Data Providers (APIHub &amp; OpenRouter)</span></div>
       <div class="grp-title">BACKUP & RESTORE</div>
       <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Export your chart settings, saved drawings, watchlist, and price alerts to a JSON backup, or restore them on this or another device. API credentials and account secrets are never included.</p>
       <div class="row"><button type="button" onclick="window.exportChartBackup && window.exportChartBackup()">Export Backup</button><button type="button" onclick="window.requestChartBackupImport && window.requestChartBackupImport()">Import Backup</button></div>

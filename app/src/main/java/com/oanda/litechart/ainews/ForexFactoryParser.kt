@@ -1,0 +1,376 @@
+package com.oanda.litechart.ainews
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Pure Kotlin defensive parser and sanitizer for APIHub Forex Factory responses.
+ * Compatible with both Android org.json and JVM org.json:json.
+ *
+ * Rules:
+ * - Never replace null/missing event values with "0".
+ * - Preserve unknown impact values (never discard them).
+ * - Parse offset-aware timestamps accurately and format in Asia/Kolkata without fixed offsets.
+ * - Sanitize HTML/scripts out of all text fields.
+ * - Validate external URLs strictly (https/http only).
+ */
+object ForexFactoryParser {
+    val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
+    private val IST_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.US)
+    private val IST_DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM, hh:mm a 'IST'", Locale.US)
+    private val SCRIPT_STYLE_REGEX = Regex("(?is)<(script|style)[^>]*>.*?</\\1>")
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val MULTI_WS_REGEX = Regex("[ \\t\\r]+")
+    private val MULTI_NL_REGEX = Regex("\\n{3,}")
+    private val SAFE_URL_REGEX = Regex("^https?://[^\\s<>\"']+$", RegexOption.IGNORE_CASE)
+
+    fun extractArray(rawJson: String, vararg candidateKeys: String): JSONArray? {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return null
+        return try {
+            if (trimmed.startsWith("[")) {
+                JSONArray(trimmed)
+            } else {
+                val obj = JSONObject(trimmed)
+                for (key in candidateKeys) {
+                    val arr = obj.optJSONArray(key)
+                    if (arr != null) return arr
+                    val nested = obj.optJSONObject(key)
+                    if (nested != null) {
+                        for (innerKey in candidateKeys) {
+                            val innerArr = nested.optJSONArray(innerKey)
+                            if (innerArr != null) return innerArr
+                        }
+                    }
+                }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun parseCalendarEvents(
+        rawJson: String,
+        cacheDate: String,
+        retrievedAtMs: Long = System.currentTimeMillis()
+    ): List<CalendarEvent> {
+        val arr = extractArray(rawJson, "events", "data", "items", "results", "calendar")
+            ?: return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<CalendarEvent>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val rawName = optNonBlank(obj, "name", "title", "event", "event_name") ?: continue
+            val title = sanitizeText(optNonBlank(obj, "title", "name", "event", "event_name") ?: rawName)
+            val name = sanitizeText(rawName)
+            val currency = sanitizeText(optNonBlank(obj, "currency", "country", "ccy") ?: "ALL")
+                .uppercase(Locale.US)
+            val rawImpact = sanitizeText(optNonBlank(obj, "impact", "importance", "impact_level") ?: "")
+            val impact = CalendarImpact.fromRaw(rawImpact)
+
+            val datetimeIso = optNonBlank(obj, "datetime", "date_time", "timestamp", "iso_date", "release_time")
+            val rawDate = optNonBlank(obj, "date", "event_date")
+            val rawTime = optNonBlank(obj, "time", "event_time", "time_label")
+            val parsedEpochMs = parseEpochMs(datetimeIso) ?: parseEpochMs(rawDate, rawTime)
+
+            val istDate = if (parsedEpochMs != null) {
+                Instant.ofEpochMilli(parsedEpochMs).atZone(IST_ZONE).toLocalDate().toString()
+            } else {
+                rawDate?.take(10)?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) } ?: cacheDate
+            }
+
+            val lowerTime = (rawTime ?: "").lowercase(Locale.US)
+            val isAllDay = obj.optBoolean("all_day", false) ||
+                obj.optBoolean("is_all_day", false) ||
+                lowerTime.contains("all day") ||
+                lowerTime.contains("all-day") ||
+                lowerTime.contains("tentative") ||
+                impact == CalendarImpact.HOLIDAY && (rawTime.isNullOrBlank() || lowerTime.contains("day"))
+
+            val timeLabel = when {
+                isAllDay -> if (lowerTime.contains("tentative")) "Tentative" else "All Day"
+                parsedEpochMs != null -> Instant.ofEpochMilli(parsedEpochMs).atZone(IST_ZONE).format(IST_TIME_FMT) + " IST"
+                !rawTime.isNullOrBlank() -> sanitizeText(rawTime)
+                else -> "All Day"
+            }
+
+            val eventId = optNonBlank(obj, "event_id", "id", "eventId")
+                ?: "${istDate}_${currency}_${name.lowercase(Locale.US)}_${rawTime.orEmpty()}".hashCode().toUInt().toString()
+            if (!seen.add(eventId)) continue
+
+            val indicatorId = optNonBlank(obj, "indicator_id", "indicatorId", "series_id")
+            val actual = optDisplayMetric(obj, "actual", "actual_value")
+            val forecast = optDisplayMetric(obj, "forecast", "forecast_value", "consensus")
+            val previous = optDisplayMetric(obj, "previous", "previous_value")
+            val revisedPrevious = optDisplayMetric(obj, "revised_previous", "revisedPrevious", "revised")
+            val actualVsForecast = optDisplayMetric(obj, "actual_vs_forecast", "actualVsForecast", "surprise")
+            val revisionDirection = optNonBlank(obj, "revision_direction", "revisionDirection")
+                ?.let { sanitizeText(it) }
+            val notice = optNonBlank(obj, "notice", "note", "notes", "detail", "description")
+                ?.let { sanitizeText(it) }
+            val historyAvailable = when {
+                obj.has("history_available") && !obj.isNull("history_available") -> obj.optBoolean("history_available")
+                obj.has("has_history") && !obj.isNull("has_history") -> obj.optBoolean("has_history")
+                obj.has("historyAvailable") && !obj.isNull("historyAvailable") -> obj.optBoolean("historyAvailable")
+                else -> null
+            }
+
+            out.add(
+                CalendarEvent(
+                    eventId = eventId,
+                    indicatorId = indicatorId,
+                    name = name,
+                    title = title,
+                    currency = currency,
+                    impact = impact,
+                    rawImpact = rawImpact.ifBlank { "Unknown" },
+                    date = istDate,
+                    time = rawTime?.let { sanitizeText(it) },
+                    datetimeIso = datetimeIso,
+                    epochMs = parsedEpochMs,
+                    timeLabel = timeLabel,
+                    isAllDay = isAllDay,
+                    actual = actual,
+                    forecast = forecast,
+                    previous = previous,
+                    revisedPrevious = revisedPrevious,
+                    actualVsForecast = actualVsForecast,
+                    revisionDirection = revisionDirection,
+                    notice = notice,
+                    historyAvailable = historyAvailable,
+                    cacheDate = cacheDate,
+                    retrievedAtMs = retrievedAtMs
+                )
+            )
+        }
+        return sortCalendarEvents(out)
+    }
+
+    /**
+     * Timed events sorted chronologically first, then all-day/holiday events sorted by currency & title.
+     */
+    fun sortCalendarEvents(events: List<CalendarEvent>): List<CalendarEvent> {
+        return events.sortedWith(
+            compareBy<CalendarEvent>(
+                { it.isAllDay },
+                { it.epochMs ?: Long.MAX_VALUE },
+                { it.currency },
+                { it.title.lowercase(Locale.US) }
+            )
+        )
+    }
+
+    fun parseNewsStories(
+        rawJson: String,
+        retrievedAtMs: Long = System.currentTimeMillis()
+    ): List<NewsStory> {
+        val arr = extractArray(rawJson, "stories", "data", "news", "items", "results", "articles")
+            ?: return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<NewsStory>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val story = parseSingleStoryObject(obj, retrievedAtMs) ?: continue
+            if (seen.add(story.storyId)) out.add(story)
+        }
+        return out.sortedByDescending { it.publishedAtMs ?: it.retrievedAtMs }
+    }
+
+    fun parseSingleStory(
+        rawJson: String,
+        retrievedAtMs: Long = System.currentTimeMillis()
+    ): NewsStory? {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return null
+        return try {
+            val root = JSONObject(trimmed)
+            val candidate = root.optJSONObject("story")
+                ?: root.optJSONObject("data")
+                ?: root.optJSONObject("item")
+                ?: root
+            parseSingleStoryObject(candidate, retrievedAtMs)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseSingleStoryObject(obj: JSONObject, retrievedAtMs: Long): NewsStory? {
+        val rawHeadline = optNonBlank(obj, "headline", "title", "name") ?: return null
+        val headline = sanitizeText(rawHeadline)
+        if (headline.isBlank()) return null
+
+        val storyId = optNonBlank(obj, "story_id", "storyId", "id")
+            ?: headline.lowercase(Locale.US).hashCode().toUInt().toString()
+        val summary = optNonBlank(obj, "summary", "excerpt", "description", "snippet")
+            ?.let { sanitizeText(it) }
+        val body = optNonBlank(obj, "body", "content", "text", "full_text", "article")
+            ?.let { sanitizeText(it) }
+        val source = optNonBlank(obj, "source", "publisher", "author", "provider")
+            ?.let { sanitizeText(it) }
+        val publishedIso = optNonBlank(
+            obj,
+            "published_at", "publishedAt", "published", "timestamp", "time", "date", "created_at"
+        )
+        val publishedMs = parseEpochMs(publishedIso)
+            ?: obj.optLong("published_ms", 0L).takeIf { it > 0L }
+        val rawUrl = optNonBlank(obj, "url", "article_url", "articleUrl", "link", "source_url")
+        val safeUrl = sanitizeExternalUrl(rawUrl)
+        val currency = optNonBlank(obj, "currency", "ccy", "pair", "instrument")
+            ?.let { sanitizeText(it).uppercase(Locale.US) }
+        val impact = optNonBlank(obj, "impact", "importance")?.let { sanitizeText(it) }
+
+        val categories = ArrayList<String>()
+        val catArr = obj.optJSONArray("categories") ?: obj.optJSONArray("tags") ?: obj.optJSONArray("topics")
+        if (catArr != null) {
+            for (j in 0 until catArr.length()) {
+                val item = catArr.optString(j, "").trim()
+                if (item.isNotEmpty()) categories.add(sanitizeText(item))
+            }
+        } else {
+            optNonBlank(obj, "category", "topic")?.let {
+                categories.add(sanitizeText(it))
+            }
+        }
+
+        val commentCount = when {
+            obj.has("comment_count") && !obj.isNull("comment_count") -> obj.optInt("comment_count", -1).takeIf { it >= 0 }
+            obj.has("commentCount") && !obj.isNull("commentCount") -> obj.optInt("commentCount", -1).takeIf { it >= 0 }
+            obj.has("comments_count") && !obj.isNull("comments_count") -> obj.optInt("comments_count", -1).takeIf { it >= 0 }
+            else -> null
+        }
+
+        return NewsStory(
+            storyId = storyId,
+            headline = headline,
+            summary = summary,
+            body = body,
+            source = source,
+            publishedAtIso = publishedIso,
+            publishedAtMs = publishedMs,
+            articleUrl = safeUrl,
+            currency = currency,
+            categories = categories.distinct(),
+            impact = impact,
+            commentCount = commentCount,
+            retrievedAtMs = retrievedAtMs
+        )
+    }
+
+    fun formatIstDateTime(epochMs: Long?): String {
+        if (epochMs == null || epochMs <= 0L) return "Time unavailable"
+        return Instant.ofEpochMilli(epochMs).atZone(IST_ZONE).format(IST_DATE_TIME_FMT)
+    }
+
+    fun todayIstDateString(nowMs: Long = System.currentTimeMillis()): String =
+        Instant.ofEpochMilli(nowMs).atZone(IST_ZONE).toLocalDate().toString()
+
+    fun parseEpochMs(primary: String?, secondaryTime: String? = null): Long? {
+        val raw = primary?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        // Pure numeric epoch seconds or milliseconds
+        if (raw.all { it.isDigit() }) {
+            val n = raw.toLongOrNull() ?: return null
+            return if (n in 1_000_000_000L..9_999_999_999L) n * 1000L
+            else if (n > 100_000_000_000L) n
+            else null
+        }
+        // Offset-aware ISO-8601
+        try {
+            return OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+        } catch (_: Exception) {}
+        try {
+            return ZonedDateTime.parse(raw).toInstant().toEpochMilli()
+        } catch (_: Exception) {}
+        try {
+            return Instant.parse(raw).toEpochMilli()
+        } catch (_: Exception) {}
+        // Local date-time (already requested in Asia/Kolkata)
+        try {
+            return LocalDateTime.parse(raw.replace(' ', 'T')).atZone(IST_ZONE).toInstant().toEpochMilli()
+        } catch (_: Exception) {}
+        // Combine date + HH:mm (24h or 12h) in Asia/Kolkata
+        val t = secondaryTime?.trim().orEmpty()
+        if (raw.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && t.isNotEmpty()) {
+            val date = try { LocalDate.parse(raw) } catch (_: Exception) { return null }
+            val lower = t.lowercase(Locale.US)
+            if (lower.contains("day") || lower.contains("tentative")) return null
+            val match24 = Regex("^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$").matchEntire(t)
+            if (match24 != null) {
+                val h = match24.groupValues[1].toIntOrNull() ?: return null
+                val m = match24.groupValues[2].toIntOrNull() ?: return null
+                val s = match24.groupValues[3].toIntOrNull() ?: 0
+                if (h in 0..23 && m in 0..59 && s in 0..59) {
+                    return date.atTime(h, m, s).atZone(IST_ZONE).toInstant().toEpochMilli()
+                }
+            }
+            val match12 = Regex("^(\\d{1,2}):(\\d{2})\\s*(am|pm)$", RegexOption.IGNORE_CASE).matchEntire(t)
+            if (match12 != null) {
+                var h = match12.groupValues[1].toIntOrNull() ?: return null
+                val m = match12.groupValues[2].toIntOrNull() ?: return null
+                val ampm = match12.groupValues[3].lowercase(Locale.US)
+                if (h !in 1..12 || m !in 0..59) return null
+                if (ampm == "pm" && h != 12) h += 12
+                if (ampm == "am" && h == 12) h = 0
+                return date.atTime(h, m).atZone(IST_ZONE).toInstant().toEpochMilli()
+            }
+        }
+        return null
+    }
+
+    /**
+     * Strips script/style blocks, HTML tags, decodes common entities, and normalizes whitespace.
+     */
+    fun sanitizeText(input: String): String {
+        if (input.isEmpty()) return ""
+        val noScripts = SCRIPT_STYLE_REGEX.replace(input, " ")
+        val noTags = HTML_TAG_REGEX.replace(noScripts, " ")
+        val decoded = noTags
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&nbsp;", " ")
+            .replace("\u0000", "")
+        return MULTI_NL_REGEX.replace(MULTI_WS_REGEX.replace(decoded, " "), "\n\n").trim()
+    }
+
+    /**
+     * Strictly allows only valid http:// or https:// URLs without control characters.
+     */
+    fun sanitizeExternalUrl(raw: String?): String? {
+        val url = raw?.trim().orEmpty()
+        if (url.isEmpty() || !SAFE_URL_REGEX.matches(url)) return null
+        return url
+    }
+
+    private fun optNonBlank(obj: JSONObject, vararg keys: String): String? {
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val v = obj.optString(key, "").trim()
+            if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) return v
+        }
+        return null
+    }
+
+    private fun optDisplayMetric(obj: JSONObject, vararg keys: String): String? {
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val raw = obj.opt(key) ?: continue
+            val text = raw.toString().trim()
+            if (text.isEmpty() || text.equals("null", ignoreCase = true)) continue
+            return sanitizeText(text)
+        }
+        return null
+    }
+}

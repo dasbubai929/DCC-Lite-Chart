@@ -1,0 +1,173 @@
+package com.oanda.litechart.ainews
+
+import java.util.Locale
+
+/**
+ * Pure Kotlin models for the DCC Lite Chart AI News Free Edition module.
+ * Kept isolated from existing chart, indicator, Volume Profile, FRVP, and OANDA models.
+ */
+enum class CalendarImpact(val displayLabel: String) {
+    HIGH("High"),
+    MEDIUM("Medium"),
+    LOW("Low"),
+    HOLIDAY("Holiday"),
+    UNKNOWN("Unknown");
+
+    companion object {
+        fun fromRaw(raw: String?): CalendarImpact {
+            val normalized = raw?.trim()?.lowercase(Locale.US).orEmpty()
+            return when {
+                normalized.isEmpty() -> UNKNOWN
+                normalized.contains("high") || normalized == "red" -> HIGH
+                normalized.contains("med") || normalized.contains("orange") || normalized.contains("mod") -> MEDIUM
+                normalized.contains("low") || normalized.contains("yellow") -> LOW
+                normalized.contains("holiday") || normalized.contains("non-economic") || normalized.contains("bank") -> HOLIDAY
+                else -> UNKNOWN
+            }
+        }
+    }
+}
+
+data class CalendarEvent(
+    val eventId: String,
+    val indicatorId: String?,
+    val name: String,
+    val title: String,
+    val currency: String,
+    val impact: CalendarImpact,
+    val rawImpact: String,
+    val date: String,
+    val time: String?,
+    val datetimeIso: String?,
+    val epochMs: Long?,
+    val timeLabel: String,
+    val isAllDay: Boolean,
+    val actual: String?,
+    val forecast: String?,
+    val previous: String?,
+    val revisedPrevious: String?,
+    val actualVsForecast: String?,
+    val revisionDirection: String?,
+    val notice: String?,
+    val historyAvailable: Boolean?,
+    val cacheDate: String,
+    val retrievedAtMs: Long
+) {
+    fun displayActual(): String = actual?.takeIf { it.isNotBlank() } ?: "Pending"
+    fun displayForecast(): String = forecast?.takeIf { it.isNotBlank() } ?: "Not provided"
+    fun displayPrevious(): String = previous?.takeIf { it.isNotBlank() } ?: "Not provided"
+}
+
+data class NewsStory(
+    val storyId: String,
+    val headline: String,
+    val summary: String?,
+    val body: String?,
+    val source: String?,
+    val publishedAtIso: String?,
+    val publishedAtMs: Long?,
+    val articleUrl: String?,
+    val currency: String?,
+    val categories: List<String>,
+    val impact: String?,
+    val commentCount: Int?,
+    val retrievedAtMs: Long,
+    val isBookmarked: Boolean = false
+)
+
+enum class NewsSentiment(val label: String) {
+    BULLISH("Bullish"),
+    BEARISH("Bearish"),
+    NEUTRAL("Neutral"),
+    MIXED("Mixed / Unclear");
+
+    companion object {
+        fun fromRaw(raw: String?): NewsSentiment {
+            val n = raw?.trim()?.lowercase(Locale.US).orEmpty()
+            return when {
+                n.contains("bull") -> BULLISH
+                n.contains("bear") -> BEARISH
+                n.contains("mix") || n.contains("unclear") || n.contains("conflict") -> MIXED
+                else -> NEUTRAL
+            }
+        }
+    }
+}
+
+data class AiAnalysis(
+    val analysisId: String,
+    val targetId: String,
+    val targetType: String, // "story", "event", "batch", "briefing"
+    val analysisType: String, // "short_summary", "detailed_summary", "sentiment", "event_explain", "instrument", "briefing"
+    val summary: String,
+    val detailedSummary: String?,
+    val facts: List<String>,
+    val sentiment: NewsSentiment,
+    val sentimentBasis: String?,
+    val evidenceLabel: String,
+    val relevantInstruments: List<String>,
+    val marketImplications: List<String>,
+    val uncertainties: List<String>,
+    val conflicts: List<String>,
+    val sourceIds: List<String>,
+    val modelId: String?,
+    val createdAtMs: Long,
+    val contextVersion: String,
+    val isStructured: Boolean
+) {
+    fun displayModel(): String = modelId?.takeIf { it.isNotBlank() } ?: "Free model (unspecified)"
+}
+
+data class AiChatConversation(
+    val conversationId: String,
+    val title: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val chartSymbol: String?,
+    val chartTimeframe: String?
+)
+
+data class AiChatMessage(
+    val conversationId: String,
+    val messageId: String,
+    val role: String, // "user" or "assistant"
+    val content: String,
+    val timestampMs: Long,
+    val modelId: String?,
+    val sourceIds: List<String>
+)
+
+data class ChartContext(
+    val symbol: String,
+    val displayName: String,
+    val category: String,
+    val timeframe: String,
+    val relevantTopics: List<String>,
+    val relevantCurrencies: List<String>
+)
+
+enum class ProviderErrorKind {
+    MISSING_KEY,
+    INVALID_KEY,
+    PAYMENT_REQUIRED_402,
+    QUOTA_EXHAUSTED,
+    RATE_LIMITED_429,
+    COOLDOWN_ACTIVE,
+    FREE_ROUTER_UNAVAILABLE,
+    ENDPOINT_UNAVAILABLE,
+    CONTEXT_TOO_LARGE,
+    NETWORK_ERROR,
+    PARSE_ERROR,
+    BLOCKED_POLICY,
+    UNKNOWN
+}
+
+sealed class AiNewsResult<out T> {
+    data class Success<T>(val data: T, val fromCache: Boolean = false, val modelId: String? = null) : AiNewsResult<T>()
+    data class Failure(
+        val kind: ProviderErrorKind,
+        val message: String,
+        val httpCode: Int? = null,
+        val retryAfterMs: Long? = null
+    ) : AiNewsResult<Nothing>()
+}

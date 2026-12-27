@@ -35,6 +35,9 @@ jobs:
       - name: Validate Volume Profile calculations
         run: node scripts/check_volume_profile.js
 
+      - name: Run JVM unit tests
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
