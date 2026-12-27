@@ -166,6 +166,16 @@ class GeminiApiServiceTest {
         assertEquals("minimal", g3Cfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
         assertFalse(g3Cfg.has("temperature"))
 
+        val g38Min = GeminiPolicy.buildGeneratePayload(
+            systemPrompt = "Check.",
+            messages = listOf("user" to "OK"),
+            modelId = "gemini-3.8-flash",
+            thinkingMode = GeminiThinkingMode.MINIMAL
+        )
+        val g38MinCfg = g38Min.getJSONObject("generationConfig")
+        assertEquals("low", g38MinCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertFalse(g38MinCfg.has("temperature"))
+
         val g3Low = GeminiPolicy.buildGeneratePayload(
             systemPrompt = "Analyze.",
             messages = listOf("user" to "Gold news"),
@@ -176,7 +186,7 @@ class GeminiApiServiceTest {
             "low",
             g3Low.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
         )
-        assertTrue(g3Low.getJSONObject("generationConfig").has("temperature"))
+        assertFalse(g3Low.getJSONObject("generationConfig").has("temperature"))
 
         val g25Min = GeminiPolicy.buildGeneratePayload(
             systemPrompt = "Check.",

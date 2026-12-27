@@ -129,14 +129,16 @@ object GeminiPolicy {
         val normalizedModel = modelId?.let { GeminiModelEligibility.normalizeModelId(it) }.orEmpty()
         val genCfg = JSONObject().apply {
             put("maxOutputTokens", maxOutputTokens.coerceIn(128, 4096))
-            // gemini-3.5-flash-lite ignores custom temperature per official docs.
-            if (normalizedModel != "gemini-3.5-flash-lite") {
+            // gemini-3.5-flash-lite and gemini-3.8-flash deprecate/ignore custom temperature per official docs.
+            if (normalizedModel != "gemini-3.5-flash-lite" && normalizedModel != "gemini-3.8-flash") {
                 put("temperature", temperature.coerceIn(0.0, 1.0))
             }
             if (thinkingMode != null && normalizedModel.isNotEmpty()) {
                 when {
                     normalizedModel.startsWith("gemini-3") -> {
-                        val level = if (thinkingMode == GeminiThinkingMode.MINIMAL) "minimal" else "low"
+                        // gemini-3.8-flash does not support "minimal" thinkingLevel (only low/medium/high).
+                        val supportsMinimal = normalizedModel != "gemini-3.8-flash"
+                        val level = if (thinkingMode == GeminiThinkingMode.MINIMAL && supportsMinimal) "minimal" else "low"
                         put("thinkingConfig", JSONObject().put("thinkingLevel", level))
                     }
                     normalizedModel.startsWith("gemini-2.5") -> {
@@ -593,7 +595,7 @@ class GeminiApiService(
         messages = listOf("user" to "Respond with OK."),
         modelId = modelId,
         projectAvailableIds = projectAvailableIds,
-        maxOutputTokens = 256,
+        maxOutputTokens = 1024,
         temperature = 0.0,
         thinkingMode = GeminiThinkingMode.MINIMAL
     )
