@@ -141,7 +141,6 @@ class OandaClient private constructor(context: Context) {
     private val diskWriteVersions = ConcurrentHashMap<String, Long>()
     private val digestCache = HashMap<String, String>()
 
-    @Volatile
     @Volatile private var cachedAccount: Pair<String, String>? = null
     private val hostCooldownUntilMs = ConcurrentHashMap<String, Long>()
     private val oandaStreamFailCount = AtomicInteger(0)
