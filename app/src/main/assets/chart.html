@@ -180,8 +180,21 @@
       animation: uiHintIn 180ms cubic-bezier(.2,.78,.22,1) both;
     }
 
+    #view-fit-pill {
+      display: none; position: absolute; top: 54px; left: 50%; transform: translate(-50%, -4px); z-index: 29;
+      background: rgba(17, 23, 34, 0.86); color: #E6D4AC; font-size: 10.5px; font-weight: 700;
+      letter-spacing: .03em; padding: 4px 11px; border-radius: 99px;
+      border: 1px solid rgba(230,212,172,0.24);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.30);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      pointer-events: none; white-space: nowrap; opacity: 0;
+      transition: opacity 160ms ease, transform 180ms cubic-bezier(.2,.78,.22,1);
+    }
+    #view-fit-pill.open { display: block; }
+    #view-fit-pill.visible { opacity: 1; transform: translate(-50%, 0); }
+
     #draw-undo-toast {
-      display: none; position: absolute; bottom: 42px; left: 50%; z-index: 30;
+      display: none; position: absolute; bottom: 42px; left: 50%; z-index: 240;
       align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-radius: 99px;
       background: rgba(17,23,34,0.94); border: 1px solid rgba(230,212,172,0.26);
       box-shadow: 0 12px 30px rgba(0,0,0,0.44), inset 0 1px 0 rgba(255,255,255,0.06);
@@ -495,7 +508,7 @@
     @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 rgba(178, 181, 190, 0.42); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
     @media (prefers-reduced-motion: reduce) {
       #chart, #tz-badge, #conn-pill, #loader, #loader .progress-card, #loader .progress-fill,
-      #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage, #draw-undo-toast, #settings-modal,
+      #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage, #draw-undo-toast, #view-fit-pill, #settings-modal,
       #draw-custom-overlay, #draw-custom-modal, #draw-hint, #tsm-overlay, .d-btn {
         transition: none !important; animation: none !important;
       }
@@ -512,6 +525,7 @@
   </div>
   <div id="legend"></div>
   <div id="draw-hint"></div>
+  <div id="view-fit-pill" role="status" aria-live="polite"></div>
   <div id="loader" role="status" aria-live="polite">
     <div class="progress-card">
       <div class="progress-head">
@@ -925,6 +939,7 @@ const DEFAULT_CFG = {
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
   cGridOpacity: 0, cCrossOpacity: 100, cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
+  vpShowVolumeHist: true, vpHistBuyColor: '#F7F7F7', vpHistSellColor: '#8396B1', vpHistOpacity: 78,
   vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: '#2962FF',
   ibShow: true, ibShowSyd: true, ibShowTok: true, ibShowLon: true, ibShowNy: true,
   ibDurSel: 'H1', ibView: "All of today's sessions",
@@ -1077,6 +1092,11 @@ function normalizeConfig(parsed) {
   if (merged.vpBarThickness === undefined) merged.vpBarThickness = 80;
   if (merged.vpBarLenMult === undefined) merged.vpBarLenMult = 31;
   if (merged.vpHistogramScale === undefined) merged.vpHistogramScale = 4;
+  // Seamless upgrade: inherit existing VP buy/sell colors if separate histogram colors aren't stored yet.
+  if (safeParsed.vpHistBuyColor === undefined && safeParsed.vpBuyColor !== undefined) merged.vpHistBuyColor = safeParsed.vpBuyColor;
+  if (safeParsed.vpHistSellColor === undefined && safeParsed.vpSellColor !== undefined) merged.vpHistSellColor = safeParsed.vpSellColor;
+  if (merged.vpShowVolumeHist === undefined) merged.vpShowVolumeHist = true;
+  if (merged.vpHistOpacity === undefined) merged.vpHistOpacity = 78;
   Object.keys(DEFAULT_CFG).forEach(k => {
     const defVal = DEFAULT_CFG[k];
     if (typeof defVal === 'string' && /^#[0-9a-fA-F]{6}$/.test(defVal)) {
@@ -1274,7 +1294,8 @@ const volumeMaSeries = chart.addSeries(LightweightCharts.LineSeries, {
 // bottom-anchored volume histogram without touching the candle price scale.
 function applyBottomHistogramScaleMargin() {
   const timeAxis = chart.timeScale().height() || 24;
-  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.22, bottom: 0.22 } });
+  const showHist = cfg.vpShowVolumeHist !== false;
+  chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.22, bottom: showHist ? 0.22 : 0.14 } });
   const heightScale = getHistogramHeightScale();
   const heightFrac = Math.min(0.40, Math.max(0.05, 0.02 + heightScale * 0.025));
   chart.priceScale('vol').applyOptions({
@@ -1456,11 +1477,9 @@ function getMedianCandleRange(startIdx, endIdx) {
   return (ranges.length % 2 === 1) ? ranges[mid] : (ranges[mid - 1] + ranges[mid]) * 0.5;
 }
 
-function fitRightPriceScaleToVisibleCandles(targetRange) {
+function computeTargetPriceRange(targetRange) {
   const n = candles.length;
-  if (!n) return false;
-  const ps = chart.priceScale('right');
-  if (!ps || typeof ps.setVisibleRange !== 'function') return false;
+  if (!n) return null;
   const lr = targetRange || chart.timeScale().getVisibleLogicalRange();
   let startIdx = 0;
   let endIdx = n - 1;
@@ -1489,14 +1508,108 @@ function fitRightPriceScaleToVisibleCandles(targetRange) {
       if (Number.isFinite(hi) && hi > visMax) visMax = hi;
     }
   }
-  if (!Number.isFinite(visMin) || !Number.isFinite(visMax) || visMax <= visMin) return false;
+  if (!Number.isFinite(visMin) || !Number.isFinite(visMax) || visMax <= visMin) return null;
   const visSpan = visMax - visMin;
   const refBarRange = getMedianCandleRange(startIdx, endIdx);
   const minConsistentSpan = refBarRange > 0 ? refBarRange * VERTICAL_FIT_MIN_BARS : 0;
   const effectiveSpan = Math.max(visSpan * VERTICAL_FIT_PAD_MULT, minConsistentSpan);
   const mid = (visMin + visMax) * 0.5;
-  ps.setVisibleRange({ from: mid - effectiveSpan * 0.5, to: mid + effectiveSpan * 0.5 });
+  return { from: mid - effectiveSpan * 0.5, to: mid + effectiveSpan * 0.5 };
+}
+
+function fitRightPriceScaleToVisibleCandles(targetRange) {
+  const ps = chart.priceScale('right');
+  if (!ps || typeof ps.setVisibleRange !== 'function') return false;
+  const range = computeTargetPriceRange(targetRange);
+  if (!range) return false;
+  ps.setVisibleRange(range);
   return true;
+}
+
+let viewGlideRaf = 0;
+let viewGlideActive = false;
+let viewFitPillTimer = null;
+let viewFitPillFadeTimer = null;
+const viewFitPill = document.getElementById('view-fit-pill');
+
+function showViewFitPill(label) {
+  if (!viewFitPill || !label) return;
+  if (viewFitPillTimer) { clearTimeout(viewFitPillTimer); viewFitPillTimer = null; }
+  if (viewFitPillFadeTimer) { clearTimeout(viewFitPillFadeTimer); viewFitPillFadeTimer = null; }
+  viewFitPill.textContent = label;
+  viewFitPill.classList.add('open');
+  void viewFitPill.offsetWidth;
+  viewFitPill.classList.add('visible');
+  viewFitPillTimer = window.setTimeout(() => {
+    viewFitPillTimer = null;
+    viewFitPill.classList.remove('visible');
+    viewFitPillFadeTimer = window.setTimeout(() => {
+      viewFitPillFadeTimer = null;
+      viewFitPill.classList.remove('open');
+    }, 180);
+  }, 650);
+}
+
+function cancelViewGlide() {
+  if (viewGlideRaf) { cancelAnimationFrame(viewGlideRaf); viewGlideRaf = 0; }
+  viewGlideActive = false;
+}
+
+function prefersReducedMotionJs() {
+  try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; }
+}
+
+function animateChartViewRange(targetLogical, targetPrice, durationMs, pillLabel) {
+  cancelViewGlide();
+  const ps = chart.priceScale('right');
+  const ts = chart.timeScale();
+  const startLogical = targetLogical ? ts.getVisibleLogicalRange() : null;
+  const startPrice = (targetPrice && ps && typeof ps.getVisibleRange === 'function') ? ps.getVisibleRange() : null;
+  const myFitGen = ++fitGeneration;
+  if (pillLabel) showViewFitPill(pillLabel);
+
+  const canAnimLogical = !!(targetLogical && startLogical && Number.isFinite(startLogical.from) && Number.isFinite(startLogical.to));
+  const canAnimPrice = !!(targetPrice && startPrice && Number.isFinite(startPrice.from) && Number.isFinite(startPrice.to) && startPrice.to > startPrice.from);
+  if (prefersReducedMotionJs() || (!canAnimLogical && !canAnimPrice) || !(durationMs > 0)) {
+    if (targetLogical) ts.setVisibleLogicalRange(targetLogical);
+    if (targetPrice && ps && typeof ps.setVisibleRange === 'function') ps.setVisibleRange(targetPrice);
+    fitPending = false;
+    renderDrawings();
+    if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+    return;
+  }
+
+  viewGlideActive = true;
+  fitPending = false;
+  const startTime = performance.now();
+  const step = (now) => {
+    if (myFitGen !== fitGeneration || !viewGlideActive) return;
+    const rawT = Math.min(1, Math.max(0, (now - startTime) / durationMs));
+    const t = 1 - Math.pow(1 - rawT, 3);
+    if (canAnimLogical) {
+      ts.setVisibleLogicalRange({
+        from: startLogical.from + (targetLogical.from - startLogical.from) * t,
+        to: startLogical.to + (targetLogical.to - startLogical.to) * t
+      });
+    }
+    if (canAnimPrice && ps && typeof ps.setVisibleRange === 'function') {
+      ps.setVisibleRange({
+        from: startPrice.from + (targetPrice.from - startPrice.from) * t,
+        to: startPrice.to + (targetPrice.to - startPrice.to) * t
+      });
+    }
+    renderDrawings();
+    if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+    if (rawT < 1) {
+      viewGlideRaf = requestAnimationFrame(step);
+    } else {
+      viewGlideRaf = 0;
+      viewGlideActive = false;
+    }
+  };
+  viewGlideRaf = requestAnimationFrame(step);
 }
 
 function toggleFullscreenMode() {
@@ -1507,18 +1620,17 @@ function toggleFullscreenMode() {
 
 function autoFitPriceScaleOnly() {
   if (!candles.length) return;
-  const myFitGen = ++fitGeneration;
-  fitPending = true;
-  applyBottomHistogramScaleMargin();
-  if (fitRightPriceScaleToVisibleCandles(null)) {
-    fitPending = false;
-    boostOverlayFrames(320);
-    renderDrawings();
+  const targetPrice = computeTargetPriceRange(null);
+  if (targetPrice) {
+    animateChartViewRange(null, targetPrice, 220, 'Auto Fit');
     return;
   }
+  const myFitGen = ++fitGeneration;
+  fitPending = true;
   if (typeof enableRightAutoScale !== 'function') { fitPending = false; return; }
   enableRightAutoScale();
   boostOverlayFrames(320);
+  showViewFitPill('Auto Fit');
   requestAnimationFrame(() => {
     if (myFitGen !== fitGeneration) return;
     enableRightAutoScale();
@@ -1534,18 +1646,17 @@ function autoFitPriceScaleOnly() {
 function resetChartToDefaultView() {
   const n = candles.length;
   if (!n) return;
-  const myFitGen = ++fitGeneration;
-  fitPending = true;
   const targetRange = { from: Math.max(0, n - DEFAULT_VISIBLE_BARS), to: n + DEFAULT_RIGHT_OFFSET };
-  chart.timeScale().setVisibleLogicalRange(targetRange);
-  applyBottomHistogramScaleMargin();
   snapBtn.style.display = 'none';
-  if (fitRightPriceScaleToVisibleCandles(targetRange)) {
-    fitPending = false;
-    boostOverlayFrames(400);
-    renderDrawings();
+  const targetPrice = computeTargetPriceRange(targetRange);
+  if (targetPrice) {
+    animateChartViewRange(targetRange, targetPrice, 260, 'Default View');
     return;
   }
+  const myFitGen = ++fitGeneration;
+  fitPending = true;
+  chart.timeScale().setVisibleLogicalRange(targetRange);
+  showViewFitPill('Default View');
   if (typeof enableRightAutoScale !== 'function') { fitPending = false; return; }
   enableRightAutoScale();
   boostOverlayFrames(400);
@@ -1588,6 +1699,7 @@ function handleChartDoubleTap(clientX, clientY) {
 }
 
 chartEl.addEventListener('touchstart', (e) => {
+  cancelViewGlide();
   if (e.touches.length > 1) {
     lastChartTap.multi = true;
     lastChartTap.time = 0;
@@ -1896,8 +2008,9 @@ window.openClearCurrentChartConfirm = function() {
   const yesBtn = document.getElementById('btn-clear-current-yes');
   const count = Array.isArray(drawings) ? drawings.length : 0;
   if (msg) {
+    const hiddenNote = drawingsHidden ? ' (Note: drawings are currently hidden.)' : '';
     msg.textContent = count > 0
-      ? ('Delete ' + count + (count === 1 ? ' drawing' : ' drawings') + ' on ' + (currentSymbol || 'this chart') + '? You can restore them with Undo.')
+      ? ('Delete ' + count + (count === 1 ? ' drawing' : ' drawings') + ' on ' + (currentSymbol || 'this chart') + '? You can restore them with Undo.' + hiddenNote)
       : 'There are no drawings on this chart.';
   }
   if (yesBtn) yesBtn.disabled = count === 0;
@@ -2695,6 +2808,7 @@ chartEl.addEventListener('pointerdown', (e) => {
 }, { capture: true, passive: false });
 
 chartEl.addEventListener('touchstart', (e) => {
+  cancelViewGlide();
   if (e.touches.length > 1) {
     abortActiveDrawingDragForPinch();
     return;
@@ -4525,6 +4639,18 @@ function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHi
 let lastNativeVolHistSig = '';
 let lastNativeVolHistAligned = false;
 function syncNativeVolumeHistogram(rangeBars) {
+  const showHist = cfg.vpShowVolumeHist !== false;
+  if (!showHist) {
+    if (lastNativeVolHistSig !== 'hidden') {
+      try { volumeHistSeries.applyOptions({ visible: false }); } catch (_) {}
+      try { volumeMaSeries.applyOptions({ visible: false }); } catch (_) {}
+      try { volumeHistSeries.setData([]); } catch (_) {}
+      try { volumeMaSeries.setData([]); } catch (_) {}
+      lastNativeVolHistSig = 'hidden';
+      lastNativeVolHistAligned = false;
+    }
+    return;
+  }
   if (!feedReady || !Array.isArray(rangeBars) || !rangeBars.length) {
     if (lastNativeVolHistSig !== 'empty') {
       try { volumeHistSeries.setData([]); } catch (_) {}
@@ -4534,9 +4660,9 @@ function syncNativeVolumeHistogram(rangeBars) {
     }
     return;
   }
-  const palette = getVolumeProfileBuySellPalette();
-  const buyFill = hexToRgba(palette.buy, 0.78);
-  const sellFill = hexToRgba(palette.sell, 0.78);
+  const histAlpha = clampNum(cfg.vpHistOpacity, 0, 100, 78) / 100;
+  const buyFill = hexToRgba(cfg.vpHistBuyColor || '#F7F7F7', histAlpha);
+  const sellFill = hexToRgba(cfg.vpHistSellColor || '#8396B1', histAlpha);
   const showMa = cfg.vpShowVolumeMa !== false;
   const maLen = Math.max(1, Math.round(clampNum(cfg.vpVolumeMaLength, 1, 500, 21)));
   const maCol = cfg.vpVolumeMaColor || '#2962FF';
@@ -4568,18 +4694,23 @@ function syncNativeVolumeHistogram(rangeBars) {
   };
 
   // Fast O(1) tail update or single-bar append during live ticks & bar closes.
-  if (lastNativeVolHistSig && lastNativeVolHistSig !== 'empty') {
+  if (lastNativeVolHistSig && lastNativeVolHistSig !== 'empty' && lastNativeVolHistSig !== 'hidden') {
     const prevParts = lastNativeVolHistSig.split('|');
     const prevN = Number(prevParts[0]);
     const prevFirstT = Number(prevParts[1]);
     const prevTailSig = prevParts.slice(2, 7).join('|');
     const prevLastT = Number(prevParts[7]);
+    const prevPrevT = Number(prevParts[10]);
+    const prevPrevVol = Number(prevParts[11]);
+    const prevPrevUp = Number(prevParts[12]);
     const canTailUpdate = prevTailSig === rangeTailSig && prevFirstT === firstT &&
       ((n === prevN && lastT === prevLastT) || (n === prevN + 1 && lastT > prevLastT));
     if (canTailUpdate) {
       const maSrc = lastNativeVolHistAligned ? candles : rangeBars;
       try {
-        if (n === prevN + 1 && prevBar && prevBarT > 0) {
+        const prevBarChanged = prevBar && prevBarT > 0 &&
+          (n === prevN + 1 || prevBarT !== prevPrevT || prevBarVol !== prevPrevVol || prevBarUp !== prevPrevUp);
+        if (prevBarChanged) {
           volumeHistSeries.update({ time: prevBarT, value: prevBarVol, color: prevBarUp ? buyFill : sellFill });
           if (showMa && maSrc.length) updateMaForBar(maSrc, prevBarT);
         }
@@ -4602,6 +4733,7 @@ function syncNativeVolumeHistogram(rangeBars) {
   }
   let aligned = false;
   try {
+    volumeHistSeries.applyOptions({ visible: true });
     volumeHistSeries.setData(histData);
     volumeMaSeries.applyOptions({ color: maCol, visible: showMa });
     if (showMa && histData.length) {
@@ -5553,18 +5685,22 @@ function buildSettingsUI() {
       <div class="row"><span>Profile Polarity</span><select onchange="upd('vpPolarityMethod',this.value)"><option value="Bar Polarity" ${cfg.vpPolarityMethod!=='Bar Buying/Selling Pressure'?'selected':''}>Bar Polarity</option><option value="Bar Buying/Selling Pressure" ${cfg.vpPolarityMethod==='Bar Buying/Selling Pressure'?'selected':''}>Buying / Selling Pressure</option></select></div>
       <div class="grp-title">PROFILE FEATURES</div>
       <div class="row"><span>Profile Price Labels</span><input type="checkbox" ${cfg.vpShowPriceLabels!==false?'checked':''} onchange="upd('vpShowPriceLabels',this.checked)"></div>
-      <div class="row"><span>Volume Histogram Height (1–10)</span><input type="number" min="1" max="10" step="1" value="${cfg.vpHistogramScale != null ? cfg.vpHistogramScale : 4}" onchange="const v=Math.round(clampNum(this.value,1,10,4));this.value=v;upd('vpHistogramScale',v)"></div>
-      <div class="row"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
-      <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength != null ? cfg.vpVolumeMaLength : 21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
-      <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${escAttr(cfg.vpVolumeMaColor||'#2962FF')}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
+      <div class="grp-title">VOLUME HISTOGRAM</div>
+      <div class="row"><span>Show Volume Histogram</span><input type="checkbox" ${cfg.vpShowVolumeHist!==false?'checked':''} onchange="upd('vpShowVolumeHist',this.checked)"></div>
+      <div class="row vp-hist-sub" style="${cfg.vpShowVolumeHist!==false?'':'display:none'}"><span>Histogram Height (1–10)</span><input type="number" min="1" max="10" step="1" value="${cfg.vpHistogramScale != null ? cfg.vpHistogramScale : 4}" onchange="const v=Math.round(clampNum(this.value,1,10,4));this.value=v;upd('vpHistogramScale',v)"></div>
+      <div class="row vp-hist-sub" style="${cfg.vpShowVolumeHist!==false?'':'display:none'}"><span>Buy / Sell Bar Colour</span><div class="controls"><input aria-label="Bottom volume histogram buy bar colour" type="color" value="${escAttr(cfg.vpHistBuyColor||'#F7F7F7')}" onchange="upd('vpHistBuyColor',this.value)"><input aria-label="Bottom volume histogram sell bar colour" type="color" value="${escAttr(cfg.vpHistSellColor||'#8396B1')}" onchange="upd('vpHistSellColor',this.value)"></div></div>
+      <div class="row vp-hist-sub" style="${cfg.vpShowVolumeHist!==false?'':'display:none'}"><span>Bar Opacity %</span><input type="number" min="0" max="100" value="${cfg.vpHistOpacity != null ? cfg.vpHistOpacity : 78}" onchange="upd('vpHistOpacity',clampNum(this.value,0,100,78))"></div>
+      <div class="row vp-hist-sub" style="${cfg.vpShowVolumeHist!==false?'':'display:none'}"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
+      <div class="row vp-hist-sub vp-hist-ma-sub" style="${cfg.vpShowVolumeHist!==false && cfg.vpShowVolumeMa!==false?'':'display:none'}"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength != null ? cfg.vpVolumeMaLength : 21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
+      <div class="row vp-hist-sub vp-hist-ma-sub" style="${cfg.vpShowVolumeHist!==false && cfg.vpShowVolumeMa!==false?'':'display:none'}"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${escAttr(cfg.vpVolumeMaColor||'#2962FF')}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
       <div class="grp-title">BUY / SELL SENTIMENT</div>
       <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity != null ? cfg.vpBuySellColumnOpacity : 100}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,100))"></div>
       <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="120" step="5" value="${cfg.vpSentimentWidthPct != null ? cfg.vpSentimentWidthPct : 100}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,120,100))"></div>
       <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct != null ? cfg.vpSentimentMinWidthPct : 0}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,0))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
-      <div class="row"><span>Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master buy colour for Volume Profile, sentiment and bottom histogram" type="color" value="${escAttr(cfg.vpBuyColor||'#F7F7F7')}" onchange="upd('vpBuyColor',this.value)"></div></div>
-      <div class="row"><span>Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master sell colour for Volume Profile, sentiment and bottom histogram" type="color" value="${escAttr(cfg.vpSellColor||'#8396B1')}" onchange="upd('vpSellColor',this.value)"></div></div>
+      <div class="row"><span>Buy Colour (Profile &amp; Sentiment)</span><div class="controls"><input aria-label="Buy colour for Volume Profile and sentiment" type="color" value="${escAttr(cfg.vpBuyColor||'#F7F7F7')}" onchange="upd('vpBuyColor',this.value)"></div></div>
+      <div class="row"><span>Sell Colour (Profile &amp; Sentiment)</span><div class="controls"><input aria-label="Sell colour for Volume Profile and sentiment" type="color" value="${escAttr(cfg.vpSellColor||'#8396B1')}" onchange="upd('vpSellColor',this.value)"></div></div>
       <div class="row"><span>POC</span><div class="controls"><input aria-label="POC colour" type="color" value="${escAttr(cfg.vpPocColor||'#F7F7F7')}" onchange="upd('vpPocColor',this.value)"></div></div>
       <div class="row"><span>VAH</span><div class="controls"><input aria-label="VAH colour" type="color" value="${escAttr(cfg.vpVahColor||'#AEBBCB')}" onchange="upd('vpVahColor',this.value)"></div></div>
       <div class="row"><span>VAL</span><div class="controls"><input aria-label="VAL colour" type="color" value="${escAttr(cfg.vpValColor||'#8396B1')}" onchange="upd('vpValColor',this.value)"></div></div>
@@ -5898,6 +6034,8 @@ window.importChartBackup = function(json) {
     recalcAllDCC();
     lastSig = '';
     lastLiveOverlaySig = '';
+    lastNativeVolHistSig = '';
+    lastNativeVolHistAligned = false;
     if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
     if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
     const status = document.getElementById('backup-status');
@@ -5930,6 +6068,7 @@ const VISUAL_ONLY_KEYS = new Set([
   'vpPocOpacity','vpVaLineOpacity','vpDisplayVaLines','vpShowPriceLabels',
   'vpBarThickness','vpBarLenMult','vpShowSentiment','vpBuySellColumnOpacity',
   'vpSentimentWidthPct','vpSentimentMinWidthPct','vpHistogramScale',
+  'vpShowVolumeHist','vpHistBuyColor','vpHistSellColor','vpHistOpacity',
   'vpShowVolumeMa','vpVolumeMaLength','vpVolumeMaColor',
   'ibShowMid','ibShowText','ibSydColor','ibTokColor','ibLonColor','ibNyColor',
   'rangeTransparency','outlineTransp','showRangeOutline','showRangeLabel','lblSizeTxt'
@@ -5945,7 +6084,15 @@ window.upd = function(key, val) {
   if (key === 'showCountdown') syncCountdownTimer();
   if (key === 'maxPts') { const count = window.getHistoryLength(); if (window.AndroidBridge && AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(count); }
   if (key.startsWith('table') || ['symbolInfoSize','priceScaleSize','dashboardSize'].includes(key)) applyCanvasSettings();
-  if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin();
+  if (key === 'vpHistogramScale' || key === 'vpShowVolumeHist') applyBottomHistogramScaleMargin();
+  if (key === 'vpShowVolumeHist' || key === 'vpShowVolumeMa') {
+    const showHist = cfg.vpShowVolumeHist !== false;
+    const showMa = cfg.vpShowVolumeMa !== false;
+    document.querySelectorAll('.vp-hist-sub').forEach(el => {
+      const isMaSub = el.classList.contains('vp-hist-ma-sub');
+      el.style.display = showHist && (!isMaSub || showMa) ? '' : 'none';
+    });
+  }
   if (VISUAL_ONLY_KEYS.has(key)) {
     lastSig = ''; lastLiveOverlaySig = '';
     if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
@@ -6018,7 +6165,7 @@ function updateTabSearchBadges(countsByTab) {
 window.filterSettings = function(query) {
   const body = document.getElementById('settings-body'); if (!body) return;
   const q = String(query || '').trim().toLowerCase(), panes = Array.from(body.querySelectorAll('.tab-pane'));
-  if (!q) { updateTabSearchBadges(null); body.querySelectorAll('.row, .grp-title, .caption, p').forEach(el => el.style.display = ''); window.switchTab(activeSettingsTab); const lbRow = document.getElementById('vp-lookback-row'); if (lbRow) lbRow.style.display = cfg.vpMode === 'Look Back' ? '' : 'none'; const posRow = document.getElementById('tsm-pos-row'); if (posRow) posRow.style.display = cfg.tsmDisplayMode === 'Full Mobile TSM Table' ? '' : 'none'; return; }
+  if (!q) { updateTabSearchBadges(null); body.querySelectorAll('.row, .grp-title, .caption, p').forEach(el => el.style.display = ''); window.switchTab(activeSettingsTab); const lbRow = document.getElementById('vp-lookback-row'); if (lbRow) lbRow.style.display = cfg.vpMode === 'Look Back' ? '' : 'none'; const posRow = document.getElementById('tsm-pos-row'); if (posRow) posRow.style.display = cfg.tsmDisplayMode === 'Full Mobile TSM Table' ? '' : 'none'; const shH = cfg.vpShowVolumeHist !== false, shM = cfg.vpShowVolumeMa !== false; document.querySelectorAll('.vp-hist-sub').forEach(el => { const isMaSub = el.classList.contains('vp-hist-ma-sub'); el.style.display = shH && (!isMaSub || shM) ? '' : 'none'; }); return; }
   const matchedTabs = [];
   const countsByTab = {};
   panes.forEach((pane, idx) => {
@@ -6871,7 +7018,7 @@ function getSavedZoomBarCount(tf) {
 }
 let zoomSaveTimer = null;
 function scheduleSaveZoomBars() {
-  if (!feedReady || fitPending || !currentTf || !candles.length) return;
+  if (!feedReady || fitPending || viewGlideActive || !currentTf || !candles.length) return;
   if (zoomSaveTimer) clearTimeout(zoomSaveTimer);
   zoomSaveTimer = setTimeout(() => {
     zoomSaveTimer = null;

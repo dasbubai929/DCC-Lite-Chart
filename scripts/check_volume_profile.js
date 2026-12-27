@@ -150,9 +150,9 @@ near(negativeSentiment.delta,-50,1e-10,'DGT sentiment negative buy-minus-sell de
 near(negativeSentiment.width,60,1e-10,'DGT negative sentiment width uses absolute imbalance');
 near(balancedSentiment.width,0,1e-10,'balanced buy/sell row has zero DGT sentiment width');
 assert(html.includes('function getVolumeProfileBuySellPalette()') && html.includes('buy: cfg.vpBuyColor') && html.includes('sell: cfg.vpSellColor'), 'Volume Profile defines one master buy/sell colour palette');
-assert(html.includes('const palette = getVolumeProfileBuySellPalette()') && ((html.includes('palette.buy : palette.sell')) || (html.includes('hexToRgba(palette.buy, 0.78)') && html.includes('hexToRgba(palette.sell, 0.78)') && html.includes('buyFill : sellFill'))), 'bottom volume histogram uses the master Volume Profile buy/sell colours');
-assert(html.includes('const vpPalette = getVolumeProfileBuySellPalette()') && html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell'), 'profile and buy/sell sentiment use the same master Volume Profile colours');
-assert(html.includes('Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)') && html.includes('Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)'), 'settings clearly identify the shared master buy/sell colour controls');
+assert(html.includes('cfg.vpHistBuyColor') && html.includes('cfg.vpHistSellColor') && html.includes('hexToRgba(cfg.vpHistBuyColor') && html.includes('hexToRgba(cfg.vpHistSellColor') && html.includes('buyFill : sellFill'), 'bottom volume histogram uses its own customizable buy/sell colours and shared opacity');
+assert(html.includes('const vpPalette = getVolumeProfileBuySellPalette()') && html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell'), 'profile and buy/sell sentiment use the same Volume Profile colours');
+assert(html.includes('Buy Colour (Profile &amp; Sentiment)') && html.includes('Sell Colour (Profile &amp; Sentiment)') && html.includes('VOLUME HISTOGRAM'), 'settings separate Volume Histogram controls from Volume Profile & Sentiment colours');
 assert(html.includes('const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 100)') && html.includes('max="120"') && html.includes('cfg.vpSentimentWidthPct != null ? cfg.vpSentimentWidthPct : 100'), 'sentiment histogram uses the DGT-equivalent profile width by default');
 assert(html.includes('const sentimentBarH=Math.max(1,rowH*rowFillPct/100)') && html.includes('rowH-sentimentBarH'), 'sentiment rows use the same DGT 80% bin-height geometry and stay vertically centered');
 assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC uses chart-timeframe grouping over the selected lower-timeframe source candles');
@@ -256,8 +256,8 @@ assert(inlineChartScript.includes("syncNativeVolumeHistogram(rangeBars)"), 'hist
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh)"), 'free-moving histogram renders over the active Volume Profile range and price anchor');
 assert(inlineChartScript.includes('histBars = rangeChartBars;') && inlineChartScript.includes('histLow = vpLow;') && inlineChartScript.includes('histHigh = vpHigh;'), 'histogram range tracks Anchored Daily, Visible Range, Look Back, and FRVP');
 assert(inlineChartScript.includes("const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';") && inlineChartScript.includes("const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';"), 'bottom dashboards sit cleanly above the time axis without a dead strip offset');
-assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.22, bottom: 0.22 }"), 'price scale keeps candles vertically balanced while reserving bottom breathing room for the histogram');
-assert(inlineChartScript.includes("if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin()"), 'changing histogram scale updates chart layout cleanly');
+assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.22, bottom: showHist ? 0.22 : 0.14 }"), 'price scale keeps candles vertically balanced while reserving bottom breathing room for the histogram');
+assert(inlineChartScript.includes("if (key === 'vpHistogramScale' || key === 'vpShowVolumeHist') applyBottomHistogramScaleMargin()"), 'changing histogram scale or visibility updates chart layout cleanly');
 assert(inlineChartScript.includes("clampNum(cfg.vpHistogramScale, 1, 10, 4)"), 'histogram height uses DGT 1-10 scale with compact default 4');
 assert(inlineChartScript.includes('function tickLoaderProgress()') && inlineChartScript.includes('loader-elapsed'), 'loading overlay smoothly tracks elapsed time and progress');
 assert(!html.includes('#loader.error .progress-card { display:none; }'), 'error state keeps the loading card visible');
@@ -291,7 +291,7 @@ assert(noVolume===null, 'empty volume history safely skips histogram rendering')
 assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
 assert(!html.includes('Value Area Fill') && !html.includes('vpShowVaFill!==false'), 'value-area background fill is excluded from settings and rendering');
 assert(html.includes("tablePosInput: 'Top Left'"), 'dashboard default avoids the lower volume pane');
-assert(html.includes("Volume Histogram Height (1–10)"), 'settings UI exposes DGT 1-10 Volume Histogram Height scale');
+assert(html.includes("Histogram Height (1–10)"), 'settings UI exposes DGT 1-10 Volume Histogram Height scale');
 console.log('Volume Profile regression checks passed.');
 
 
@@ -991,5 +991,8 @@ assert(mainKt.includes('override fun onRenderProcessGone(') && mainKt.includes('
 assert(mainKt.includes('openClearCurrentChartConfirm') && mainKt.includes('drawDoubleHoldRunnable'), 'drawBtn supports double-tap-and-hold current-chart clear confirmation');
 assert(alertKt.includes('repeatRearmCooldownMs') && alertKt.includes('commitSync = true') && alertKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
 assert(oandaKt.includes('hostCooldownUntilMs') && oandaKt.includes('cont.resume(response) { response.close() }') && alertKt.includes('cont.resume(response) { response.close() }'), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
+assert(html.includes('z-index: 240;') && html.includes('id="view-fit-pill"') && inlineChartScript.includes('function animateChartViewRange(') && inlineChartScript.includes("animateChartViewRange(targetRange, targetPrice, 260, 'Default View')") && inlineChartScript.includes("animateChartViewRange(null, targetPrice, 220, 'Auto Fit')"), 'Undo toast sits above Settings (z-index 240) and double/triple-tap use smooth dual-axis glide with confirmation pill');
+assert(mainKt.includes('v.cancelLongPress()') && mainKt.includes('v.jumpDrawablesToCurrentState()'), 'drawBtn cancels long-press and resets ripple cleanly on move/up/cancel');
+assert(inlineChartScript.includes('vpShowVolumeHist') && inlineChartScript.includes('vpHistOpacity') && inlineChartScript.includes('prevBarChanged'), 'bottom histogram supports toggle, shared opacity, separate colors, and n-2 updates');
 
 console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');

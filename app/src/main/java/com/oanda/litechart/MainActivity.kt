@@ -2127,6 +2127,9 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             setOnTouchListener { v, ev ->
+                val touchSlop = dp(10).toFloat()
+                val inBounds = ev.x >= -touchSlop && ev.x <= v.width + touchSlop &&
+                    ev.y >= -touchSlop && ev.y <= v.height + touchSlop
                 when (ev.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
                         drawGestureConsumed = false
@@ -2148,12 +2151,28 @@ class MainActivity : AppCompatActivity() {
                             mainHandler.postDelayed(holdRunnable, 420L)
                         }
                     }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (!inBounds) {
+                            drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                            drawDoubleHoldRunnable = null
+                            drawDoubleTapCandidate = false
+                            lastDrawTapUpMs = 0L
+                            v.cancelLongPress()
+                        }
+                    }
                     android.view.MotionEvent.ACTION_UP -> {
                         drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
                         drawDoubleHoldRunnable = null
                         val wasDouble = drawDoubleTapCandidate
                         val wasConsumed = drawGestureConsumed
                         drawDoubleTapCandidate = false
+                        v.cancelLongPress()
+                        v.isPressed = false
+                        v.jumpDrawablesToCurrentState()
+                        if (!inBounds && !wasConsumed) {
+                            lastDrawTapUpMs = 0L
+                            return@setOnTouchListener true
+                        }
                         if (!wasConsumed && !wasDouble) {
                             lastDrawTapUpMs = System.currentTimeMillis()
                             val tapRunnable = Runnable {
@@ -2165,17 +2184,14 @@ class MainActivity : AppCompatActivity() {
                             }
                             drawSingleTapRunnable = tapRunnable
                             mainHandler.postDelayed(tapRunnable, 250L)
-                            v.isPressed = false
                             return@setOnTouchListener true
                         }
                         if (wasConsumed) {
-                            v.isPressed = false
                             return@setOnTouchListener true
                         }
                         if (wasDouble) {
                             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                             js("window.openDrawingPopup();")
-                            v.isPressed = false
                             return@setOnTouchListener true
                         }
                     }
@@ -2183,6 +2199,9 @@ class MainActivity : AppCompatActivity() {
                         drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
                         drawDoubleHoldRunnable = null
                         drawDoubleTapCandidate = false
+                        v.cancelLongPress()
+                        v.isPressed = false
+                        v.jumpDrawablesToCurrentState()
                     }
                 }
                 false
