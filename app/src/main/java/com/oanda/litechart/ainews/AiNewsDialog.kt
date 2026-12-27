@@ -220,6 +220,8 @@ object AiNewsDialog {
         var cachedCalendar: List<CalendarEvent> = emptyList()
         var cachedAnalyses: List<AiAnalysis> = emptyList()
         var cachedBriefing: AiAnalysis? = null
+        var calDateStr = ForexFactoryParser.todayIstDateString()
+        var calSearchQuery = ""
         var calCurrencyFilter = "ALL"
         val calEnabledImpacts = mutableSetOf(
             CalendarImpact.HIGH, CalendarImpact.MEDIUM, CalendarImpact.LOW,
@@ -272,6 +274,7 @@ object AiNewsDialog {
                 NewsSentiment.BULLISH -> BULL_GREEN
                 NewsSentiment.BEARISH -> BEAR_RED
                 NewsSentiment.MIXED -> AMBER_MED
+                NewsSentiment.UNCLEAR -> NEUTRAL_UNK
                 NewsSentiment.NEUTRAL -> TEXT_MUTED
             }
             metaRow.addView(TextView(activity).apply {
@@ -591,21 +594,44 @@ object AiNewsDialog {
                             }
                         }
                     }
-                    val aiBtn = makeBtn("AI Analyze", ACCENT, "#222E40", "#3D4C63").apply {
+                    val aiBtn = makeBtn("AI Summary", ACCENT, "#222E40", "#3D4C63").apply {
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
                         setOnClickListener {
                             isEnabled = false
-                            text = "Analyzing…"
+                            text = "Summarizing…"
                             scope.launch {
-                                val res = repo.analyzeStory(s, currentChartContext())
+                                val res = repo.analyzeStory(s, currentChartContext(), detailed = false)
                                 isEnabled = true
-                                text = "AI Analyze"
+                                text = "AI Summary"
                                 updateHeaderSubtitle()
                                 when (res) {
                                     is AiNewsResult.Success -> {
                                         cachedAnalyses = repo.getRecentAnalyses()
                                         showAnalysisDialog(
-                                            if (res.fromCache) "AI Analysis (Cached)" else "AI Analysis",
+                                            if (res.fromCache) "Short AI Summary (Cached)" else "Short AI Summary",
+                                            res.data
+                                        )
+                                    }
+                                    is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
+                    val aiDetailBtn = makeBtn("Detailed AI", ACCENT, "#1B2638", "#3D4C63").apply {
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener {
+                            isEnabled = false
+                            text = "Analyzing…"
+                            scope.launch {
+                                val res = repo.analyzeStory(s, currentChartContext(), detailed = true)
+                                isEnabled = true
+                                text = "Detailed AI"
+                                updateHeaderSubtitle()
+                                when (res) {
+                                    is AiNewsResult.Success -> {
+                                        cachedAnalyses = repo.getRecentAnalyses()
+                                        showAnalysisDialog(
+                                            if (res.fromCache) "Detailed AI Analysis (Cached)" else "Detailed AI Analysis",
                                             res.data
                                         )
                                     }
@@ -617,6 +643,7 @@ object AiNewsDialog {
                     actions.addView(starBtn)
                     actions.addView(detailsBtn)
                     actions.addView(aiBtn)
+                    actions.addView(aiDetailBtn)
                     if (s.articleUrl != null) {
                         val openBtn = makeBtn("Source ↗", BLUE_LOW, "#151D2B").apply {
                             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28))
@@ -676,17 +703,51 @@ object AiNewsDialog {
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             val today = ForexFactoryParser.todayIstDateString()
+            fun shiftDate(deltaDays: Long) {
+                val base = try {
+                    java.time.LocalDate.parse(calDateStr)
+                } catch (_: Exception) {
+                    java.time.LocalDate.parse(today)
+                }
+                calDateStr = base.plusDays(deltaDays).toString()
+                scope.launch {
+                    cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
+                    renderActiveTab()
+                }
+            }
             val topRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
+                ).apply { bottomMargin = dp(6) }
             }
+            val prevBtn = makeBtn("◀", TEXT_PRIMARY, BG_CARD).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(30)).apply { rightMargin = dp(4) }
+                setOnClickListener { shiftDate(-1) }
+            }
+            val todayBtn = makeBtn("Today", if (calDateStr == today) "#141A24" else TEXT_MUTED, if (calDateStr == today) ACCENT else BG_CARD).apply {
+                textSize = 10.5f
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(4) }
+                setOnClickListener {
+                    calDateStr = today
+                    scope.launch {
+                        cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
+                        renderActiveTab()
+                    }
+                }
+            }
+            val nextBtn = makeBtn("▶", TEXT_PRIMARY, BG_CARD).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(30)).apply { rightMargin = dp(6) }
+                setOnClickListener { shiftDate(1) }
+            }
+            topRow.addView(prevBtn)
+            topRow.addView(todayBtn)
+            topRow.addView(nextBtn)
             topRow.addView(TextView(activity).apply {
-                text = "Today · $today (Asia/Kolkata)"
-                textSize = 12.5f
+                text = "$calDateStr (IST)"
+                textSize = 11.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -694,6 +755,22 @@ object AiNewsDialog {
             val refreshBtn = makeBtn("Refresh", ACCENT, "#222E40", "#3D4C63")
             topRow.addView(refreshBtn)
             wrap.addView(topRow)
+
+            val calSearchEt = EditText(activity).apply {
+                hint = "Search event name or currency…"
+                setHintTextColor(Color.parseColor("#6E7B8F"))
+                setTextColor(Color.parseColor(TEXT_PRIMARY))
+                textSize = 11.5f
+                isSingleLine = true
+                setText(calSearchQuery)
+                background = rounded(BG_SURFACE, 8, STROKE)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+            wrap.addView(calSearchEt)
 
             // Impact filters (ALL enabled by default)
             val impactRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -864,9 +941,11 @@ object AiNewsDialog {
 
             fun renderCalendar(customStatus: String? = null, statusColor: String = TEXT_MUTED) {
                 listContainer.removeAllViews()
+                val q = calSearchQuery.trim().lowercase(Locale.US)
                 val filtered = cachedCalendar.filter { e ->
                     calEnabledImpacts.contains(e.impact) &&
-                        (calCurrencyFilter == "ALL" || e.currency.equals(calCurrencyFilter, ignoreCase = true))
+                        (calCurrencyFilter == "ALL" || e.currency.equals(calCurrencyFilter, ignoreCase = true)) &&
+                        (q.isEmpty() || e.title.lowercase(Locale.US).contains(q) || e.currency.lowercase(Locale.US).contains(q))
                 }
                 val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
                 if (customStatus != null) {
@@ -876,10 +955,10 @@ object AiNewsDialog {
                     statusTv.text = "APIHub key not configured. Tap Keys to add your Forex Factory API key."
                     statusTv.setTextColor(Color.parseColor(AMBER_MED))
                 } else if (cachedCalendar.isEmpty()) {
-                    statusTv.text = "No cached events for today ($today). Tap Refresh to fetch all impact levels (1 of 80/mo)."
+                    statusTv.text = "No cached events for $calDateStr. Tap Refresh to fetch all impact levels (1 of 80/mo)."
                     statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
                 } else {
-                    statusTv.text = "Showing ${filtered.size} of ${cachedCalendar.size} today events (IST). Tap any event to expand."
+                    statusTv.text = "Showing ${filtered.size} of ${cachedCalendar.size} events ($calDateStr · IST). Tap to expand."
                     statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
                 }
 
@@ -902,11 +981,19 @@ object AiNewsDialog {
                 }
             }
 
+            calSearchEt.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    calSearchQuery = s?.toString().orEmpty()
+                    renderCalendar()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
             refreshBtn.setOnClickListener {
                 refreshBtn.isEnabled = false
                 refreshBtn.text = "Loading…"
                 scope.launch {
-                    val res = repo.refreshTodayCalendar(force = true)
+                    val res = repo.refreshCalendarForDate(calDateStr, force = true)
                     refreshBtn.isEnabled = true
                     refreshBtn.text = "Refresh"
                     updateHeaderSubtitle()
@@ -914,7 +1001,7 @@ object AiNewsDialog {
                         is AiNewsResult.Success -> {
                             cachedCalendar = res.data
                             renderCalendar(
-                                if (res.fromCache) "Using recent cached calendar." else "Loaded ${res.data.size} events for today.",
+                                if (res.fromCache) "Using recent cached calendar." else "Loaded ${res.data.size} events for $calDateStr.",
                                 BULL_GREEN
                             )
                         }
@@ -942,8 +1029,8 @@ object AiNewsDialog {
                 ).apply { bottomMargin = dp(8) }
             }
             topBar.addView(TextView(activity).apply {
-                text = "Saved AI Insights (openrouter/free)"
-                textSize = 12.5f
+                text = "AI Insights (${repo.getActiveModelIdDisplay()})"
+                textSize = 12f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

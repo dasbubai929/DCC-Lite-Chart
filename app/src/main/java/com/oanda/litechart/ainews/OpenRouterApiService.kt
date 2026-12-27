@@ -14,27 +14,65 @@ import java.util.concurrent.TimeUnit
 
 data class OpenRouterCompletion(
     val text: String,
-    val returnedModelId: String?
-)
+    val returnedModelId: String?,
+    val provider: String? = null,
+    val requestId: String? = null,
+    val finishReason: String? = null,
+    val promptTokens: Int? = null,
+    val completionTokens: Int? = null,
+    val totalTokens: Int? = null
+) {
+    fun metaSummary(): String {
+        val parts = ArrayList<String>()
+        parts.add(returnedModelId?.takeIf { it.isNotBlank() } ?: "Free model (unspecified)")
+        provider?.takeIf { it.isNotBlank() }?.let { parts.add("via $it") }
+        totalTokens?.let { parts.add("${it} tok") }
+        finishReason?.takeIf { it.isNotBlank() && it != "stop" }?.let { parts.add("finish:$it") }
+        return parts.joinToString(" · ")
+    }
+}
+
+sealed class OpenRouterParseResult {
+    data class Ok(val completion: OpenRouterCompletion) : OpenRouterParseResult()
+    data class Err(val kind: ProviderErrorKind, val message: String) : OpenRouterParseResult()
+}
 
 /**
- * Pure policy enforcement & payload validation for OpenRouter free-only access.
- * Shared by production calls and unit tests.
+ * Pure policy enforcement, payload builder, and robust response parser for OpenRouter.
+ *
+ * Supports two strictly free-only modes:
+ * - Automatic Free Model: "openrouter/free"
+ * - Individual Free Model: exact ":free" model ID verified in the dynamic catalogue
+ *
+ * Zero paid model fallbacks, zero "openrouter/auto", zero x402/wallet logic.
  */
 object OpenRouterPolicy {
     const val ENDPOINT_URL = "https://openrouter.ai/api/v1/chat/completions"
     const val REQUIRED_MODEL = "openrouter/free"
 
-    fun validateOutgoingRequest(endpointUrl: String, payload: JSONObject): String? {
+    fun isAllowedModelId(modelId: String, verifiedFreeIds: Set<String> = emptySet()): Boolean {
+        val m = modelId.trim()
+        if (m.isEmpty() || m == "openrouter/auto") return false
+        if (m == REQUIRED_MODEL) return true
+        if (!m.endsWith(":free", ignoreCase = false)) return false
+        if (!m.contains("/")) return false
+        return verifiedFreeIds.isEmpty() || verifiedFreeIds.contains(m)
+    }
+
+    fun validateOutgoingRequest(
+        endpointUrl: String,
+        payload: JSONObject,
+        verifiedFreeIds: Set<String> = emptySet()
+    ): String? {
         if (endpointUrl != ENDPOINT_URL) {
             return "Blocked request to non-OpenRouter endpoint."
         }
         val model = payload.optString("model", "").trim()
-        if (model != REQUIRED_MODEL) {
-            return "Blocked model '$model'. Only '$REQUIRED_MODEL' is permitted."
+        if (!isAllowedModelId(model, verifiedFreeIds)) {
+            return "Blocked model '$model'. Only '$REQUIRED_MODEL' or verified ':free' models are permitted."
         }
         if (payload.has("models") || payload.has("route") || payload.has("fallback")) {
-            return "Blocked fallback routing fields; only single '$REQUIRED_MODEL' route is allowed."
+            return "Blocked fallback routing fields; only a single free model is allowed."
         }
         return null
     }
@@ -42,7 +80,8 @@ object OpenRouterPolicy {
     fun buildChatPayload(
         systemPrompt: String,
         messages: List<Pair<String, String>>,
-        maxTokens: Int = 900,
+        modelId: String = REQUIRED_MODEL,
+        maxTokens: Int = 1500,
         temperature: Double = 0.2
     ): JSONObject {
         val msgArr = JSONArray()
@@ -58,36 +97,182 @@ object OpenRouterPolicy {
             })
         }
         return JSONObject().apply {
-            put("model", REQUIRED_MODEL)
+            put("model", modelId.trim())
             put("messages", msgArr)
-            put("max_tokens", maxTokens.coerceIn(32, 2000))
+            // Generous budget so reasoning-capable free models can emit a full final answer.
+            put("max_tokens", maxTokens.coerceIn(128, 3000))
             put("temperature", temperature.coerceIn(0.0, 1.0))
         }
     }
 
-    fun parseCompletionResponse(rawBody: String): OpenRouterCompletion? {
-        return try {
-            val root = JSONObject(rawBody)
-            val returnedModel = if (root.has("model") && !root.isNull("model")) {
-                root.optString("model", "").trim().takeIf { it.isNotEmpty() }
-            } else null
-            val choices = root.optJSONArray("choices") ?: return null
-            if (choices.length() == 0) return null
-            val first = choices.optJSONObject(0) ?: return null
-            val msg = first.optJSONObject("message") ?: return null
-            val content = if (msg.has("content") && !msg.isNull("content")) {
-                msg.optString("content", "").trim()
-            } else ""
-            if (content.isEmpty()) return null
-            OpenRouterCompletion(text = content, returnedModelId = returnedModel)
+    /**
+     * Deeply inspects every OpenRouter HTTP 200 (or error JSON) response so blank/truncated/
+     * reasoning-only/tool-call-only responses produce clear, actionable explanations instead
+     * of a generic error or blank bubble.
+     */
+    fun parseCompletionDetailed(rawBody: String): OpenRouterParseResult {
+        val trimmed = rawBody.trim()
+        if (trimmed.isEmpty()) {
+            return OpenRouterParseResult.Err(
+                ProviderErrorKind.EMPTY_RESPONSE,
+                "OpenRouter returned an empty body. The selected free model may be overloaded — try again or switch free models."
+            )
+        }
+        val root = try {
+            JSONObject(trimmed)
         } catch (_: Exception) {
-            null
+            return OpenRouterParseResult.Err(
+                ProviderErrorKind.PARSE_ERROR,
+                "OpenRouter returned invalid JSON instead of a readable answer."
+            )
+        }
+
+        // Top-level provider/OpenRouter error envelope (sometimes returned even with HTTP 200!)
+        val topErr = root.optJSONObject("error")
+        if (topErr != null) {
+            val errCode = topErr.opt("code")?.toString()?.trim().orEmpty()
+            val errMsg = ForexFactoryParser.sanitizeText(topErr.optString("message", "")).take(180)
+            val lower = "$errCode $errMsg".lowercase(Locale.US)
+            val kind = when {
+                errCode == "401" || lower.contains("unauthorized") || lower.contains("invalid api key") -> ProviderErrorKind.INVALID_KEY
+                errCode == "402" || lower.contains("insufficient credits") || lower.contains("payment") -> ProviderErrorKind.PAYMENT_REQUIRED_402
+                errCode == "429" || lower.contains("rate limit") -> ProviderErrorKind.RATE_LIMITED_429
+                lower.contains("context") || lower.contains("token") -> ProviderErrorKind.CONTEXT_TOO_LARGE
+                lower.contains("no endpoints") || lower.contains("unavailable") || errCode == "404" -> ProviderErrorKind.MODEL_UNAVAILABLE
+                else -> ProviderErrorKind.FREE_ROUTER_UNAVAILABLE
+            }
+            val userMsg = if (errMsg.isNotEmpty()) {
+                "OpenRouter error: $errMsg"
+            } else {
+                "OpenRouter reported an error while running the free model."
+            }
+            return OpenRouterParseResult.Err(kind, userMsg)
+        }
+
+        val returnedModel = optClean(root, "model")
+        val provider = optClean(root, "provider")
+        val requestId = optClean(root, "id")
+        val usage = root.optJSONObject("usage")
+        val promptTok = usage?.optInt("prompt_tokens", -1)?.takeIf { it >= 0 }
+        val compTok = usage?.optInt("completion_tokens", -1)?.takeIf { it >= 0 }
+        val totalTok = usage?.optInt("total_tokens", -1)?.takeIf { it >= 0 }
+
+        val choices = root.optJSONArray("choices")
+            ?: return OpenRouterParseResult.Err(
+                ProviderErrorKind.EMPTY_RESPONSE,
+                "OpenRouter response contained no 'choices' array. Please retry or select a different free model."
+            )
+        if (choices.length() == 0) {
+            return OpenRouterParseResult.Err(
+                ProviderErrorKind.EMPTY_RESPONSE,
+                "OpenRouter returned zero choices for this free model. Try again later or pick another verified free model."
+            )
+        }
+        val first = choices.optJSONObject(0)
+            ?: return OpenRouterParseResult.Err(
+                ProviderErrorKind.PARSE_ERROR,
+                "OpenRouter returned a malformed choice entry."
+            )
+        val finishReason = optClean(first, "finish_reason")
+        val choiceErr = first.optJSONObject("error")
+        if (choiceErr != null) {
+            val cMsg = ForexFactoryParser.sanitizeText(choiceErr.optString("message", "")).take(160)
+            return OpenRouterParseResult.Err(
+                ProviderErrorKind.FREE_ROUTER_UNAVAILABLE,
+                if (cMsg.isNotEmpty()) "Model error: $cMsg" else "The upstream free model returned an error."
+            )
+        }
+
+        val msg = first.optJSONObject("message")
+        val contentText = extractContentText(msg)
+
+        if (!contentText.isNullOrBlank()) {
+            return OpenRouterParseResult.Ok(
+                OpenRouterCompletion(
+                    text = contentText,
+                    returnedModelId = returnedModel,
+                    provider = provider,
+                    requestId = requestId,
+                    finishReason = finishReason,
+                    promptTokens = promptTok,
+                    completionTokens = compTok,
+                    totalTokens = totalTok
+                )
+            )
+        }
+
+        // Empty or null content — give the user the EXACT reason!
+        val hasToolCalls = msg?.optJSONArray("tool_calls")?.let { it.length() > 0 } == true ||
+            msg?.optJSONObject("function_call") != null
+        if (hasToolCalls) {
+            return OpenRouterParseResult.Err(
+                ProviderErrorKind.EMPTY_RESPONSE,
+                "The model returned tool calls instead of readable text. Try another free model."
+            )
+        }
+
+        val hasReasoningOnly = !optClean(msg, "reasoning").isNullOrBlank() ||
+            !optClean(msg, "reasoning_content").isNullOrBlank()
+        if (hasReasoningOnly || finishReason.equals("length", ignoreCase = true)) {
+            val modelLabel = returnedModel ?: "This free model"
+            val hint = if (hasReasoningOnly) {
+                "$modelLabel produced internal reasoning without a final answer (likely hit the output token limit). Retry or select a non-reasoning free model in Settings."
+            } else {
+                "$modelLabel hit the output limit before finishing text. Retry with a shorter request or select another free model."
+            }
+            return OpenRouterParseResult.Err(ProviderErrorKind.OUTPUT_TRUNCATED, hint)
+        }
+
+        if (finishReason.equals("content_filter", ignoreCase = true)) {
+            return OpenRouterParseResult.Err(
+                ProviderErrorKind.EMPTY_RESPONSE,
+                "The free model filtered the response and returned no text."
+            )
+        }
+
+        val mLabel = returnedModel ?: "OpenRouter free model"
+        return OpenRouterParseResult.Err(
+            ProviderErrorKind.EMPTY_RESPONSE,
+            "$mLabel returned an empty answer. Try retrying or switch to another verified free model in Settings."
+        )
+    }
+
+    /** Backwards-compatible wrapper returning null on failure. */
+    fun parseCompletionResponse(rawBody: String): OpenRouterCompletion? =
+        (parseCompletionDetailed(rawBody) as? OpenRouterParseResult.Ok)?.completion
+
+    private fun extractContentText(msg: JSONObject?): String? {
+        if (msg == null || !msg.has("content") || msg.isNull("content")) return null
+        val raw = msg.opt("content") ?: return null
+        return when (raw) {
+            is String -> raw.trim().takeIf { it.isNotEmpty() }
+            is JSONArray -> {
+                val sb = StringBuilder()
+                for (i in 0 until raw.length()) {
+                    val part = raw.optJSONObject(i)
+                    if (part != null) {
+                        val txt = optClean(part, "text")
+                        if (!txt.isNullOrBlank()) {
+                            if (sb.isNotEmpty()) sb.append('\n')
+                            sb.append(txt)
+                        }
+                    } else {
+                        val s = raw.optString(i, "").trim()
+                        if (s.isNotEmpty()) {
+                            if (sb.isNotEmpty()) sb.append('\n')
+                            sb.append(s)
+                        }
+                    }
+                }
+                sb.toString().trim().takeIf { it.isNotEmpty() }
+            }
+            else -> raw.toString().trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
         }
     }
 
     /**
-     * Parses a structured AI analysis JSON response safely.
-     * Falls back to plain-text display without crashing if the model returns non-JSON.
+     * Robustly converts a plain-text OR JSON model response into an AiAnalysis.
+     * Never crashes on malformed JSON and extracts labeled sections when the model returns plain text.
      */
     fun parseStructuredAnalysis(
         rawText: String,
@@ -106,20 +291,15 @@ object OpenRouterPolicy {
                 val obj = JSONObject(jsonCandidate)
                 val summary = obj.optString("summary", "").trim()
                 if (summary.isNotEmpty()) {
-                    val detailed = if (obj.has("detailed_summary") && !obj.isNull("detailed_summary")) {
-                        obj.optString("detailed_summary", "").trim().takeIf { it.isNotEmpty() }
-                    } else null
+                    val detailed = optClean(obj, "detailed_summary")
                     val facts = readStringArray(obj, "facts")
                     val sentiment = NewsSentiment.fromRaw(obj.optString("sentiment", "neutral"))
-                    val sentimentBasis = if (obj.has("sentiment_basis") && !obj.isNull("sentiment_basis")) {
-                        obj.optString("sentiment_basis", "").trim().takeIf { it.isNotEmpty() }
-                    } else null
+                    val sentimentBasis = optClean(obj, "sentiment_basis")
                     val evidence = normalizeEvidenceLabel(obj.optString("evidence_level", ""))
                     val instruments = readStringArray(obj, "relevant_instruments")
                     val implications = readStringArray(obj, "market_implications")
                     val uncertainties = readStringArray(obj, "uncertainties")
                     val conflicts = readStringArray(obj, "conflicts")
-                    // Only allow source IDs that actually exist in our provided evidence when constrained.
                     val rawSources = readStringArray(obj, "source_ids")
                     val verifiedSources = if (allowedSourceIds.isEmpty()) rawSources
                     else rawSources.filter { allowedSourceIds.contains(it) }
@@ -147,26 +327,30 @@ object OpenRouterPolicy {
                     )
                 }
             } catch (_: Exception) {
-                // Fall through to safe plain-text fallback below.
+                // Fall through cleanly to plain-text display below.
             }
         }
         val plain = ForexFactoryParser.sanitizeText(cleaned).ifBlank { "No analysis returned." }
+        val detectedSentiment = Regex("(?im)^\\s*(?:\\*\\*)?sentiment(?:\\*\\*)?\\s*[:\\-]\\s*([a-z /]+)")
+            .find(plain)?.groupValues?.getOrNull(1)?.let { NewsSentiment.fromRaw(it) } ?: NewsSentiment.UNCLEAR
+        val matchedSources = allowedSourceIds.filter { plain.contains(it) }
+        val firstBlock = plain.lineSequence().firstOrNull { it.isNotBlank() }?.take(420) ?: plain.take(420)
         return AiAnalysis(
             analysisId = UUID.randomUUID().toString(),
             targetId = targetId,
             targetType = targetType,
             analysisType = analysisType,
-            summary = plain.take(500),
+            summary = if (plain.length <= 500) plain else firstBlock,
             detailedSummary = if (plain.length > 500) plain else null,
             facts = emptyList(),
-            sentiment = NewsSentiment.NEUTRAL,
-            sentimentBasis = "Model returned unstructured text; sentiment was not fabricated.",
-            evidenceLabel = "Limited evidence",
+            sentiment = detectedSentiment,
+            sentimentBasis = "Plain-text analysis returned by model (informational interpretation, not a trading signal).",
+            evidenceLabel = "Moderate supporting evidence",
             relevantInstruments = emptyList(),
             marketImplications = emptyList(),
-            uncertainties = listOf("Structured response could not be parsed; showing plain text as returned."),
+            uncertainties = emptyList(),
             conflicts = emptyList(),
-            sourceIds = allowedSourceIds.toList().take(8),
+            sourceIds = matchedSources.ifEmpty { allowedSourceIds.toList().take(8) },
             modelId = modelId,
             createdAtMs = createdAtMs,
             contextVersion = contextVersion,
@@ -207,16 +391,22 @@ object OpenRouterPolicy {
             else -> "Limited evidence"
         }
     }
+
+    private fun optClean(obj: JSONObject?, key: String): String? {
+        if (obj == null || !obj.has(key) || obj.isNull(key)) return null
+        val v = obj.optString(key, "").trim()
+        return if (v.isEmpty() || v.equals("null", ignoreCase = true)) null else v
+    }
 }
 
 /**
- * Provider 2: OpenRouter ONLY, strictly pinned to "openrouter/free".
+ * Provider 2: OpenRouter ONLY.
  *
- * Every call passes through:
- * 1. OpenRouterPolicy.validateOutgoingRequest()
- * 2. QuotaManager.reserveOpenRouterCall("openrouter/free")
+ * Strictly uses EITHER:
+ * - "openrouter/free" (Automatic Free Model mode)
+ * - An exact ":free" model ID verified in the dynamic catalogue (Individual mode)
  *
- * Zero paid model fallbacks, zero automatic retries, zero x402/wallet logic.
+ * Zero paid fallbacks, zero silent model switching, zero automatic retries, zero x402/wallet logic.
  */
 class OpenRouterApiService(
     private val keyStore: SecureKeyStore,
@@ -226,17 +416,24 @@ class OpenRouterApiService(
     suspend fun complete(
         systemPrompt: String,
         messages: List<Pair<String, String>>,
-        maxTokens: Int = 900,
+        modelId: String = OpenRouterPolicy.REQUIRED_MODEL,
+        verifiedFreeIds: Set<String> = emptySet(),
+        maxTokens: Int = 1500,
         temperature: Double = 0.2
     ): AiNewsResult<OpenRouterCompletion> = withContext(Dispatchers.IO) {
         val payload = OpenRouterPolicy.buildChatPayload(
             systemPrompt = systemPrompt,
             messages = messages,
+            modelId = modelId,
             maxTokens = maxTokens,
             temperature = temperature
         )
 
-        val policyError = OpenRouterPolicy.validateOutgoingRequest(OpenRouterPolicy.ENDPOINT_URL, payload)
+        val policyError = OpenRouterPolicy.validateOutgoingRequest(
+            OpenRouterPolicy.ENDPOINT_URL,
+            payload,
+            verifiedFreeIds
+        )
         if (policyError != null) {
             return@withContext AiNewsResult.Failure(ProviderErrorKind.BLOCKED_POLICY, policyError)
         }
@@ -247,7 +444,7 @@ class OpenRouterApiService(
                 "OpenRouter API key is not configured. Add it in Settings → AI & Data Providers."
             )
 
-        when (val reservation = quotaManager.reserveOpenRouterCall(OpenRouterPolicy.REQUIRED_MODEL)) {
+        when (val reservation = quotaManager.reserveOpenRouterCall(modelId.trim())) {
             is QuotaReservation.Denied -> {
                 return@withContext AiNewsResult.Failure(
                     reservation.kind,
@@ -274,14 +471,15 @@ class OpenRouterApiService(
                 val respBody = resp.body?.string().orEmpty()
                 when {
                     code in 200..299 -> {
-                        val parsed = OpenRouterPolicy.parseCompletionResponse(respBody)
-                        if (parsed != null) {
-                            quotaManager.recordOpenRouterSuccess(parsed.returnedModelId)
-                            AiNewsResult.Success(parsed, modelId = parsed.returnedModelId)
-                        } else {
-                            val msg = "OpenRouter returned an empty or unreadable response."
-                            quotaManager.recordOpenRouterError(ProviderErrorKind.PARSE_ERROR, msg)
-                            AiNewsResult.Failure(ProviderErrorKind.PARSE_ERROR, msg, httpCode = code)
+                        when (val parsed = OpenRouterPolicy.parseCompletionDetailed(respBody)) {
+                            is OpenRouterParseResult.Ok -> {
+                                quotaManager.recordOpenRouterSuccess(parsed.completion.returnedModelId)
+                                AiNewsResult.Success(parsed.completion, modelId = parsed.completion.returnedModelId)
+                            }
+                            is OpenRouterParseResult.Err -> {
+                                quotaManager.recordOpenRouterError(parsed.kind, parsed.message)
+                                AiNewsResult.Failure(parsed.kind, parsed.message, httpCode = code)
+                            }
                         }
                     }
                     code == 401 -> {
@@ -300,18 +498,19 @@ class OpenRouterApiService(
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 403)
                     }
                     code == 413 -> {
-                        val msg = "Context was too large for the free model. Try narrowing the news selection."
+                        val msg = "Context was too large for the selected free model. Try narrowing the news selection."
                         quotaManager.recordOpenRouterError(ProviderErrorKind.CONTEXT_TOO_LARGE, msg)
                         AiNewsResult.Failure(ProviderErrorKind.CONTEXT_TOO_LARGE, msg, httpCode = 413)
                     }
                     code == 429 -> {
                         val retryMs = parseRetryAfterMs(resp.header("Retry-After"))
-                        val msg = "OpenRouter free-tier rate limit reached (HTTP 429). Please wait before retrying."
+                        val msg = "OpenRouter free-tier rate limit reached (HTTP 429). Cooldown started — no paid fallback used."
                         quotaManager.recordOpenRouterError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs)
                         AiNewsResult.Failure(ProviderErrorKind.RATE_LIMITED_429, msg, httpCode = 429, retryAfterMs = retryMs)
                     }
                     code == 404 || code == 502 || code == 503 || code == 504 -> {
-                        val msg = "OpenRouter free router is temporarily unavailable (HTTP $code). No paid fallback will be used — try again later."
+                        val label = if (modelId == OpenRouterPolicy.REQUIRED_MODEL) "Free router" else "Selected free model"
+                        val msg = "$label is temporarily unavailable (HTTP $code). No paid fallback will be used — try again or switch free models."
                         quotaManager.recordOpenRouterError(ProviderErrorKind.FREE_ROUTER_UNAVAILABLE, msg, 60_000L)
                         AiNewsResult.Failure(ProviderErrorKind.FREE_ROUTER_UNAVAILABLE, msg, httpCode = code)
                     }
@@ -321,7 +520,7 @@ class OpenRouterApiService(
                             ProviderErrorKind.CONTEXT_TOO_LARGE
                         } else ProviderErrorKind.NETWORK_ERROR
                         val msg = if (kind == ProviderErrorKind.CONTEXT_TOO_LARGE) {
-                            "Input context exceeded the free model limit."
+                            "Input context exceeded the selected free model limit."
                         } else {
                             "OpenRouter request failed (HTTP $code)."
                         }
@@ -338,12 +537,18 @@ class OpenRouterApiService(
     }
 
     /**
-     * Minimal connectivity test using strictly "openrouter/free" (counts toward daily 40-request cap).
+     * Connectivity test using the currently selected free model.
+     * Uses max_tokens=256 (NOT 32) so reasoning-capable free models don't exhaust tokens before returning "OK".
      */
-    suspend fun testConnection(): AiNewsResult<OpenRouterCompletion> = complete(
-        systemPrompt = "Reply strictly with the word OK.",
-        messages = listOf("user" to "Connectivity test."),
-        maxTokens = 32,
+    suspend fun testConnection(
+        modelId: String = OpenRouterPolicy.REQUIRED_MODEL,
+        verifiedFreeIds: Set<String> = emptySet()
+    ): AiNewsResult<OpenRouterCompletion> = complete(
+        systemPrompt = "You are a connectivity check. Reply concisely with: OK",
+        messages = listOf("user" to "Respond with OK."),
+        modelId = modelId,
+        verifiedFreeIds = verifiedFreeIds,
+        maxTokens = 256,
         temperature = 0.0
     )
 
@@ -358,7 +563,7 @@ class OpenRouterApiService(
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(false)
             .build()

@@ -6,7 +6,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -347,9 +349,22 @@ object AiProviderSettingsDialog {
                 else -> ACCENT
             }))
             val lastOk = if (orState.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(orState.lastSuccessMs) else "Never"
-            orUsageTv.text = "Usage (${orState.dayKey}): ${orState.usedCount} / ${orState.configuredLimit} (max 40/day) · Last OK: $lastOk"
-            orModelTv.text = "Model locked: ${OpenRouterPolicy.REQUIRED_MODEL}" +
-                (orState.lastModelId?.let { " · Last returned: $it" } ?: "")
+            orUsageTv.text = "Usage (${orState.dayKey} IST): ${orState.usedCount} / ${orState.configuredLimit} (max 40/day) · Last OK: $lastOk"
+            val cat = repo.getCachedModelCatalogue()
+            val modeLabel = if (repo.modelSelectionMode == OpenRouterModelMode.AUTOMATIC) {
+                "Auto: ${OpenRouterPolicy.REQUIRED_MODEL}"
+            } else {
+                val sel = repo.getSelectedModelInfo()
+                if (sel != null) {
+                    "Individual: ${sel.name} (${sel.id}) · Free verified"
+                } else {
+                    val rawSel = repo.selectedIndividualModelId
+                    if (rawSel != null) "Individual: $rawSel (UNAVAILABLE — refresh or switch)" else "Individual: None selected"
+                }
+            }
+            val refLabel = if (cat.lastRefreshedMs > 0L) " · Catalogue: ${ForexFactoryParser.formatIstDateTime(cat.lastRefreshedMs)}" else ""
+            orModelTv.text = "$modeLabel$refLabel" +
+                (orState.lastModelId?.let { "\nLast responding model: $it" } ?: "")
             orProgress.max = orState.configuredLimit
             orProgress.progress = orState.usedCount.coerceIn(0, orState.configuredLimit)
             orLimitLabel.text = "Daily AI request limit (1–40, cannot exceed 40): ${orState.configuredLimit}"
@@ -360,6 +375,155 @@ object AiProviderSettingsDialog {
                 orErrorTv.visibility = View.GONE
             }
         }
+
+        fun showFreeModelPicker() {
+            val cat = repo.getCachedModelCatalogue()
+            if (cat.models.isEmpty()) {
+                Toast.makeText(activity, "Tap 'Refresh Models' first to load verified free models.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val pickerWrap = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(6))
+            }
+            val searchEt = EditText(activity).apply {
+                hint = "Search verified :free models…"
+                setHintTextColor(Color.parseColor("#6E7B8F"))
+                setTextColor(Color.parseColor(TEXT_PRIMARY))
+                textSize = 12.5f
+                isSingleLine = true
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#111722"))
+                    cornerRadius = dp(6).toFloat()
+                    setStroke(dp(1), Color.parseColor(STROKE))
+                }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+            }
+            val listCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            val pickerScroll = ScrollView(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (activity.resources.displayMetrics.heightPixels * 0.50f).toInt()
+                ).apply { topMargin = dp(8) }
+                addView(listCol)
+            }
+            pickerWrap.addView(searchEt)
+            pickerWrap.addView(pickerScroll)
+
+            val pickerDialog = AlertDialog.Builder(activity)
+                .setTitle("Select Individual Free AI (${cat.models.size})")
+                .setView(pickerWrap)
+                .setNegativeButton("Close", null)
+                .create()
+
+            fun populate(query: String) {
+                listCol.removeAllViews()
+                val q = query.trim().lowercase(java.util.Locale.US)
+                val matches = cat.models.filter {
+                    q.isEmpty() ||
+                        it.name.lowercase(java.util.Locale.US).contains(q) ||
+                        it.id.lowercase(java.util.Locale.US).contains(q) ||
+                        it.displayProvider().lowercase(java.util.Locale.US).contains(q)
+                }
+                if (matches.isEmpty()) {
+                    listCol.addView(TextView(activity).apply {
+                        text = "No verified :free models match your search."
+                        textSize = 12f
+                        setTextColor(Color.parseColor(TEXT_MUTED))
+                        setPadding(dp(4), dp(12), dp(4), dp(12))
+                    })
+                    return
+                }
+                for (m in matches) {
+                    val isSelected = repo.modelSelectionMode == OpenRouterModelMode.INDIVIDUAL &&
+                        repo.selectedIndividualModelId == m.id
+                    val card = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = GradientDrawable().apply {
+                            setColor(Color.parseColor(if (isSelected) "#26364D" else "#151D2B"))
+                            cornerRadius = dp(8).toFloat()
+                            setStroke(dp(1), Color.parseColor(if (isSelected) ACCENT else STROKE))
+                        }
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(6) }
+                        setOnClickListener {
+                            repo.selectedIndividualModelId = m.id
+                            repo.modelSelectionMode = OpenRouterModelMode.INDIVIDUAL
+                            refreshOrUi()
+                            onChanged?.invoke()
+                            Toast.makeText(activity, "Selected ${m.name}", Toast.LENGTH_SHORT).show()
+                            pickerDialog.dismiss()
+                        }
+                    }
+                    card.addView(TextView(activity).apply {
+                        text = (if (isSelected) "✓ " else "") + m.name
+                        textSize = 12.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isSelected) ACCENT else TEXT_PRIMARY))
+                    })
+                    card.addView(TextView(activity).apply {
+                        val ctx = m.contextLength?.let { " · ${it} ctx" } ?: ""
+                        text = "${m.id}\n${m.displayProvider()}$ctx · $0 prompt / $0 completion (Verified)"
+                        textSize = 10.5f
+                        setTextColor(Color.parseColor(TEXT_MUTED))
+                    })
+                    listCol.addView(card)
+                }
+            }
+
+            searchEt.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    populate(s?.toString().orEmpty())
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            populate("")
+            pickerDialog.show()
+        }
+
+        val modelBtnRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(6)
+            }
+        }
+        val autoModeBtn = makeActionBtn("Auto Free", ACCENT, "#2B3242")
+        val pickModelBtn = makeActionBtn("Pick Free AI")
+        val refreshModelsBtn = makeActionBtn("Refresh Models")
+        autoModeBtn.setOnClickListener {
+            repo.modelSelectionMode = OpenRouterModelMode.AUTOMATIC
+            refreshOrUi()
+            onChanged?.invoke()
+            Toast.makeText(activity, "Switched to Automatic Free Model (openrouter/free).", Toast.LENGTH_SHORT).show()
+        }
+        pickModelBtn.setOnClickListener { showFreeModelPicker() }
+        refreshModelsBtn.setOnClickListener {
+            refreshModelsBtn.isEnabled = false
+            refreshModelsBtn.text = "Loading…"
+            scope.launch {
+                val res = repo.refreshModelCatalogue()
+                refreshModelsBtn.isEnabled = true
+                refreshModelsBtn.text = "Refresh Models"
+                when (res) {
+                    is AiNewsResult.Success -> Toast.makeText(
+                        activity,
+                        "Loaded ${res.data.models.size} verified :free models (0 AI quota used).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                }
+                refreshOrUi()
+                onChanged?.invoke()
+            }
+        }
+        modelBtnRow.addView(autoModeBtn)
+        modelBtnRow.addView(pickModelBtn)
+        modelBtnRow.addView(refreshModelsBtn)
 
         orLimitSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -388,13 +552,14 @@ object AiProviderSettingsDialog {
             setTextColor(Color.parseColor(ACCENT))
         })
         orCard.addView(TextView(activity).apply {
-            text = "No paid models · No fallbacks · No x402 or wallet payments"
+            text = "Automatic (openrouter/free) or verified ':free' model · Zero paid fallback"
             textSize = 11f
             setTextColor(Color.parseColor(TEXT_MUTED))
             setPadding(0, dp(2), 0, dp(6))
         })
         orCard.addView(orStatusTv)
         orCard.addView(orModelTv)
+        orCard.addView(modelBtnRow)
         orCard.addView(orUsageTv)
         orCard.addView(orProgress)
         orCard.addView(orLimitLabel)

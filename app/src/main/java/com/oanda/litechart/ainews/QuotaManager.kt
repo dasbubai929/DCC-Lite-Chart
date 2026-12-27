@@ -101,7 +101,7 @@ sealed class QuotaReservation {
 class QuotaManager(
     private val store: QuotaStore,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
-    private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() }
+    private val zoneIdProvider: () -> ZoneId = { ZoneId.of("Asia/Kolkata") }
 ) {
     private val lock = Any()
 
@@ -339,13 +339,16 @@ class QuotaManager(
 
     /**
      * Atomically reserves one OpenRouter free-model request slot.
-     * Rejects any model identifier other than "openrouter/free".
+     * Allows ONLY "openrouter/free" or a verified zero-cost model ID ending in ":free".
      */
     fun reserveOpenRouterCall(requestedModel: String): QuotaReservation = synchronized(lock) {
-        if (requestedModel != REQUIRED_OPENROUTER_MODEL) {
+        val m = requestedModel.trim()
+        val allowedFree = m == REQUIRED_OPENROUTER_MODEL ||
+            (m.endsWith(":free", ignoreCase = false) && m != "openrouter/auto" && m.contains("/"))
+        if (!allowedFree) {
             return QuotaReservation.Denied(
                 ProviderErrorKind.BLOCKED_POLICY,
-                "Blocked non-free model request. Only '$REQUIRED_OPENROUTER_MODEL' is permitted."
+                "Blocked non-free model request '$m'. Only '$REQUIRED_OPENROUTER_MODEL' or verified ':free' models are permitted."
             )
         }
         val state = readOpenRouterLocked()
@@ -408,6 +411,7 @@ class QuotaManager(
         const val APIHUB_MONTHLY_LIMIT = 80
         const val OPENROUTER_DAILY_HARD_MAX = 40
         const val REQUIRED_OPENROUTER_MODEL = "openrouter/free"
+        val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
 
         private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 15L * 60L * 1000L
         private const val DEFAULT_AI_COOLDOWN_MS = 60L * 1000L

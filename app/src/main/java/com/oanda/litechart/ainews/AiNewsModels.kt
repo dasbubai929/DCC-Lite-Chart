@@ -79,7 +79,8 @@ enum class NewsSentiment(val label: String) {
     BULLISH("Bullish"),
     BEARISH("Bearish"),
     NEUTRAL("Neutral"),
-    MIXED("Mixed / Unclear");
+    MIXED("Mixed"),
+    UNCLEAR("Unclear");
 
     companion object {
         fun fromRaw(raw: String?): NewsSentiment {
@@ -87,7 +88,8 @@ enum class NewsSentiment(val label: String) {
             return when {
                 n.contains("bull") -> BULLISH
                 n.contains("bear") -> BEARISH
-                n.contains("mix") || n.contains("unclear") || n.contains("conflict") -> MIXED
+                n.contains("unclear") || n.contains("unknown") -> UNCLEAR
+                n.contains("mix") || n.contains("conflict") -> MIXED
                 else -> NEUTRAL
             }
         }
@@ -154,6 +156,9 @@ enum class ProviderErrorKind {
     RATE_LIMITED_429,
     COOLDOWN_ACTIVE,
     FREE_ROUTER_UNAVAILABLE,
+    MODEL_UNAVAILABLE,
+    EMPTY_RESPONSE,
+    OUTPUT_TRUNCATED,
     ENDPOINT_UNAVAILABLE,
     CONTEXT_TOO_LARGE,
     NETWORK_ERROR,

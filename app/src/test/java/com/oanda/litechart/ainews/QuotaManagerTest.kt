@@ -128,7 +128,7 @@ class QuotaManagerTest {
     }
 
     @Test
-    fun openRouterBlocksAnyNonFreeModel() {
+    fun openRouterBlocksAnyNonFreeModelAndAllowsVerifiedFreeSuffix() {
         val qm = QuotaManager(InMemoryQuotaStore())
         val paid = qm.reserveOpenRouterCall("openai/gpt-4o")
         assertTrue(paid is QuotaReservation.Denied)
@@ -138,6 +138,26 @@ class QuotaManagerTest {
         assertTrue(auto is QuotaReservation.Denied)
         assertEquals(ProviderErrorKind.BLOCKED_POLICY, (auto as QuotaReservation.Denied).kind)
 
+        assertEquals(0, qm.getOpenRouterState().usedCount)
+
+        // Verified individual :free model is allowed and shares the SAME daily counter
+        assertTrue(qm.reserveOpenRouterCall("meta-llama/llama-3.3-70b-instruct:free") is QuotaReservation.Allowed)
+        assertTrue(qm.reserveOpenRouterCall("openrouter/free") is QuotaReservation.Allowed)
+        assertEquals(2, qm.getOpenRouterState().usedCount)
+    }
+
+    @Test
+    fun rolloverFollowsAsiaKolkataMidnight() {
+        // 2026-05-10 18:29 UTC == 2026-05-10 23:59 IST
+        var nowMs = Instant.parse("2026-05-10T18:29:00Z").toEpochMilli()
+        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs })
+        qm.reserveOpenRouterCall("openrouter/free")
+        assertEquals("2026-05-10", qm.getOpenRouterState().dayKey)
+        assertEquals(1, qm.getOpenRouterState().usedCount)
+
+        // 2026-05-10 18:31 UTC == 2026-05-11 00:01 IST (next day in IST!)
+        nowMs = Instant.parse("2026-05-10T18:31:00Z").toEpochMilli()
+        assertEquals("2026-05-11", qm.getOpenRouterState().dayKey)
         assertEquals(0, qm.getOpenRouterState().usedCount)
     }
 

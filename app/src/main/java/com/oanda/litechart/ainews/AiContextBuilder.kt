@@ -48,7 +48,20 @@ Respond ONLY with a valid JSON object matching this exact schema (no markdown co
 }
 """.trimIndent()
 
-    fun systemPromptForStructured(): String = "$SYSTEM_BASE\n\n$STRUCTURED_JSON_CONTRACT"
+    private val PLAIN_TEXT_ANALYSIS_CONTRACT = """
+Write a clear, concise plain-text analysis (no JSON, no code fences) using these exact headings:
+Summary: (1-3 factual sentences)
+Key Facts: (bullet points using only supplied evidence)
+Sentiment: (one of: Bullish | Bearish | Neutral | Mixed | Unclear — followed by brief contextual basis)
+Evidence Level: (one of: Strong supporting evidence | Moderate supporting evidence | Limited evidence | Conflicting information)
+Relevant Instruments: (comma-separated, only those supported by evidence)
+Market Implications: (cautious possibilities, never guarantees or price targets)
+Conflicts: (any source disagreements, or "None noted")
+Uncertainties: (what is missing or unconfirmed)
+Sources: (exact story/event IDs from evidence)
+""".trimIndent()
+
+    fun systemPromptForStructured(): String = "$SYSTEM_BASE\n\n$PLAIN_TEXT_ANALYSIS_CONTRACT"
 
     fun systemPromptForAssistant(): String =
         "$SYSTEM_BASE\n\nAnswer concisely in clear plain text with short bullet points when helpful. Reference exact source IDs when citing supplied stories or calendar events."
@@ -63,11 +76,19 @@ Respond ONLY with a valid JSON object matching this exact schema (no markdown co
             .trim()
     }
 
-    fun buildStoryAnalysisPrompt(story: NewsStory, chartContext: ChartContext?): Pair<String, Set<String>> {
+    fun buildStoryAnalysisPrompt(
+        story: NewsStory,
+        chartContext: ChartContext?,
+        detailed: Boolean = false
+    ): Pair<String, Set<String>> {
         val bodyText = story.body?.takeIf { it.isNotBlank() } ?: story.summary.orEmpty()
         val clippedBody = sanitizeEvidenceText(bodyText).take(3500)
         val sb = StringBuilder()
-        sb.appendLine("Task: Summarize and analyze this single market news story.")
+        if (detailed) {
+            sb.appendLine("Task: Provide a detailed analysis of this news story: what happened, what is confirmed vs uncertain, potential market relevance, possible bullish/bearish implications, and conflicting information if any.")
+        } else {
+            sb.appendLine("Task: Provide a concise short summary of this news story: main development, key facts, relevant currency/market, and why it matters.")
+        }
         if (chartContext != null) {
             sb.appendLine("Active chart context (relevance hint only, NOT news): ${chartContext.displayName} (${chartContext.symbol}) · ${chartContext.timeframe}")
         }
