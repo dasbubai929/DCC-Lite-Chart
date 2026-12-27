@@ -504,6 +504,8 @@ class OandaClient private constructor(context: Context) {
     // (prevClose, latestBarOpenSec, fetchedAtMs)
     private val prevDailyCloseCache = ConcurrentHashMap<String, Triple<Double, Long, Long>>()
     private val prevCloseFailUntilMs = ConcurrentHashMap<String, Long>()
+    private val badWatchlistSymbolUntilMs = ConcurrentHashMap<String, Long>()
+    private val badWatchlistSymbolBackoffMs = 5L * 60L * 1000L
     private val prevCloseTtlMs = 10L * 60L * 1000L
     private val prevCloseFailBackoffMs = 2L * 60L * 1000L
 
@@ -552,8 +554,9 @@ class OandaClient private constructor(context: Context) {
         val distinct = instruments.map { it.trim().uppercase(Locale.US) }.filter { it.isNotEmpty() }.distinct()
         if (distinct.isEmpty()) return@withContext emptyMap()
         val host = hostFor(isLive)
-        val oandaSyms = distinct.filter { !isCryptoSymbol(it) }
-        val cryptoSyms = distinct.filter { isCryptoSymbol(it) }
+        val nowFilterMs = System.currentTimeMillis()
+        val oandaSyms = distinct.filter { !isCryptoSymbol(it) && nowFilterMs >= (badWatchlistSymbolUntilMs[quoteCacheKey(false, host, it)] ?: 0L) }
+        val cryptoSyms = distinct.filter { isCryptoSymbol(it) && nowFilterMs >= (badWatchlistSymbolUntilMs[quoteCacheKey(true, host, it)] ?: 0L) }
         val out = ConcurrentHashMap<String, WatchlistQuote>()
 
         coroutineScope {
@@ -597,10 +600,16 @@ class OandaClient private constructor(context: Context) {
                                             .url("https://api.binance.com/api/v3/ticker/price?symbol=${URLEncoder.encode(bSym, "UTF-8")}")
                                             .build()
                                         executeWithRetry(sReq).use { resp ->
+                                            if (resp.code == 400 || resp.code == 404) {
+                                                val until = System.currentTimeMillis() + badWatchlistSymbolBackoffMs
+                                                origList.forEach { orig -> badWatchlistSymbolUntilMs[quoteCacheKey(true, host, orig)] = until }
+                                                return@use
+                                            }
                                             if (!resp.isSuccessful) return@use
                                             val obj = JSONObject(resp.body?.string() ?: return@use)
                                             val price = obj.optString("price", "").toDoubleOrNull() ?: return@use
                                             if (price.isFinite() && price > 0.0) {
+                                                origList.forEach { orig -> badWatchlistSymbolUntilMs.remove(quoteCacheKey(true, host, orig)) }
                                                 synchronized(livePrices) {
                                                     origList.forEach { orig -> livePrices[orig] = price }
                                                 }
@@ -738,7 +747,12 @@ class OandaClient private constructor(context: Context) {
                                                 cachedAccount = null
                                                 return@use
                                             }
+                                            if (resp.code == 400 || resp.code == 404) {
+                                                badWatchlistSymbolUntilMs[quoteCacheKey(false, host, sym)] = System.currentTimeMillis() + badWatchlistSymbolBackoffMs
+                                                return@use
+                                            }
                                             if (!resp.isSuccessful) return@use
+                                            badWatchlistSymbolUntilMs.remove(quoteCacheKey(false, host, sym))
                                             parseOandaPrices(resp.body?.string() ?: return@use)
                                         }
                                     } catch (e: CancellationException) {

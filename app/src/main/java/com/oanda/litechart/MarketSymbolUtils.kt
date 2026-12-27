@@ -5,7 +5,7 @@ import java.util.Locale
 internal object MarketSymbolUtils {
     private val NON_ALNUM_REGEX = Regex("[^A-Z0-9]")
     private val CRYPTO_PAIR_REGEX = Regex(
-        "^(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|LTC|LINK|AVAX|DOT|TRX|BCH|TON)(USD|USDT|USDC)$"
+        "^(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|LTC|LINK|AVAX|DOT|TRX|BCH|TON|SUI|ARB|OP|NEAR|ATOM|UNI|PEPE|SHIB|MATIC|POL|APT|INJ|AAVE|MKR|ETC|FIL|ICP|HBAR|VET|ALGO|FTM)(USD|USDT|USDC)$"
     )
 
     fun isCryptoSymbol(symbol: String): Boolean {

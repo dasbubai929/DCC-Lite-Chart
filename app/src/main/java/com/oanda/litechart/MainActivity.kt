@@ -775,7 +775,7 @@ class MainActivity : AppCompatActivity() {
                             true
                         }
                         android.view.DragEvent.ACTION_DRAG_EXITED -> {
-                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                            view.background = ripplePill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
                             true
                         }
                         android.view.DragEvent.ACTION_DROP -> {
@@ -798,7 +798,7 @@ class MainActivity : AppCompatActivity() {
                             true
                         }
                         android.view.DragEvent.ACTION_DRAG_ENDED -> {
-                            view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                            view.background = ripplePill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
                             true
                         }
                         else -> true
@@ -1330,7 +1330,13 @@ class MainActivity : AppCompatActivity() {
                 showApiDialog(reasonMessage = "Enter your OANDA API token to monitor price alerts on ${m.name}.")
                 return@setOnClickListener
             }
-            val target = priceInput.text.toString().trim().replace(',', '.').toDoubleOrNull()
+            val rawPriceText = priceInput.text.toString().trim().replace(" ", "")
+            val normalizedPriceText = when {
+                rawPriceText.contains(',') && rawPriceText.contains('.') -> rawPriceText.replace(",", "")
+                rawPriceText.count { it == ',' } == 1 -> rawPriceText.replace(',', '.')
+                else -> rawPriceText.replace(",", "")
+            }
+            val target = normalizedPriceText.toDoubleOrNull()
             if (target == null || !target.isFinite() || target <= 0.0) {
                 Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -1439,6 +1445,18 @@ class MainActivity : AppCompatActivity() {
     // ---------------- UI Setup ----------------
 
     private fun applySystemStatusBarFullscreen(fullscreen: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            val desiredMode = if (fullscreen) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
+            if (lp.layoutInDisplayCutoutMode != desiredMode) {
+                lp.layoutInDisplayCutoutMode = desiredMode
+                window.attributes = lp
+            }
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (fullscreen) {
@@ -1843,14 +1861,18 @@ class MainActivity : AppCompatActivity() {
                 fun exportChartBackup(json: String) {
                     runOnUiThread {
                         pendingBackupJson = json
-                        try {
-                            pendingBackupFile().writeText(json, Charsets.UTF_8)
-                        } catch (_: Exception) {}
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            try {
+                                pendingBackupFile().writeText(json, Charsets.UTF_8)
+                            } catch (_: Exception) {}
+                        }
                         try {
                             exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
                         } catch (_: ActivityNotFoundException) {
                             pendingBackupJson = null
-                            try { pendingBackupFile().delete() } catch (_: Exception) {}
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                try { pendingBackupFile().delete() } catch (_: Exception) {}
+                            }
                             Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
                         }
                     }
@@ -2169,6 +2191,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (force) {
+            lastStreamAuthWarnKey = ""
             oanda.invalidateSeries(isLive, instrument, tf)
             if (vpSourceTf != tf) oanda.invalidateSeries(isLive, instrument, vpSourceTf)
         }
@@ -2248,6 +2271,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // Step 3 (Stage B): Refresh secondary MTF series in the background without blocking candles.
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    mtfSyncPending = true
+                    setSyncingIndicator(false)
+                    return@launch
+                }
                 mtfSyncPending = true
                 mtfJob = lifecycleScope.launch {
                     var mtfDone = false
@@ -2308,6 +2336,15 @@ class MainActivity : AppCompatActivity() {
             streamGen.incrementAndGet()
             runOnUiThread {
                 updateConnectionUi("offline", "#D39B58", "OANDA API token required")
+            }
+            return
+        }
+        if (!oanda.isCryptoSymbol(instrument) && token.isNotBlank() && lastStreamAuthWarnKey == "$token|$isLive") {
+            streamJob?.cancel()
+            streamKey = ""
+            streamGen.incrementAndGet()
+            runOnUiThread {
+                updateConnectionUi("offline", "#D65B5B", "OANDA API token rejected")
             }
             return
         }
@@ -2588,6 +2625,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         statusPulseAnimator?.pause()
+        if (dataJob?.isActive == true) {
+            lastFeedSyncAtMs = 0L
+        }
+        dataJob?.cancel()
+        setSyncingIndicator(false)
         prefetchJob?.cancel()
         watchlistQuoteJob?.cancel()
         mtfJob?.cancel()

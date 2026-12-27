@@ -165,7 +165,8 @@
     #reset-confirm-modal .draw-custom-actions button.danger-btn { background: rgba(200,110,116,0.20); color: #F5A3A8; border-color: rgba(200,110,116,0.48); }
 
     #draw-hint {
-      display: none; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28;
+      display: none; position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 28;
+      max-width: calc(100% - 76px); overflow: hidden; text-overflow: ellipsis;
       background: rgba(17, 23, 34, 0.90); color: #E6D4AC; font-size: 10.5px; font-weight: 600;
       padding: 5px 12px; border-radius: 99px; border: 1px solid rgba(230,212,172,0.28);
       box-shadow: 0 8px 22px rgba(0,0,0,0.34); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -683,7 +684,7 @@ function getActiveFrvpDrawing() {
 function isCryptoSymbolJs(symbol) {
   const up = String(symbol || '').toUpperCase();
   const compact = up.replace(/[^A-Z0-9]/g, '');
-  return up.endsWith('USDT') || up.endsWith('USDC') || /^(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|LTC|LINK|AVAX|DOT|TRX|BCH|TON)(USD|USDT|USDC)$/.test(compact);
+  return up.endsWith('USDT') || up.endsWith('USDC') || /^(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|LTC|LINK|AVAX|DOT|TRX|BCH|TON|SUI|ARB|OP|NEAR|ATOM|UNI|PEPE|SHIB|MATIC|POL|APT|INJ|AAVE|MKR|ETC|FIL|ICP|HBAR|VET|ALGO|FTM)(USD|USDT|USDC)$/.test(compact);
 }
 function getPricePrecision(symbol, price) {
   const up = String(symbol || '').toUpperCase();
@@ -761,9 +762,14 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
     candles.push(nextBar);
     const maxLiveBars = Math.max(10500, clampNum(cfg && cfg.maxPts, 500, 100000, 10000) + 500);
     if (candles.length > maxLiveBars && !activeFrvp) {
-      // Keep chart series indices aligned when trimming historical overflow.
-      candles.splice(0, candles.length - maxLiveBars);
+      // Keep chart series indices and visible viewport aligned when trimming historical overflow.
+      const excess = candles.length - maxLiveBars;
+      const prevLr = chart.timeScale().getVisibleLogicalRange();
+      candles.splice(0, excess);
       candleSeries.setData(candles);
+      if (prevLr && Number.isFinite(prevLr.from) && Number.isFinite(prevLr.to)) {
+        chart.timeScale().setVisibleLogicalRange({ from: prevLr.from - excess, to: prevLr.to - excess });
+      }
     } else {
       candleSeries.update(nextBar);
     }
@@ -879,7 +885,14 @@ Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"
 const obsoleteVpKeys=['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
 const RETIRED_CFG_KEYS=['tblTextInput','cTxtSize','vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP','tsmTf1','showPoc','showLvlRows','enableSR','swingLen','srchAtr','nodeMin','evidMin','pullMax','scoreMin','maxLvl','mergeAtr','breakAtr','srLvlStyle','widSR','showRaw','showEdge','londonAutoDST','nyAutoDST','sydneyAutoDST','maBiasMode','biasUseMA1','biasUseMA2','biasUseMA3','biasUseMA4','lowTfMode','sessKeep','sessLowFade','swingKeep','swingExtend','dailyKeep','dailyExtend','weeklyKeep','weeklyExtend','monthlyKeep','monthlyExtend','lblBgOn','cuTblLabel','cuTblValue','cuTblText','cuTblVal','cVwapColor','tsmConfirmMode','tsmMacdSignal','cuSqzComp','cuSqzRel'];
 const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;
+const LEGACY_MIGRATION_FLAGS = [
+  'dcc_vp_cleanup_v1','dcc_vp_cleanup_v2','dcc_vp_dgt_geometry_v1','dcc_vp_cleanup_v3',
+  'dcc_palette_migration_v1','dcc_palette_migration_v2','dcc_vwap_palette_migration_v4',
+  'dcc_palette_migration_v3','dcc_table_palette_migration_v5','dcc_appearance_palette_migration_v6',
+  'dcc_unified_table_palette_migration_v7','dcc_muted_signal_palette_migration_v8','dcc_trade_theme_migration_v1'
+];
 let cfg = loadSavedConfig();
+if (hadSavedConfigBeforeBaseline) {
 if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
  ['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
  Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpLookbackBars:360,vpNumBars:72,vpVaPercent:68});
@@ -975,6 +988,7 @@ if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
 }
 // Remove any obsolete VP fields reintroduced by older saved backups or one-time palette migrations.
 if(obsoleteVpKeys.some(k=>Object.prototype.hasOwnProperty.call(cfg,k))){obsoleteVpKeys.forEach(k=>delete cfg[k]);saveConfig();}
+}
 
 function normalizeConfig(parsed) {
   const safeParsed = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
@@ -1006,6 +1020,14 @@ function normalizeConfig(parsed) {
   if (merged.vpBarThickness === undefined) merged.vpBarThickness = 80;
   if (merged.vpBarLenMult === undefined) merged.vpBarLenMult = 31;
   if (merged.vpHistogramScale === undefined) merged.vpHistogramScale = 4;
+  Object.keys(DEFAULT_CFG).forEach(k => {
+    if (typeof DEFAULT_CFG[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(DEFAULT_CFG[k])) {
+      merged[k] = normHex(merged[k]) || DEFAULT_CFG[k];
+    }
+  });
+  ['ma1','ma2','ma3','ma4'].forEach(k => {
+    merged[k].col = normHex(merged[k].col) || DEFAULT_CFG[k].col;
+  });
   return merged;
 }
 
@@ -1091,7 +1113,7 @@ try {
 }
 
 // TradingView "trade" theme: apply once to existing installs without touching DCC indicator palettes.
-if (localStorage.getItem('dcc_trade_theme_migration_v1') !== '1') {
+if (hadSavedConfigBeforeBaseline && localStorage.getItem('dcc_trade_theme_migration_v1') !== '1') {
   Object.assign(cfg, {
     cBg:'#0F0F0F', cText:'#B2B5BE', cLines:'#F0F3FA', cChCol:'#9698A1',
     cGridOpacity:0, cCrossOpacity:100, cChStyle:'Solid',
@@ -1109,6 +1131,7 @@ if (localStorage.getItem('dcc_trade_theme_migration_v1') !== '1') {
 // Apply the supplied backup baseline only on first launch; never overwrite an existing user's saved settings.
 if (!hadSavedConfigBeforeBaseline) {
   cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
+  LEGACY_MIGRATION_FLAGS.forEach(k => { try { localStorage.setItem(k, '1'); } catch (_) {} });
   saveConfig();
 }
 
@@ -1307,12 +1330,21 @@ function clearPendingAxisDoubleTap() {
   }
 }
 
-function getMedianCandleRange() {
+function getMedianCandleRange(startIdx, endIdx) {
   const n = candles.length;
   if (!n) return 0;
-  const start = Math.max(0, n - 200);
+  let start = Math.max(0, n - 200);
+  let end = n - 1;
+  if (Number.isFinite(startIdx) && Number.isFinite(endIdx)) {
+    const ws = Math.max(0, Math.floor(startIdx));
+    const we = Math.min(n - 1, Math.ceil(endIdx));
+    if (we - ws + 1 >= 10) {
+      start = ws;
+      end = we;
+    }
+  }
   const ranges = [];
-  for (let i = start; i < n; i++) {
+  for (let i = start; i <= end; i++) {
     const r = Number(candles[i].high) - Number(candles[i].low);
     if (Number.isFinite(r) && r > 0) ranges.push(r);
   }
@@ -1357,7 +1389,7 @@ function fitRightPriceScaleToVisibleCandles(targetRange) {
   }
   if (!Number.isFinite(visMin) || !Number.isFinite(visMax) || visMax <= visMin) return false;
   const visSpan = visMax - visMin;
-  const refBarRange = getMedianCandleRange();
+  const refBarRange = getMedianCandleRange(startIdx, endIdx);
   const minConsistentSpan = refBarRange > 0 ? refBarRange * VERTICAL_FIT_MIN_BARS : 0;
   const effectiveSpan = Math.max(visSpan * VERTICAL_FIT_PAD_MULT, minConsistentSpan);
   const mid = (visMin + visMax) * 0.5;
@@ -1898,12 +1930,16 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
 function updateSelectedUI() {
   const hasSel = selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length;
   const hasHist = drawingUndoStack.length > 0 || drawingRedoStack.length > 0;
-  drawManage.classList.toggle('visible', hasSel || hasHist);
+  const hasTool = !!activeDrawTool;
+  drawManage.classList.toggle('visible', hasSel || hasHist || hasTool);
   const selected = hasSel ? drawings[selectedDrawIdx] : null;
   const magnetBtn = document.getElementById('btn-draw-magnet-bar');
-  if (magnetBtn) magnetBtn.style.display = hasSel ? '' : 'none';
+  if (magnetBtn) magnetBtn.style.display = (hasSel || hasTool) ? '' : 'none';
   document.getElementById('btn-draw-customize').style.display = hasSel && selected && selected.type !== 'frvp' ? '' : 'none';
   btnDelSelected.style.display = hasSel ? '' : 'none';
+  const showHist = hasSel || hasHist;
+  document.getElementById('btn-draw-undo').style.display = showHist ? '' : 'none';
+  document.getElementById('btn-draw-redo').style.display = showHist ? '' : 'none';
   document.getElementById('btn-draw-undo').disabled = drawingUndoStack.length === 0;
   document.getElementById('btn-draw-redo').disabled = drawingRedoStack.length === 0;
   document.getElementById('btn-draw-undo').style.opacity = drawingUndoStack.length ? '1' : '0.35';
@@ -1935,6 +1971,7 @@ function setActiveTool(tool) {
     drawCanvas.classList.remove('drawing-active');
     drawHint.style.display = 'none';
   }
+  updateSelectedUI();
   renderDrawings();
 }
 
@@ -2135,12 +2172,6 @@ function pointHitsDrawing(d, x, y) {
       return levelY!=null && nearSegment(xStart,levelY,xEnd,levelY);
     });
   }
-  if (d.type === 'gann') {
-    const dx=b.x-a.x, dy=b.y-a.y;
-    const scale=dx!==0?(paneW-a.x)/dx:1;
-    const mult=scale>0?Math.max(1,scale):1;
-    return [0.25,0.5,1,2,4].some(r=>nearSegment(a.x,a.y,a.x+dx*mult,a.y+(dy*r)*mult));
-  }
   return nearSegment(a.x,a.y,b.x,b.y);
 }
 function findFirstBarAtOrAfter(bars, targetTime) {
@@ -2174,10 +2205,14 @@ function sliceBarsInTimeRange(bars, startTime, endTime) {
   return bars.slice(startIdx, endIdx + 1);
 }
 function shiftAnchor(anchor, bars, priceDelta) {
-  const idx = findBarIndexByTime(candles, anchor.time);
-  const base = idx >= 0 ? idx : candles.length - 1;
+  let base = findBarIndexByTime(candles, anchor.time);
+  if (base < 0) {
+    const contained = findLastBarAtOrBefore(candles, Number(anchor.time));
+    base = contained >= 0 ? contained : 0;
+  }
   const next = Math.max(0, Math.min(candles.length - 1, base + bars));
-  return { ...anchor, time: candles[next].time, offsetBars: (anchor.offsetBars || 0), price: anchor.price + priceDelta };
+  const minPrice = Math.pow(10, -Math.max(2, priceDec || 5));
+  return { ...anchor, time: candles[next].time, offsetBars: (anchor.offsetBars || 0), price: Math.max(minPrice, anchor.price + priceDelta) };
 }
 function abortActiveDrawingDragForPinch() {
   if (!drawPointerState || (drawPointerState.mode === 'create-first' || drawPointerState.mode === 'create-second')) return;
@@ -2577,23 +2612,6 @@ function renderDrawingsNow() {
         });
         dctx.textAlign='start'; dctx.textBaseline='alphabetic'; dctx.setLineDash([]);
       }
-    } else if (d.type === 'gann') {
-      const ratios = [0.25, 0.5, 1, 2, 4];
-      const dx = s2.x - s1.x;
-      const dy = s2.y - s1.y;
-      const scale = dx !== 0 ? (paneW - s1.x) / dx : 1;
-      const mult = scale > 0 ? Math.max(1, scale) : 1;
-      ratios.forEach(r => {
-        const endX = s1.x + dx * mult;
-        const endY = s1.y + (dy * r) * mult;
-        dctx.strokeStyle = r === 1 ? '#E91E63' : '#654541';
-        dctx.lineWidth = r === 1 ? 1.5 : 1;
-        dctx.setLineDash([]);
-        dctx.beginPath();
-        dctx.moveTo(s1.x, s1.y);
-        dctx.lineTo(endX, endY);
-        dctx.stroke();
-      });
     }
 
     if (isSelected) {
@@ -2661,7 +2679,12 @@ function applyCanvasSettings() {
       horzLine: { visible: cfg.cCrossHVisible !== false, color: hexToRgba(cfg.cChCol || '#9B9082', clampNum(cfg.cCrossOpacity,0,100,70)/100), width: Number(cfg.cChWid) || 1, style: cfg.cChStyle === 'Solid' ? 0 : cfg.cChStyle === 'Dashed' ? 2 : 1, labelBackgroundColor: cfg.cText || '#2f3e46' }
     },
     rightPriceScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), minimumWidth: ({tiny:22,small:28,normal:36}[scaleSize] || 22) },
-    timeScale: { borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100), rightOffset: DEFAULT_RIGHT_OFFSET }
+    localization: { timeFormatter: (epochSec) => formatTz(epochSec, 'crosshair') },
+    timeScale: {
+      borderColor: hexToRgba(cfg.scaleBorderColor || cfg.cLines || '#e6e1d5', clampNum(cfg.scaleBorderOpacity,0,100,100)/100),
+      rightOffset: DEFAULT_RIGHT_OFFSET,
+      tickMarkFormatter: (epochSec, tickMarkType) => tickMarkType <= 2 ? formatTz(epochSec, 'date') : formatTz(epochSec, 'time')
+    }
   });
 
   candleSeries.applyOptions({
@@ -3232,11 +3255,10 @@ function calcSQZ(){
 }
 
 function marketDaySpec(symbol, sourceTag) {
-  const sym = String(symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const source = String(sourceTag || '').toUpperCase();
   // Use the same provider-defined daily boundaries as Anchored Daily Volume
   // Profile: Binance UTC midnight; OANDA 17:00 New York (DST-aware).
-  if (source.includes('BINANCE') || /^(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|LTC|LINK|AVAX|DOT|TRX|BCH|TON|USDT|USDC)/.test(sym)) {
+  if (source.includes('BINANCE') || isCryptoSymbolJs(symbol)) {
     return { zone: 'UTC', hour: 0 };
   }
   return { zone: 'America/New_York', hour: 17 };
@@ -4099,6 +4121,8 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, range
     }
   }
   const palette = getVolumeProfileBuySellPalette();
+  const buyFill = hexToRgba(palette.buy, 0.78);
+  const sellFill = hexToRgba(palette.sell, 0.78);
   for (let i = 0; i < rangeBars.length; i++) {
     const bar = rangeBars[i];
     if (!bar || !Number.isFinite(Number(bar.time))) continue;
@@ -4110,7 +4134,7 @@ function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, range
     const barH = Math.max(1, maxColumnHeight * ratio);
     const topPx = baselineY - barH;
     // DGT Bar Polarity: close > open is up; equal or lower closes are down.
-    context.fillStyle = hexToRgba(Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell, 0.78);
+    context.fillStyle = Number(bar.close) > Number(bar.open) ? buyFill : sellFill;
     // DGT uses a fixed 2px line width anchored to each candle's exact time coordinate.
     context.fillRect(Math.round(x) - 1, topPx, 2, barH);
   }
@@ -4347,7 +4371,8 @@ function renderOverlayFrame() {
           const yHi = candleSeries.priceToCoordinate(ib.hi);
           const yLo = candleSeries.priceToCoordinate(ib.lo);
           if (yHi == null && yLo == null) continue;
-          ctx.strokeStyle = ib.col || '#9BB0CC';
+          const ibColor = (ib.name === 'SYD' ? cfg.ibSydColor : ib.name === 'TOK' ? cfg.ibTokColor : ib.name === 'LDN' ? cfg.ibLonColor : cfg.ibNyColor) || ib.col || '#9BB0CC';
+          ctx.strokeStyle = ibColor;
           if (ib.forming) {
             ctx.setLineDash([2, 2]);
             ctx.globalAlpha = 0.62;
@@ -4359,14 +4384,14 @@ function renderOverlayFrame() {
             const cy = crispY(yHi);
             ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x2, cy); ctx.stroke();
             if (cfg.ibShowText !== false) {
-              ibLabels.push({ text: `${ib.name} IBH ${ib.hi.toFixed(priceDec)}`, x: x2 + 4, y: yHi, col: ib.col || '#9BB0CC', alpha: ib.forming ? 0.72 : 0.95 });
+              ibLabels.push({ text: `${ib.name} IBH ${ib.hi.toFixed(priceDec)}`, x: x2 + 4, y: yHi, col: ibColor, alpha: ib.forming ? 0.72 : 0.95 });
             }
           }
           if (yLo != null && yLo >= -2 && yLo <= paneH + 2) {
             const cy = crispY(yLo);
             ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x2, cy); ctx.stroke();
             if (cfg.ibShowText !== false) {
-              ibLabels.push({ text: `${ib.name} IBL ${ib.lo.toFixed(priceDec)}`, x: x2 + 4, y: yLo, col: ib.col || '#9BB0CC', alpha: ib.forming ? 0.72 : 0.95 });
+              ibLabels.push({ text: `${ib.name} IBL ${ib.lo.toFixed(priceDec)}`, x: x2 + 4, y: yLo, col: ibColor, alpha: ib.forming ? 0.72 : 0.95 });
             }
           }
           if (cfg.ibShowMid) {
@@ -4717,9 +4742,37 @@ function renderOverlayFrame() {
           if (it.x + w < 0 || it.x > paneW) continue;
           placedIb.push({ ...it, w, drawY: it.y });
         }
+        const fixedObstacles = [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (it.y == null || it.y < 6 || it.y > paneH - 6) continue;
+          const x = rawX + it.rel;
+          if (x + it.w < 0 || x > paneW) continue;
+          fixedObstacles.push({ x, w: it.w, drawY: it.y });
+        }
+        for (let i = 0; i < profileLabels.length; i++) {
+          const it = profileLabels[i];
+          if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 6 || it.y > paneH - 6) continue;
+          const w = Math.ceil(ctx.measureText(it.text).width) + 8;
+          if (it.x + w < 0 || it.x > paneW) continue;
+          fixedObstacles.push({ x: it.x, w, drawY: it.y });
+        }
         placedIb.sort((a, b) => a.drawY - b.drawY);
         const ibGap = 13;
         const ibHorzOverlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x;
+        // Nudge IB labels clear of fixed VWAP/key-level/VP tags first.
+        for (let i = 0; i < placedIb.length; i++) {
+          const cur = placedIb[i];
+          for (let j = 0; j < fixedObstacles.length; j++) {
+            const obs = fixedObstacles[j];
+            if (ibHorzOverlap(cur, obs) && Math.abs(cur.drawY - obs.drawY) < ibGap) {
+              const pushDown = obs.drawY + ibGap;
+              const pushUp = obs.drawY - ibGap;
+              cur.drawY = pushDown <= paneH - 6 ? pushDown : Math.max(6, pushUp);
+            }
+          }
+        }
+        placedIb.sort((a, b) => a.drawY - b.drawY);
         // Forward pass against ALL previously placed overlapping labels (not just i - 1).
         for (let i = 1; i < placedIb.length; i++) {
           const cur = placedIb[i];
@@ -4945,7 +4998,7 @@ function buildSettingsUI() {
       <div class="row"><span>Timeframe & Type</span><div class="controls"><select onchange="updMa('${key}','tf',this.value)">${tfHtml}</select><select onchange="updMa('${key}','typ',this.value)">${typHtml}</select></div></div>
       <div class="row"><span>Length & Source</span><div class="controls"><input type="number" min="1" max="500" value="${m.len}" onchange="updMa('${key}','len',Math.round(clampNum(this.value,1,500,9)))"><select onchange="updMa('${key}','src',this.value)">${srcHtml}</select></div></div>
       <div class="row"><span>HTF Mode</span><div class="controls"><select onchange="updMa('${key}','dsp',this.value)"><option value="Actual HTF MA" ${dspAct}>Actual HTF</option><option value="Smoothed Approximation" ${dspSm}>Smoothed</option></select></div></div>
-      <div class="row"><span>Line Style / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',Math.round(clampNum(this.value,1,4,1)))"></div></div><div class="row"><span>MA ${num} Colour / Opacity %</span><div class="controls"><input type="color" value="${m.col}" onchange="updMa('${key}','col',this.value)"><input type="number" min="0" max="100" value="${m.opacity != null ? m.opacity : 100}" onchange="updMa('${key}','opacity',clampNum(this.value,0,100,100))"></div></div>`;
+      <div class="row"><span>Line Style / Width</span><div class="controls"><select onchange="updMa('${key}','sty',this.value)"><option value="Solid" ${stySolid}>Solid</option><option value="Dotted" ${styDotted}>Dotted</option><option value="Dashed" ${styDashed}>Dashed</option></select><input type="number" min="1" max="4" value="${m.wid}" onchange="updMa('${key}','wid',Math.round(clampNum(this.value,1,4,1)))"></div></div><div class="row"><span>MA ${num} Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(m.col)}" onchange="updMa('${key}','col',this.value)"><input type="number" min="0" max="100" value="${m.opacity != null ? m.opacity : 100}" onchange="updMa('${key}','opacity',clampNum(this.value,0,100,100))"></div></div>`;
   }
 
   body.innerHTML = `
@@ -4976,35 +5029,35 @@ function buildSettingsUI() {
        <div class="grp-title">VWAP COLOURS & OPACITY</div>
        <div class="caption">Each anchor family uses a related hue; Open is the mid-tone, High lighter, and Low darker.</div>
        <div class="grp-title">Sydney Session</div>
-       <div class="row"><span>Sydney Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorSyH}" onchange="upd('vwColorSyH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySyH}" onchange="upd('vwOpacitySyH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Sydney Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorSyL}" onchange="upd('vwColorSyL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySyL}" onchange="upd('vwOpacitySyL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Sydney Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorSyH)}" onchange="upd('vwColorSyH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySyH}" onchange="upd('vwOpacitySyH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Sydney Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorSyL)}" onchange="upd('vwColorSyL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySyL}" onchange="upd('vwOpacitySyL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">Tokyo Session</div>
-       <div class="row"><span>Tokyo Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorTkH}" onchange="upd('vwColorTkH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityTkH}" onchange="upd('vwOpacityTkH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Tokyo Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorTkL}" onchange="upd('vwColorTkL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityTkL}" onchange="upd('vwOpacityTkL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Tokyo Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorTkH)}" onchange="upd('vwColorTkH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityTkH}" onchange="upd('vwOpacityTkH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Tokyo Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorTkL)}" onchange="upd('vwColorTkL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityTkL}" onchange="upd('vwOpacityTkL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">London Session</div>
-       <div class="row"><span>London Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorLnH}" onchange="upd('vwColorLnH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLnH}" onchange="upd('vwOpacityLnH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>London Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorLnL}" onchange="upd('vwColorLnL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLnL}" onchange="upd('vwOpacityLnL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>London Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorLnH)}" onchange="upd('vwColorLnH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLnH}" onchange="upd('vwOpacityLnH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>London Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorLnL)}" onchange="upd('vwColorLnL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLnL}" onchange="upd('vwOpacityLnL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">New York Session</div>
-       <div class="row"><span>New York Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorNyH}" onchange="upd('vwColorNyH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityNyH}" onchange="upd('vwOpacityNyH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>New York Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorNyL}" onchange="upd('vwColorNyL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityNyL}" onchange="upd('vwOpacityNyL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>New York Session High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorNyH)}" onchange="upd('vwColorNyH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityNyH}" onchange="upd('vwOpacityNyH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>New York Session Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorNyL)}" onchange="upd('vwColorNyL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityNyL}" onchange="upd('vwOpacityNyL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">Swing</div>
-       <div class="row"><span>Swing High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorSWH}" onchange="upd('vwColorSWH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySWH}" onchange="upd('vwOpacitySWH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Swing Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorSWL}" onchange="upd('vwColorSWL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySWL}" onchange="upd('vwOpacitySWL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Swing High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorSWH)}" onchange="upd('vwColorSWH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySWH}" onchange="upd('vwOpacitySWH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Swing Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorSWL)}" onchange="upd('vwColorSWL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacitySWL}" onchange="upd('vwOpacitySWL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">Lookback</div>
-       <div class="row"><span>Lookback High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorHH}" onchange="upd('vwColorHH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityHH}" onchange="upd('vwOpacityHH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Lookback Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorLL}" onchange="upd('vwColorLL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLL}" onchange="upd('vwOpacityLL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Lookback High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorHH)}" onchange="upd('vwColorHH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityHH}" onchange="upd('vwOpacityHH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Lookback Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorLL)}" onchange="upd('vwColorLL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityLL}" onchange="upd('vwOpacityLL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">Daily</div>
-       <div class="row"><span>Daily Open Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorDYO}" onchange="upd('vwColorDYO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYO}" onchange="upd('vwOpacityDYO',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Daily High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorDYH}" onchange="upd('vwColorDYH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYH}" onchange="upd('vwOpacityDYH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Daily Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorDYL}" onchange="upd('vwColorDYL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYL}" onchange="upd('vwOpacityDYL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Daily Open Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorDYO)}" onchange="upd('vwColorDYO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYO}" onchange="upd('vwOpacityDYO',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Daily High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorDYH)}" onchange="upd('vwColorDYH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYH}" onchange="upd('vwOpacityDYH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Daily Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorDYL)}" onchange="upd('vwColorDYL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityDYL}" onchange="upd('vwOpacityDYL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">Weekly</div>
-       <div class="row"><span>Weekly Open Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorWKO}" onchange="upd('vwColorWKO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKO}" onchange="upd('vwOpacityWKO',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Weekly High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorWKH}" onchange="upd('vwColorWKH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKH}" onchange="upd('vwOpacityWKH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Weekly Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorWKL}" onchange="upd('vwColorWKL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKL}" onchange="upd('vwOpacityWKL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Weekly Open Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorWKO)}" onchange="upd('vwColorWKO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKO}" onchange="upd('vwOpacityWKO',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Weekly High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorWKH)}" onchange="upd('vwColorWKH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKH}" onchange="upd('vwOpacityWKH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Weekly Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorWKL)}" onchange="upd('vwColorWKL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityWKL}" onchange="upd('vwOpacityWKL',clampNum(this.value,0,100,100))"></div></div>
        <div class="grp-title">Monthly</div>
-       <div class="row"><span>Monthly Open Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorMOO}" onchange="upd('vwColorMOO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOO}" onchange="upd('vwOpacityMOO',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Monthly High Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorMOH}" onchange="upd('vwColorMOH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOH}" onchange="upd('vwOpacityMOH',clampNum(this.value,0,100,100))"></div></div>
-       <div class="row"><span>Monthly Low Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.vwColorMOL}" onchange="upd('vwColorMOL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOL}" onchange="upd('vwOpacityMOL',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Monthly Open Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorMOO)}" onchange="upd('vwColorMOO',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOO}" onchange="upd('vwOpacityMOO',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Monthly High Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorMOH)}" onchange="upd('vwColorMOH',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOH}" onchange="upd('vwOpacityMOH',clampNum(this.value,0,100,100))"></div></div>
+       <div class="row"><span>Monthly Low Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.vwColorMOL)}" onchange="upd('vwColorMOL',this.value)"><input type="number" min="0" max="100" value="${cfg.vwOpacityMOL}" onchange="upd('vwOpacityMOL',clampNum(this.value,0,100,100))"></div></div>
       <div class="grp-title">02h • Labels (VWAPs)</div>
       <div class="row"><span>VWAP Labels / Name Style</span><div class="controls"><input type="checkbox" ${cfg.showVwapLabels ? 'checked' : ''} onchange="upd('showVwapLabels',this.checked)"><select onchange="upd('lblNameStyle',this.value)"><option ${cfg.lblNameStyle === 'Code' ? 'selected' : ''}>Code</option><option ${cfg.lblNameStyle === 'Full' ? 'selected' : ''}>Full</option></select></div></div>
       <div class="row"><span>Ses / Swg / Lb Lbls</span><div class="controls"><label><input type="checkbox" ${cfg.lblSessOn ? 'checked' : ''} onchange="upd('lblSessOn',this.checked)"> Ses</label><label><input type="checkbox" ${cfg.lblSwingOn ? 'checked' : ''} onchange="upd('lblSwingOn',this.checked)"> Swg</label><label><input type="checkbox" ${cfg.lblLookbackOn ? 'checked' : ''} onchange="upd('lblLookbackOn',this.checked)"> Lb</label></div></div>
@@ -5033,18 +5086,18 @@ function buildSettingsUI() {
       <div class="row"><span>Volume Histogram Height (1–10)</span><input type="number" min="1" max="10" step="1" value="${cfg.vpHistogramScale != null ? cfg.vpHistogramScale : 4}" onchange="const v=Math.round(clampNum(this.value,1,10,4));this.value=v;upd('vpHistogramScale',v)"></div>
       <div class="row"><span>Show Volume MA</span><input type="checkbox" ${cfg.vpShowVolumeMa!==false?'checked':''} onchange="upd('vpShowVolumeMa',this.checked)"></div>
       <div class="row"><span>Volume MA Length</span><input type="number" min="1" max="500" value="${cfg.vpVolumeMaLength != null ? cfg.vpVolumeMaLength : 21}" onchange="upd('vpVolumeMaLength',clampNum(this.value,1,500,21))"></div>
-      <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${cfg.vpVolumeMaColor||'#2962FF'}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
+      <div class="row"><span>Volume MA Colour</span><div class="controls"><input aria-label="Volume MA colour" type="color" value="${escAttr(cfg.vpVolumeMaColor||'#2962FF')}" onchange="upd('vpVolumeMaColor',this.value)"></div></div>
       <div class="row"><span>Sentiment Profile</span><input type="checkbox" ${cfg.vpShowSentiment!==false?'checked':''} onchange="upd('vpShowSentiment',this.checked)"></div>
       <div class="grp-title">BUY / SELL SENTIMENT</div>
       <div class="row"><span>Sentiment Layer Opacity (%)</span><input type="number" min="0" max="100" value="${cfg.vpBuySellColumnOpacity != null ? cfg.vpBuySellColumnOpacity : 100}" onchange="upd('vpBuySellColumnOpacity',clampNum(this.value,0,100,100))"></div>
       <div class="row"><span>Maximum Sentiment Width (% of VP Width)</span><input type="number" min="10" max="120" step="5" value="${cfg.vpSentimentWidthPct != null ? cfg.vpSentimentWidthPct : 100}" onchange="upd('vpSentimentWidthPct',clampNum(this.value,10,120,100))"></div>
       <div class="row"><span>Minimum Visible Sentiment Width (% of VP Width)</span><input type="number" min="0" max="50" step="1" value="${cfg.vpSentimentMinWidthPct != null ? cfg.vpSentimentMinWidthPct : 0}" onchange="upd('vpSentimentMinWidthPct',clampNum(this.value,0,50,0))"></div>
       <div class="grp-title">VOLUME PROFILE COLOURS</div>
-      <div class="row"><span>Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master buy colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpBuyColor||'#F7F7F7'}" onchange="upd('vpBuyColor',this.value)"></div></div>
-      <div class="row"><span>Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master sell colour for Volume Profile, sentiment and bottom histogram" type="color" value="${cfg.vpSellColor||'#8396B1'}" onchange="upd('vpSellColor',this.value)"></div></div>
-      <div class="row"><span>POC</span><div class="controls"><input aria-label="POC colour" type="color" value="${cfg.vpPocColor||'#F7F7F7'}" onchange="upd('vpPocColor',this.value)"></div></div>
-      <div class="row"><span>VAH</span><div class="controls"><input aria-label="VAH colour" type="color" value="${cfg.vpVahColor||'#AEBBCB'}" onchange="upd('vpVahColor',this.value)"></div></div>
-      <div class="row"><span>VAL</span><div class="controls"><input aria-label="VAL colour" type="color" value="${cfg.vpValColor||'#8396B1'}" onchange="upd('vpValColor',this.value)"></div></div>
+      <div class="row"><span>Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master buy colour for Volume Profile, sentiment and bottom histogram" type="color" value="${escAttr(cfg.vpBuyColor||'#F7F7F7')}" onchange="upd('vpBuyColor',this.value)"></div></div>
+      <div class="row"><span>Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)</span><div class="controls"><input aria-label="Master sell colour for Volume Profile, sentiment and bottom histogram" type="color" value="${escAttr(cfg.vpSellColor||'#8396B1')}" onchange="upd('vpSellColor',this.value)"></div></div>
+      <div class="row"><span>POC</span><div class="controls"><input aria-label="POC colour" type="color" value="${escAttr(cfg.vpPocColor||'#F7F7F7')}" onchange="upd('vpPocColor',this.value)"></div></div>
+      <div class="row"><span>VAH</span><div class="controls"><input aria-label="VAH colour" type="color" value="${escAttr(cfg.vpVahColor||'#AEBBCB')}" onchange="upd('vpVahColor',this.value)"></div></div>
+      <div class="row"><span>VAL</span><div class="controls"><input aria-label="VAL colour" type="color" value="${escAttr(cfg.vpValColor||'#8396B1')}" onchange="upd('vpValColor',this.value)"></div></div>
     </div>
     <div class="tab-pane" id="pane-3"><div class="grp-title">10 • Trend Strength Matrix (TSM)</div><div class="row"><span>Enable Trend Strength Matrix (Master Switch)</span><input type="checkbox" ${cfg.enableTSM ? 'checked' : ''} onchange="upd('enableTSM',this.checked)"></div><div class="row"><span>TSM Display Mode</span><select onchange="upd('tsmDisplayMode',this.value)"><option value="Compact DCC Table Row" ${cfg.tsmDisplayMode==='Compact DCC Table Row'?'selected':''}>Compact DCC Table Row</option><option value="Full Mobile TSM Table" ${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'selected':''}>Full Mobile TSM Table</option></select></div><div class="row" id="tsm-pos-row" style="${cfg.tsmDisplayMode==='Full Mobile TSM Table'?'':'display:none'}"><span>Full Table Position</span><select onchange="upd('tsmDashPos',this.value)"><option value="Top Left" ${cfg.tsmDashPos==='Top Left'?'selected':''}>Top Left</option><option value="Top Center" ${cfg.tsmDashPos==='Top Center'?'selected':''}>Top Center</option><option value="Top Right" ${cfg.tsmDashPos==='Top Right'?'selected':''}>Top Right</option><option value="Middle Left" ${cfg.tsmDashPos==='Middle Left'?'selected':''}>Middle Left</option><option value="Middle Right" ${cfg.tsmDashPos==='Middle Right'?'selected':''}>Middle Right</option><option value="Bottom Left" ${cfg.tsmDashPos==='Bottom Left'?'selected':''}>Bottom Left</option><option value="Bottom Center" ${cfg.tsmDashPos==='Bottom Center'?'selected':''}>Bottom Center</option><option value="Bottom Right" ${cfg.tsmDashPos==='Bottom Right'?'selected':''}>Bottom Right</option></select></div>
 <div class="row"><span>Timeframe 2</span><select onchange="upd('tsmTf2',this.value)">${tfOpts.map(([v,l]) => `<option value="${v}" ${String(cfg.tsmTf2)===v?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -5075,8 +5128,8 @@ function buildSettingsUI() {
       <div class="row"><span>Box Fill Transp / Hist Limit</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.rangeTransparency}" onchange="upd('rangeTransparency',clampNum(this.value,0,100,95))"><input type="number" min="1" max="50" value="${cfg.sessHistLimit}" onchange="upd('sessHistLimit',clampNum(this.value,1,50,4))"></div></div>
       <div class="grp-title">07 • Key Levels (DO / PDH / PDL)</div>
       <div class="row"><span>Enable Key Levels</span><input type="checkbox" ${cfg.enableLevels ? 'checked' : ''} onchange="upd('enableLevels',this.checked)"></div>
-      <div class="row"><span>DO (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showDailyOpen ? 'checked' : ''} onchange="upd('showDailyOpen',this.checked)"><select onchange="upd('styDO',this.value)"><option ${cfg.styDO === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styDO === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styDO === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuDaily}" onchange="upd('cuDaily',this.value)"><input type="number" min="1" max="4" value="${cfg.widDO}" onchange="upd('widDO',clampNum(this.value,1,4,1))"></div></div>
-      <div class="row"><span>PDH/PDL (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showPDLvl ? 'checked' : ''} onchange="upd('showPDLvl',this.checked)"><select onchange="upd('styPDLvl',this.value)"><option ${cfg.styPDLvl === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styPDLvl === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styPDLvl === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${cfg.cuPD}" onchange="upd('cuPD',this.value)"><input type="number" min="1" max="4" value="${cfg.widPDLvl}" onchange="upd('widPDLvl',clampNum(this.value,1,4,1))"></div></div>
+      <div class="row"><span>DO (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showDailyOpen ? 'checked' : ''} onchange="upd('showDailyOpen',this.checked)"><select onchange="upd('styDO',this.value)"><option ${cfg.styDO === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styDO === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styDO === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${escAttr(cfg.cuDaily)}" onchange="upd('cuDaily',this.value)"><input type="number" min="1" max="4" value="${cfg.widDO}" onchange="upd('widDO',clampNum(this.value,1,4,1))"></div></div>
+      <div class="row"><span>PDH/PDL (Sty / Col / Wid)</span><div class="controls"><input type="checkbox" ${cfg.showPDLvl ? 'checked' : ''} onchange="upd('showPDLvl',this.checked)"><select onchange="upd('styPDLvl',this.value)"><option ${cfg.styPDLvl === 'Solid' ? 'selected' : ''}>Solid</option><option ${cfg.styPDLvl === 'Dotted' ? 'selected' : ''}>Dotted</option><option ${cfg.styPDLvl === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="color" value="${escAttr(cfg.cuPD)}" onchange="upd('cuPD',this.value)"><input type="number" min="1" max="4" value="${cfg.widPDLvl}" onchange="upd('widPDLvl',clampNum(this.value,1,4,1))"></div></div>
       <div class="row"><span>KL Lane Offset / Gap</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.labOffset}" onchange="upd('labOffset',clampNum(this.value,0,100,9))"><input type="number" min="0" max="100" value="${cfg.labSpacing}" onchange="upd('labSpacing',clampNum(this.value,0,100,10))"></div></div>
       <div class="row"><span>Stagger Tol (x ATR)</span><input type="number" min="0" max="20" step="0.05" value="${cfg.labTolATR}" onchange="upd('labTolATR',clampNum(this.value,0,20,0.5))"></div>
     </div>
@@ -5084,39 +5137,39 @@ function buildSettingsUI() {
       <div class="grp-title">DEVICE</div>
       <div class="row"><span>Keep screen awake while using the app</span><label><input type="checkbox" ${cfg.keepScreenAwake === true ? 'checked' : ''} onchange="upd('keepScreenAwake',this.checked)"> Keep awake</label></div>
       <div class="grp-title">SCALE BORDERS</div>
-      <div class="row"><span>Border Colour</span><input type="color" value="${cfg.scaleBorderColor || cfg.cLines || '#F0F3FA'}" onchange="updCan('scaleBorderColor',this.value)"></div>
+      <div class="row"><span>Border Colour</span><input type="color" value="${escAttr(cfg.scaleBorderColor || cfg.cLines || '#F0F3FA')}" onchange="updCan('scaleBorderColor',this.value)"></div>
       <div class="row"><span>Border Opacity %</span><input type="number" min="0" max="100" value="${cfg.scaleBorderOpacity != null ? cfg.scaleBorderOpacity : 100}" onchange="updCan('scaleBorderOpacity',clampNum(this.value,0,100,100))"></div>
       <div class="grp-title">CHART DISPLAY SIZES</div>
       <div class="row"><span>Symbol Information Size</span><select onchange="upd('symbolInfoSize',this.value)"><option value="tiny" ${cfg.symbolInfoSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.symbolInfoSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.symbolInfoSize==='normal'?'selected':''}>Normal</option></select></div>
       <div class="row"><span>Price Scale Size</span><select onchange="upd('priceScaleSize',this.value)"><option value="tiny" ${cfg.priceScaleSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.priceScaleSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.priceScaleSize==='normal'?'selected':''}>Normal</option></select></div>
       <div class="row"><span>Dashboard Size</span><select onchange="upd('dashboardSize',this.value)"><option value="tiny" ${cfg.dashboardSize==='tiny'?'selected':''}>Tiny</option><option value="small" ${cfg.dashboardSize==='small'?'selected':''}>Small</option><option value="normal" ${cfg.dashboardSize==='normal'?'selected':''}>Normal</option></select></div>
       <div class="grp-title">CANDLES</div>
-      <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBody}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${cfg.cDnBody}" onchange="updCan('cDnBody',this.value)"></div></div>
-      <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpBord}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${cfg.cDnBord}" onchange="updCan('cDnBord',this.value)"></div></div>
-      <div class="row"><span>Wick (Up/Dn)</span><div class="controls"><input type="color" value="${cfg.cUpWick}" onchange="updCan('cUpWick',this.value)"><input type="color" value="${cfg.cDnWick}" onchange="updCan('cDnWick',this.value)"></div></div>
+      <div class="row"><span>Body (Up/Dn)</span><div class="controls"><input type="color" value="${escAttr(cfg.cUpBody)}" onchange="updCan('cUpBody',this.value)"><input type="color" value="${escAttr(cfg.cDnBody)}" onchange="updCan('cDnBody',this.value)"></div></div>
+      <div class="row"><span>Borders (Up/Dn)</span><div class="controls"><input type="color" value="${escAttr(cfg.cUpBord)}" onchange="updCan('cUpBord',this.value)"><input type="color" value="${escAttr(cfg.cDnBord)}" onchange="updCan('cDnBord',this.value)"></div></div>
+      <div class="row"><span>Wick (Up/Dn)</span><div class="controls"><input type="color" value="${escAttr(cfg.cUpWick)}" onchange="updCan('cUpWick',this.value)"><input type="color" value="${escAttr(cfg.cDnWick)}" onchange="updCan('cDnWick',this.value)"></div></div>
       <div class="row"><span>Body opacity % (Up/Dn)</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.cUpBodyOpacity}" onchange="updCan('cUpBodyOpacity',clampNum(this.value,0,100,65))"><input type="number" min="0" max="100" value="${cfg.cDnBodyOpacity}" onchange="updCan('cDnBodyOpacity',clampNum(this.value,0,100,100))"></div></div>
       <div class="row"><span>Border opacity % (Up/Dn)</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.cUpBordOpacity}" onchange="updCan('cUpBordOpacity',clampNum(this.value,0,100,85))"><input type="number" min="0" max="100" value="${cfg.cDnBordOpacity}" onchange="updCan('cDnBordOpacity',clampNum(this.value,0,100,85))"></div></div>
       <div class="row"><span>Wick opacity % (Up/Dn)</span><div class="controls"><input type="number" min="0" max="100" value="${cfg.cUpWickOpacity}" onchange="updCan('cUpWickOpacity',clampNum(this.value,0,100,85))"><input type="number" min="0" max="100" value="${cfg.cDnWickOpacity}" onchange="updCan('cDnWickOpacity',clampNum(this.value,0,100,85))"></div></div>
       <div class="row"><span>Candle Countdown Timer</span><input type="checkbox" ${cfg.showCountdown !== false ? 'checked' : ''} onchange="upd('showCountdown',this.checked)"></div>
       <div class="grp-title">LIVE PRICE SCALE LINE</div>
       <div class="row"><span>Line Type</span><select onchange="upd('livePriceLineStyle',this.value)"><option value="Solid" ${cfg.livePriceLineStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.livePriceLineStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.livePriceLineStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select></div>
-      <div class="row"><span>Line Color</span><input type="color" value="${cfg.livePriceLineColor || '#6d7a80'}" onchange="upd('livePriceLineColor',this.value)"></div>
+      <div class="row"><span>Line Color</span><input type="color" value="${escAttr(cfg.livePriceLineColor || '#6d7a80')}" onchange="upd('livePriceLineColor',this.value)"></div>
       <div class="grp-title">DRAWING APPEARANCE</div>
-      <div class="row"><span>Box fill colour / opacity %</span><div class="controls"><input type="color" value="${cfg.cDrawingBoxColor}" onchange="updCan('cDrawingBoxColor',this.value)"><input type="number" min="0" max="100" value="${cfg.cDrawFillOpacity}" onchange="updCan('cDrawFillOpacity',clampNum(this.value,0,100,12))"></div></div>
+      <div class="row"><span>Box fill colour / opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.cDrawingBoxColor)}" onchange="updCan('cDrawingBoxColor',this.value)"><input type="number" min="0" max="100" value="${cfg.cDrawFillOpacity}" onchange="updCan('cDrawFillOpacity',clampNum(this.value,0,100,12))"></div></div>
       <div class="row"><span>Global drawing opacity %</span><input type="number" min="0" max="100" value="${cfg.cDrawOpacity}" onchange="updCan('cDrawOpacity',clampNum(this.value,0,100,100))"></div>
       <div class="grp-title">UNIVERSAL TABLE STYLE • DCC + TSM</div>
-      <div class="row"><span>Table Background / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableBg}" onchange="upd('tableBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBgOpacity}" onchange="upd('tableBgOpacity',clampNum(this.value,0,100,96))"></div></div>
-      <div class="row"><span>Header Background / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableHeaderBg}" onchange="upd('tableHeaderBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableHeaderOpacity}" onchange="upd('tableHeaderOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Header Text / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableHeaderText}" onchange="upd('tableHeaderText',this.value)"><input type="number" min="0" max="100" value="${cfg.tableHeaderTextOpacity}" onchange="upd('tableHeaderTextOpacity',clampNum(this.value,0,100,100))"></div></div>
-      <div class="row"><span>Text Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableText}" onchange="upd('tableText',this.value)"><input type="number" min="0" max="100" value="${cfg.tableTextOpacity}" onchange="upd('tableTextOpacity',clampNum(this.value,0,100,100))"></div></div>
-      <div class="row"><span>Divider Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableLine}" onchange="upd('tableLine',this.value)"><input type="number" min="0" max="100" value="${cfg.tableLineOpacity}" onchange="upd('tableLineOpacity',clampNum(this.value,0,100,65))"></div></div>
-      <div class="row"><span>Bullish Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableBull}" onchange="upd('tableBull',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBullOpacity}" onchange="upd('tableBullOpacity',clampNum(this.value,0,100,100))"></div></div>
-      <div class="row"><span>Bearish Colour / Opacity %</span><div class="controls"><input type="color" value="${cfg.tableBear}" onchange="upd('tableBear',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBearOpacity}" onchange="upd('tableBearOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Table Background / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableBg)}" onchange="upd('tableBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBgOpacity}" onchange="upd('tableBgOpacity',clampNum(this.value,0,100,96))"></div></div>
+      <div class="row"><span>Header Background / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableHeaderBg)}" onchange="upd('tableHeaderBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableHeaderOpacity}" onchange="upd('tableHeaderOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Header Text / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableHeaderText)}" onchange="upd('tableHeaderText',this.value)"><input type="number" min="0" max="100" value="${cfg.tableHeaderTextOpacity}" onchange="upd('tableHeaderTextOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Text Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableText)}" onchange="upd('tableText',this.value)"><input type="number" min="0" max="100" value="${cfg.tableTextOpacity}" onchange="upd('tableTextOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Divider Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableLine)}" onchange="upd('tableLine',this.value)"><input type="number" min="0" max="100" value="${cfg.tableLineOpacity}" onchange="upd('tableLineOpacity',clampNum(this.value,0,100,65))"></div></div>
+      <div class="row"><span>Bullish Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableBull)}" onchange="upd('tableBull',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBullOpacity}" onchange="upd('tableBullOpacity',clampNum(this.value,0,100,100))"></div></div>
+      <div class="row"><span>Bearish Colour / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableBear)}" onchange="upd('tableBear',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBearOpacity}" onchange="upd('tableBearOpacity',clampNum(this.value,0,100,100))"></div></div>
       <div class="grp-title">CANVAS & DATA</div>
       <div class="row"><span>Timezone</span><select onchange="updCan('timezone',this.value)">${tzOpts}</select></div>
-      <div class="row"><span>Background</span><div class="controls"><input type="color" value="${cfg.cBg}" onchange="updCan('cBg',this.value)"></div></div>
-      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${cfg.cLines}" onchange="updCan('cLines',this.value)"><input type="number" min="0" max="100" value="${cfg.cGridOpacity}" onchange="updCan('cGridOpacity',clampNum(this.value,0,100,100))" title="Grid opacity %"></div></div>
-      <div class="row"><span>Text Colour</span><div class="controls"><input type="color" value="${cfg.cText}" onchange="updCan('cText',this.value)"></div></div>
-      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',Math.round(clampNum(this.value,1,4,1)))"><input type="color" value="${cfg.cChCol}" onchange="updCan('cChCol',this.value)"><input type="number" min="0" max="100" value="${cfg.cCrossOpacity}" onchange="updCan('cCrossOpacity',clampNum(this.value,0,100,100))" title="Crosshair opacity %"></div></div>
+      <div class="row"><span>Background</span><div class="controls"><input type="color" value="${escAttr(cfg.cBg)}" onchange="updCan('cBg',this.value)"></div></div>
+      <div class="row"><span>Grid Lines</span><div class="controls"><input type="color" value="${escAttr(cfg.cLines)}" onchange="updCan('cLines',this.value)"><input type="number" min="0" max="100" value="${cfg.cGridOpacity}" onchange="updCan('cGridOpacity',clampNum(this.value,0,100,100))" title="Grid opacity %"></div></div>
+      <div class="row"><span>Text Colour</span><div class="controls"><input type="color" value="${escAttr(cfg.cText)}" onchange="updCan('cText',this.value)"></div></div>
+      <div class="row"><span>Crosshair (Sty/Wid/Col)</span><div class="controls"><select onchange="updCan('cChStyle',this.value)"><option value="Solid" ${cfg.cChStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.cChStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.cChStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select><input type="number" min="1" max="4" value="${cfg.cChWid}" onchange="updCan('cChWid',Math.round(clampNum(this.value,1,4,1)))"><input type="color" value="${escAttr(cfg.cChCol)}" onchange="updCan('cChCol',this.value)"><input type="number" min="0" max="100" value="${cfg.cCrossOpacity}" onchange="updCan('cCrossOpacity',clampNum(this.value,0,100,100))" title="Crosshair opacity %"></div></div>
       <div class="row"><span>Crosshair vertical / horizontal</span><div class="controls"><label><input type="checkbox" ${cfg.cCrossVVisible !== false ? 'checked' : ''} onchange="updCan('cCrossVVisible',this.checked)"> Vertical</label><label><input type="checkbox" ${cfg.cCrossHVisible !== false ? 'checked' : ''} onchange="updCan('cCrossHVisible',this.checked)"> Horizontal</label></div></div>
       <div class="row"><span>Live price line</span><label><input type="checkbox" ${cfg.cLiveLineVisible !== false ? 'checked' : ''} onchange="updCan('cLiveLineVisible',this.checked)"> Show</label></div>
     </div>
@@ -5145,10 +5198,10 @@ function buildSettingsUI() {
       <div class="row"><span>US index cash hours</span><input type="text" maxlength="9" value="${escAttr(cfg.ibIdxSess||'0930-1600')}" onchange="const v=normalizeIbSession(this.value,'0930-1600');this.value=v;upd('ibIdxSess',v)"></div>
       <div class="row"><span>Oil New York hours</span><input type="text" maxlength="9" value="${escAttr(cfg.ibOilSess||'0900-1700')}" onchange="const v=normalizeIbSession(this.value,'0900-1700');this.value=v;upd('ibOilSess',v)"></div>
       <div class="grp-title">SESSION COLOURS</div>
-      <div class="row"><span>Sydney</span><div class="controls"><input type="color" value="${cfg.ibSydColor||'#B89DB5'}" onchange="upd('ibSydColor',this.value)"></div></div>
-      <div class="row"><span>Tokyo</span><div class="controls"><input type="color" value="${cfg.ibTokColor||'#C9B39B'}" onchange="upd('ibTokColor',this.value)"></div></div>
-      <div class="row"><span>London</span><div class="controls"><input type="color" value="${cfg.ibLonColor||'#9BB0CC'}" onchange="upd('ibLonColor',this.value)"></div></div>
-      <div class="row"><span>New York</span><div class="controls"><input type="color" value="${cfg.ibNyColor||'#D4B886'}" onchange="upd('ibNyColor',this.value)"></div></div>
+      <div class="row"><span>Sydney</span><div class="controls"><input type="color" value="${escAttr(cfg.ibSydColor||'#B89DB5')}" onchange="upd('ibSydColor',this.value)"></div></div>
+      <div class="row"><span>Tokyo</span><div class="controls"><input type="color" value="${escAttr(cfg.ibTokColor||'#C9B39B')}" onchange="upd('ibTokColor',this.value)"></div></div>
+      <div class="row"><span>London</span><div class="controls"><input type="color" value="${escAttr(cfg.ibLonColor||'#9BB0CC')}" onchange="upd('ibLonColor',this.value)"></div></div>
+      <div class="row"><span>New York</span><div class="controls"><input type="color" value="${escAttr(cfg.ibNyColor||'#D4B886')}" onchange="upd('ibNyColor',this.value)"></div></div>
     </div>
   `;
   enhanceColorInputs(body);
@@ -5867,9 +5920,15 @@ function updateLegend(bar, showTime) {
   if (dayChange == null) {
     nd.dayRow.style.display = 'none';
   } else {
+    const absStr = f(Math.abs(dayChange));
+    const pctStr = Math.abs(dayPct).toFixed(2);
+    const chgZero = Number(absStr) === 0;
+    const pctZero = pctStr === '0.00';
+    const chgSign = chgZero ? '' : (dayChange > 0 ? '+' : '-');
+    const pctSign = pctZero ? '' : (dayPct > 0 ? '+' : '-');
     nd.dayRow.style.display = '';
-    nd.dayRow.className = dayChange >= 0 ? 'up' : 'dn';
-    nd.dayVal.nodeValue = `${dayChange >= 0 ? '+' : ''}${f(dayChange)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)`;
+    nd.dayRow.className = (chgZero && pctZero) ? '' : (dayChange > 0 ? 'up' : 'dn');
+    nd.dayVal.nodeValue = `${chgSign}${absStr} (${pctSign}${pctStr}%)`;
   }
   if (showTime) {
     try {

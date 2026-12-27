@@ -567,9 +567,19 @@ class PriceAlertService : Service() {
                             val oandaClosed = isOandaMarketClosedNy()
                             val token = prefs().getString("token", "")?.trim() ?: ""
                             val hasOandaToken = token.isNotEmpty()
+                            val isLive = prefs().getBoolean("is_live", false)
+                            val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"
+                            val warnKey = "$token|$host"
+                            if (lastAuthWarnToken.isNotEmpty() && lastAuthWarnToken != warnKey) {
+                                lastAuthWarnToken = ""
+                                authBackoffUntilMs = 0L
+                                oandaErrors = 0
+                                nextOandaPollAtMs = 0L
+                            }
                             val oandaAuthPaused = hasOandaToken && System.currentTimeMillis() < authBackoffUntilMs
 
                             if (oandaSymbols.isNotEmpty() && !oandaClosed && hasOandaToken && !oandaAuthPaused) {
+                                if (nextOandaPollAtMs == Long.MAX_VALUE) nextOandaPollAtMs = 0L
                                 if (nowMs >= nextOandaPollAtMs) {
                                     val (oPrices, oErr) = fetchOandaBatchPrices(oandaSymbols)
                                     latestPrices.putAll(oPrices)
@@ -593,6 +603,7 @@ class PriceAlertService : Service() {
                             }
 
                             if (cryptoSymbols.isNotEmpty()) {
+                                if (nextBinancePollAtMs == Long.MAX_VALUE) nextBinancePollAtMs = 0L
                                 if (nowMs >= nextBinancePollAtMs) {
                                     val (bPrices, bErr) = fetchBinanceBatchPrices(cryptoSymbols)
                                     latestPrices.putAll(bPrices)
