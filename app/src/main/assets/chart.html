@@ -226,6 +226,8 @@
     #settings-modal .tabs::-webkit-scrollbar { display:none; }
     #settings-modal .tab-btn { flex: 0 0 auto; min-height: 38px; padding: 0 13px; margin: 0 0 -1px; border: 1px solid transparent; border-radius: 9px 9px 0 0; font-size: 11px; color:#AAB4C2; }
     #settings-modal .tab-btn.active { color:#F1E5C9; background:#263447; border-color:rgba(224,210,184,.14); border-bottom:2px solid #D9C49B; }
+    #settings-modal .tab-btn .tab-badge { display:none; margin-left:5px; padding:1px 5px; border-radius:99px; background:rgba(230,212,172,0.22); color:#F1E5C9; font-size:9px; font-weight:700; vertical-align:middle; }
+    #settings-modal .tab-btn .tab-badge.show { display:inline-block; }
     #settings-modal .settings-tools { padding: 10px 13px 8px; background:#151F2D; border-bottom:1px solid rgba(224,210,184,.10); }
     #settings-modal #settings-search { min-height:40px; border-radius:10px; background:#101925; border:1px solid #344357; font-size:13px; }
     #settings-modal #settings-guide { font-size:11px; color:#94A2B4; padding:7px 2px 0; }
@@ -545,11 +547,25 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M19 4v16" opacity=".45"/><path d="M19 8h-5M19 12h-9M19 16h-6"/></svg>
         <span>FRVP</span>
       </button>
+      <button class="d-btn" id="btn-draw-hide-all" type="button" title="Hide or Show All Drawings" aria-label="Hide or show all drawings" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span id="lbl-draw-hide-all">Hide</span>
+      </button>
     </div>
   </div>
+  <button id="btn-draw-unhide-all" type="button" title="Show hidden drawings" aria-label="Show hidden drawings" style="display:none;position:absolute;bottom:38px;left:8px;z-index:26;align-items:center;gap:5px;height:32px;padding:0 11px;border-radius:99px;background:rgba(17,23,34,0.92);color:#E6D4AC;border:1px solid rgba(230,212,172,0.28);font-size:10px;font-weight:600;box-shadow:0 8px 22px rgba(0,0,0,0.36);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 4.2A10.4 10.4 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-3.2 4.3M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 8 10 8a10.3 10.3 0 0 0 5.4-1.6"/></svg>
+    <span>Show drawings</span>
+  </button>
   <div id="draw-manage">
     <button class="d-btn" id="btn-draw-magnet-bar" type="button" title="Magnet: Snap to OHLC" aria-label="Toggle OHLC Magnet Snap" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M4 4h4M16 4h4M6 8h2M16 8h2"/></svg>
+    </button>
+    <button class="d-btn" id="btn-draw-lock" type="button" title="Lock or Unlock Selected" aria-label="Lock or unlock selected drawing" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    </button>
+    <button class="d-btn" id="btn-draw-dup" type="button" title="Duplicate Selected" aria-label="Duplicate selected drawing">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
     </button>
     <button class="d-btn" id="btn-draw-undo" title="Undo Last" aria-label="Undo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
@@ -1175,11 +1191,36 @@ const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
   priceLineVisible: false, lastValueVisible: false
 });
 
+// Native LWC volume histogram & Volume MA overlay (Option B):
+// Zero-pixel, zero-frame lockstep alignment with candles and vertical crosshair at every DPR/zoom.
+const volumeHistSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
+  priceFormat: { type: 'volume' },
+  priceScaleId: 'vol',
+  priceLineVisible: false,
+  lastValueVisible: false,
+  base: 0
+});
+const volumeMaSeries = chart.addSeries(LightweightCharts.LineSeries, {
+  priceScaleId: 'vol',
+  color: cfg.vpVolumeMaColor || '#2962FF',
+  lineWidth: 1,
+  priceLineVisible: false,
+  lastValueVisible: false,
+  crosshairMarkerVisible: false
+});
+
 // Keep comfortable breathing room below the active range low for the
-// free-moving chart-anchored histogram, without reserving a pinned pixel strip.
+// bottom-anchored volume histogram without touching the candle price scale.
 function applyBottomHistogramScaleMargin() {
   const timeAxis = chart.timeScale().height() || 24;
   chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.22, bottom: 0.22 } });
+  const heightScale = getHistogramHeightScale();
+  const heightFrac = Math.min(0.40, Math.max(0.05, 0.02 + heightScale * 0.025));
+  chart.priceScale('vol').applyOptions({
+    scaleMargins: { top: Math.max(0.55, 1 - heightFrac), bottom: 0 },
+    visible: false,
+    borderVisible: false
+  });
   const snap = document.getElementById('snap-live-btn');
   if (snap) snap.style.bottom = Math.ceil(timeAxis + 10) + 'px';
 }
@@ -1876,6 +1917,10 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
       document.getElementById(!Number.isFinite(fibP1) || fibP1 <= 0 ? 'fib-point1-price' : 'fib-point2-price').focus();
       return;
     }
+    if (Math.abs(fibP1 - fibP2) < 1e-12) {
+      document.getElementById('fib-point2-price').focus();
+      return;
+    }
   }
   const preSaveSnapshot = cloneDrawings();
   const beforeJson = JSON.stringify(d);
@@ -1927,16 +1972,60 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
   renderDrawings();
   syncDrawingPriceLines();
 });
+const DRAW_HIDDEN_STORAGE_KEY = 'dcc_draw_hidden_v1';
+let drawingsHidden = (() => {
+  try { return localStorage.getItem(DRAW_HIDDEN_STORAGE_KEY) === '1'; } catch (_) { return false; }
+})();
+function syncDrawingsHiddenUi() {
+  const hideBtn = document.getElementById('btn-draw-hide-all');
+  const hideLbl = document.getElementById('lbl-draw-hide-all');
+  const unhideBtn = document.getElementById('btn-draw-unhide-all');
+  if (hideBtn) {
+    hideBtn.classList.toggle('active', drawingsHidden);
+    hideBtn.setAttribute('aria-pressed', drawingsHidden ? 'true' : 'false');
+  }
+  if (hideLbl) hideLbl.textContent = drawingsHidden ? 'Show' : 'Hide';
+  if (unhideBtn) {
+    unhideBtn.style.display = (drawingsHidden && drawings.length > 0 && !activeDrawTool && selectedDrawIdx < 0) ? 'inline-flex' : 'none';
+  }
+}
+function toggleDrawingsHidden() {
+  drawingsHidden = !drawingsHidden;
+  try { localStorage.setItem(DRAW_HIDDEN_STORAGE_KEY, drawingsHidden ? '1' : '0'); } catch (_) {}
+  if (drawingsHidden && selectedDrawIdx >= 0) {
+    selectedDrawIdx = -1;
+    selectedDrawTouch = null;
+    selectedDrawHandle = null;
+  }
+  syncDrawingsHiddenUi();
+  updateSelectedUI();
+  renderDrawings();
+}
+const _hideAllBtn = document.getElementById('btn-draw-hide-all');
+if (_hideAllBtn) _hideAllBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawingsHidden(); window.closeDrawingPopup(); });
+const _unhideAllBtn = document.getElementById('btn-draw-unhide-all');
+if (_unhideAllBtn) _unhideAllBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawingsHidden(); });
+
 function updateSelectedUI() {
   const hasSel = selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length;
   const hasHist = drawingUndoStack.length > 0 || drawingRedoStack.length > 0;
   const hasTool = !!activeDrawTool;
   drawManage.classList.toggle('visible', hasSel || hasHist || hasTool);
   const selected = hasSel ? drawings[selectedDrawIdx] : null;
+  const isLocked = !!(selected && selected.locked);
   const magnetBtn = document.getElementById('btn-draw-magnet-bar');
   if (magnetBtn) magnetBtn.style.display = (hasSel || hasTool) ? '' : 'none';
-  document.getElementById('btn-draw-customize').style.display = hasSel && selected && selected.type !== 'frvp' ? '' : 'none';
-  btnDelSelected.style.display = hasSel ? '' : 'none';
+  const lockBtn = document.getElementById('btn-draw-lock');
+  if (lockBtn) {
+    lockBtn.style.display = hasSel ? '' : 'none';
+    lockBtn.classList.toggle('active', isLocked);
+    lockBtn.setAttribute('aria-pressed', isLocked ? 'true' : 'false');
+    lockBtn.title = isLocked ? 'Unlock Selected' : 'Lock Selected';
+  }
+  const dupBtn = document.getElementById('btn-draw-dup');
+  if (dupBtn) dupBtn.style.display = hasSel && selected && selected.type !== 'frvp' ? '' : 'none';
+  document.getElementById('btn-draw-customize').style.display = hasSel && !isLocked && selected && selected.type !== 'frvp' ? '' : 'none';
+  btnDelSelected.style.display = hasSel && !isLocked ? '' : 'none';
   const showHist = hasSel || hasHist;
   document.getElementById('btn-draw-undo').style.display = showHist ? '' : 'none';
   document.getElementById('btn-draw-redo').style.display = showHist ? '' : 'none';
@@ -1944,6 +2033,7 @@ function updateSelectedUI() {
   document.getElementById('btn-draw-redo').disabled = drawingRedoStack.length === 0;
   document.getElementById('btn-draw-undo').style.opacity = drawingUndoStack.length ? '1' : '0.35';
   document.getElementById('btn-draw-redo').style.opacity = drawingRedoStack.length ? '1' : '0.35';
+  syncDrawingsHiddenUi();
 }
 
 function formatActiveToolHint(tool) {
@@ -1998,6 +2088,7 @@ document.getElementById('btn-draw-redo').addEventListener('click', () => {
 
 btnDelSelected.addEventListener('click', () => {
   if (selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length) {
+    if (drawings[selectedDrawIdx] && drawings[selectedDrawIdx].locked) return;
     recordDrawingHistory();
     drawings.splice(selectedDrawIdx, 1);
     selectedDrawIdx = -1;
@@ -2009,6 +2100,37 @@ btnDelSelected.addEventListener('click', () => {
     syncVolumeProfileSourceRequirement();
     if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
   }
+});
+const _lockDrawBtn = document.getElementById('btn-draw-lock');
+if (_lockDrawBtn) _lockDrawBtn.addEventListener('click', () => {
+  const d = drawings[selectedDrawIdx];
+  if (!d) return;
+  recordDrawingHistory();
+  d.locked = !d.locked;
+  saveDrawingsForSymbol();
+  updateSelectedUI();
+  renderDrawings();
+});
+const _dupDrawBtn = document.getElementById('btn-draw-dup');
+if (_dupDrawBtn) _dupDrawBtn.addEventListener('click', () => {
+  const d = drawings[selectedDrawIdx];
+  if (!d || d.type === 'frvp' || !candles.length) return;
+  recordDrawingHistory();
+  const copy = JSON.parse(JSON.stringify(d));
+  copy.locked = false;
+  const priceNudge = (atr14Val > 0 ? atr14Val * 0.25 : (Number(d.p1.price) * 0.001));
+  if (copy.type === 'hline') {
+    copy.p1.price = Number(copy.p1.price) + priceNudge;
+  } else {
+    copy.p1 = shiftAnchor(copy.p1, 3, 0);
+    if (copy.p2) copy.p2 = shiftAnchor(copy.p2, 3, 0);
+  }
+  drawings.push(copy);
+  selectedDrawIdx = drawings.length - 1;
+  selectedDrawHandle = null;
+  saveDrawingsForSymbol();
+  updateSelectedUI();
+  renderDrawings();
 });
 
 
@@ -2236,6 +2358,7 @@ function tryBeginSelectedDrawingDrag(e, x, y, captureTarget) {
   const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
   if (x < 0 || x > paneW || y < 0 || y > paneH) return false;
   const d = drawings[selectedDrawIdx];
+  if (!d || d.locked) return false;
   const a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
   if (!a) return false;
   let mode = null;
@@ -2303,7 +2426,7 @@ chartEl.addEventListener('touchstart', (e) => {
   const paneH = Math.max(0, chartEl.clientHeight - (chart.timeScale().height() || 24));
   if (x < 0 || x > paneW || y < 0 || y > paneH) return;
   const d = drawings[selectedDrawIdx];
-  if (!d) return;
+  if (!d || d.locked) return;
   const a = anchorToScreen(d.p1), b = d.type === 'hline' ? null : anchorToScreen(d.p2);
   if (!a) return;
   const hit = d.type === 'hline'
@@ -2443,7 +2566,7 @@ function finishDrawingPointer(e) {
 window.addEventListener('pointerup', finishDrawingPointer);
 window.addEventListener('pointercancel', finishDrawingPointer);
 chart.subscribeClick(param => {
-  if (activeDrawTool || !param || !param.point || !drawings.length) return;
+  if (activeDrawTool || drawingsHidden || !param || !param.point || !drawings.length) return;
   const { x, y } = param.point;
   let found = -1;
   for (let i = drawings.length - 1; i >= 0; i--) {
@@ -2488,7 +2611,7 @@ function renderDrawings() {
 }
 
 function renderDrawingsNow() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 4));
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
   const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
   if (drawCanvas.width !== pxW || drawCanvas.height !== pxH) {
@@ -2508,7 +2631,7 @@ function renderDrawingsNow() {
   dctx.rect(0, 0, paneW, paneH);
   dctx.clip();
 
-  const all = draftDrawing ? [...drawings, draftDrawing] : drawings;
+  const all = drawingsHidden ? (draftDrawing ? [draftDrawing] : []) : (draftDrawing ? [...drawings, draftDrawing] : drawings);
   all.forEach((d, idx) => {
     const isSelected = idx === selectedDrawIdx || d === draftDrawing;
     const s1 = anchorToScreen(d.p1);
@@ -3878,18 +4001,20 @@ function getCachedVpHistoryFingerprint(sample){
  cachedVpFp={version:vpSourceVersion,len,firstTime,lastTime,hash};
  return hash;
 }
+const _vpFpF64 = new Float64Array(1);
+const _vpFpU32 = new Uint32Array(_vpFpF64.buffer);
 function getVolumeProfileHistoryFingerprint(sample){
-  // Historical bars are immutable during ordinary live ticks. Fingerprint all
-  // bars except the final, mutable candle so corrections to earlier candles
-  // invalidate the cache without sacrificing the incremental live update path.
+  // Zero-allocation numeric FNV-1a over exact IEEE-754 bit patterns of historical bars.
+  // Much faster than String(Number(...)) hashing during Visible Range panning.
   let hash=2166136261;
   for(let i=0;i<sample.length-1;i++){
     const b=sample[i];
-    const values=[b.time,b.open,b.high,b.low,b.close,Number(b.volume)||0];
-    for(let j=0;j<values.length;j++){
-      const value=String(Number(values[j]));
-      for(let k=0;k<value.length;k++){hash^=value.charCodeAt(k);hash=Math.imul(hash,16777619);}
-      hash^=31;hash=Math.imul(hash,16777619);
+    const t=Number(b.time),o=Number(b.open),h=Number(b.high),l=Number(b.low),c=Number(b.close),v=Number(b.volume)||0;
+    const fields=[t,o,h,l,c,v];
+    for(let j=0;j<6;j++){
+      _vpFpF64[0]=fields[j];
+      hash^=_vpFpU32[0];hash=Math.imul(hash,16777619);
+      hash^=_vpFpU32[1];hash=Math.imul(hash,16777619);
     }
   }
   return (hash>>>0).toString(36);
@@ -4097,76 +4222,87 @@ function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHi
   };
 }
 
-function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, rangeBars, anchorLow, anchorHigh) {
-  if (!feedReady || paneWidth <= 0 || paneHeight <= 24 || !Array.isArray(rangeBars) || !rangeBars.length) return;
-  const geometry = calculateDgtVolumeHistogram(rangeBars, getHistogramHeightScale(), anchorLow, anchorHigh);
-  if (!geometry) return;
-  const baselineY = paneHeight - 2;
-  const heightFrac = 0.02 + geometry.heightScale * 0.02;
-  const maxColumnHeight = Math.max(8, Math.round(paneHeight * heightFrac));
-  const firstX = timeScale.timeToCoordinate(Number(rangeBars[0].time));
-  const lastX = timeScale.timeToCoordinate(Number(rangeBars[rangeBars.length - 1].time));
-  context.save();
-  // Subtle baseline strictly under the active Volume Profile's candle range.
-  if (Number.isFinite(firstX) && Number.isFinite(lastX) && lastX >= firstX) {
-    const bx1 = Math.max(0, Math.min(paneWidth, Math.round(firstX) - 1));
-    const bx2 = Math.max(0, Math.min(paneWidth, Math.round(lastX) + 1));
-    if (bx2 > bx1) {
-      context.strokeStyle = hexToRgba(cfg.cLines || '#8A8A8A', 0.24);
-      context.lineWidth = 1;
-      context.beginPath();
-      context.moveTo(bx1, Math.round(baselineY) + 0.5);
-      context.lineTo(bx2, Math.round(baselineY) + 0.5);
-      context.stroke();
+let lastNativeVolHistSig = '';
+function syncNativeVolumeHistogram(rangeBars) {
+  if (!feedReady || !Array.isArray(rangeBars) || !rangeBars.length) {
+    if (lastNativeVolHistSig !== 'empty') {
+      lastNativeVolHistSig = 'empty';
+      try { volumeHistSeries.setData([]); } catch (_) {}
+      try { volumeMaSeries.setData([]); } catch (_) {}
     }
+    return;
   }
   const palette = getVolumeProfileBuySellPalette();
   const buyFill = hexToRgba(palette.buy, 0.78);
   const sellFill = hexToRgba(palette.sell, 0.78);
-  for (let i = 0; i < rangeBars.length; i++) {
+  const showMa = cfg.vpShowVolumeMa !== false;
+  const maLen = Math.max(1, Math.round(clampNum(cfg.vpVolumeMaLength, 1, 500, 21)));
+  const maCol = cfg.vpVolumeMaColor || '#2962FF';
+  const n = rangeBars.length;
+  const firstT = Number(rangeBars[0].time);
+  const lastBar = rangeBars[n - 1];
+  const lastT = Number(lastBar.time);
+  const lastVol = Math.max(0, Number.isFinite(Number(lastBar.volume)) ? Number(lastBar.volume) : 0);
+  const lastUp = Number(lastBar.close) > Number(lastBar.open) ? 1 : 0;
+  const rangeSig = [n, firstT, buyFill, sellFill, showMa ? 1 : 0, maLen, maCol].join('|');
+  const fullSig = rangeSig + '|' + lastT + '|' + lastVol + '|' + lastUp;
+  if (fullSig === lastNativeVolHistSig) return;
+
+  const prevRangeSig = lastNativeVolHistSig.split('|').slice(0, 7).join('|');
+  // Fast O(1) tail update during live ticks on the forming candle.
+  if (prevRangeSig === rangeSig && lastNativeVolHistSig !== 'empty') {
+    const prevParts = lastNativeVolHistSig.split('|');
+    const prevLastT = Number(prevParts[7]);
+    if (lastT === prevLastT) {
+      volumeHistSeries.update({ time: lastT, value: lastVol, color: lastUp ? buyFill : sellFill });
+      if (showMa && candles.length) {
+        const idx = findLastBarAtOrBefore(candles, lastT);
+        if (idx >= maLen - 1) {
+          let sum = 0;
+          for (let k = idx - maLen + 1; k <= idx; k++) {
+            const v = Number(candles[k] && candles[k].volume);
+            if (Number.isFinite(v) && v > 0) sum += v;
+          }
+          volumeMaSeries.update({ time: lastT, value: sum / maLen });
+        }
+      }
+      lastNativeVolHistSig = fullSig;
+      return;
+    }
+  }
+
+  lastNativeVolHistSig = fullSig;
+  const histData = [];
+  for (let i = 0; i < n; i++) {
     const bar = rangeBars[i];
     if (!bar || !Number.isFinite(Number(bar.time))) continue;
-    const x = timeScale.timeToCoordinate(Number(bar.time));
-    if (!Number.isFinite(x) || x < -2 || x > paneWidth + 2) continue;
-    const volume = Math.max(0, Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0);
-    if (volume <= 0) continue;
-    const ratio = Math.min(1, volume / geometry.vHST);
-    const barH = Math.max(1, maxColumnHeight * ratio);
-    const topPx = baselineY - barH;
-    // DGT Bar Polarity: close > open is up; equal or lower closes are down.
-    context.fillStyle = Number(bar.close) > Number(bar.open) ? buyFill : sellFill;
-    // DGT uses a fixed 2px line width anchored to each candle's exact time coordinate.
-    context.fillRect(Math.round(x) - 1, topPx, 2, barH);
+    const vol = Math.max(0, Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0);
+    histData.push({ time: Number(bar.time), value: vol, color: Number(bar.close) > Number(bar.open) ? buyFill : sellFill });
   }
-  if (cfg.vpShowVolumeMa !== false) {
-    const maLen = Math.max(1, Math.round(clampNum(cfg.vpVolumeMaLength, 1, 500, 21)));
-    // Warm up the rolling SMA from full chart history when rangeBars is a contiguous tail/slice of candles.
-    const targetStart = Number(rangeBars[0].time);
+  volumeHistSeries.setData(histData);
+  volumeMaSeries.applyOptions({ color: maCol, visible: showMa });
+  if (showMa && histData.length) {
     let lo = 0, hi = candles.length;
-    while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) < targetStart) lo = mid + 1; else hi = mid; }
-    const aligned = lo < candles.length && Number(candles[lo].time) === targetStart && (candles.length - lo) >= rangeBars.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) < firstT) lo = mid + 1; else hi = mid; }
+    const aligned = lo < candles.length && Number(candles[lo].time) === firstT && (candles.length - lo) >= n;
     const maValues = aligned
       ? calculateDgtVolumeHistogramMa(candles, lo, maLen)
       : calculateDgtVolumeHistogramMa(rangeBars, 0, maLen);
-    context.strokeStyle = cfg.vpVolumeMaColor || '#2962FF';
-    context.lineWidth = 1;
-    context.beginPath();
-    let started = false;
-    for (let i = 0; i < rangeBars.length; i++) {
+    const maData = [];
+    for (let i = 0; i < n; i++) {
       const maVal = maValues[i];
       const bar = rangeBars[i];
-      if (maVal == null || !bar || !Number.isFinite(Number(bar.time))) { started = false; continue; }
-      const x = timeScale.timeToCoordinate(Number(bar.time));
-      if (!Number.isFinite(x)) { started = false; continue; }
-      const ratio = Math.min(1, Math.max(0, maVal / geometry.vHST));
-      const maY = baselineY - maxColumnHeight * ratio;
-      if (!Number.isFinite(maY)) { started = false; continue; }
-      if (!started) { context.moveTo(x, maY); started = true; }
-      else context.lineTo(x, maY);
+      if (maVal == null || !bar || !Number.isFinite(Number(bar.time))) continue;
+      maData.push({ time: Number(bar.time), value: maVal });
     }
-    context.stroke();
+    volumeMaSeries.setData(maData);
+  } else {
+    volumeMaSeries.setData([]);
   }
-  context.restore();
+}
+
+function drawDgtVolumeHistogram(context, timeScale, paneWidth, paneHeight, rangeBars, anchorLow, anchorHigh) {
+  syncNativeVolumeHistogram(rangeBars);
 }
 
 function calculateDgtVolumeHistogramMa(bars, startIndex, length) {
@@ -4239,7 +4375,7 @@ function renderOverlayFrame() {
   overlayRafPending = false;
   if (document.hidden) return;
   lastOverlayFrameAt = performance.now();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 4));
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
   const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
   if (overlay.width !== pxW || overlay.height !== pxH) { overlay.width = pxW; overlay.height = pxH; lastSig = ''; }
@@ -4278,7 +4414,7 @@ function renderOverlayFrame() {
     const frvpSig = activeFrvpForSig ? `${activeFrvpForSig.p1.time}:${activeFrvpForSig.p2.time}` : '';
     const vpSig = [cfg.vpMode,cfg.vpLookbackBars,cfg.vpNumBars,cfg.vpBarThickness,cfg.vpBarLenMult,cfg.vpPocMode,cfg.vpPocOpacity,cfg.vpPocColor,cfg.vpVahColor,cfg.vpValColor,cfg.vpShowPriceLabels,cfg.vpVaPercent,cfg.vpVaLineOpacity,cfg.vpDisplayVaLines,cfg.vpPolarityMethod,cfg.vpShowSentiment,cfg.vpBuySellColumnOpacity,cfg.vpSentimentWidthPct,cfg.vpSentimentMinWidthPct,cfg.vpBuyColor,cfg.vpSellColor,cfg.vpHistogramScale,cfg.vpShowVolumeMa,cfg.vpVolumeMaLength,cfg.vpVolumeMaColor,frvpSig].join(':');
     const ibSig = [cfg.ibShow,cfg.ibShowSyd,cfg.ibShowTok,cfg.ibShowLon,cfg.ibShowNy,cfg.ibDurSel,cfg.ibView,cfg.ibShowMid,cfg.ibShowText,cfg.ibSydSess,cfg.ibTokSess,cfg.ibLonSess,cfg.ibNySess,cfg.ibIdxSess,cfg.ibOilSess,cfg.ibSydColor,cfg.ibTokColor,cfg.ibLonColor,cfg.ibNyColor,ibLevelsData.length,ibLevelsData.map(x=>`${x.name}:${x.hi}:${x.lo}:${x.forming?1:0}:${x.x2}`).join(',')].join(':');
-    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, ibSig, cfg.cBg, cfg.lblSizeTxt, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp].join('|');
+    const sig = [w, h, dpr, feedReady, priceAxisW, scaleKey, lr ? lr.from.toFixed(3) : '', lr ? lr.to.toFixed(3) : '', dataVer, vpSig, ibSig, cfg.cBg, cfg.cLines, cfg.lblSizeTxt, cfg.rangeTransparency, cfg.showRangeOutline, cfg.showRangeLabel, cfg.outlineTransp].join('|');
     if (sig === lastSig) {
       if (performance.now() < overlayInteractionUntil) scheduleOverlayLoop();
       return;
@@ -4309,9 +4445,12 @@ function renderOverlayFrame() {
       const rangeLabels = [];
 
       for (const b of sessionBoxes) {
-        const x1 = ts.timeToCoordinate(b.t1), x2 = ts.timeToCoordinate(b.t2);
+        const x1Direct = ts.timeToCoordinate(b.t1), x2Direct = ts.timeToCoordinate(b.t2);
+        const x1 = x1Direct != null ? x1Direct : getChartTimeCoordinate(b.t1);
+        const x2 = x2Direct != null ? x2Direct : getChartTimeCoordinate(b.t2);
         const y1 = candleSeries.priceToCoordinate(b.hi), y2 = candleSeries.priceToCoordinate(b.lo);
-        if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
+        if (!Number.isFinite(x1) || !Number.isFinite(x2) || y1 == null || y2 == null) continue;
+        if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > paneW) continue;
         const left = Math.min(x1, x2), width = Math.max(Math.abs(x2 - x1), 2), top = Math.min(y1, y2), height = Math.max(Math.abs(y2 - y1), 2);
 
         ctx.fillStyle = hexToRgba(b.col || '#ffffff', rangeAlpha);
@@ -4672,6 +4811,8 @@ function renderOverlayFrame() {
 
       if (histBars) {
         drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh);
+      } else {
+        syncNativeVolumeHistogram([]);
       }
 
       // Top-most label pass: chart-anchored session, VWAP, key-level and VP labels.
@@ -4846,7 +4987,7 @@ function renderLiveOverlayFrame() {
   liveOverlayRafPending = false;
   if (document.hidden) return;
   lastLiveOverlayFrameAt = performance.now();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 4));
   const w = chartEl.clientWidth, h = chartEl.clientHeight;
   const pxW = Math.round(w * dpr), pxH = Math.round(h * dpr);
   if (liveOverlay.width !== pxW || liveOverlay.height !== pxH) { liveOverlay.width = pxW; liveOverlay.height = pxH; lastLiveOverlaySig = ''; }
@@ -5177,9 +5318,9 @@ function buildSettingsUI() {
       <div class="grp-title">API SETTINGS</div>
       <div class="row api-setting-row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">Oanda Account and API Key</span><button class="api-icon-btn" type="button" aria-label="Paste API key" title="Paste API key" onclick="if(window.AndroidBridge && AndroidBridge.pasteApiKey) AndroidBridge.pasteApiKey()">&#x2398;</button></div>
       <div class="grp-title">BACKUP & RESTORE</div>
-      <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Export your chart settings and saved drawings to a JSON backup, or restore them on this or another device. API credentials and account secrets are never included.</p>
+      <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Export your chart settings, saved drawings, watchlist, and price alerts to a JSON backup, or restore them on this or another device. API credentials and account secrets are never included.</p>
       <div class="row"><button type="button" onclick="window.exportChartBackup && window.exportChartBackup()">Export Backup</button><button type="button" onclick="window.requestChartBackupImport && window.requestChartBackupImport()">Import Backup</button></div>
-      <div id="backup-status" style="font-size:11px;color:var(--muted,#9AA3B2);padding:4px 0">Backup includes chart configuration and drawings for all saved symbols.</div>
+      <div id="backup-status" style="font-size:11px;color:var(--muted,#9AA3B2);padding:4px 0">Backup includes chart configuration, drawings, watchlist, and price alerts.</div>
     </div>
     <div class="tab-pane" id="pane-9">
       <div class="grp-title">INITIAL BALANCE</div>
@@ -5257,16 +5398,25 @@ window.exportChartBackup = function() {
       const rawZoom = localStorage.getItem(ZOOM_BARS_STORAGE_KEY);
       if (rawZoom) zoomBars = JSON.parse(rawZoom);
     } catch (_) {}
+    let nativeExtras = {};
+    if (window.AndroidBridge && AndroidBridge.getWatchlistAndAlertsJson) {
+      try {
+        const parsedNative = JSON.parse(AndroidBridge.getWatchlistAndAlertsJson() || '{}');
+        if (parsedNative && typeof parsedNative === 'object') nativeExtras = parsedNative;
+      } catch (_) {}
+    }
     const backup = {
       app: 'DCC-Lite-Chart',
       formatVersion: 1,
       createdAt: new Date().toISOString(),
-      contents: ['chart-settings', 'saved-drawings', 'drawing-templates', 'zoom-preferences'],
+      contents: ['chart-settings', 'saved-drawings', 'drawing-templates', 'zoom-preferences', 'watchlist', 'price-alerts'],
       config: cfg,
       drawings: drawingsBySymbol,
       ...(fibSettings ? { fibSettings } : {}),
       ...(Object.keys(drawingTemplates).length ? { drawingTemplates } : {}),
-      ...(zoomBars && typeof zoomBars === 'object' ? { zoomBars } : {})
+      ...(zoomBars && typeof zoomBars === 'object' ? { zoomBars } : {}),
+      ...(Array.isArray(nativeExtras.markets) ? { markets: nativeExtras.markets } : {}),
+      ...(Array.isArray(nativeExtras.priceAlerts) ? { priceAlerts: nativeExtras.priceAlerts } : {})
     };
     const json = JSON.stringify(backup, null, 2);
     if (window.AndroidBridge && AndroidBridge.exportChartBackup) {
@@ -5401,6 +5551,14 @@ window.importChartBackup = function(json) {
     if (window.AndroidBridge) {
       if (AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!cfg.keepScreenAwake);
       if (AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(window.getHistoryLength());
+      if (AndroidBridge.restoreWatchlistAndAlertsJson && (Array.isArray(backup.markets) || Array.isArray(backup.priceAlerts))) {
+        try {
+          AndroidBridge.restoreWatchlistAndAlertsJson(JSON.stringify({
+            ...(Array.isArray(backup.markets) ? { markets: backup.markets } : {}),
+            ...(Array.isArray(backup.priceAlerts) ? { priceAlerts: backup.priceAlerts } : {})
+          }));
+        } catch (_) {}
+      }
     }
     recalcAllDCC();
     lastSig = '';
@@ -5504,11 +5662,30 @@ window.switchTab = function(idx) {
   if (guide) guide.textContent = SETTINGS_GUIDES[selected] || 'Choose a category to explore its settings.';
   body.scrollTop = 0;
 };
+function updateTabSearchBadges(countsByTab) {
+  const tabBtns = document.querySelectorAll('#settings-modal .tabs .tab-btn');
+  tabBtns.forEach((btn, i) => {
+    let badge = btn.querySelector('.tab-badge');
+    const cnt = countsByTab && countsByTab[i] ? countsByTab[i] : 0;
+    if (cnt > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'tab-badge';
+        btn.appendChild(badge);
+      }
+      badge.textContent = String(cnt);
+      badge.classList.add('show');
+    } else if (badge) {
+      badge.classList.remove('show');
+    }
+  });
+}
 window.filterSettings = function(query) {
   const body = document.getElementById('settings-body'); if (!body) return;
   const q = String(query || '').trim().toLowerCase(), panes = Array.from(body.querySelectorAll('.tab-pane'));
-  if (!q) { body.querySelectorAll('.row, .grp-title, .caption, p').forEach(el => el.style.display = ''); window.switchTab(activeSettingsTab); const lbRow = document.getElementById('vp-lookback-row'); if (lbRow) lbRow.style.display = cfg.vpMode === 'Look Back' ? '' : 'none'; const posRow = document.getElementById('tsm-pos-row'); if (posRow) posRow.style.display = cfg.tsmDisplayMode === 'Full Mobile TSM Table' ? '' : 'none'; return; }
+  if (!q) { updateTabSearchBadges(null); body.querySelectorAll('.row, .grp-title, .caption, p').forEach(el => el.style.display = ''); window.switchTab(activeSettingsTab); const lbRow = document.getElementById('vp-lookback-row'); if (lbRow) lbRow.style.display = cfg.vpMode === 'Look Back' ? '' : 'none'; const posRow = document.getElementById('tsm-pos-row'); if (posRow) posRow.style.display = cfg.tsmDisplayMode === 'Full Mobile TSM Table' ? '' : 'none'; return; }
   const matchedTabs = [];
+  const countsByTab = {};
   panes.forEach((pane, idx) => {
     let hits = 0, currentTitle = null, titleHits = 0;
     const extras = [];
@@ -5530,9 +5707,13 @@ window.filterSettings = function(query) {
     extras.forEach(ex => ex.style.display = titleHits ? '' : 'none');
     if (hits) {
       const tabIdx = SETTINGS_PANE_GROUPS.findIndex(g => g.includes(idx));
-      if (tabIdx >= 0 && !matchedTabs.includes(tabIdx)) matchedTabs.push(tabIdx);
+      if (tabIdx >= 0) {
+        countsByTab[tabIdx] = (countsByTab[tabIdx] || 0) + hits;
+        if (!matchedTabs.includes(tabIdx)) matchedTabs.push(tabIdx);
+      }
     }
   });
+  updateTabSearchBadges(countsByTab);
   if (matchedTabs.length) {
     const firstMatch = matchedTabs[0];
     window.switchTab(firstMatch);
@@ -5932,7 +6113,20 @@ function updateLegend(bar, showTime) {
   }
   if (showTime) {
     try {
-      nd.tmRow.textContent = formatTz(b.time, 'full');
+      const barIdx = findBarIndexByTime(candles, Number(b.time));
+      const fullBar = barIdx >= 0 ? candles[barIdx] : b;
+      const prevBar = barIdx > 0 ? candles[barIdx - 1] : null;
+      const rng = Number(fullBar.high) - Number(fullBar.low);
+      const vol = Number(fullBar.volume);
+      const parts = [formatTz(b.time, 'full')];
+      if (prevBar && Number(prevBar.close) > 0) {
+        const pct = ((Number(fullBar.close) - Number(prevBar.close)) / Number(prevBar.close)) * 100;
+        const pctStr = Math.abs(pct).toFixed(2);
+        parts.push((pctStr === '0.00' ? '' : (pct > 0 ? '+' : '-')) + pctStr + '%');
+      }
+      if (Number.isFinite(rng) && rng >= 0) parts.push('R ' + f(rng));
+      if (Number.isFinite(vol) && vol > 0) parts.push('V ' + (vol >= 1000 ? (vol / 1000).toFixed(1) + 'k' : Math.round(vol)));
+      nd.tmRow.textContent = parts.join('  ·  ');
       nd.tmRow.style.display = '';
     } catch(e) { nd.tmRow.style.display = 'none'; }
   } else {
@@ -6156,8 +6350,11 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
     currentLivePrice = null;
     cachedLegendDayBounds = { key: '', start: 0 };
     sessionBoxes = []; keyLevels = []; ibLevelsData = []; activeVwapEndpoints = [];
-    // Clear previous market's MA/VWAP values BEFORE fitting so they never drag the new price scale.
+    // Clear previous market's MA/VWAP/Volume values BEFORE fitting so they never drag the new price scale.
     clearIndicatorSeriesForSwitch();
+    lastNativeVolHistSig = '';
+    try { volumeHistSeries.setData([]); } catch (_) {}
+    try { volumeMaSeries.setData([]); } catch (_) {}
   }
 
   const tzParts = (cfg.timezone || 'Asia/Kolkata').split('/');

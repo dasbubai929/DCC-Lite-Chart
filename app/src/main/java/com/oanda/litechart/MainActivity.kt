@@ -101,6 +101,8 @@ class MainActivity : AppCompatActivity() {
     private var activePopupDialog: Dialog? = null
     private var activeWatchlistPollingStarter: (() -> Unit)? = null
     private var activeAlertListRefresh: (() -> Unit)? = null
+    private var activeAlertPriceRefresh: (() -> Unit)? = null
+    @Volatile private var lastAlertPriceUiPushMs: Long = 0L
     private lateinit var syncBar: View
     private var syncBarAnimator: ObjectAnimator? = null
     private var syncBarLastWidth: Int = 0
@@ -1175,10 +1177,66 @@ class MainActivity : AppCompatActivity() {
         dirRow.addView(aboveChip)
         dirRow.addView(belowChip)
 
+        fun parseAlertPrice(raw: String): Double? {
+            val cleaned = raw.trim().replace(" ", "")
+            val normalized = when {
+                cleaned.contains(',') && cleaned.contains('.') -> cleaned.replace(",", "")
+                cleaned.count { it == ',' } == 1 -> cleaned.replace(',', '.')
+                else -> cleaned.replace(",", "")
+            }
+            return normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        }
+
+        val isCurrentCrypto = oanda.isCryptoSymbol(m.symbol)
+        var selectedTriggerMode = "MID"
+        val triggerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (isCurrentCrypto) View.GONE else View.VISIBLE
+            setPadding(0, 0, 0, dp(8))
+        }
+        val triggerLabel = TextView(this).apply {
+            text = "Trigger:"
+            setTextColor(Color.parseColor("#9AA6B7"))
+            textSize = 11f
+            setPadding(0, 0, dp(8), 0)
+        }
+        triggerRow.addView(triggerLabel)
+        val triggerChips = mutableMapOf<String, TextView>()
+        fun refreshTriggerChips() {
+            listOf("MID", "BID", "ASK").forEach { mode ->
+                val chip = triggerChips[mode] ?: return@forEach
+                val sel = selectedTriggerMode == mode
+                chip.setTextColor(Color.parseColor(if (sel) "#141A24" else "#CBD5E1"))
+                chip.background = ripplePill(if (sel) "#E0D2B8" else "#202B3B", 7, if (sel) "#E0D2B8" else "#344154")
+            }
+        }
+        listOf("MID", "BID", "ASK").forEach { mode ->
+            val chip = TextView(this).apply {
+                text = mode
+                textSize = 10.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
+                setOnClickListener { selectedTriggerMode = mode; refreshTriggerChips() }
+            }
+            triggerChips[mode] = chip
+            triggerRow.addView(chip)
+        }
+        refreshTriggerChips()
+
+        val repeatCheck = CheckBox(this).apply {
+            text = "Repeat (auto-rearms when price crosses back)"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11f
+            setPadding(dp(4), 0, 0, dp(8))
+        }
+
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(8))
         }
 
         val priceInput = EditText(this).apply {
@@ -1218,15 +1276,47 @@ class MainActivity : AppCompatActivity() {
         inputRow.addView(priceInput)
         inputRow.addView(addAlertBtn)
 
+        var showAllAlerts = false
+        val scopeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(6))
+        }
+        val tabCurrent = TextView(this).apply {
+            text = "This Symbol"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+        }
+        val tabAll = TextView(this).apply {
+            text = "All Alerts"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun refreshScopeTabs() {
+            tabCurrent.setTextColor(Color.parseColor(if (!showAllAlerts) "#141A24" else "#CBD5E1"))
+            tabCurrent.background = ripplePill(if (!showAllAlerts) "#E0D2B8" else "#202B3B", 8, if (!showAllAlerts) "#E0D2B8" else "#344154")
+            tabAll.setTextColor(Color.parseColor(if (showAllAlerts) "#141A24" else "#CBD5E1"))
+            tabAll.background = ripplePill(if (showAllAlerts) "#E0D2B8" else "#202B3B", 8, if (showAllAlerts) "#E0D2B8" else "#344154")
+        }
+        refreshScopeTabs()
+        scopeRow.addView(tabCurrent)
+        scopeRow.addView(tabAll)
+
         val listHeader = TextView(this).apply {
             text = "ACTIVE ALERTS"
             setTextColor(Color.parseColor("#9AA6B7"))
             textSize = 10f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(8), 0, dp(7))
+            setPadding(0, dp(4), 0, dp(6))
         }
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val alertListHeight = (resources.displayMetrics.heightPixels * 0.34f).toInt().coerceIn(dp(140), dp(260))
+        val alertListHeight = (resources.displayMetrics.heightPixels * 0.30f).toInt().coerceIn(dp(140), dp(260))
         val alertScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alertListHeight)
             isFillViewport = true
@@ -1235,39 +1325,152 @@ class MainActivity : AppCompatActivity() {
             addView(listContainer)
         }
 
-        fun renderAlertList() {
-            listContainer.removeAllViews()
+        fun updateCurrentPriceHeader() {
             curTv.text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Current price unavailable — pick direction below"
             dirRow.visibility = if (latestKnownPrice > 0.0) View.GONE else View.VISIBLE
+        }
+
+        fun showEditAlertPopup(alertId: Long, alertSym: String, oldTarget: Double, oldDir: String, oldMode: String, oldRepeat: Boolean, onSaved: () -> Unit) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(14), dp(20), dp(4))
+            }
+            val editPrice = EditText(this).apply {
+                hint = "Target Price"
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                isSingleLine = true
+                setText(formatPriceForSymbol(alertSym, oldTarget))
+                setSelectAllOnFocus(true)
+            }
+            val editRepeat = CheckBox(this).apply {
+                text = "Repeat (auto-rearms on cross back)"
+                isChecked = oldRepeat
+            }
+            val isSymCrypto = oanda.isCryptoSymbol(alertSym)
+            val editModeSpinner = Spinner(this).apply {
+                val modes = listOf("MID", "BID", "ASK")
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modes)
+                setSelection(modes.indexOf(oldMode.uppercase(java.util.Locale.US)).coerceAtLeast(0))
+                visibility = if (isSymCrypto) View.GONE else View.VISIBLE
+            }
+            box.addView(editPrice)
+            if (!isSymCrypto) box.addView(editModeSpinner)
+            box.addView(editRepeat)
+            val ed = AlertDialog.Builder(this)
+                .setTitle("Edit alert · $alertSym")
+                .setView(box)
+                .setPositiveButton("Save") { _, _ ->
+                    val nextTarget = parseAlertPrice(editPrice.text.toString())
+                    if (nextTarget == null) {
+                        Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    val nextMode = if (isSymCrypto) "MID" else (editModeSpinner.selectedItem?.toString() ?: "MID")
+                    val nextDir = if (alertSym == m.symbol && latestKnownPrice > 0.0 && kotlin.math.abs(nextTarget - latestKnownPrice) > 1e-9) {
+                        if (nextTarget < latestKnownPrice) "BELOW" else "ABOVE"
+                    } else oldDir
+                    AlertStore.mutate(this) { fresh ->
+                        val updated = JSONArray()
+                        for (j in 0 until fresh.length()) {
+                            val item = fresh.optJSONObject(j) ?: continue
+                            val itemId = item.optLong("id", Long.MIN_VALUE)
+                            val matched = (alertId != Long.MIN_VALUE && itemId == alertId) ||
+                                (alertId == Long.MIN_VALUE && itemId == Long.MIN_VALUE &&
+                                    item.optString("symbol", "") == alertSym &&
+                                    item.optString("dir", "") == oldDir &&
+                                    kotlin.math.abs(item.optDouble("target", Double.NaN) - oldTarget) < 1e-9)
+                            if (matched) {
+                                item.put("target", nextTarget)
+                                item.put("dir", nextDir)
+                                item.put("triggerMode", nextMode)
+                                item.put("repeat", editRepeat.isChecked)
+                                item.put("armed", true)
+                            }
+                            updated.put(item)
+                        }
+                        updated to Unit
+                    }
+                    updateAlertBadge()
+                    syncAlertsToChart()
+                    ensureAlertServiceRunning()
+                    onSaved()
+                }
+                .setNegativeButton("Cancel", null)
+                .create()
+            ed.setOnDismissListener { if (activePopupDialog === ed) activePopupDialog = null }
+            activePopupDialog = ed
+            ed.show()
+        }
+
+        fun renderAlertList() {
+            listContainer.removeAllViews()
+            updateCurrentPriceHeader()
             val all = loadAlerts()
             var hasAny = false
             var activeCount = 0
             for (i in 0 until all.length()) {
                 val o = all.optJSONObject(i) ?: continue
-                if (o.optString("symbol", "") != m.symbol) continue
+                val alertSym = o.optString("symbol", "").trim().uppercase(java.util.Locale.US)
+                if (alertSym.isEmpty()) continue
+                if (!showAllAlerts && alertSym != m.symbol) continue
                 val target = o.optDouble("target", Double.NaN)
                 if (!target.isFinite() || target <= 0.0) continue
                 val dir = o.optString("dir", "ABOVE")
+                val mode = o.optString("triggerMode", "MID").uppercase(java.util.Locale.US)
+                val repeat = o.optBoolean("repeat", false)
+                val armed = o.optBoolean("armed", true)
                 val alertId = o.optLong("id", Long.MIN_VALUE)
                 hasAny = true
                 activeCount++
-                val targetStr = formatPriceForSymbol(m.symbol, target)
+                val targetStr = formatPriceForSymbol(alertSym, target)
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     background = pill("#222631", 8)
-                    setPadding(dp(12), dp(8), dp(10), dp(8))
+                    setPadding(dp(12), dp(8), dp(6), dp(8))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(6) }
                 }
-                val info = TextView(this).apply {
-                    text = "${if (dir == "ABOVE") "\u25B2 Crossing Up" else "\u25BC Crossing Down"}  $targetStr"
-                    setTextColor(Color.parseColor(if (dir == "ABOVE") "#62A383" else "#CC727A"))
-                    textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
+                val infoCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val symPrefix = if (showAllAlerts) "$alertSym · " else ""
+                val info = TextView(this).apply {
+                    text = "${symPrefix}${if (dir == "ABOVE") "\u25B2 Up" else "\u25BC Down"}  $targetStr"
+                    setTextColor(Color.parseColor(if (dir == "ABOVE") "#62A383" else "#CC727A"))
+                    textSize = 12.5f
+                    setTypeface(null, Typeface.BOLD)
+                }
+                infoCol.addView(info)
+                val tags = mutableListOf<String>()
+                if (mode != "MID" && !oanda.isCryptoSymbol(alertSym)) tags.add(mode)
+                if (repeat) tags.add(if (armed) "REPEAT" else "RE-ARMING")
+                if (tags.isNotEmpty()) {
+                    val meta = TextView(this).apply {
+                        text = tags.joinToString(" · ")
+                        setTextColor(Color.parseColor(if (!armed) "#E6C17A" else "#9AA6B7"))
+                        textSize = 9.5f
+                        setTypeface(null, Typeface.BOLD)
+                    }
+                    infoCol.addView(meta)
+                }
+                val editBtn = TextView(this).apply {
+                    text = "\u270E"
+                    contentDescription = "Edit alert at $targetStr"
+                    setTextColor(Color.parseColor("#E0D2B8"))
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    background = ripplePill("#222631", 8, rippleColor = "#33E0D2B8")
+                    isClickable = true
+                    minimumWidth = dp(36)
+                    minimumHeight = dp(36)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        showEditAlertPopup(alertId, alertSym, target, dir, mode, repeat) { renderAlertList() }
+                    }
                 }
                 val delBtn = TextView(this).apply {
                     text = "✕"
@@ -1277,9 +1480,8 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.CENTER
                     background = ripplePill("#222631", 8, rippleColor = "#33E08B91")
                     isClickable = true
-                    minimumWidth = dp(40)
-                    minimumHeight = dp(40)
-                    setPadding(dp(10), dp(4), dp(6), dp(4))
+                    minimumWidth = dp(36)
+                    minimumHeight = dp(36)
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         AlertStore.mutate(this@MainActivity) { fresh ->
@@ -1290,7 +1492,7 @@ class MainActivity : AppCompatActivity() {
                                 val itemId = item.optLong("id", Long.MIN_VALUE)
                                 val matchesById = alertId != Long.MIN_VALUE && itemId == alertId
                                 val matchesFallback = !removed && alertId == Long.MIN_VALUE &&
-                                    item.optString("symbol", "") == m.symbol &&
+                                    item.optString("symbol", "") == alertSym &&
                                     item.optString("dir", "") == dir &&
                                     kotlin.math.abs(item.optDouble("target", Double.NaN) - target) < 1e-9
                                 if (!removed && (matchesById || matchesFallback)) {
@@ -1307,13 +1509,14 @@ class MainActivity : AppCompatActivity() {
                         renderAlertList()
                     }
                 }
-                row.addView(info)
+                row.addView(infoCol)
+                row.addView(editBtn)
                 row.addView(delBtn)
                 listContainer.addView(row)
             }
             if (!hasAny) {
                 val emptyTv = TextView(this).apply {
-                    text = "No active alerts for ${m.name}. Add a target price above to get notified when price crosses it."
+                    text = if (showAllAlerts) "No active alerts across any market." else "No active alerts for ${m.name}. Add a target price above to get notified when price crosses it."
                     setTextColor(Color.parseColor("#8B95A5"))
                     textSize = 12f
                     setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -1321,23 +1524,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 listContainer.addView(emptyTv)
             }
-            listHeader.text = "ACTIVE ALERTS  ·  $activeCount"
+            listHeader.text = (if (showAllAlerts) "ALL ALERTS" else "ACTIVE ALERTS") + "  ·  $activeCount"
         }
 
+        tabCurrent.setOnClickListener { showAllAlerts = false; refreshScopeTabs(); renderAlertList() }
+        tabAll.setOnClickListener { showAllAlerts = true; refreshScopeTabs(); renderAlertList() }
+
         addAlertBtn.setOnClickListener {
-            if (!oanda.isCryptoSymbol(m.symbol) && getToken().isBlank()) {
+            if (!isCurrentCrypto && getToken().isBlank()) {
                 Toast.makeText(this, "OANDA API token required for ${m.name} alerts", Toast.LENGTH_SHORT).show()
                 showApiDialog(reasonMessage = "Enter your OANDA API token to monitor price alerts on ${m.name}.")
                 return@setOnClickListener
             }
-            val rawPriceText = priceInput.text.toString().trim().replace(" ", "")
-            val normalizedPriceText = when {
-                rawPriceText.contains(',') && rawPriceText.contains('.') -> rawPriceText.replace(",", "")
-                rawPriceText.count { it == ',' } == 1 -> rawPriceText.replace(',', '.')
-                else -> rawPriceText.replace(",", "")
-            }
-            val target = normalizedPriceText.toDoubleOrNull()
-            if (target == null || !target.isFinite() || target <= 0.0) {
+            val target = parseAlertPrice(priceInput.text.toString())
+            if (target == null) {
                 Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -1350,12 +1550,15 @@ class MainActivity : AppCompatActivity() {
             } else {
                 manualDir
             }
+            val modeToSave = if (isCurrentCrypto) "MID" else selectedTriggerMode
+            val repeatToSave = repeatCheck.isChecked
             val added = AlertStore.mutate(this) { arr ->
                 var duplicate = false
                 for (i in 0 until arr.length()) {
                     val existing = arr.optJSONObject(i) ?: continue
                     if (existing.optString("symbol", "") == m.symbol &&
                         existing.optString("dir", "") == dir &&
+                        existing.optString("triggerMode", "MID") == modeToSave &&
                         kotlin.math.abs(existing.optDouble("target", Double.NaN) - target) < 1e-9
                     ) {
                         duplicate = true
@@ -1376,6 +1579,9 @@ class MainActivity : AppCompatActivity() {
                         put("symbol", m.symbol)
                         put("target", target)
                         put("dir", dir)
+                        put("triggerMode", modeToSave)
+                        put("repeat", repeatToSave)
+                        put("armed", true)
                     })
                     arr to true
                 }
@@ -1396,24 +1602,31 @@ class MainActivity : AppCompatActivity() {
             text = "Alerts trigger when this market crosses your target price. Direction is auto-selected when live price is known."
             setTextColor(Color.parseColor("#8B95A5"))
             textSize = 10.5f
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(6))
         }
         sheet.addView(alertHeader)
         if (notifBanner != null) sheet.addView(notifBanner)
         sheet.addView(curTv)
         sheet.addView(dirRow)
         sheet.addView(inputRow)
+        if (!isCurrentCrypto) sheet.addView(triggerRow)
+        sheet.addView(repeatCheck)
         sheet.addView(hint)
+        sheet.addView(scopeRow)
         sheet.addView(listHeader)
         sheet.addView(alertScroll)
         dialog.setContentView(sheet)
         dialog.setOnDismissListener {
             activeAlertListRefresh = null
+            activeAlertPriceRefresh = null
             if (activeAlertDialog === dialog) activeAlertDialog = null
         }
         dialog.setOnShowListener {
             activeAlertListRefresh = {
                 if (dialog.isShowing && !isFinishing && !isDestroyed) renderAlertList()
+            }
+            activeAlertPriceRefresh = {
+                if (dialog.isShowing && !isFinishing && !isDestroyed) updateCurrentPriceHeader()
             }
             val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             bottomSheet?.let {
@@ -1817,6 +2030,7 @@ class MainActivity : AppCompatActivity() {
             settings.allowContentAccess = false
             settings.setSupportZoom(false)
             settings.builtInZoomControls = false
+            settings.textZoom = 100
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                     Log.e("LiteChartJS", "${msg.message()} -- Line ${msg.lineNumber()}")
@@ -1855,6 +2069,82 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun showApiSettings() {
                     runOnUiThread { showApiDialog() }
+                }
+
+                @JavascriptInterface
+                fun getWatchlistAndAlertsJson(): String {
+                    val obj = JSONObject()
+                    val rawMarkets = prefs().getString("markets_v1", null)
+                    val mArr = try {
+                        if (!rawMarkets.isNullOrBlank()) JSONArray(rawMarkets) else JSONArray()
+                    } catch (_: Exception) {
+                        JSONArray()
+                    }
+                    if (mArr.length() == 0) {
+                        defaultMarkets().forEach { m ->
+                            mArr.put(JSONObject().apply {
+                                put("s", m.symbol)
+                                put("n", m.name)
+                            })
+                        }
+                    }
+                    obj.put("markets", mArr)
+                    obj.put("priceAlerts", AlertStore.load(this@MainActivity))
+                    return obj.toString()
+                }
+
+                @JavascriptInterface
+                fun restoreWatchlistAndAlertsJson(json: String) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        try {
+                            val obj = JSONObject(json)
+                            val mArr = obj.optJSONArray("markets")
+                            if (mArr != null && mArr.length() > 0) {
+                                val nextMarkets = mutableListOf<Market>()
+                                val seen = mutableSetOf<String>()
+                                for (i in 0 until mArr.length()) {
+                                    val item = mArr.optJSONObject(i) ?: continue
+                                    val sym = item.optString("s", "").trim().uppercase(java.util.Locale.US)
+                                    val nm = item.optString("n", "").trim().ifEmpty { sym }
+                                    if (sym.isNotEmpty() && seen.add(sym)) nextMarkets.add(Market(sym, nm))
+                                }
+                                if (nextMarkets.isNotEmpty()) {
+                                    val activeSym = markets.getOrNull(currentMarketIdx)?.symbol
+                                    markets.clear()
+                                    markets.addAll(nextMarkets)
+                                    currentMarketIdx = markets.indexOfFirst { it.symbol == activeSym }.takeIf { it >= 0 } ?: 0
+                                    saveMarkets()
+                                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                }
+                            }
+                            val aArr = obj.optJSONArray("priceAlerts")
+                            if (aArr != null) {
+                                val cleaned = JSONArray()
+                                for (i in 0 until aArr.length()) {
+                                    val item = aArr.optJSONObject(i) ?: continue
+                                    val sym = item.optString("symbol", "").trim().uppercase(java.util.Locale.US)
+                                    val target = item.optDouble("target", Double.NaN)
+                                    val dir = item.optString("dir", "")
+                                    if (sym.isEmpty() || !target.isFinite() || target <= 0.0 || (dir != "ABOVE" && dir != "BELOW")) continue
+                                    val mode = item.optString("triggerMode", "MID").uppercase(java.util.Locale.US).takeIf { it == "BID" || it == "ASK" } ?: "MID"
+                                    cleaned.put(JSONObject().apply {
+                                        put("id", item.optLong("id", System.currentTimeMillis() + i))
+                                        put("symbol", sym)
+                                        put("target", target)
+                                        put("dir", dir)
+                                        put("triggerMode", mode)
+                                        put("repeat", item.optBoolean("repeat", false))
+                                        put("armed", item.optBoolean("armed", true))
+                                    })
+                                }
+                                AlertStore.save(this@MainActivity, cleaned)
+                                updateAlertBadge()
+                                syncAlertsToChart()
+                                ensureAlertServiceRunning()
+                            }
+                        } catch (_: Exception) {}
+                    }
                 }
 
                 @JavascriptInterface
@@ -2438,7 +2728,12 @@ class MainActivity : AppCompatActivity() {
                         onTick = { price, epochSec, volumeDelta, spread ->
                             if (gen == streamGen.get() && price.isFinite() && price > 0.0) {
                                 latestKnownPrice = price
-                                latestTickAtMs = System.currentTimeMillis()
+                                val tickNowMs = System.currentTimeMillis()
+                                latestTickAtMs = tickNowMs
+                                if (activeAlertPriceRefresh != null && (tickNowMs - lastAlertPriceUiPushMs) >= 500L) {
+                                    lastAlertPriceUiPushMs = tickNowMs
+                                    runOnUiThread { activeAlertPriceRefresh?.invoke() }
+                                }
                                 val safeVol = if (volumeDelta.isFinite() && volumeDelta >= 0.0) volumeDelta else 0.0
                                 val safeSpread = if (spread.isFinite() && spread >= 0.0) spread else -1.0
                                 var shouldFlushNow = false
@@ -2649,7 +2944,9 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra("open_symbol")
         val idx = markets.indexOfFirst { it.symbol == sym }
         if (idx >= 0 && idx != currentMarketIdx) {
-            try { if (activeAlertDialog?.isShowing == true) activeAlertDialog?.dismiss() } catch (_: Exception) {}
+            listOf(activeWatchlistDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
+                try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}
+            }
             selectMarket(idx)
         }
     }
@@ -2658,6 +2955,7 @@ class MainActivity : AppCompatActivity() {
         backTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         backTimeoutRunnable = null
         activeAlertListRefresh = null
+        activeAlertPriceRefresh = null
         activeWatchlistPollingStarter = null
         listOf(activeWatchlistDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
             try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}

@@ -206,7 +206,9 @@ assert(profileResult.totalVol > 0 && profileResult.maxVol === 12,'profile expose
 const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
 const historyFpMatch = html.match(/function getVolumeProfileHistoryFingerprint\([\s\S]*?\n\}/);
 assert(pocBuilderMatch && historyFpMatch, 'developing POC path builder and history fingerprint helper exist');
-const historyFp = vm.runInNewContext('(' + historyFpMatch[0] + ')', {String,Number,Math});
+const _fpF64 = new Float64Array(1);
+const _fpU32 = new Uint32Array(_fpF64.buffer);
+const historyFp = vm.runInNewContext('(' + historyFpMatch[0] + ')', {String,Number,Math,_vpFpF64:_fpF64,_vpFpU32:_fpU32});
 const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,getVolumeProfileHistoryFingerprint:historyFp,Math,Number,Array,performance:{now:()=>1000},developingPocCache:null});
 const developingChartBars = [
   {time:100,open:1,high:4,low:0,close:3,volume:30},
@@ -242,15 +244,15 @@ assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolu
 assert(html.includes("vpPocMode: 'Developing POC'"), 'all POC modes remain available');
 assert(!html.includes('Current candle body colours')&&!html.includes('Current chart theme colours'), 'VP settings contain no hardcoded palette instructions');
 assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.includes("volumePane"), 'volume histogram does not create a fragile extra chart pane');
-assert(!inlineChartScript.includes("HistogramSeries") && !inlineChartScript.includes("syncChartVolumeHistogram"), 'separate Lightweight Charts histogram series has been removed');
-assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHigh)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'free-moving DGT histogram calculation and canvas renderer exist');
+assert(inlineChartScript.includes("LightweightCharts.HistogramSeries") && inlineChartScript.includes("priceScaleId: 'vol'") && inlineChartScript.includes("function syncNativeVolumeHistogram("), 'bottom volume histogram uses native LWC HistogramSeries + LineSeries on dedicated vol overlay scale');
+assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHigh)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'DGT histogram calculation and wrapper exist');
 assert(inlineChartScript.includes("const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - safeScale;"), 'DGT price-range, baseline offset and 1-10 height scale formula are preserved');
-assert(inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell') || inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? buyFill : sellFill'), 'bottom histogram follows DGT strict up-bar polarity; dojis are down volume');
-assert(inlineChartScript.includes("volume / geometry.vHST") && inlineChartScript.includes('const bottomAnchorPrice = baselinePrice - dgtUnitPrice;'), 'DGT geometry computes upright bar unit height normalized by peak volume');
+assert(inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? buyFill : sellFill'), 'bottom histogram follows DGT strict up-bar polarity; dojis are down volume');
+assert(inlineChartScript.includes("const bottomAnchorPrice = baselinePrice - dgtUnitPrice;"), 'DGT geometry computes upright bar unit height normalized by peak volume');
 assert(!inlineChartScript.includes('histogramBottomAnchorPrice'), 'histogram no longer floats with a captured price coordinate');
-assert(inlineChartScript.includes('const baselineY = paneHeight - 2;') && inlineChartScript.includes('const heightFrac = 0.02 + geometry.heightScale * 0.02;') && inlineChartScript.includes('const maxColumnHeight = Math.max(8, Math.round(paneHeight * heightFrac));'), 'histogram anchors cleanly to the bottom edge of the chart pane with height controlled by the 1-10 scale');
-assert(inlineChartScript.includes('const barH = Math.max(1, maxColumnHeight * ratio);') && inlineChartScript.includes('const topPx = baselineY - barH;') && inlineChartScript.includes('const maY = baselineY - maxColumnHeight * ratio;'), 'bars and Volume MA share the TradingView-style bottom-edge baseline while panning and zooming horizontally with candles');
-assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, topPx, 2, barH);"), 'histogram uses DGT two-pixel columns anchored to candle time coordinates');
+assert(inlineChartScript.includes("chart.priceScale('vol').applyOptions(") && inlineChartScript.includes('const heightFrac = Math.min(0.40, Math.max(0.05, 0.02 + heightScale * 0.025));'), 'native vol overlay price scale controls height via the 1-10 scale');
+assert(inlineChartScript.includes('volumeHistSeries.update(') && inlineChartScript.includes('volumeMaSeries.update('), 'native volume histogram and Volume MA support O(1) live tail updates');
+assert(inlineChartScript.includes("syncNativeVolumeHistogram(rangeBars)"), 'histogram delegates rendering to native LWC HistogramSeries');
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh)"), 'free-moving histogram renders over the active Volume Profile range and price anchor');
 assert(inlineChartScript.includes('histBars = rangeChartBars;') && inlineChartScript.includes('histLow = vpLow;') && inlineChartScript.includes('histHigh = vpHigh;'), 'histogram range tracks Anchored Daily, Visible Range, Look Back, and FRVP');
 assert(inlineChartScript.includes("const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';") && inlineChartScript.includes("const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';"), 'bottom dashboards sit cleanly above the time axis without a dead strip offset');
@@ -441,7 +443,7 @@ const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n
 const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
 const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 assert(incrementalMatch && historyFingerprintMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
-const historyFingerprint = vm.runInNewContext('(' + historyFingerprintMatch[0] + ')', {Math,Number,String});
+const historyFingerprint = vm.runInNewContext('(' + historyFingerprintMatch[0] + ')', {Math,Number,String,_vpFpF64:_fpF64,_vpFpU32:_fpU32});
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
 const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math});
@@ -953,5 +955,21 @@ assert(inlineChartScript.includes('if (magnetBtn) magnetBtn.style.display = (has
 assert(inlineChartScript.includes('tickMarkFormatter:') && inlineChartScript.includes('applyCanvasSettings()'), 'applyCanvasSettings refreshes time-axis tick formatter for timezone changes');
 assert(inlineChartScript.includes('setVisibleLogicalRange({ from: prevLr.from - excess, to: prevLr.to - excess })'), 'onLiveTick overflow trim preserves visible logical range');
 assert(inlineChartScript.includes('function getMedianCandleRange(startIdx, endIdx)'), 'getMedianCandleRange measures the visible window');
+
+// 15. Native Histogram (Option B), Section 2/3/4 upgrades
+assert(inlineChartScript.includes('Math.max(1, Math.min(window.devicePixelRatio || 1, 4))') && !inlineChartScript.includes('Math.min(window.devicePixelRatio || 1, 2)'), 'all overlay canvases use full DPR up to 4x');
+assert(inlineChartScript.includes('cfg.cBg, cfg.cLines, cfg.lblSizeTxt'), 'overlay sig includes cfg.cLines');
+assert(inlineChartScript.includes('const x1Direct = ts.timeToCoordinate(b.t1), x2Direct = ts.timeToCoordinate(b.t2);'), 'session boxes fall back to getChartTimeCoordinate when partially off-screen');
+assert(inlineChartScript.includes('if (Math.abs(fibP1 - fibP2) < 1e-12)'), 'Fib customization rejects identical anchor prices');
+assert(inlineChartScript.includes('function updateTabSearchBadges(') && html.includes('.tab-badge'), 'settings search displays match count badges on tab chips');
+assert(inlineChartScript.includes('btn-draw-lock') && inlineChartScript.includes('btn-draw-dup') && inlineChartScript.includes('btn-draw-hide-all') && inlineChartScript.includes('btn-draw-unhide-all'), 'drawing lock, duplicate, and hide-all controls exist');
+assert(inlineChartScript.includes('if (!d || d.locked) return false;'), 'locked drawings resist drag editing');
+assert(inlineChartScript.includes("parts.push('R ' + f(rng))") && inlineChartScript.includes("parts.push('V ' +"), 'interactive crosshair readout displays % change, range, and volume');
+assert(mainKt.includes('settings.textZoom = 100'), 'WebView locks textZoom to 100 for system font size resilience');
+assert(mainKt.includes('activeAlertPriceRefresh'), 'open alert sheet refreshes current price on live ticks');
+assert(mainKt.includes('fun getWatchlistAndAlertsJson()') && mainKt.includes('fun restoreWatchlistAndAlertsJson(') && inlineChartScript.includes('getWatchlistAndAlertsJson') && inlineChartScript.includes('restoreWatchlistAndAlertsJson'), 'JSON backup includes watchlist and price alerts');
+assert(mainKt.includes('"All Alerts"') && mainKt.includes('showEditAlertPopup') && mainKt.includes('triggerMode'), 'alert sheet supports All Alerts view, edit popup, repeat, and Bid/Ask/Mid trigger mode');
+assert(alertKt.includes('badSymbolUntilMs') && alertKt.includes('data class AlertQuote') && alertKt.includes('rearmIds'), 'PriceAlertService supports bad-symbol quarantine, Bid/Ask/Mid quotes, and repeat auto-rearm');
+assert(mainKt.includes('listOf(activeWatchlistDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach'), 'onNewIntent dismisses all open dialogs before switching symbols');
 
 console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');
