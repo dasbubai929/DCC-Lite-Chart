@@ -142,7 +142,22 @@ class OandaClient private constructor(context: Context) {
     private val digestCache = HashMap<String, String>()
 
     @Volatile
-    private var cachedAccount: Pair<String, String>? = null
+    @Volatile private var cachedAccount: Pair<String, String>? = null
+    private val hostCooldownUntilMs = ConcurrentHashMap<String, Long>()
+    private val oandaStreamFailCount = AtomicInteger(0)
+
+    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? {
+        val raw = header?.trim() ?: return null
+        val sec = raw.toLongOrNull()
+        if (sec != null && sec > 0L) return (sec * 1000L).coerceIn(minMs, maxMs)
+        return try {
+            val dt = ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+            val diff = dt.toInstant().toEpochMilli() - System.currentTimeMillis()
+            if (diff > 0L) diff.coerceIn(minMs, maxMs) else null
+        } catch (_: Exception) {
+            null
+        }
+    }
     private val accountMutex = Mutex()
     private val binanceWsFailCount = AtomicInteger(0)
     private val nyZoneId = ZoneId.of("America/New_York")
@@ -701,7 +716,7 @@ class OandaClient private constructor(context: Context) {
                             val prices = root.optJSONArray("prices") ?: JSONArray()
                             for (i in 0 until prices.length()) {
                                 val item = prices.optJSONObject(i) ?: continue
-                                val sym = item.optString("instrument", "")
+                                val sym = item.optString("instrument", "").uppercase(Locale.US)
                                 val bids = item.optJSONArray("bids")
                                 val asks = item.optJSONArray("asks")
                                 if (sym.isNotEmpty() && bids != null && asks != null && bids.length() > 0 && asks.length() > 0) {
@@ -725,7 +740,7 @@ class OandaClient private constructor(context: Context) {
                         var batchBadRequest = false
                         executeWithRetry(req).use { resp ->
                             if (resp.code == 401 || resp.code == 403) {
-                                cachedAccount = null
+                                if (cachedAccount?.first == "$token|$isLive") cachedAccount = null
                                 return@async
                             } else if (resp.code == 400) {
                                 batchBadRequest = true
@@ -744,7 +759,7 @@ class OandaClient private constructor(context: Context) {
                                             .build()
                                         executeWithRetry(sReq).use { resp ->
                                             if (resp.code == 401 || resp.code == 403) {
-                                                cachedAccount = null
+                                                if (cachedAccount?.first == "$token|$isLive") cachedAccount = null
                                                 return@use
                                             }
                                             if (resp.code == 400 || resp.code == 404) {
@@ -939,6 +954,7 @@ class OandaClient private constructor(context: Context) {
         return payload.toString()
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun executeCallCancellable(request: Request): Response =
         suspendCancellableCoroutine { cont ->
             val call = restClient.newCall(request)
@@ -948,7 +964,7 @@ class OandaClient private constructor(context: Context) {
                     if (cont.isActive) cont.resumeWithException(e)
                 }
                 override fun onResponse(call: Call, response: Response) {
-                    if (cont.isActive) cont.resume(response) else response.close()
+                    cont.resume(response) { response.close() }
                 }
             })
         }
@@ -956,17 +972,31 @@ class OandaClient private constructor(context: Context) {
     // Retry transient gateway/server/network failures without asking the user to reconnect.
     private suspend fun executeWithRetry(request: Request): Response {
         var lastError: IOException? = null
+        val host = request.url.host
         for (attempt in 0..3) {
+            val cooldownRem = (hostCooldownUntilMs[host] ?: 0L) - System.currentTimeMillis()
+            if (cooldownRem > 0L) {
+                if (attempt == 3 || cooldownRem > 20_000L) {
+                    throw IOException("Rate limited on $host; backing off ${cooldownRem / 1000L}s")
+                }
+                delay(cooldownRem)
+            }
             var delayMs = (500L * (1L shl attempt)) + ThreadLocalRandom.current().nextLong(0L, 250L)
             try {
                 val response = executeCallCancellable(request)
+                if (response.code == 418) {
+                    val waitMs = parseRetryAfterMs(response.header("Retry-After"), 60_000L, 300_000L) ?: 120_000L
+                    hostCooldownUntilMs[host] = System.currentTimeMillis() + waitMs
+                    return response
+                }
                 val retryable = response.code == 429 || response.code == 500 ||
                     response.code == 502 || response.code == 503 || response.code == 504
-                if (!retryable || attempt == 3) return response
-                val retryAfterSec = response.header("Retry-After")?.trim()?.toLongOrNull()
-                if (retryAfterSec != null && retryAfterSec > 0L) {
-                    delayMs = (retryAfterSec * 1000L).coerceAtMost(10_000L)
+                if (response.code == 429) {
+                    val waitMs = parseRetryAfterMs(response.header("Retry-After"), 2_000L, 60_000L) ?: delayMs.coerceAtLeast(5_000L)
+                    hostCooldownUntilMs[host] = System.currentTimeMillis() + waitMs
+                    delayMs = waitMs
                 }
+                if (!retryable || attempt == 3) return response
                 response.close()
             } catch (e: CancellationException) {
                 throw e
@@ -974,7 +1004,7 @@ class OandaClient private constructor(context: Context) {
                 lastError = e
                 if (attempt == 3) throw e
             }
-            delay(delayMs)
+            delay(delayMs.coerceAtMost(20_000L))
         }
         throw lastError ?: IOException("Request failed after retries")
     }
@@ -1079,7 +1109,8 @@ class OandaClient private constructor(context: Context) {
         executeWithRetry(req).use { resp ->
             val body = resp.body?.string() ?: throw Exception("Empty OANDA response")
             if (resp.code == 401 || resp.code == 403) {
-                cachedAccount = null
+                val liveHost = host.contains("fxtrade")
+                if (cachedAccount?.first == "$token|$liveHost") cachedAccount = null
             }
             if (!resp.isSuccessful) throw Exception("OANDA HTTP ${resp.code}:$body")
             val root = JSONObject(body)
@@ -1482,12 +1513,7 @@ class OandaClient private constructor(context: Context) {
             val host = hostFor(isLive)
             val selectedVpTf = resolveVpTf(vpSourceTf, granularity)
             val vpCount = computeVpSourceCount(granularity, selectedVpTf, vpLookbackBars)
-            val entry = if (selectedVpTf == granularity) {
-                getOrReadSeries(seriesKey(crypto, host, instrument, granularity))
-                    ?: loadSeries(crypto, token, host, instrument, granularity, vpCount, forceRefresh = false, respectTtl = true).first
-            } else {
-                loadSeries(crypto, token, host, instrument, selectedVpTf, vpCount, forceRefresh = false, respectTtl = true).first
-            }
+            val entry = loadSeries(crypto, token, host, instrument, selectedVpTf, vpCount, forceRefresh = false, respectTtl = true).first
             val slice = tailSliceTuples(entry.tuples, vpCount)
             Result.success(VpPatchPayload(slice.toString(), selectedVpTf))
         } catch (e: CancellationException) {
@@ -1548,7 +1574,7 @@ class OandaClient private constructor(context: Context) {
             executeWithRetry(req).use { resp ->
                 val body = resp.body?.string() ?: throw Exception("Empty accounts response")
                 if (resp.code == 401 || resp.code == 403) {
-                    cachedAccount = null
+                    if (cachedAccount?.first == acctKey) cachedAccount = null
                 }
                 if (!resp.isSuccessful) throw Exception("Accounts HTTP ${resp.code}:$body")
                 val root = JSONObject(body)
@@ -1585,7 +1611,8 @@ class OandaClient private constructor(context: Context) {
         onStatus: (Boolean) -> Unit,
         onTick: (price: Double, epochSec: Long, volumeDelta: Double, spread: Double) -> Unit
     ): Long {
-        var opened = false
+        var openedAtMs = 0L
+        var receivedTick = false
         suspendCancellableCoroutine<Unit> { cont ->
             val lower = symbol.lowercase(Locale.US)
             val req = Request.Builder()
@@ -1593,8 +1620,7 @@ class OandaClient private constructor(context: Context) {
                 .build()
             val ws = streamClient.newWebSocket(req, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    opened = true
-                    binanceWsFailCount.set(0)
+                    openedAtMs = System.currentTimeMillis()
                     if (cont.isActive) onStatus(true)
                 }
 
@@ -1606,9 +1632,14 @@ class OandaClient private constructor(context: Context) {
                         val qty = json.optString("q", "").toDoubleOrNull() ?: return
                         val epochSec = json.optLong("T", 0L) / 1000L
                         if (!price.isFinite() || price <= 0.0 || epochSec <= 0L || !qty.isFinite() || qty < 0.0) return
+                        receivedTick = true
                         onTick(price, epochSec, qty, -1.0)
                     } catch (_: Exception) {
                     }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -1629,7 +1660,9 @@ class OandaClient private constructor(context: Context) {
                 ws.cancel()
             }
         }
-        return if (opened) {
+        val stayedHealthy = openedAtMs > 0L && (receivedTick || (System.currentTimeMillis() - openedAtMs) >= 15_000L)
+        return if (stayedHealthy) {
+            binanceWsFailCount.set(0)
             3_000L
         } else {
             val fails = binanceWsFailCount.incrementAndGet().coerceAtMost(5)
@@ -1674,10 +1707,12 @@ class OandaClient private constructor(context: Context) {
         }
         var suggestedDelay = 3_000L
         var cancelled = false
+        var openedAtMs = 0L
+        var receivedTick = false
         try {
             call.execute().use { resp ->
                 if (resp.code == 401 || resp.code == 403) {
-                    cachedAccount = null
+                    if (cachedAccount?.first == "$token|$isLive") cachedAccount = null
                     onStatus(false)
                     onAuthError?.invoke(resp.code)
                     suggestedDelay = 30_000L
@@ -1688,18 +1723,16 @@ class OandaClient private constructor(context: Context) {
                     return suggestedDelay
                 }
                 if (resp.code == 429) {
-                    val retryAfterSec = resp.header("Retry-After")?.trim()?.toLongOrNull()
-                    suggestedDelay = if (retryAfterSec != null && retryAfterSec > 0L) {
-                        (retryAfterSec * 1000L).coerceIn(10_000L, 60_000L)
-                    } else {
-                        20_000L
-                    }
+                    suggestedDelay = parseRetryAfterMs(resp.header("Retry-After"), 10_000L, 60_000L) ?: 20_000L
+                    hostCooldownUntilMs[host] = System.currentTimeMillis() + suggestedDelay
                     return suggestedDelay
                 }
                 if (!resp.isSuccessful) {
-                    suggestedDelay = 6_000L
+                    val fails = oandaStreamFailCount.incrementAndGet().coerceAtMost(5)
+                    suggestedDelay = (3_000L shl (fails - 1)).coerceAtMost(60_000L)
                     return suggestedDelay
                 }
+                openedAtMs = System.currentTimeMillis()
                 if (currentCoroutineContext().isActive) onStatus(true)
                 val source = resp.body?.source() ?: return suggestedDelay
                 while (currentCoroutineContext().isActive && !source.exhausted()) {
@@ -1715,13 +1748,14 @@ class OandaClient private constructor(context: Context) {
                                 val askObj = asks.optJSONObject(0) ?: continue
                                 val bid = bidObj.optString("price", "").toDoubleOrNull() ?: continue
                                 val ask = askObj.optString("price", "").toDoubleOrNull() ?: continue
-                                if (!bid.isFinite() || !ask.isFinite() || bid <= 0.0 || ask <= 0.0) continue
+                                if (!bid.isFinite() || !ask.isFinite() || bid <= 0.0 || ask <= 0.0 || bid > ask) continue
                                 val mid = (bid + ask) / 2.0
                                 val spread = (ask - bid).coerceAtLeast(0.0)
                                 val timeStr = json.optString("time", "")
                                 if (timeStr.isEmpty()) continue
                                 val epochSec = Instant.parse(timeStr).epochSecond
                                 if (mid.isFinite() && mid > 0.0 && epochSec > 0L) {
+                                    receivedTick = true
                                     onTick(mid, epochSec, 1.0, spread)
                                 }
                             }
@@ -1733,13 +1767,25 @@ class OandaClient private constructor(context: Context) {
         } catch (e: CancellationException) {
             cancelled = true
             throw e
-        } catch (_: Exception) {
-            suggestedDelay = 5_000L
+        } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive) {
+                cancelled = true
+                throw CancellationException("OANDA stream cancelled").apply { initCause(e) }
+            }
+            val fails = oandaStreamFailCount.incrementAndGet().coerceAtMost(5)
+            suggestedDelay = (3_000L shl (fails - 1)).coerceAtMost(60_000L)
         } finally {
             handle?.dispose()
             if (!cancelled && currentCoroutineContext().isActive) {
                 onStatus(false)
             }
+        }
+        val stayedHealthy = openedAtMs > 0L && (receivedTick || (System.currentTimeMillis() - openedAtMs) >= 15_000L)
+        if (stayedHealthy) {
+            oandaStreamFailCount.set(0)
+        } else if (suggestedDelay < 5_000L) {
+            val fails = oandaStreamFailCount.incrementAndGet().coerceAtMost(5)
+            suggestedDelay = (3_000L shl (fails - 1)).coerceAtMost(60_000L)
         }
         return suggestedDelay
     }

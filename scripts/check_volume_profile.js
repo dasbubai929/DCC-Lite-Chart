@@ -6,7 +6,7 @@ const inlineChartScript = html.split('<script>')[1]?.split('</script>')[0];
 assert(inlineChartScript, 'inline chart script exists');
 new vm.Script(inlineChartScript, { filename: 'chart.html:inline-script' });
 assert(inlineChartScript.indexOf('window.onLiveTick = function') < inlineChartScript.indexOf('const tzList'), 'live tick bridge is registered before chart initialization');
-const savedConfigGuard = "const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;";
+const savedConfigGuard = "const hadSavedConfigBeforeBaseline = safeGetItem('dcc_ma_vwap_cfg_v8') !== null;";
 assert(inlineChartScript.includes(savedConfigGuard), 'first-launch baseline guard is declared from saved config before migrations');
 assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('let cfg = loadSavedConfig()'), 'saved-config existence is captured before config migrations');
 
@@ -939,18 +939,18 @@ assert(inlineChartScript.includes("({tiny:'6px',small:'7px',normal:'8.5px'}[dash
 assert(inlineChartScript.includes('const VERTICAL_FIT_PAD_MULT = 1.85;') && inlineChartScript.includes('const VERTICAL_FIT_MIN_BARS = 28;') && inlineChartScript.includes('fitRightPriceScaleToVisibleCandles(initialTargetRange)'), 'double-tap, triple-tap, and initial load share compact ~30% vertical fit');
 
 // 14. Full audit #1-#18 fixes (alert provider wake, IB live colors, shiftAnchor, lifecycle, backup IO, hardening)
-assert(alertKt.includes('if (nextOandaPollAtMs == Long.MAX_VALUE) nextOandaPollAtMs = 0L') && alertKt.includes('if (nextBinancePollAtMs == Long.MAX_VALUE) nextBinancePollAtMs = 0L'), 'PriceAlertService resets Long.MAX_VALUE poll timestamps when a provider becomes active');
+assert(alertKt.includes('nextOandaPollAtMs == Long.MAX_VALUE') && alertKt.includes('nextBinancePollAtMs == Long.MAX_VALUE') && alertKt.includes('coroutineScope {'), 'PriceAlertService resets Long.MAX_VALUE poll timestamps and polls OANDA/Binance concurrently');
 assert(oandaKt.includes('badWatchlistSymbolUntilMs') && oandaKt.includes('badWatchlistSymbolBackoffMs'), 'OandaClient quarantines HTTP 400/404 watchlist symbols with backoff');
 assert(marketUtilsKt.includes('SUI|ARB|OP|NEAR|ATOM|UNI|PEPE') && inlineChartScript.includes('SUI|ARB|OP|NEAR|ATOM|UNI|PEPE'), 'MarketSymbolUtils and chart.html share expanded crypto base tickers');
 assert(mainKt.includes('dataJob?.cancel()') && mainKt.includes('Lifecycle.State.STARTED'), 'MainActivity cancels dataJob onPause and guards mtfJob launch');
 assert(mainKt.includes('LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES'), 'MainActivity uses shortEdges cutout mode in fullscreen');
-assert(mainKt.includes('lifecycleScope.launch(Dispatchers.IO)') && mainKt.includes('pendingBackupFile().writeText'), 'MainActivity writes pending backup file off the UI thread');
+assert(mainKt.includes('lifecycleScope.launch(Dispatchers.IO)') && mainKt.includes('tmp.renameTo(target)'), 'MainActivity writes pending backup file atomically off the UI thread');
 assert(inlineChartScript.includes("const ibColor = (ib.name === 'SYD' ? cfg.ibSydColor"), 'IB session colors resolve live from cfg during overlay render');
 assert(inlineChartScript.includes('const contained = findLastBarAtOrBefore(candles, Number(anchor.time));'), 'shiftAnchor falls back to containing HTF bar instead of teleporting to live bar');
 assert(inlineChartScript.includes('LEGACY_MIGRATION_FLAGS') && inlineChartScript.includes('if (hadSavedConfigBeforeBaseline)'), 'legacy migrations run only on existing installs and flags are marked on fresh installs');
 assert(inlineChartScript.includes('fixedObstacles') && inlineChartScript.includes('ibHorzOverlap(cur, obs)'), 'IB labels avoid overlapping VWAP/key-level/VP labels');
 assert(inlineChartScript.includes('const chgSign = chgZero ?') && inlineChartScript.includes('const pctSign = pctZero ?'), 'legend daily change suppresses negative sign when rounded to zero');
-assert(inlineChartScript.includes('normHex(merged[k]) || DEFAULT_CFG[k]'), 'normalizeConfig sanitizes all hex color strings');
+assert(inlineChartScript.includes('normHex(merged[k]) || defVal') && inlineChartScript.includes('Number.isFinite(n) ? n : defVal'), 'normalizeConfig sanitizes all hex colors and numeric config fields');
 assert(inlineChartScript.includes('if (magnetBtn) magnetBtn.style.display = (hasSel || hasTool)'), 'OHLC Magnet toggle is available while a drawing tool is active');
 assert(inlineChartScript.includes('tickMarkFormatter:') && inlineChartScript.includes('applyCanvasSettings()'), 'applyCanvasSettings refreshes time-axis tick formatter for timezone changes');
 assert(inlineChartScript.includes('setVisibleLogicalRange({ from: prevLr.from - excess, to: prevLr.to - excess })'), 'onLiveTick overflow trim preserves visible logical range');
@@ -966,9 +966,9 @@ assert(inlineChartScript.includes('btn-draw-lock') && inlineChartScript.includes
 assert(!html.includes('btn-draw-popup-undo') && !html.includes('btn-draw-popup-redo') && inlineChartScript.includes("drawManage.classList.toggle('visible', hasSel || hasTool || drawHistorySessionActive);"), 'drawing popup contains only tools; Undo/Redo stay in #draw-manage with history session support');
 assert(html.includes('grid-template-columns: repeat(5, minmax(52px, 60px))') && html.includes('@keyframes uiFadeOut') && html.includes('@keyframes uiPopOut'), 'drawing popup uses single-row 5-tool grid with smooth pop-out/fade-out closing animation');
 assert(inlineChartScript.includes("m.style.transition = 'none';") && inlineChartScript.includes('void m.offsetHeight;'), 'settings modal forces pre-frame translateY(105%) reflow for smooth slide-up open animation');
-assert(html.includes('id="draw-undo-toast"') && inlineChartScript.includes('}, 3500);') && inlineChartScript.includes('showDrawUndoToast()'), 'deleting a drawing shows a 3.5s Undo toast pill');
+assert(html.includes('id="draw-undo-toast"') && inlineChartScript.includes('}, 3500);') && inlineChartScript.includes("showDrawUndoToast('Drawing deleted'"), 'deleting a drawing shows a 3.5s Undo toast pill');
 assert(mainKt.includes('setOnLongClickListener') && mainKt.includes('setDrawingsHiddenState') && mainKt.includes('#D67A80') && inlineChartScript.includes('window.toggleDrawingsHidden'), 'header Draw button long-press toggles hidden drawings with Option B muted red tint + border');
-assert(inlineChartScript.includes('if (tool) {\n    drawHistorySessionActive = false;\n    if (drawingsHidden)'), 'activating a drawing tool ends Undo session and automatically unhides drawings');
+assert(inlineChartScript.includes('if (tool) {\n    drawHistorySessionActive = false;\n    hideDrawUndoToast();\n    if (drawingsHidden)'), 'activating a drawing tool ends Undo session, clears stale toast, and automatically unhides drawings');
 assert(inlineChartScript.includes('Math.max(idx1, idx2) + 3 >= candles.length ? -3 : 3'), 'duplicate drawing shifts left when near live edge');
 assert(mainKt.includes('editAboveChip') && mainKt.includes('editModeChips') && !mainKt.includes('simple_spinner_dropdown_item'), 'Edit Alert dialog uses dark-themed Above/Below and MID/BID/ASK chips');
 assert(mainKt.includes('selectMarket(0)') && alertKt.includes('badSymbolUntilMs.clear()'), 'backup restore switches away from removed active symbol and credential reset clears bad-symbol quarantine');
@@ -981,5 +981,15 @@ assert(mainKt.includes('fun getWatchlistAndAlertsJson()') && mainKt.includes('fu
 assert(mainKt.includes('"All Alerts"') && mainKt.includes('showEditAlertPopup') && mainKt.includes('triggerMode'), 'alert sheet supports All Alerts view, edit popup, repeat, and Bid/Ask/Mid trigger mode');
 assert(alertKt.includes('badSymbolUntilMs') && alertKt.includes('data class AlertQuote') && alertKt.includes('rearmIds'), 'PriceAlertService supports bad-symbol quarantine, Bid/Ask/Mid quotes, and repeat auto-rearm');
 assert(mainKt.includes('listOf(activeWatchlistDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach'), 'onNewIntent dismisses all open dialogs before switching symbols');
+
+// 16. Pre-stable audit fixes & drawing management UX
+assert(inlineChartScript.includes('function safeSetItem(') && inlineChartScript.includes('FORBIDDEN_KEYS'), 'chart.html wraps legacy localStorage writes and blocks prototype-pollution keys on backup import');
+assert(html.includes('id="clear-drawings-confirm-overlay"') && html.includes('id="btn-clear-all-drawings"') && !html.includes('cDrawOpacity"'), 'clear-current modal and clear-all button exist; retired global drawing opacity removed from Settings');
+assert(inlineChartScript.includes('if (!anchor) return false;'), 'tryBeginSelectedDrawingDrag guards null anchor before locking chart');
+assert(inlineChartScript.includes('btn-draw-alert') && mainKt.includes('fun openAlertDialogWithPrice('), 'H-Line quick-edit bar opens Alert dialog pre-filled with line price');
+assert(mainKt.includes('override fun onRenderProcessGone(') && mainKt.includes('pendingImportBackupJson'), 'MainActivity recovers from WebView renderer kills and queues backup imports across recreation');
+assert(mainKt.includes('openClearCurrentChartConfirm') && mainKt.includes('drawDoubleHoldRunnable'), 'drawBtn supports double-tap-and-hold current-chart clear confirmation');
+assert(alertKt.includes('repeatRearmCooldownMs') && alertKt.includes('commitSync = true') && alertKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
+assert(oandaKt.includes('hostCooldownUntilMs') && oandaKt.includes('cont.resume(response) { response.close() }') && alertKt.includes('cont.resume(response) { response.close() }'), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
 
 console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');

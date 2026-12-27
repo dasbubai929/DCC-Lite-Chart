@@ -17,8 +17,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -66,7 +68,25 @@ internal object AlertStore {
         context.sendBroadcast(Intent(PriceAlertService.ACTION_REFRESH).setPackage(context.packageName))
     }
 
-    fun <T> mutate(context: Context, block: (JSONArray) -> Pair<JSONArray, T>): T {
+    fun isValidAlert(o: JSONObject?): Boolean {
+        if (o == null) return false
+        val sym = o.optString("symbol", "").trim()
+        val target = o.optDouble("target", Double.NaN)
+        val dir = o.optString("dir", "")
+        return sym.isNotEmpty() && target.isFinite() && target > 0.0 && (dir == "ABOVE" || dir == "BELOW")
+    }
+
+    fun hasActiveAlerts(context: Context): Boolean {
+        val arr = load(context)
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (!isValidAlert(o)) continue
+            if (o.optBoolean("armed", true) || o.optBoolean("repeat", false)) return true
+        }
+        return false
+    }
+
+    fun <T> mutate(context: Context, commitSync: Boolean = false, block: (JSONArray) -> Pair<JSONArray, T>): T {
         val result: T
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -76,7 +96,8 @@ internal object AlertStore {
                 JSONArray()
             }
             val (next, out) = block(current)
-            prefs.edit().putString(KEY_ALERTS, next.toString()).apply()
+            val editor = prefs.edit().putString(KEY_ALERTS, next.toString())
+            if (commitSync) editor.commit() else editor.apply()
             result = out
         }
         context.sendBroadcast(Intent(PriceAlertService.ACTION_REFRESH).setPackage(context.packageName))
@@ -116,7 +137,34 @@ class PriceAlertService : Service() {
     @Volatile private var nextOandaPollAtMs: Long = 0L
     @Volatile private var nextBinancePollAtMs: Long = 0L
     private val badSymbolUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val hostCooldownUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val badSymbolBackoffMs = 5L * 60L * 1000L
+    private val maxQuoteAgeMs = 2L * 60L * 1000L
+    private val repeatRearmCooldownMs = 30L * 1000L
+
+    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? {
+        val raw = header?.trim() ?: return null
+        val sec = raw.toLongOrNull()
+        if (sec != null && sec > 0L) return (sec * 1000L).coerceIn(minMs, maxMs)
+        return try {
+            val dt = ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+            val diff = dt.toInstant().toEpochMilli() - System.currentTimeMillis()
+            if (diff > 0L) diff.coerceIn(minMs, maxMs) else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isQuoteFresh(timeStr: String): Boolean {
+        if (timeStr.isBlank()) return true
+        return try {
+            val quoteMs = Instant.parse(timeStr).toEpochMilli()
+            val ageMs = System.currentTimeMillis() - quoteMs
+            ageMs <= maxQuoteAgeMs
+        } catch (_: Exception) {
+            true
+        }
+    }
 
     companion object {
         const val CHANNEL_BG = "litechart_bg_monitor"
@@ -254,6 +302,7 @@ class PriceAlertService : Service() {
 
     private fun toBinanceSym(sym: String): String = MarketSymbolUtils.toBinanceSymbol(sym)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun executeCallCancellable(request: Request): Response =
         suspendCancellableCoroutine { cont ->
             val call = client.newCall(request)
@@ -264,7 +313,7 @@ class PriceAlertService : Service() {
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    if (cont.isActive) cont.resume(response) else response.close()
+                    cont.resume(response) { response.close() }
                 }
             })
         }
@@ -319,7 +368,7 @@ class PriceAlertService : Service() {
                 if (accounts.length() == 0) return null
                 val id = accounts.optJSONObject(0)?.optString("id", "")?.trim() ?: ""
                 if (id.isEmpty()) return null
-                cachedAccount = acctKey to id
+                if (reqGen == tokenResetGen) cachedAccount = acctKey to id
                 id
             }
         } catch (ce: CancellationException) {
@@ -345,6 +394,7 @@ class PriceAlertService : Service() {
             return out to false
         }
         val nowMs = System.currentTimeMillis()
+        if (nowMs < (hostCooldownUntilMs[host] ?: 0L)) return out to false
         val activeSymbols = symbols.filter { nowMs >= (badSymbolUntilMs["O|$host|$it"] ?: 0L) }
         if (activeSymbols.isEmpty()) return out to false
         var hadError = false
@@ -363,6 +413,11 @@ class PriceAlertService : Service() {
                     handleOandaAuthError(token, host, resp.code, reqGen)
                     return out to false
                 }
+                if (resp.code == 429) {
+                    val waitMs = parseRetryAfterMs(resp.header("Retry-After"), 5_000L, 120_000L) ?: 30_000L
+                    hostCooldownUntilMs[host] = System.currentTimeMillis() + waitMs
+                    return out to false
+                }
                 if (resp.code == 400) {
                     batchBadRequest = true
                 } else if (resp.isSuccessful) {
@@ -371,13 +426,15 @@ class PriceAlertService : Service() {
                     for (i in 0 until prices.length()) {
                         try {
                             val item = prices.optJSONObject(i) ?: continue
+                            if (!item.optBoolean("tradeable", true)) continue
+                            if (!isQuoteFresh(item.optString("time", ""))) continue
                             val sym = item.optString("instrument", "").uppercase(Locale.US)
                             val bids = item.optJSONArray("bids")
                             val asks = item.optJSONArray("asks")
                             if (sym.isNotEmpty() && bids != null && asks != null && bids.length() > 0 && asks.length() > 0) {
                                 val bid = bids.optJSONObject(0)?.optString("price", "")?.toDoubleOrNull()
                                 val ask = asks.optJSONObject(0)?.optString("price", "")?.toDoubleOrNull()
-                                if (bid != null && ask != null && bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0) {
+                                if (bid != null && ask != null && bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0 && bid <= ask) {
                                     val mid = (bid + ask) / 2.0
                                     if (mid.isFinite() && mid > 0.0) out[sym] = AlertQuote(bid, ask, mid)
                                 }
@@ -390,7 +447,7 @@ class PriceAlertService : Service() {
                         authBackoffUntilMs = 0L
                         return out to false
                     }
-                    // HTTP 200 with zero valid quotes (e.g. holiday/illiquid halt): avoid hammering every 2.5s.
+                    // HTTP 200 with zero valid/fresh quotes (e.g. rollover/holiday/halt): avoid hammering every 2.5s.
                     return out to true
                 } else {
                     hadError = true
@@ -429,6 +486,11 @@ class PriceAlertService : Service() {
                     handleOandaAuthError(token, host, resp.code, reqGen)
                     return null to false
                 }
+                if (resp.code == 429) {
+                    val waitMs = parseRetryAfterMs(resp.header("Retry-After"), 5_000L, 120_000L) ?: 30_000L
+                    hostCooldownUntilMs[host] = System.currentTimeMillis() + waitMs
+                    return null to false
+                }
                 if (resp.code == 400 || resp.code == 404) {
                     badSymbolUntilMs["O|$host|$symbol"] = System.currentTimeMillis() + badSymbolBackoffMs
                     return null to false
@@ -438,10 +500,11 @@ class PriceAlertService : Service() {
                 val candles = root.optJSONArray("candles") ?: return null to false
                 if (candles.length() == 0) return null to false
                 val c0 = candles.optJSONObject(0) ?: return null to false
+                if (!isQuoteFresh(c0.optString("time", ""))) return null to false
                 val mid = c0.optJSONObject("mid")?.optString("c", "")?.toDoubleOrNull()
                 if (mid != null && mid.isFinite() && mid > 0.0) {
                     val bid = c0.optJSONObject("bid")?.optString("c", "")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: mid
-                    val ask = c0.optJSONObject("ask")?.optString("c", "")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: mid
+                    val ask = c0.optJSONObject("ask")?.optString("c", "")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it >= bid } ?: mid
                     if (lastAuthWarnToken == warnKey) lastAuthWarnToken = ""
                     authBackoffUntilMs = 0L
                     AlertQuote(bid, ask, mid) to false
@@ -458,6 +521,7 @@ class PriceAlertService : Service() {
         val out = mutableMapOf<String, AlertQuote>()
         if (symbols.isEmpty()) return out to false
         val nowMs = System.currentTimeMillis()
+        if (nowMs < (hostCooldownUntilMs["api.binance.com"] ?: 0L)) return out to false
         val activeSymbols = symbols.filter { nowMs >= (badSymbolUntilMs["B|$it"] ?: 0L) }
         if (activeSymbols.isEmpty()) return out to false
         val bToOrig = HashMap<String, MutableList<String>>()
@@ -476,6 +540,16 @@ class PriceAlertService : Service() {
                 .url("https://api.binance.com/api/v3/ticker/price?symbols=$encoded")
                 .build()
             executeCallCancellable(req).use { resp ->
+                if (resp.code == 418) {
+                    val waitMs = parseRetryAfterMs(resp.header("Retry-After"), 120_000L, 300_000L) ?: 180_000L
+                    hostCooldownUntilMs["api.binance.com"] = System.currentTimeMillis() + waitMs
+                    return out to false
+                }
+                if (resp.code == 429) {
+                    val waitMs = parseRetryAfterMs(resp.header("Retry-After"), 10_000L, 180_000L) ?: 60_000L
+                    hostCooldownUntilMs["api.binance.com"] = System.currentTimeMillis() + waitMs
+                    return out to false
+                }
                 if (resp.code == 400) {
                     batchBadRequest = true
                 } else if (resp.isSuccessful) {
@@ -489,6 +563,7 @@ class PriceAlertService : Service() {
                         bToOrig[bSym]?.forEach { orig -> out[orig] = q }
                     }
                     if (out.isNotEmpty()) return out to false
+                    return out to true
                 } else {
                     hadError = true
                 }
@@ -500,11 +575,22 @@ class PriceAlertService : Service() {
         }
         if (batchBadRequest) {
             for ((bSym, origList) in bToOrig) {
+                if (System.currentTimeMillis() < (hostCooldownUntilMs["api.binance.com"] ?: 0L)) break
                 try {
                     val req = Request.Builder()
                         .url("https://api.binance.com/api/v3/ticker/price?symbol=${URLEncoder.encode(bSym, "UTF-8")}")
                         .build()
                     executeCallCancellable(req).use { resp ->
+                        if (resp.code == 418) {
+                            val waitMs = parseRetryAfterMs(resp.header("Retry-After"), 120_000L, 300_000L) ?: 180_000L
+                            hostCooldownUntilMs["api.binance.com"] = System.currentTimeMillis() + waitMs
+                            return@use
+                        }
+                        if (resp.code == 429) {
+                            val waitMs = parseRetryAfterMs(resp.header("Retry-After"), 10_000L, 180_000L) ?: 60_000L
+                            hostCooldownUntilMs["api.binance.com"] = System.currentTimeMillis() + waitMs
+                            return@use
+                        }
                         if (resp.code == 400 || resp.code == 404) {
                             val until = System.currentTimeMillis() + badSymbolBackoffMs
                             origList.forEach { orig -> badSymbolUntilMs["B|$orig"] = until }
@@ -556,19 +642,9 @@ class PriceAlertService : Service() {
 
     private fun tryStopIfEmpty(): Boolean {
         synchronized(AlertStore.lock) {
-            val arr = AlertStore.load(this)
-            var hasValid = false
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                if (o.optString("symbol", "").trim().isNotEmpty()) {
-                    hasValid = true
-                    break
-                }
-            }
-            if (!hasValid) {
+            if (!AlertStore.hasActiveAlerts(this)) {
                 val sid = lastStartId
-                if (sid > 0) stopSelfResult(sid) else stopSelf()
-                return true
+                return if (sid > 0) stopSelfResult(sid) else { stopSelf(); true }
             }
         }
         return false
@@ -596,6 +672,8 @@ class PriceAlertService : Service() {
                             val symbolsNeeded = mutableSetOf<String>()
                             for (i in 0 until alerts.length()) {
                                 val o = alerts.optJSONObject(i) ?: continue
+                                if (!AlertStore.isValidAlert(o)) continue
+                                if (!o.optBoolean("armed", true) && !o.optBoolean("repeat", false)) continue
                                 val sym = o.optString("symbol", "").trim().uppercase(Locale.US)
                                 if (sym.isNotEmpty()) symbolsNeeded.add(sym)
                             }
@@ -621,71 +699,98 @@ class PriceAlertService : Service() {
                                 nextOandaPollAtMs = 0L
                             }
                             val oandaAuthPaused = hasOandaToken && System.currentTimeMillis() < authBackoffUntilMs
+                            val oandaHostCooldown = hostCooldownUntilMs[host] ?: 0L
+                            val binanceHostCooldown = hostCooldownUntilMs["api.binance.com"] ?: 0L
+                            val oandaReady = oandaSymbols.isNotEmpty() && !oandaClosed && hasOandaToken && !oandaAuthPaused
+                            val oandaActive = if (oandaReady) oandaSymbols.filter { nowMs >= (badSymbolUntilMs["O|$host|$it"] ?: 0L) } else emptyList()
+                            val binanceActive = if (cryptoSymbols.isNotEmpty()) cryptoSymbols.filter { nowMs >= (badSymbolUntilMs["B|$it"] ?: 0L) } else emptyList()
 
-                            if (oandaSymbols.isNotEmpty() && !oandaClosed && hasOandaToken && !oandaAuthPaused) {
-                                if (nextOandaPollAtMs == Long.MAX_VALUE) nextOandaPollAtMs = 0L
-                                if (nowMs >= nextOandaPollAtMs) {
-                                    val (oPrices, oErr) = fetchOandaBatchPrices(oandaSymbols)
-                                    latestQuotes.putAll(oPrices)
-                                    val afterMs = System.currentTimeMillis()
-                                    if (oErr) {
-                                        oandaErrors = (oandaErrors + 1).coerceAtMost(6)
-                                        val backoff = (2_500L shl oandaErrors.coerceAtMost(5)).coerceAtMost(60_000L)
-                                        nextOandaPollAtMs = afterMs + backoff
-                                    } else {
-                                        oandaErrors = 0
-                                        nextOandaPollAtMs = if (afterMs < authBackoffUntilMs) authBackoffUntilMs else afterMs + 2_500L
-                                    }
+                            val shouldPollOanda = oandaReady && oandaActive.isNotEmpty() && nowMs >= oandaHostCooldown &&
+                                (if (nextOandaPollAtMs == Long.MAX_VALUE) { nextOandaPollAtMs = 0L; true } else nowMs >= nextOandaPollAtMs)
+                            val shouldPollBinance = cryptoSymbols.isNotEmpty() && binanceActive.isNotEmpty() && nowMs >= binanceHostCooldown &&
+                                (if (nextBinancePollAtMs == Long.MAX_VALUE) { nextBinancePollAtMs = 0L; true } else nowMs >= nextBinancePollAtMs)
+
+                            val (oResult, bResult) = coroutineScope {
+                                val oDef = if (shouldPollOanda) async { fetchOandaBatchPrices(oandaSymbols) } else null
+                                val bDef = if (shouldPollBinance) async { fetchBinanceBatchPrices(cryptoSymbols) } else null
+                                (oDef?.await()) to (bDef?.await())
+                            }
+                            val afterMs = System.currentTimeMillis()
+
+                            if (oResult != null) {
+                                val (oPrices, oErr) = oResult
+                                latestQuotes.putAll(oPrices)
+                                val cd = hostCooldownUntilMs[host] ?: 0L
+                                if (afterMs < cd) {
+                                    nextOandaPollAtMs = cd
+                                } else if (oErr) {
+                                    oandaErrors = (oandaErrors + 1).coerceAtMost(6)
+                                    val backoff = (2_500L shl oandaErrors.coerceAtMost(5)).coerceAtMost(60_000L)
+                                    nextOandaPollAtMs = afterMs + backoff
+                                } else {
+                                    oandaErrors = 0
+                                    nextOandaPollAtMs = if (afterMs < authBackoffUntilMs) authBackoffUntilMs else afterMs + 2_500L
                                 }
-                            } else {
+                            } else if (!oandaReady) {
                                 oandaErrors = 0
                                 nextOandaPollAtMs = when {
                                     oandaAuthPaused -> authBackoffUntilMs
-                                    oandaSymbols.isNotEmpty() -> nowMs + 60_000L
+                                    oandaSymbols.isNotEmpty() -> afterMs + 60_000L
                                     else -> Long.MAX_VALUE
                                 }
+                            } else if (afterMs < oandaHostCooldown) {
+                                nextOandaPollAtMs = oandaHostCooldown
+                            } else if (oandaActive.isEmpty()) {
+                                val earliest = oandaSymbols.mapNotNull { badSymbolUntilMs["O|$host|$it"] }.minOrNull() ?: (afterMs + 60_000L)
+                                nextOandaPollAtMs = earliest.coerceIn(afterMs + 5_000L, afterMs + 60_000L)
                             }
 
-                            if (cryptoSymbols.isNotEmpty()) {
-                                if (nextBinancePollAtMs == Long.MAX_VALUE) nextBinancePollAtMs = 0L
-                                if (nowMs >= nextBinancePollAtMs) {
-                                    val (bPrices, bErr) = fetchBinanceBatchPrices(cryptoSymbols)
-                                    latestQuotes.putAll(bPrices)
-                                    val afterMs = System.currentTimeMillis()
-                                    if (bErr) {
-                                        binanceErrors = (binanceErrors + 1).coerceAtMost(6)
-                                        val backoff = (2_500L shl binanceErrors.coerceAtMost(5)).coerceAtMost(60_000L)
-                                        nextBinancePollAtMs = afterMs + backoff
-                                    } else {
-                                        binanceErrors = 0
-                                        nextBinancePollAtMs = afterMs + 2_500L
-                                    }
+                            if (bResult != null) {
+                                val (bPrices, bErr) = bResult
+                                latestQuotes.putAll(bPrices)
+                                val cd = hostCooldownUntilMs["api.binance.com"] ?: 0L
+                                if (afterMs < cd) {
+                                    nextBinancePollAtMs = cd
+                                } else if (bErr) {
+                                    binanceErrors = (binanceErrors + 1).coerceAtMost(6)
+                                    val backoff = (2_500L shl binanceErrors.coerceAtMost(5)).coerceAtMost(60_000L)
+                                    nextBinancePollAtMs = afterMs + backoff
+                                } else {
+                                    binanceErrors = 0
+                                    nextBinancePollAtMs = afterMs + 2_500L
                                 }
-                            } else {
+                            } else if (cryptoSymbols.isEmpty()) {
                                 binanceErrors = 0
                                 nextBinancePollAtMs = Long.MAX_VALUE
+                            } else if (afterMs < binanceHostCooldown) {
+                                nextBinancePollAtMs = binanceHostCooldown
+                            } else if (binanceActive.isEmpty()) {
+                                val earliest = cryptoSymbols.mapNotNull { badSymbolUntilMs["B|$it"] }.minOrNull() ?: (afterMs + 60_000L)
+                                nextBinancePollAtMs = earliest.coerceIn(afterMs + 5_000L, afterMs + 60_000L)
                             }
 
+                            val evalNowMs = System.currentTimeMillis()
                             val hitCandidates = mutableListOf<HitCand>()
                             val rearmIds = mutableSetOf<Long>()
                             for (i in 0 until alerts.length()) {
                                 val a = alerts.optJSONObject(i) ?: continue
+                                if (!AlertStore.isValidAlert(a)) continue
                                 val sym = a.optString("symbol", "").trim().uppercase(Locale.US)
                                 val target = a.optDouble("target", Double.NaN)
                                 val dir = a.optString("dir", "")
                                 val mode = a.optString("triggerMode", "MID").uppercase(Locale.US)
                                 val repeat = a.optBoolean("repeat", false)
                                 val armed = a.optBoolean("armed", true)
-                                if (sym.isEmpty() || !target.isFinite() || target <= 0.0 || (dir != "ABOVE" && dir != "BELOW")) {
-                                    continue
-                                }
+                                val lastFiredAtMs = a.optLong("lastFiredAtMs", 0L)
                                 val q = latestQuotes[sym] ?: continue
                                 val cur = q.priceFor(mode)
                                 if (cur.isFinite() && cur > 0.0) {
                                     val id = a.optLong("id", Long.MIN_VALUE)
-                                    if (!armed && repeat) {
-                                        val crossedBack = (dir == "ABOVE" && cur < target) || (dir == "BELOW" && cur > target)
-                                        if (crossedBack && id != Long.MIN_VALUE) rearmIds.add(id)
+                                    if (!armed) {
+                                        if (repeat && (evalNowMs - lastFiredAtMs) >= repeatRearmCooldownMs) {
+                                            val crossedBack = (dir == "ABOVE" && cur < target) || (dir == "BELOW" && cur > target)
+                                            if (crossedBack && id != Long.MIN_VALUE) rearmIds.add(id)
+                                        }
                                         continue
                                     }
                                     val hit = (dir == "ABOVE" && cur >= target) || (dir == "BELOW" && cur <= target)
@@ -697,10 +802,11 @@ class PriceAlertService : Service() {
 
                             if (hitCandidates.isNotEmpty() || rearmIds.isNotEmpty()) {
                                 // Atomically remove one-shot alerts (or disarm repeating ones) and re-arm crossed-back repeats.
-                                val (confirmed, leftCount) = AlertStore.mutate(this@PriceAlertService) { fresh ->
+                                val (confirmed, leftCount) = AlertStore.mutate(this@PriceAlertService, commitSync = true) { fresh ->
                                     val remaining = JSONArray()
                                     val fired = mutableListOf<FiredAlert>()
                                     val pending = hitCandidates.toMutableList()
+                                    val mutateNowMs = System.currentTimeMillis()
                                     for (i in 0 until fresh.length()) {
                                         val item = fresh.optJSONObject(i) ?: continue
                                         val itemId = item.optLong("id", Long.MIN_VALUE)
@@ -709,22 +815,28 @@ class PriceAlertService : Service() {
                                         val itemDir = item.optString("dir", "")
                                         val itemMode = item.optString("triggerMode", "MID").uppercase(Locale.US)
                                         val itemRepeat = item.optBoolean("repeat", false)
+                                        val itemArmed = item.optBoolean("armed", true)
                                         if (itemId != Long.MIN_VALUE && itemId in rearmIds) {
-                                            item.put("armed", true)
+                                            if (!itemArmed && itemRepeat) {
+                                                item.put("armed", true)
+                                            }
                                             remaining.put(item)
                                             continue
                                         }
                                         val matchIdx = pending.indexOfFirst { cand ->
-                                            (cand.id != Long.MIN_VALUE && itemId == cand.id) ||
-                                                (cand.id == Long.MIN_VALUE && itemId == Long.MIN_VALUE &&
-                                                    itemSym == cand.sym && itemDir == cand.dir &&
-                                                    kotlin.math.abs(itemTarget - cand.target) < 1e-9)
+                                            itemArmed &&
+                                                itemSym == cand.sym && itemDir == cand.dir &&
+                                                itemMode == cand.triggerMode &&
+                                                kotlin.math.abs(itemTarget - cand.target) < 1e-9 &&
+                                                ((cand.id != Long.MIN_VALUE && itemId == cand.id) ||
+                                                    (cand.id == Long.MIN_VALUE && itemId == Long.MIN_VALUE))
                                         }
                                         if (matchIdx >= 0) {
                                             val matched = pending.removeAt(matchIdx)
                                             fired.add(FiredAlert(itemSym, itemTarget, matched.cur, itemDir, itemMode, itemRepeat))
                                             if (itemRepeat) {
                                                 item.put("armed", false)
+                                                item.put("lastFiredAtMs", mutateNowMs)
                                                 remaining.put(item)
                                             }
                                         } else {
@@ -771,13 +883,7 @@ class PriceAlertService : Service() {
                     synchronized(this@PriceAlertService) {
                         loopJob = null
                     }
-                    val remainingAlerts = AlertStore.load(this@PriceAlertService)
-                    var hasValid = false
-                    for (i in 0 until remainingAlerts.length()) {
-                        val o = remainingAlerts.optJSONObject(i) ?: continue
-                        if (o.optString("symbol", "").trim().isNotEmpty()) { hasValid = true; break }
-                    }
-                    if (isActive && hasValid) {
+                    if (isActive && AlertStore.hasActiveAlerts(this@PriceAlertService)) {
                         ensureMonitoringLoop()
                     }
                 }

@@ -121,13 +121,15 @@
     .d-btn:active { transform: scale(0.92); }
     #draw-manage {
       display: none; position: absolute; bottom: 38px; left: 8px; z-index: 26;
+      max-width: calc(100% - 116px); overflow-x: auto; scrollbar-width: none;
       flex-direction: row; gap: 4px; padding: 5px;
       background: rgba(17,23,34,0.92); border: 1px solid rgba(230,212,172,0.20);
       border-radius: 13px; box-shadow: 0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.06);
       backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     }
+    #draw-manage::-webkit-scrollbar { display: none; }
     #draw-manage.visible { display: flex; animation: uiSlideInLeft 190ms cubic-bezier(.2,.78,.22,1) both; }
-    #draw-manage .d-btn { width: 40px; height: 40px; padding: 0; border-radius: 9px; background: transparent; border: 0; box-shadow: none; }
+    #draw-manage .d-btn { width: 40px; height: 40px; flex: 0 0 auto; padding: 0; border-radius: 9px; background: transparent; border: 0; box-shadow: none; }
     #draw-manage .d-btn svg { width: 17px; height: 17px; }
     #draw-manage .d-btn:active { background: rgba(230,212,172,0.14); }
     #draw-manage .d-btn.active { background: var(--ui-accent); color: #141A24; }
@@ -148,14 +150,14 @@
     .draw-custom-actions button:active { transform:scale(0.94); }
     .draw-custom-actions button.primary { background:var(--ui-accent); color:#141A24; border-color:var(--ui-accent); font-weight:700; }
 
-    #reset-confirm-overlay {
+    #reset-confirm-overlay, #clear-drawings-confirm-overlay {
       display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 260;
       align-items: center; justify-content: center; padding: 20px;
       background: rgba(6, 10, 18, 0.66);
       backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
     }
-    #reset-confirm-overlay.open { display: flex; animation: uiFadeIn 140ms ease both; }
-    #reset-confirm-modal {
+    #reset-confirm-overlay.open, #clear-drawings-confirm-overlay.open { display: flex; animation: uiFadeIn 140ms ease both; }
+    #reset-confirm-modal, #clear-drawings-confirm-modal {
       width: min(312px, 100%); border-radius: 16px; padding: 18px 16px 14px;
       background: linear-gradient(160deg, rgba(31,42,58,0.98) 0%, rgba(17,24,36,0.98) 100%);
       border: 1px solid rgba(230,212,172,0.22);
@@ -163,9 +165,10 @@
       color: #E5E7EB; display: flex; flex-direction: column; gap: 10px;
       animation: uiPopIn 180ms cubic-bezier(.2,.78,.22,1) both;
     }
-    #reset-confirm-modal h4 { font-size: 14px; color: var(--ui-accent); margin: 0; }
-    #reset-confirm-modal p { font-size: 12px; line-height: 1.45; color: #B8C2D1; margin: 0; }
-    #reset-confirm-modal .draw-custom-actions button.danger-btn { background: rgba(200,110,116,0.20); color: #F5A3A8; border-color: rgba(200,110,116,0.48); }
+    #reset-confirm-modal h4, #clear-drawings-confirm-modal h4 { font-size: 14px; color: var(--ui-accent); margin: 0; }
+    #reset-confirm-modal p, #clear-drawings-confirm-modal p { font-size: 12px; line-height: 1.45; color: #B8C2D1; margin: 0; }
+    #reset-confirm-modal .draw-custom-actions button.danger-btn, #clear-drawings-confirm-modal .draw-custom-actions button.danger-btn { background: rgba(200,110,116,0.20); color: #F5A3A8; border-color: rgba(200,110,116,0.48); }
+    #clear-drawings-confirm-modal .draw-custom-actions button.danger-btn:disabled { opacity: 0.4; pointer-events: none; }
 
     #draw-hint {
       display: none; position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 28;
@@ -188,6 +191,7 @@
       transition: opacity 180ms ease, transform 200ms cubic-bezier(.2,.78,.22,1);
     }
     #draw-undo-toast.open { display: flex; }
+    #draw-manage.visible ~ #draw-undo-toast { bottom: 88px; }
     #draw-undo-toast.visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
     #draw-undo-toast button {
       border: 0; background: rgba(230,212,172,0.16); color: var(--ui-accent);
@@ -583,6 +587,9 @@
     <button class="d-btn" id="btn-draw-dup" type="button" title="Duplicate Selected" aria-label="Duplicate selected drawing">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
     </button>
+    <button class="d-btn" id="btn-draw-alert" type="button" title="Create Alert at Line Price" aria-label="Create price alert at horizontal line" style="display:none">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+    </button>
     <button class="d-btn" id="btn-draw-undo" title="Undo Last" aria-label="Undo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
     </button>
@@ -597,7 +604,7 @@
     </button>
   </div>
   <div id="draw-undo-toast" role="status" aria-live="polite">
-    <span>Drawing deleted</span>
+    <span id="draw-undo-toast-msg">Drawing deleted</span>
     <button type="button" id="btn-draw-toast-undo">UNDO</button>
   </div>
   <div id="draw-custom-overlay">
@@ -673,6 +680,16 @@
       <div class="draw-custom-actions">
         <button type="button" onclick="closeResetConfirmModal()">Cancel</button>
         <button type="button" class="danger-btn" onclick="closeResetConfirmModal(); resetDccConfig();">Reset Settings</button>
+      </div>
+    </div>
+  </div>
+  <div id="clear-drawings-confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="clear-drawings-confirm-title">
+    <div id="clear-drawings-confirm-modal">
+      <h4 id="clear-drawings-confirm-title">Delete all drawings on this chart?</h4>
+      <p id="clear-drawings-confirm-msg">This removes all drawings from the current symbol. You can restore them immediately using Undo.</p>
+      <div class="draw-custom-actions">
+        <button type="button" onclick="closeClearDrawingsConfirmModal()">No</button>
+        <button type="button" id="btn-clear-current-yes" class="danger-btn" onclick="closeClearDrawingsConfirmModal(); clearCurrentSymbolDrawings();">Yes</button>
       </div>
     </div>
   </div>
@@ -834,11 +851,13 @@ window.onLiveTick = function(price, epochSec, hi, lo, volumeDelta, spread) {
   else if (typeof ibLevelsData !== 'undefined' && ibLevelsData.length) {
     for (let i = 0; i < ibLevelsData.length; i++) {
       const ib = ibLevelsData[i];
-      if (ib.forming && epochSec >= ib.start && epochSec < ib.start + ib.durSec) {
+      const ibEnd = Number.isFinite(ib.ibEnd) ? ib.ibEnd : Math.min(ib.end, ib.start + ib.durSec);
+      if (epochSec >= ib.start && epochSec < ib.end) ib.x2 = Math.min(epochSec + tfSeconds, ib.end);
+      if (ib.forming && epochSec >= ib.start && epochSec < ibEnd) {
         if (h > ib.hi) ib.hi = h;
         if (l < ib.lo) ib.lo = l;
         ib.mid = (ib.hi + ib.lo) * 0.5;
-      } else if (ib.forming && epochSec >= ib.start + ib.durSec) {
+      } else if (ib.forming && epochSec >= ibEnd) {
         ib.forming = false;
       }
     }
@@ -904,7 +923,7 @@ const DEFAULT_CFG = {
   cChStyle: 'Dashed', cChWid: 1, cChCol: '#9598A1',
   cUpBody: '#B2B5BE', cDnBody: '#434651', cUpBord: '#000000', cDnBord: '#000000', cUpWick: '#000000', cDnWick: '#000000',
   cUpBodyOpacity: 100, cDnBodyOpacity: 100, cUpBordOpacity: 100, cDnBordOpacity: 100, cUpWickOpacity: 100, cDnWickOpacity: 100,
-  cGridOpacity: 0, cCrossOpacity: 100, cDrawOpacity: 100, cDrawFillOpacity: 12, cDrawingBoxColor: '#9598A1', cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
+  cGridOpacity: 0, cCrossOpacity: 100, cCrossVVisible: true, cCrossHVisible: true, cLiveLineVisible: true,
   tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100,
   vpShowVolumeMa: true, vpVolumeMaLength: 21, vpVolumeMaColor: '#2962FF',
   ibShow: true, ibShowSyd: true, ibShowTok: true, ibShowLon: true, ibShowNy: true,
@@ -917,10 +936,12 @@ const DEFAULT_CFG = {
 };
 
 // User-provided DCC-Lite-Chart backup is the canonical baseline for new installs and Reset.
-Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":80,"vpBarLenMult":31,"vpPocOpacity":80,"vpVaPercent":68,"vpVaLineOpacity":80,"vpDisplayVaLines":true,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"showWkO":true,"showWkH":true,"showWkL":true,"showMoO":true,"showMoH":true,"showMoL":true,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"biasUseMA12":true,"biasUseMA34":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","enableNY":true,"nyName":"New York","nyTime":"0800-1700","enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cDrawOpacity":100,"cDrawFillOpacity":12,"cDrawingBoxColor":"#8396B1","cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","vpHistogramScale":4,"vpBuySellColumnOpacity":100,"vpSentimentWidthPct":100,"vpSentimentMinWidthPct":0,"vpPocMode":"Developing POC","vpPolarityMethod":"Bar Polarity","vpShowSentiment":true});
+Object.assign(DEFAULT_CFG, {"ma1":{"en":true,"tf":"","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma2":{"en":true,"tf":"","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Solid","col":"#8396B1","opacity":100,"wid":1,"bias":true},"ma3":{"en":true,"tf":"60","typ":"EMA","len":9,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#F7F7F7","opacity":100,"wid":1,"bias":true},"ma4":{"en":true,"tf":"60","typ":"EMA","len":21,"src":"close","dsp":"Actual HTF MA","val":"Live","sty":"Dashed","col":"#8396B1","opacity":100,"wid":1,"bias":true},"almaOffset":0.85,"almaSigma":6,"vwColorSyH":"#B89DB5","vwOpacitySyH":80,"vwColorSyL":"#8C7189","vwOpacitySyL":80,"vwColorTkH":"#C9B39B","vwOpacityTkH":80,"vwColorTkL":"#96826C","vwOpacityTkL":80,"vwColorLnH":"#9BB0CC","vwOpacityLnH":80,"vwColorLnL":"#6F839E","vwOpacityLnL":80,"vwColorNyH":"#D4B886","vwOpacityNyH":80,"vwColorNyL":"#9E8456","vwOpacityNyL":80,"vwColorSWH":"#CC9393","vwOpacitySWH":80,"vwColorSWL":"#8EB5A3","vwOpacitySWL":80,"vwColorHH":"#9EC2B2","vwOpacityHH":80,"vwColorLL":"#6E9484","vwOpacityLL":80,"vwColorDYO":"#D9B97E","vwOpacityDYO":100,"vwColorDYH":"#EBD2A0","vwOpacityDYH":100,"vwColorDYL":"#A68853","vwOpacityDYL":100,"vwColorWKO":"#A79AC4","vwOpacityWKO":80,"vwColorWKH":"#C2B6DE","vwOpacityWKH":80,"vwColorWKL":"#7D7199","vwOpacityWKL":80,"vwColorMOO":"#8DA6BF","vwOpacityMOO":80,"vwColorMOH":"#B0C6DB","vwOpacityMOH":80,"vwColorMOL":"#667E96","vwOpacityMOL":80,"vpNumBars":100,"vpBarThickness":80,"vpBarLenMult":31,"vpPocOpacity":80,"vpVaPercent":68,"vpVaLineOpacity":80,"vpDisplayVaLines":true,"enableAV":true,"smMethod":"Standard","smPeriod":20,"maxPts":10000,"srcHiIn":"HIGH","srcLoIn":"LOW","srcOpIn":"OPEN","vwStyleIn":"Dotted","vwWidth":1,"showAvSy":false,"showAvTk":false,"showAvLn":false,"showAvNy":false,"showSwH":true,"showSwL":true,"swingLeft":12,"swingRight":12,"showHH":false,"showLL":false,"lookbackLen":50,"showDyO":true,"showDyH":true,"showDyL":true,"showWkO":true,"showWkH":true,"showWkL":true,"showMoO":true,"showMoH":true,"showMoL":true,"showVwapLabels":true,"lblNameStyle":"Code","lblSessOn":true,"lblSwingOn":true,"lblLookbackOn":true,"lblDailyOn":true,"lblWeeklyOn":true,"lblMonthlyOn":true,"lblSizeTxt":"Tiny","avLabelOffset":3,"avLblGap":4,"avLblTolAtr":0.35,"enableADX":true,"adxTF":"60","adxLen":14,"adxSmooth":14,"adxTrendThresh":25,"showTable":true,"tablePosInput":"Bottom Left","dashboardSize":"tiny","showTblMaBias":true,"biasUseMA12":true,"biasUseMA34":true,"showTblVwBias":true,"vwBiasMode":"Majority","biasUseVwSes":true,"biasUseVwSwg":true,"biasUseVwLb":true,"biasUseVwDay":true,"biasUseVwWk":true,"biasUseVwMo":true,"enableSessions":true,"enableTokyo":true,"tokyoName":"Tokyo","tokyoTime":"0900-1800","enableLondon":true,"londonName":"London","londonTime":"0800-1700","enableNY":true,"nyName":"New York","nyTime":"0800-1700","enableSydney":true,"sydneyName":"Sydney","sydneyTime":"0800-1700","enableRangeBoxes":true,"rangeTransparency":95,"showRangeLabel":true,"showRangeOutline":false,"outlineTransp":75,"sessHistLimit":4,"enableLevels":true,"showDailyOpen":true,"styDO":"Dotted","widDO":1,"showPDLvl":true,"styPDLvl":"Dotted","widPDLvl":1,"labOffset":9,"labSpacing":10,"labTolATR":0.5,"cuDaily":"#B2B5BE","cuPD":"#8DA6BF","cuTokyo":"#C9B39B","cuLondon":"#9BB0CC","cuNY":"#D4B886","cuSydney":"#B89DB5","cSwH":"#CC9393","cSwL":"#8EB5A3","cHH":"#8EB5A3","cLL":"#CC9393","cDyO":"#D4B886","cDyH":"#D4B886","cDyL":"#D4B886","cWkO":"#A79AC4","cWkH":"#A79AC4","cWkL":"#A79AC4","cMoO":"#8DA6BF","cMoH":"#8DA6BF","cMoL":"#8DA6BF","enableTSM":true,"tsmDisplayMode":"Compact DCC Table Row","tsmDashPos":"Top Right","tsmTf2":"15","tsmTf3":"60","tsmTf4":"240","tsmMinStrength":50,"tsmRsiLength":14,"tsmMacdFast":12,"tsmMacdSlow":26,"tsmAdxLength":14,"tsmMaLength":50,"enableSqz":true,"sqzConv":40,"sqzLen":20,"sqzSrc":"close","sqzThreshold":80,"showCountdown":true,"livePriceLineStyle":"Dotted","livePriceLineColor":"#9698A1","cBg":"#0F0F0F","cLines":"#F0F3FA","cText":"#B2B5BE","symbolInfoSize":"tiny","priceScaleSize":"tiny","scaleBorderColor":"#F0F3FA","scaleBorderOpacity":0,"cChStyle":"Solid","cChWid":1,"cChCol":"#9698A1","cUpBody":"#F7F7F7","cDnBody":"#8396B1","cUpBord":"#F7F7F7","cDnBord":"#8396B1","cUpWick":"#F7F7F7","cDnWick":"#8396B1","cUpBodyOpacity":100,"cDnBodyOpacity":100,"cUpBordOpacity":100,"cDnBordOpacity":100,"cUpWickOpacity":100,"cDnWickOpacity":100,"cGridOpacity":0,"cCrossOpacity":100,"cCrossVVisible":true,"cCrossHVisible":true,"cLiveLineVisible":true,"tableBg":"#1A1C20","tableBgOpacity":0,"tableHeaderBg":"#2A2E37","tableHeaderOpacity":0,"tableHeaderText":"#F7F7F7","tableHeaderTextOpacity":100,"tableText":"#B2B5BE","tableTextOpacity":100,"tableLine":"#2f343e","tableLineOpacity":100,"tableBull":"#4F7965","tableBullOpacity":100,"tableBear":"#A45F63","tableBearOpacity":100,"timezone":"Asia/Kolkata","vpHistogramScale":4,"vpBuySellColumnOpacity":100,"vpSentimentWidthPct":100,"vpSentimentMinWidthPct":0,"vpPocMode":"Developing POC","vpPolarityMethod":"Bar Polarity","vpShowSentiment":true});
 const obsoleteVpKeys=['vpSourceTf','vpRightOffset','vpDisplayPoc','vpShowVaFill','vpShowBuySellColumns','vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness','vpPocLineColor','vpVahColor','vpValColor','vpShowSupplyDemand','vpSupplyDemandThreshold','vpShowProfileGaps','vpGapSensitivity','vpGapColor','vpSupplyColor','vpDemandColor','vpShowHvn','vpShowLvn','vpHvnThreshold','vpLvnThreshold','vpNodeMinGap','vpHvnColor','vpLvnColor'];
-const RETIRED_CFG_KEYS=['tblTextInput','cTxtSize','vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP','tsmTf1','showPoc','showLvlRows','enableSR','swingLen','srchAtr','nodeMin','evidMin','pullMax','scoreMin','maxLvl','mergeAtr','breakAtr','srLvlStyle','widSR','showRaw','showEdge','londonAutoDST','nyAutoDST','sydneyAutoDST','maBiasMode','biasUseMA1','biasUseMA2','biasUseMA3','biasUseMA4','lowTfMode','sessKeep','sessLowFade','swingKeep','swingExtend','dailyKeep','dailyExtend','weeklyKeep','weeklyExtend','monthlyKeep','monthlyExtend','lblBgOn','cuTblLabel','cuTblValue','cuTblText','cuTblVal','cVwapColor','tsmConfirmMode','tsmMacdSignal','cuSqzComp','cuSqzRel'];
-const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;
+const RETIRED_CFG_KEYS=['cDrawOpacity','cDrawFillOpacity','cDrawingBoxColor','tblTextInput','cTxtSize','vpUseVisibleRange','vpTf','profLb','profRows','profW','profOff','enableVP','tsmTf1','showPoc','showLvlRows','enableSR','swingLen','srchAtr','nodeMin','evidMin','pullMax','scoreMin','maxLvl','mergeAtr','breakAtr','srLvlStyle','widSR','showRaw','showEdge','londonAutoDST','nyAutoDST','sydneyAutoDST','maBiasMode','biasUseMA1','biasUseMA2','biasUseMA3','biasUseMA4','lowTfMode','sessKeep','sessLowFade','swingKeep','swingExtend','dailyKeep','dailyExtend','weeklyKeep','weeklyExtend','monthlyKeep','monthlyExtend','lblBgOn','cuTblLabel','cuTblValue','cuTblText','cuTblVal','cVwapColor','tsmConfirmMode','tsmMacdSignal','cuSqzComp','cuSqzRel'];
+function safeGetItem(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+function safeSetItem(k, v) { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } }
+const hadSavedConfigBeforeBaseline = safeGetItem('dcc_ma_vwap_cfg_v8') !== null;
 const LEGACY_MIGRATION_FLAGS = [
   'dcc_vp_cleanup_v1','dcc_vp_cleanup_v2','dcc_vp_dgt_geometry_v1','dcc_vp_cleanup_v3',
   'dcc_palette_migration_v1','dcc_palette_migration_v2','dcc_vwap_palette_migration_v4',
@@ -929,17 +950,17 @@ const LEGACY_MIGRATION_FLAGS = [
 ];
 let cfg = loadSavedConfig();
 if (hadSavedConfigBeforeBaseline) {
-if (localStorage.getItem('dcc_vp_cleanup_v1') !== '1') {
+if (safeGetItem('dcc_vp_cleanup_v1') !== '1') {
  ['vpVolumeType','vpBarColor','vpBarOpacity','vpDisplayVa','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
  Object.assign(cfg,{vpMode:cfg.vpMode||'Anchored Daily',vpLookbackBars:360,vpNumBars:72,vpVaPercent:68});
- saveConfig();localStorage.setItem('dcc_vp_cleanup_v1','1');
+ saveConfig();safeSetItem('dcc_vp_cleanup_v1','1');
 }
-if (localStorage.getItem('dcc_vp_cleanup_v2') !== '1') {
+if (safeGetItem('dcc_vp_cleanup_v2') !== '1') {
   ['vpPocLineColor','vpVahColor','vpValColor','vpBarColor','vpBarOpacity','vpVaBarColor','vpVaBarOpacity','vpPocLineThickness','vpVaLinesThickness'].forEach(k=>delete cfg[k]);
   saveConfig();
-  localStorage.setItem('dcc_vp_cleanup_v2','1');
+  safeSetItem('dcc_vp_cleanup_v2','1');
 }
-if (localStorage.getItem('dcc_vp_dgt_geometry_v1') !== '1') {
+if (safeGetItem('dcc_vp_dgt_geometry_v1') !== '1') {
   // Upgrade legacy display defaults to DGT's 80% row geometry and full-strength
   // sentiment visibility. Explicit custom palette values are never modified.
   if (cfg.vpBarThickness === undefined || Number(cfg.vpBarThickness) <= 30) cfg.vpBarThickness = 80;
@@ -947,37 +968,37 @@ if (localStorage.getItem('dcc_vp_dgt_geometry_v1') !== '1') {
   if (cfg.vpBuySellColumnOpacity === undefined || cfg.vpBuySellColumnOpacity === 40) cfg.vpBuySellColumnOpacity = 100;
   if (cfg.vpSentimentWidthPct === undefined || cfg.vpSentimentWidthPct === 110) cfg.vpSentimentWidthPct = 100;
   if (cfg.vpSentimentMinWidthPct === undefined || cfg.vpSentimentMinWidthPct === 10) cfg.vpSentimentMinWidthPct = 0;
-  saveConfig(); localStorage.setItem('dcc_vp_dgt_geometry_v1','1');
+  saveConfig(); safeSetItem('dcc_vp_dgt_geometry_v1','1');
 }
-if (localStorage.getItem('dcc_vp_cleanup_v3') !== '1') {
+if (safeGetItem('dcc_vp_cleanup_v3') !== '1') {
   if (cfg.vpBarLenMult === 15) cfg.vpBarLenMult = 31;
   if (!cfg.vpPocMode) cfg.vpPocMode = 'Developing POC';
   if (!cfg.vpPolarityMethod) cfg.vpPolarityMethod = 'Bar Polarity';
   if (cfg.vpShowSentiment === undefined) cfg.vpShowSentiment = true;
-  saveConfig(); localStorage.setItem('dcc_vp_cleanup_v3','1');
+  saveConfig(); safeSetItem('dcc_vp_cleanup_v3','1');
 }
 if (cfg.vpHistogramScale === undefined) {
   cfg.vpHistogramScale = 4;
 }
-if (localStorage.getItem('dcc_palette_migration_v1') !== '1') {
-  Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cDrawingBoxColor:'#BFBFBF', cDrawFillOpacity:12, cVwapColor:'#8A7560', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
+if (safeGetItem('dcc_palette_migration_v1') !== '1') {
+  Object.assign(cfg, { cBg:'#EBE3D5', cText:'#654541', cUpBody:'#B2B5BE', cDnBody:'#434651', cUpBord:'#000000', cDnBord:'#000000', cUpWick:'#000000', cDnWick:'#000000', cUpBodyOpacity:100, cDnBodyOpacity:100, cUpBordOpacity:100, cDnBordOpacity:100, cUpWickOpacity:100, cDnWickOpacity:100, cVwapColor:'#8A7560', cuTblVal:'#9B9082', cuTblText:'#654541', cSwL:'#84977C', cSwH:'#A66F63', cHH:'#A66F63', cLL:'#84977C', cuDaily:'#A66F63', cuPD:'#A66F63' });
   ['ma1','ma3'].forEach(k => cfg[k].col='#A66B45');
   ['ma2','ma4'].forEach(k => { cfg[k].len=20; cfg[k].col='#654541'; });
   ['cDyO','cDyH','cDyL','cWkO','cWkH','cWkL','cMoO','cMoH','cMoL'].forEach(k => cfg[k]='#8A7560');
-  saveConfig(); localStorage.setItem('dcc_palette_migration_v1','1');
+  saveConfig(); safeSetItem('dcc_palette_migration_v1','1');
 }
 
 
 // v2: overwrite legacy saved blue chart-theme values once on existing installs.
-if (localStorage.getItem('dcc_palette_migration_v2') !== '1') {
+if (safeGetItem('dcc_palette_migration_v2') !== '1') {
   Object.assign(cfg, { cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,
     cUpBody:'#B0A695', cDnBody:'#776B5D', cUpBord:'#776B5D', cDnBord:'#776B5D',
     cUpWick:'#776B5D', cDnWick:'#776B5D', cUpBodyOpacity:65, cDnBodyOpacity:100,
     cUpBordOpacity:85, cDnBordOpacity:85, cUpWickOpacity:85, cDnWickOpacity:85 });
   saveConfig();
-  localStorage.setItem('dcc_palette_migration_v2','1');
+  safeSetItem('dcc_palette_migration_v2','1');
 }
-if(localStorage.getItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(cfg,{tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#557B68',tableBullOpacity:100,tableBear:'#A45F63',tableBearOpacity:100});saveConfig();localStorage.setItem('dcc_table_palette_migration_v5','1');}if(localStorage.getItem('dcc_vwap_palette_migration_v4')!=='1'){
+if(safeGetItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(cfg,{tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#557B68',tableBullOpacity:100,tableBear:'#A45F63',tableBearOpacity:100});saveConfig();safeSetItem('dcc_table_palette_migration_v5','1');}if(safeGetItem('dcc_vwap_palette_migration_v4')!=='1'){
   Object.assign(cfg,{
     vwColorSyH:'#A18B78',vwOpacitySyH:100,vwColorSyL:'#7D6E60',vwOpacitySyL:100,
     vwColorTkH:'#8996A4',vwOpacityTkH:100,vwColorTkL:'#687889',vwOpacityTkL:100,
@@ -989,11 +1010,11 @@ if(localStorage.getItem('dcc_table_palette_migration_v5')!=='1'){Object.assign(c
     vwColorWKO:'#788B9A',vwOpacityWKO:100,vwColorWKH:'#9AABB8',vwOpacityWKH:100,vwColorWKL:'#596F80',vwOpacityWKL:100,
     vwColorMOO:'#8E7B9B',vwOpacityMOO:100,vwColorMOH:'#AA98B5',vwOpacityMOH:100,vwColorMOL:'#6E5C7C',vwOpacityMOL:100
   });
-  saveConfig();localStorage.setItem('dcc_vwap_palette_migration_v4','1');
+  saveConfig();safeSetItem('dcc_vwap_palette_migration_v4','1');
 }
-if(localStorage.getItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();localStorage.setItem('dcc_palette_migration_v3','1');}
+if(safeGetItem('dcc_palette_migration_v3')!=='1'){Object.assign(cfg,{cBg:'#E8E4DC',cText:'#B2B5BE',cLines:'#F0F3FA',cChCol:'#9598A1',cGridOpacity:0,cCrossOpacity:100,cUpBody:'#B2B5BE',cDnBody:'#434651',cUpBord:'#000000',cDnBord:'#000000',cUpWick:'#000000',cDnWick:'#000000',cUpBodyOpacity:100,cDnBodyOpacity:100,cUpBordOpacity:100,cDnBordOpacity:100,cUpWickOpacity:100,cDnWickOpacity:100,cSwL:'#718A80',cSwH:'#A47777',cHH:'#718A80',cLL:'#A47777',tableBg:'#E8E4DC',tableHeaderBg:'#434651',tableText:'#434651',tableLine:'#9598A1',tableBull:'#718A80',tableBear:'#A47777'});['ma1','ma3'].forEach(k=>{cfg[k].col='#7C8290';cfg[k].opacity=100});['ma2','ma4'].forEach(k=>{cfg[k].col='#434651';cfg[k].opacity=100});saveConfig();safeSetItem('dcc_palette_migration_v3','1');}
 
-if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
+if(safeGetItem('dcc_appearance_palette_migration_v6')!=='1'){
   Object.assign(cfg,{
     cBg:'#DDD8CE',
     vpPocOpacity:80,vpVaLineOpacity:80,
@@ -1009,18 +1030,18 @@ if(localStorage.getItem('dcc_appearance_palette_migration_v6')!=='1'){
     cuSydney:'#9B8297',cuTokyo:'#A18B78',cuLondon:'#8996A4',cuNY:'#A58A62',
     cuDaily:'#A07842',cuPD:'#788B9A'
   });
-  saveConfig();localStorage.setItem('dcc_appearance_palette_migration_v6','1');
+  saveConfig();safeSetItem('dcc_appearance_palette_migration_v6','1');
 }
 
-if(localStorage.getItem('dcc_unified_table_palette_migration_v7')!=='1'){
+if(safeGetItem('dcc_unified_table_palette_migration_v7')!=='1'){
   Object.assign(cfg,{tableBg:'#E8E4DC',tableBgOpacity:98,tableHeaderBg:'#434651',tableHeaderOpacity:100,tableHeaderText:'#F3F0E9',tableHeaderTextOpacity:100,tableText:'#434651',tableTextOpacity:100,tableLine:'#9598A1',tableLineOpacity:75,tableBull:'#557B68',tableBullOpacity:100,tableBear:'#A45F63',tableBearOpacity:100});
-  saveConfig();localStorage.setItem('dcc_unified_table_palette_migration_v7','1');
+  saveConfig();safeSetItem('dcc_unified_table_palette_migration_v7','1');
 }
 
 
-if(localStorage.getItem('dcc_muted_signal_palette_migration_v8')!=='1'){
+if(safeGetItem('dcc_muted_signal_palette_migration_v8')!=='1'){
   Object.assign(cfg,{tableBull:'#718A80',tableBullOpacity:100,tableBear:'#A47777',tableBearOpacity:100});
-  saveConfig();localStorage.setItem('dcc_muted_signal_palette_migration_v8','1');
+  saveConfig();safeSetItem('dcc_muted_signal_palette_migration_v8','1');
 }
 // Remove any obsolete VP fields reintroduced by older saved backups or one-time palette migrations.
 if(obsoleteVpKeys.some(k=>Object.prototype.hasOwnProperty.call(cfg,k))){obsoleteVpKeys.forEach(k=>delete cfg[k]);saveConfig();}
@@ -1057,12 +1078,31 @@ function normalizeConfig(parsed) {
   if (merged.vpBarLenMult === undefined) merged.vpBarLenMult = 31;
   if (merged.vpHistogramScale === undefined) merged.vpHistogramScale = 4;
   Object.keys(DEFAULT_CFG).forEach(k => {
-    if (typeof DEFAULT_CFG[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(DEFAULT_CFG[k])) {
-      merged[k] = normHex(merged[k]) || DEFAULT_CFG[k];
+    const defVal = DEFAULT_CFG[k];
+    if (typeof defVal === 'string' && /^#[0-9a-fA-F]{6}$/.test(defVal)) {
+      merged[k] = normHex(merged[k]) || defVal;
+    } else if (typeof defVal === 'number') {
+      const n = Number(merged[k]);
+      merged[k] = Number.isFinite(n) ? n : defVal;
+    } else if (typeof defVal === 'boolean') {
+      merged[k] = !!merged[k];
+    } else if (typeof defVal === 'string' && typeof merged[k] !== 'string') {
+      merged[k] = defVal;
     }
   });
   ['ma1','ma2','ma3','ma4'].forEach(k => {
-    merged[k].col = normHex(merged[k].col) || DEFAULT_CFG[k].col;
+    const dm = DEFAULT_CFG[k];
+    merged[k].col = normHex(merged[k].col) || dm.col;
+    merged[k].en = !!merged[k].en;
+    merged[k].bias = !!merged[k].bias;
+    merged[k].len = Math.max(1, Math.min(500, Math.round(Number.isFinite(Number(merged[k].len)) ? Number(merged[k].len) : dm.len)));
+    merged[k].wid = Math.max(1, Math.min(4, Math.round(Number.isFinite(Number(merged[k].wid)) ? Number(merged[k].wid) : dm.wid)));
+    merged[k].opacity = Math.max(0, Math.min(100, Number.isFinite(Number(merged[k].opacity)) ? Number(merged[k].opacity) : dm.opacity));
+    if (typeof merged[k].tf !== 'string') merged[k].tf = dm.tf;
+    if (typeof merged[k].typ !== 'string') merged[k].typ = dm.typ;
+    if (typeof merged[k].src !== 'string') merged[k].src = dm.src;
+    if (typeof merged[k].dsp !== 'string') merged[k].dsp = dm.dsp;
+    if (typeof merged[k].sty !== 'string') merged[k].sty = dm.sty;
   });
   return merged;
 }
@@ -1087,6 +1127,7 @@ window.resetDccConfig = function() {
   const prevTab = activeSettingsTab;
   const searchEl = document.getElementById('settings-search');
   if (searchEl) searchEl.value = '';
+  if (typeof updateTabSearchBadges === 'function') updateTabSearchBadges(null);
   buildSettingsUI();
   if (typeof window.switchTab === 'function') window.switchTab(prevTab);
   applyCanvasSettings();
@@ -1149,7 +1190,7 @@ try {
 }
 
 // TradingView "trade" theme: apply once to existing installs without touching DCC indicator palettes.
-if (hadSavedConfigBeforeBaseline && localStorage.getItem('dcc_trade_theme_migration_v1') !== '1') {
+if (hadSavedConfigBeforeBaseline && safeGetItem('dcc_trade_theme_migration_v1') !== '1') {
   Object.assign(cfg, {
     cBg:'#0F0F0F', cText:'#B2B5BE', cLines:'#F0F3FA', cChCol:'#9698A1',
     cGridOpacity:0, cCrossOpacity:100, cChStyle:'Solid',
@@ -1161,7 +1202,7 @@ if (hadSavedConfigBeforeBaseline && localStorage.getItem('dcc_trade_theme_migrat
     cUpWickOpacity:100, cDnWickOpacity:100
   });
   saveConfig();
-  localStorage.setItem('dcc_trade_theme_migration_v1','1');
+  safeSetItem('dcc_trade_theme_migration_v1','1');
 }
 
 // Apply the supplied backup baseline only on first launch; never overwrite an existing user's saved settings.
@@ -1726,7 +1767,7 @@ function applyDrawingTemplate(type, drawing) {
     if (Object.prototype.hasOwnProperty.call(saved, k)) clean[k] = saved[k];
   });
   if (type === 'fib') delete clean.reverse;
-  const base = { color: type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : '#654541', opacity: 100, fillColor: cfg.cDrawingBoxColor || '#BFBFBF', fillOpacity: clampNum(cfg.cDrawFillOpacity, 0, 100, 12), lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
+  const base = { color: type === 'rect' ? '#9598A1' : '#654541', opacity: 100, fillColor: '#9598A1', fillOpacity: 12, lineStyle: 'solid', lineWidth: 1.5, showMidline: false };
   Object.assign(drawing, base, drawing, clean);
   if (type === 'fib') drawing.reverse = false;
   return drawing;
@@ -1758,6 +1799,7 @@ function cloneDrawings() {
   return JSON.parse(JSON.stringify(drawings));
 }
 function recordDrawingHistory() {
+  hideDrawUndoToast();
   drawingUndoStack.push(cloneDrawings());
   if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
   drawingRedoStack = [];
@@ -1766,6 +1808,7 @@ let drawHistorySessionActive = false;
 let drawPopupCloseTimer = null;
 let drawUndoToastTimer = null;
 let drawUndoToastFadeTimer = null;
+let drawUndoToastAction = null;
 
 function restoreDrawingSnapshot(snapshot, prevType, prevIdx) {
   if (drawPointerState && drawPointerState.lockedChart) {
@@ -1790,11 +1833,37 @@ function cloneDrawingsFrom(snapshot) {
 const drawPopupOverlay = document.getElementById('draw-popup-overlay');
 const drawManage = document.getElementById('draw-manage');
 const drawUndoToast = document.getElementById('draw-undo-toast');
+const drawUndoToastMsg = document.getElementById('draw-undo-toast-msg');
 const drawCustomOverlay = document.getElementById('draw-custom-overlay');
 const drawHint = document.getElementById('draw-hint');
 const btnDelSelected = document.getElementById('btn-draw-del');
 
+function hasAnySavedDrawings() {
+  if (Array.isArray(drawings) && drawings.length > 0) return true;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('dcc_drawings_')) continue;
+      const raw = localStorage.getItem(k);
+      if (!raw || raw === '[]') continue;
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return true;
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return false;
+}
+window.hasAnySavedDrawings = hasAnySavedDrawings;
+
+function updateClearAllDrawingsButton() {
+  const btn = document.getElementById('btn-clear-all-drawings');
+  if (!btn) return;
+  btn.disabled = !hasAnySavedDrawings();
+}
+
 function hideDrawUndoToast() {
+  drawUndoToastAction = null;
   if (drawUndoToastTimer) { clearTimeout(drawUndoToastTimer); drawUndoToastTimer = null; }
   if (!drawUndoToast) return;
   drawUndoToast.classList.remove('visible');
@@ -1804,10 +1873,12 @@ function hideDrawUndoToast() {
     drawUndoToast.classList.remove('open');
   }, 210);
 }
-function showDrawUndoToast() {
+function showDrawUndoToast(message, action) {
   if (!drawUndoToast) return;
   if (drawUndoToastTimer) { clearTimeout(drawUndoToastTimer); drawUndoToastTimer = null; }
   if (drawUndoToastFadeTimer) { clearTimeout(drawUndoToastFadeTimer); drawUndoToastFadeTimer = null; }
+  if (drawUndoToastMsg) drawUndoToastMsg.textContent = message || 'Drawing deleted';
+  drawUndoToastAction = action || { kind: 'history' };
   drawUndoToast.classList.add('open');
   void drawUndoToast.offsetWidth;
   drawUndoToast.classList.add('visible');
@@ -1816,6 +1887,89 @@ function showDrawUndoToast() {
     hideDrawUndoToast();
   }, 3500);
 }
+
+window.openClearCurrentChartConfirm = function() {
+  if (typeof window.closeDrawingPopup === 'function') window.closeDrawingPopup();
+  const el = document.getElementById('clear-drawings-confirm-overlay');
+  if (!el) return;
+  const msg = document.getElementById('clear-drawings-confirm-msg');
+  const yesBtn = document.getElementById('btn-clear-current-yes');
+  const count = Array.isArray(drawings) ? drawings.length : 0;
+  if (msg) {
+    msg.textContent = count > 0
+      ? ('Delete ' + count + (count === 1 ? ' drawing' : ' drawings') + ' on ' + (currentSymbol || 'this chart') + '? You can restore them with Undo.')
+      : 'There are no drawings on this chart.';
+  }
+  if (yesBtn) yesBtn.disabled = count === 0;
+  el.classList.add('open');
+};
+window.closeClearDrawingsConfirmModal = function() {
+  const el = document.getElementById('clear-drawings-confirm-overlay');
+  if (el) el.classList.remove('open');
+};
+const _clearDrawingsConfirmOverlayEl = document.getElementById('clear-drawings-confirm-overlay');
+if (_clearDrawingsConfirmOverlayEl) _clearDrawingsConfirmOverlayEl.addEventListener('click', e => {
+  if (e.target.id === 'clear-drawings-confirm-overlay') window.closeClearDrawingsConfirmModal();
+});
+window.clearCurrentSymbolDrawings = function() {
+  if (!Array.isArray(drawings) || !drawings.length) return;
+  const count = drawings.length;
+  recordDrawingHistory();
+  drawings = [];
+  selectedDrawIdx = -1;
+  selectedDrawTouch = null;
+  selectedDrawHandle = null;
+  drawHistorySessionActive = false;
+  if (drawCustomOverlay && drawCustomOverlay.classList.contains('open')) closeDrawingCustomization();
+  updateSelectedUI();
+  saveDrawingsForSymbol();
+  renderDrawings();
+  syncVolumeProfileSourceRequirement();
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  showDrawUndoToast(count === 1 ? 'Drawing deleted' : 'Chart drawings cleared', { kind: 'history' });
+};
+window.clearAllChartsDrawings = function() {
+  if (!hasAnySavedDrawings()) {
+    updateClearAllDrawingsButton();
+    return;
+  }
+  const snapshot = Object.create(null);
+  const keysToRemove = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('dcc_drawings_')) continue;
+      keysToRemove.push(k);
+      const raw = localStorage.getItem(k);
+      if (raw && raw !== '[]') snapshot[k] = raw;
+    }
+    keysToRemove.forEach(k => localStorage.removeItem(k));
+  } catch (_) {}
+  if (currentSymbol && drawings.length > 0 && !snapshot['dcc_drawings_' + currentSymbol]) {
+    try { snapshot['dcc_drawings_' + currentSymbol] = JSON.stringify(drawings); } catch (_) {}
+  }
+  if (drawPointerState && drawPointerState.lockedChart) {
+    chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true }, handleScale: { pinch: true } });
+  }
+  drawings = [];
+  draftDrawing = null;
+  drawPointerState = null;
+  lastMagnetSnap = null;
+  selectedDrawIdx = -1;
+  selectedDrawTouch = null;
+  selectedDrawHandle = null;
+  drawHistorySessionActive = false;
+  drawingUndoStack = [];
+  drawingRedoStack = [];
+  if (drawCustomOverlay && drawCustomOverlay.classList.contains('open')) closeDrawingCustomization();
+  if (activeDrawTool) setActiveTool(null);
+  updateSelectedUI();
+  updateClearAllDrawingsButton();
+  renderDrawings();
+  syncVolumeProfileSourceRequirement();
+  if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+  showDrawUndoToast('All drawings cleared', { kind: 'all-charts', entries: snapshot });
+};
 
 window.openDrawingPopup = function() {
   if (drawPopupCloseTimer) { clearTimeout(drawPopupCloseTimer); drawPopupCloseTimer = null; }
@@ -1869,8 +2023,10 @@ function loadDrawingsForSymbol(sym, legacyName) {
   drawingUndoStack = [];
   drawingRedoStack = [];
   if (drawCustomOverlay && drawCustomOverlay.classList.contains('open')) closeDrawingCustomization();
+  if (drawPopupOverlay && drawPopupOverlay.classList.contains('open')) window.closeDrawingPopup();
   if (activeDrawTool) setActiveTool(null);
   updateSelectedUI();
+  updateClearAllDrawingsButton();
   renderDrawings();
   syncVolumeProfileSourceRequirement();
 }
@@ -1878,8 +2034,11 @@ function loadDrawingsForSymbol(sym, legacyName) {
 function saveDrawingsForSymbol() {
   if (!currentSymbol) return;
   try {
-    localStorage.setItem('dcc_drawings_' + currentSymbol, JSON.stringify(drawings));
+    const key = 'dcc_drawings_' + currentSymbol;
+    if (drawings.length) localStorage.setItem(key, JSON.stringify(drawings));
+    else localStorage.removeItem(key);
   } catch (e) {}
+  updateClearAllDrawingsButton();
 }
 
 function openDrawingCustomization() {
@@ -1901,7 +2060,7 @@ function openDrawingCustomization() {
   if (fillOpacityRow) fillOpacityRow.style.display = d.type === 'rect' ? '' : 'none';
   document.getElementById('draw-color-input').value = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#654541';
   document.getElementById('draw-opacity-input').value = String(clampNum(d.opacity, 0, 100, 100));
-  document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.type === 'rect' ? (cfg.cDrawingBoxColor || '#BFBFBF') : (d.color || '#654541'));
+  document.getElementById('draw-fill-color-input').value = /^#[0-9a-f]{6}$/i.test(d.fillColor || '') ? d.fillColor : (d.type === 'rect' ? '#9598A1' : (d.color || '#654541'));
   document.getElementById('draw-fill-opacity-input').value = String(clampNum(d.fillOpacity, 0, 100, 12));
   document.getElementById('draw-style-input').value = d.lineStyle || 'solid';
   document.getElementById('draw-width-input').value = String(d.lineWidth || 1.5);
@@ -2020,6 +2179,7 @@ document.getElementById('btn-draw-custom-save').addEventListener('click', () => 
     if (nextLevels.length) d.levels = nextLevels.sort((a, b) => a.value - b.value);
   }
   if (JSON.stringify(d) !== beforeJson) {
+    hideDrawUndoToast();
     drawingUndoStack.push(preSaveSnapshot);
     if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
     drawingRedoStack = [];
@@ -2044,11 +2204,17 @@ function toggleDrawingsHidden() {
   drawingsHidden = !drawingsHidden;
   try { localStorage.setItem(DRAW_HIDDEN_STORAGE_KEY, drawingsHidden ? '1' : '0'); } catch (_) {}
   if (drawingsHidden) {
+    if (drawPointerState && drawPointerState.lockedChart) {
+      chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true }, handleScale: { pinch: true } });
+    }
+    drawPointerState = null;
+    lastMagnetSnap = null;
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
     selectedDrawHandle = null;
     drawHistorySessionActive = false;
     hideDrawUndoToast();
+    if (drawCustomOverlay && drawCustomOverlay.classList.contains('open')) closeDrawingCustomization();
     if (activeDrawTool) setActiveTool(null);
   }
   syncDrawingsHiddenUi();
@@ -2078,6 +2244,8 @@ function updateSelectedUI() {
   }
   const dupBtn = document.getElementById('btn-draw-dup');
   if (dupBtn) dupBtn.style.display = hasSel && selected && selected.type !== 'frvp' ? '' : 'none';
+  const alertDrawBtn = document.getElementById('btn-draw-alert');
+  if (alertDrawBtn) alertDrawBtn.style.display = hasSel && selected && selected.type === 'hline' ? '' : 'none';
   document.getElementById('btn-draw-customize').style.display = hasSel && !isLocked && selected && selected.type !== 'frvp' ? '' : 'none';
   btnDelSelected.style.display = hasSel && !isLocked ? '' : 'none';
   const canUndo = drawingUndoStack.length > 0;
@@ -2107,6 +2275,7 @@ function formatActiveToolHint(tool) {
 function setActiveTool(tool) {
   if (tool) {
     drawHistorySessionActive = false;
+    hideDrawUndoToast();
     if (drawingsHidden) {
       drawingsHidden = false;
       try { localStorage.setItem(DRAW_HIDDEN_STORAGE_KEY, '0'); } catch (_) {}
@@ -2165,7 +2334,30 @@ function performDrawingRedo() {
 document.getElementById('btn-draw-undo').addEventListener('click', () => performDrawingUndo(false));
 document.getElementById('btn-draw-redo').addEventListener('click', performDrawingRedo);
 const _toastUndoBtn = document.getElementById('btn-draw-toast-undo');
-if (_toastUndoBtn) _toastUndoBtn.addEventListener('click', () => performDrawingUndo(true));
+if (_toastUndoBtn) _toastUndoBtn.addEventListener('click', () => {
+  const act = drawUndoToastAction;
+  hideDrawUndoToast();
+  if (act && act.kind === 'all-charts' && act.entries) {
+    Object.keys(act.entries).forEach(k => {
+      try { localStorage.setItem(k, act.entries[k]); } catch (_) {}
+    });
+    loadDrawingsForSymbol(currentSymbol);
+    updateClearAllDrawingsButton();
+    return;
+  }
+  performDrawingUndo(true);
+});
+
+const _alertDrawBtn = document.getElementById('btn-draw-alert');
+if (_alertDrawBtn) _alertDrawBtn.addEventListener('click', () => {
+  const d = drawings[selectedDrawIdx];
+  if (!d || d.type !== 'hline' || !d.p1) return;
+  const price = Number(d.p1.price);
+  if (!Number.isFinite(price) || price <= 0) return;
+  if (window.AndroidBridge && typeof AndroidBridge.openAlertDialogWithPrice === 'function') {
+    try { AndroidBridge.openAlertDialogWithPrice(price.toFixed(priceDec)); } catch (_) {}
+  }
+});
 
 btnDelSelected.addEventListener('click', () => {
   if (selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length) {
@@ -2181,7 +2373,7 @@ btnDelSelected.addEventListener('click', () => {
     renderDrawings();
     syncVolumeProfileSourceRequirement();
     if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
-    showDrawUndoToast();
+    showDrawUndoToast('Drawing deleted', { kind: 'history' });
   }
 });
 const _lockDrawBtn = document.getElementById('btn-draw-lock');
@@ -2317,15 +2509,18 @@ function anchorToScreen(pt) {
       if (x == null && typeof ts.logicalToCoordinate === 'function') x = ts.logicalToCoordinate(containedIdx);
     } else if (ptTime < firstTime) {
       const approxBarsBefore = Math.round((ptTime - firstTime) / Math.max(1, tfSeconds));
-      const xFirst = ts.timeToCoordinate(candles[0].time);
+      let xFirst = ts.timeToCoordinate(candles[0].time);
+      if (xFirst == null && typeof ts.logicalToCoordinate === 'function') xFirst = ts.logicalToCoordinate(0);
       if (xFirst != null) x = xFirst + approxBarsBefore * barPx;
-    } else if (xLast != null) {
+    } else {
       const approxBarsAfter = Math.round((ptTime - lastTime) / Math.max(1, tfSeconds));
-      x = xLast + approxBarsAfter * barPx;
+      const xRef = xLast != null ? xLast : (typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(nLast) : null);
+      if (xRef != null) x = xRef + approxBarsAfter * barPx;
     }
   }
   if (x == null) {
-    if (xLast != null) x = xLast + (pt.offsetBars || 0) * barPx;
+    const xRef = xLast != null ? xLast : (typeof ts.logicalToCoordinate === 'function' ? ts.logicalToCoordinate(nLast) : null);
+    if (xRef != null) x = xRef + (pt.offsetBars || 0) * barPx;
   } else if (pt.offsetBars) {
     x += pt.offsetBars * barPx;
   }
@@ -2474,6 +2669,7 @@ function tryBeginSelectedDrawingDrag(e, x, y, captureTarget) {
     try { captureTarget.setPointerCapture(e.pointerId); } catch (_) {}
   }
   const anchor = screenToAnchor(x, y, true);
+  if (!anchor) return false;
   selectedDrawTouch = { x, y };
   chart.applyOptions({ handleScroll: { horzTouchDrag: false, vertTouchDrag: false }, handleScale: { pinch: false } });
   drawPointerState = {
@@ -2591,8 +2787,24 @@ function handleDrawingPointerMove(e) {
   else if (st.mode === 'move-shape') {
     const startLogical = chart.timeScale().coordinateToLogical(st.startX);
     const nowLogical = chart.timeScale().coordinateToLogical(x);
-    const bars = startLogical == null || nowLogical == null ? 0 : Math.round(nowLogical - startLogical);
-    const priceDelta = a.price - st.startAnchor.price;
+    let bars = startLogical == null || nowLogical == null ? 0 : Math.round(nowLogical - startLogical);
+    let priceDelta = a.price - st.startAnchor.price;
+    const minPrice = Math.pow(10, -Math.max(2, priceDec || 5));
+    if (candles.length) {
+      const baseIdx = (pt) => {
+        const bi = findBarIndexByTime(candles, pt.time);
+        if (bi >= 0) return bi;
+        const c = findLastBarAtOrBefore(candles, Number(pt.time));
+        return c >= 0 ? c : 0;
+      };
+      const idx1 = baseIdx(st.original1);
+      const idx2 = st.original2 ? baseIdx(st.original2) : idx1;
+      const minB = -Math.min(idx1, idx2);
+      const maxB = (candles.length - 1) - Math.max(idx1, idx2);
+      bars = Math.max(minB, Math.min(maxB, bars));
+      const minP = st.original2 ? Math.min(st.original1.price, st.original2.price) : st.original1.price;
+      if (minP + priceDelta < minPrice) priceDelta = minPrice - minP;
+    }
     d.p1 = shiftAnchor(st.original1, bars, priceDelta);
     if (st.original2) d.p2 = shiftAnchor(st.original2, bars, priceDelta);
   }
@@ -2635,6 +2847,7 @@ function finishDrawingPointer(e) {
       if (d && st.original1) { d.p1 = { ...st.original1 }; if (st.original2) d.p2 = { ...st.original2 }; }
     } else {
       if (st.preDragSnapshot) {
+        hideDrawUndoToast();
         drawingUndoStack.push(st.preDragSnapshot);
         if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
         drawingRedoStack = [];
@@ -2726,7 +2939,7 @@ function renderDrawingsNow() {
     const col = d.color || '#654541';
 
     const dash = d.lineStyle === 'dotted' ? [1, 3] : d.lineStyle === 'dashed' ? [7, 5] : [];
-    dctx.strokeStyle = hexToRgba(col, (clampNum(d.opacity, 0, 100, 100) / 100) * (clampNum(cfg.cDrawOpacity, 0, 100, 100) / 100));
+    dctx.strokeStyle = hexToRgba(col, clampNum(d.opacity, 0, 100, 100) / 100);
     dctx.lineWidth = Number(d.lineWidth) || (isSelected ? 2 : 1.3);
     dctx.setLineDash(dash);
     dctx.lineCap = d.lineStyle === 'dotted' ? 'round' : 'butt';
@@ -2751,7 +2964,7 @@ function renderDrawingsNow() {
     } else if (d.type === 'rect') {
       const left = Math.min(s1.x, s2.x), top = Math.min(s1.y, s2.y);
       const rw = Math.abs(s2.x - s1.x), rh = Math.abs(s2.y - s1.y);
-      dctx.fillStyle = hexToRgba(d.fillColor || col, (clampNum(d.fillOpacity, 0, 100, 12) / 100) * (clampNum(cfg.cDrawOpacity, 0, 100, 100) / 100));
+      dctx.fillStyle = hexToRgba(d.fillColor || col, clampNum(d.fillOpacity, 0, 100, 12) / 100);
       dctx.fillRect(left, top, rw, rh);
       dctx.strokeRect(left, top, rw, rh);
       if (d.showMidline) {
@@ -2781,7 +2994,7 @@ function renderDrawingsNow() {
       const xStart=Math.max(0,Math.min(s1.x,s2.x));
       const xEnd=d.extendRight===false?Math.max(s1.x,s2.x):paneW;
       if(d.showTrend!==false){
-        dctx.strokeStyle=hexToRgba(d.trendColor||'#434651',(clampNum(d.opacity,0,100,100)/100)*(clampNum(cfg.cDrawOpacity,0,100,100)/100));
+        dctx.strokeStyle=hexToRgba(d.trendColor||'#434651',clampNum(d.opacity,0,100,100)/100);
         dctx.lineWidth=Number(d.lineWidth)||1;
         const trendDash=d.lineStyle==='dotted'?[1,3]:d.lineStyle==='solid'?[]:[5,4];
         dctx.setLineDash(trendDash);
@@ -2796,7 +3009,7 @@ function renderDrawingsNow() {
           const y=candleSeries.priceToCoordinate(price);
           if(y==null || y < -20 || y > paneH+20) return;
           const color=lv.color||'#9598A1';
-          dctx.strokeStyle=hexToRgba(color,(clampNum(d.opacity,0,100,100)/100)*(clampNum(cfg.cDrawOpacity,0,100,100)/100));
+          dctx.strokeStyle=hexToRgba(color,clampNum(d.opacity,0,100,100)/100);
           dctx.lineWidth=Number(d.levelWidth)||1;
           dctx.setLineDash(lineDash);
           dctx.beginPath(); dctx.moveTo(xStart,y); dctx.lineTo(xEnd,y); dctx.stroke();
@@ -3091,10 +3304,10 @@ function computeInitialBalanceLevels(bars, tfSec, symbol, sourceTag, config) {
     const isOpen = lastBarSec >= win.start && lastBarSec < win.end;
     if (isOpen && win.start > liveStart) liveStart = win.start;
     results.push({
-      name: c.name, col: c.col, start: win.start, end: win.end, durSec,
+      name: c.name, col: c.col, start: win.start, end: win.end, ibEnd, durSec,
       x2: Math.min(lastBarSec + barSec, win.end),
       hi, lo, mid: (hi + lo) * 0.5,
-      forming: lastBarSec < win.start + durSec, isOpen
+      forming: lastBarSec < ibEnd, isOpen
     });
   }
   if (config.ibView === 'Live session only') {
@@ -4310,12 +4523,14 @@ function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHi
 }
 
 let lastNativeVolHistSig = '';
+let lastNativeVolHistAligned = false;
 function syncNativeVolumeHistogram(rangeBars) {
   if (!feedReady || !Array.isArray(rangeBars) || !rangeBars.length) {
     if (lastNativeVolHistSig !== 'empty') {
-      lastNativeVolHistSig = 'empty';
       try { volumeHistSeries.setData([]); } catch (_) {}
       try { volumeMaSeries.setData([]); } catch (_) {}
+      lastNativeVolHistSig = 'empty';
+      lastNativeVolHistAligned = false;
     }
     return;
   }
@@ -4331,10 +4546,26 @@ function syncNativeVolumeHistogram(rangeBars) {
   const lastT = Number(lastBar.time);
   const lastVol = Math.max(0, Number.isFinite(Number(lastBar.volume)) ? Number(lastBar.volume) : 0);
   const lastUp = Number(lastBar.close) > Number(lastBar.open) ? 1 : 0;
+  const prevBar = n >= 2 ? rangeBars[n - 2] : null;
+  const prevBarT = prevBar ? Number(prevBar.time) : 0;
+  const prevBarVol = prevBar ? Math.max(0, Number.isFinite(Number(prevBar.volume)) ? Number(prevBar.volume) : 0) : 0;
+  const prevBarUp = prevBar && Number(prevBar.close) > Number(prevBar.open) ? 1 : 0;
   const rangeTailSig = [buyFill, sellFill, showMa ? 1 : 0, maLen, maCol].join('|');
   const rangeSig = [n, firstT, rangeTailSig].join('|');
-  const fullSig = rangeSig + '|' + lastT + '|' + lastVol + '|' + lastUp;
+  const fullSig = rangeSig + '|' + lastT + '|' + lastVol + '|' + lastUp + '|' + prevBarT + '|' + prevBarVol + '|' + prevBarUp;
   if (fullSig === lastNativeVolHistSig) return;
+
+  const updateMaForBar = (srcBars, barT) => {
+    const idx = findLastBarAtOrBefore(srcBars, barT);
+    if (idx >= maLen - 1) {
+      let sum = 0;
+      for (let k = idx - maLen + 1; k <= idx; k++) {
+        const v = Number(srcBars[k] && srcBars[k].volume);
+        if (Number.isFinite(v) && v > 0) sum += v;
+      }
+      volumeMaSeries.update({ time: barT, value: sum / maLen });
+    }
+  };
 
   // Fast O(1) tail update or single-bar append during live ticks & bar closes.
   if (lastNativeVolHistSig && lastNativeVolHistSig !== 'empty') {
@@ -4346,24 +4577,22 @@ function syncNativeVolumeHistogram(rangeBars) {
     const canTailUpdate = prevTailSig === rangeTailSig && prevFirstT === firstT &&
       ((n === prevN && lastT === prevLastT) || (n === prevN + 1 && lastT > prevLastT));
     if (canTailUpdate) {
-      volumeHistSeries.update({ time: lastT, value: lastVol, color: lastUp ? buyFill : sellFill });
-      if (showMa && candles.length) {
-        const idx = findLastBarAtOrBefore(candles, lastT);
-        if (idx >= maLen - 1) {
-          let sum = 0;
-          for (let k = idx - maLen + 1; k <= idx; k++) {
-            const v = Number(candles[k] && candles[k].volume);
-            if (Number.isFinite(v) && v > 0) sum += v;
-          }
-          volumeMaSeries.update({ time: lastT, value: sum / maLen });
+      const maSrc = lastNativeVolHistAligned ? candles : rangeBars;
+      try {
+        if (n === prevN + 1 && prevBar && prevBarT > 0) {
+          volumeHistSeries.update({ time: prevBarT, value: prevBarVol, color: prevBarUp ? buyFill : sellFill });
+          if (showMa && maSrc.length) updateMaForBar(maSrc, prevBarT);
         }
+        volumeHistSeries.update({ time: lastT, value: lastVol, color: lastUp ? buyFill : sellFill });
+        if (showMa && maSrc.length) updateMaForBar(maSrc, lastT);
+        lastNativeVolHistSig = fullSig;
+        return;
+      } catch (_) {
+        lastNativeVolHistSig = '';
       }
-      lastNativeVolHistSig = fullSig;
-      return;
     }
   }
 
-  lastNativeVolHistSig = fullSig;
   const histData = [];
   for (let i = 0; i < n; i++) {
     const bar = rangeBars[i];
@@ -4371,25 +4600,33 @@ function syncNativeVolumeHistogram(rangeBars) {
     const vol = Math.max(0, Number.isFinite(Number(bar.volume)) ? Number(bar.volume) : 0);
     histData.push({ time: Number(bar.time), value: vol, color: Number(bar.close) > Number(bar.open) ? buyFill : sellFill });
   }
-  volumeHistSeries.setData(histData);
-  volumeMaSeries.applyOptions({ color: maCol, visible: showMa });
-  if (showMa && histData.length) {
-    let lo = 0, hi = candles.length;
-    while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) < firstT) lo = mid + 1; else hi = mid; }
-    const aligned = lo < candles.length && Number(candles[lo].time) === firstT && (candles.length - lo) >= n;
-    const maValues = aligned
-      ? calculateDgtVolumeHistogramMa(candles, lo, maLen)
-      : calculateDgtVolumeHistogramMa(rangeBars, 0, maLen);
-    const maData = [];
-    for (let i = 0; i < n; i++) {
-      const maVal = maValues[i];
-      const bar = rangeBars[i];
-      if (maVal == null || !bar || !Number.isFinite(Number(bar.time))) continue;
-      maData.push({ time: Number(bar.time), value: maVal });
+  let aligned = false;
+  try {
+    volumeHistSeries.setData(histData);
+    volumeMaSeries.applyOptions({ color: maCol, visible: showMa });
+    if (showMa && histData.length) {
+      let lo = 0, hi = candles.length;
+      while (lo < hi) { const mid = (lo + hi) >>> 1; if (Number(candles[mid].time) < firstT) lo = mid + 1; else hi = mid; }
+      aligned = lo < candles.length && Number(candles[lo].time) === firstT && (candles.length - lo) >= n;
+      const maValues = aligned
+        ? calculateDgtVolumeHistogramMa(candles, lo, maLen)
+        : calculateDgtVolumeHistogramMa(rangeBars, 0, maLen);
+      const maData = [];
+      for (let i = 0; i < n; i++) {
+        const maVal = maValues[i];
+        const bar = rangeBars[i];
+        if (maVal == null || !bar || !Number.isFinite(Number(bar.time))) continue;
+        maData.push({ time: Number(bar.time), value: maVal });
+      }
+      volumeMaSeries.setData(maData);
+    } else {
+      volumeMaSeries.setData([]);
     }
-    volumeMaSeries.setData(maData);
-  } else {
-    volumeMaSeries.setData([]);
+    lastNativeVolHistSig = fullSig;
+    lastNativeVolHistAligned = aligned;
+  } catch (_) {
+    lastNativeVolHistSig = '';
+    lastNativeVolHistAligned = false;
   }
 }
 
@@ -5388,8 +5625,7 @@ function buildSettingsUI() {
       <div class="row"><span>Line Type</span><select onchange="upd('livePriceLineStyle',this.value)"><option value="Solid" ${cfg.livePriceLineStyle === 'Solid' ? 'selected' : ''}>Solid</option><option value="Dotted" ${cfg.livePriceLineStyle === 'Dotted' ? 'selected' : ''}>Dotted</option><option value="Dashed" ${cfg.livePriceLineStyle === 'Dashed' ? 'selected' : ''}>Dashed</option></select></div>
       <div class="row"><span>Line Color</span><input type="color" value="${escAttr(cfg.livePriceLineColor || '#6d7a80')}" onchange="upd('livePriceLineColor',this.value)"></div>
       <div class="grp-title">DRAWING APPEARANCE</div>
-      <div class="row"><span>Box fill colour / opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.cDrawingBoxColor)}" onchange="updCan('cDrawingBoxColor',this.value)"><input type="number" min="0" max="100" value="${cfg.cDrawFillOpacity}" onchange="updCan('cDrawFillOpacity',clampNum(this.value,0,100,12))"></div></div>
-      <div class="row"><span>Global drawing opacity %</span><input type="number" min="0" max="100" value="${cfg.cDrawOpacity}" onchange="updCan('cDrawOpacity',clampNum(this.value,0,100,100))"></div>
+      <div class="row"><span>Clear drawings from all charts</span><button type="button" id="btn-clear-all-drawings" style="min-height:34px;padding:6px 12px;border-radius:8px;border:1px solid rgba(200,110,116,0.48);background:rgba(200,110,116,0.18);color:#F5A3A8;font-size:11.5px;font-weight:700;cursor:pointer" ${hasAnySavedDrawings() ? '' : 'disabled'} onclick="clearAllChartsDrawings()">Clear All</button></div>
       <div class="grp-title">UNIVERSAL TABLE STYLE • DCC + TSM</div>
       <div class="row"><span>Table Background / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableBg)}" onchange="upd('tableBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableBgOpacity}" onchange="upd('tableBgOpacity',clampNum(this.value,0,100,96))"></div></div>
       <div class="row"><span>Header Background / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableHeaderBg)}" onchange="upd('tableHeaderBg',this.value)"><input type="number" min="0" max="100" value="${cfg.tableHeaderOpacity}" onchange="upd('tableHeaderOpacity',clampNum(this.value,0,100,100))"></div></div><div class="row"><span>Header Text / Opacity %</span><div class="controls"><input type="color" value="${escAttr(cfg.tableHeaderText)}" onchange="upd('tableHeaderText',this.value)"><input type="number" min="0" max="100" value="${cfg.tableHeaderTextOpacity}" onchange="upd('tableHeaderTextOpacity',clampNum(this.value,0,100,100))"></div></div>
@@ -5540,9 +5776,10 @@ window.importChartBackup = function(json) {
       throw new Error('Unsupported or invalid backup file.');
     }
     const ALLOWED_DRAWING_TYPES = new Set(['hline', 'trend', 'rect', 'fib', 'frvp']);
-    const nextDrawings = {};
+    const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+    const nextDrawings = Object.create(null);
     for (const [sym, items] of Object.entries(backup.drawings)) {
-      if (!sym || !Array.isArray(items)) throw new Error('Invalid drawings data in backup.');
+      if (!sym || FORBIDDEN_KEYS.has(sym) || !Array.isArray(items)) throw new Error('Invalid drawings data in backup.');
       nextDrawings[sym] = items.filter(d => {
         if (!d || typeof d !== 'object' || !ALLOWED_DRAWING_TYPES.has(d.type)) return false;
         if (!d.p1 || !Number.isFinite(Number(d.p1.price)) || Number(d.p1.price) <= 0) return false;
@@ -5564,9 +5801,9 @@ window.importChartBackup = function(json) {
       if (typeof backup.drawingTemplates !== 'object' || Array.isArray(backup.drawingTemplates)) {
         throw new Error('Invalid drawing templates in backup.');
       }
-      nextTemplates = {};
+      nextTemplates = Object.create(null);
       for (const [key, tpl] of Object.entries(backup.drawingTemplates)) {
-        if (!key.startsWith(DRAWING_TEMPLATE_PREFIX)) continue;
+        if (!key.startsWith(DRAWING_TEMPLATE_PREFIX) || FORBIDDEN_KEYS.has(key)) continue;
         if (!tpl || typeof tpl !== 'object' || Array.isArray(tpl)) throw new Error('Invalid drawing template entry in backup.');
         nextTemplates[key] = tpl;
       }
@@ -5576,7 +5813,7 @@ window.importChartBackup = function(json) {
     }
     const nextCfg = normalizeConfig(backup.config);
     // Snapshot affected localStorage entries so QuotaExceededError rolls back atomically.
-    const backupSnapshot = {};
+    const backupSnapshot = Object.create(null);
     const touchedKeys = new Set(['dcc_ma_vwap_cfg_v8', FIB_SETTINGS_KEY, ZOOM_BARS_STORAGE_KEY]);
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -5633,6 +5870,9 @@ window.importChartBackup = function(json) {
     }
     cfg = nextCfg;
     const prevTab = activeSettingsTab;
+    const searchEl = document.getElementById('settings-search');
+    if (searchEl) searchEl.value = '';
+    if (typeof updateTabSearchBadges === 'function') updateTabSearchBadges(null);
     loadDrawingsForSymbol(currentSymbol);
     buildSettingsUI();
     window.switchTab(prevTab);
@@ -5640,6 +5880,7 @@ window.importChartBackup = function(json) {
     applyBottomHistogramScaleMargin();
     syncCountdownTimer();
     syncVolumeProfileSourceRequirement();
+    let nativeRestoreWarn = '';
     if (window.AndroidBridge) {
       if (AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(!!cfg.keepScreenAwake);
       if (AndroidBridge.setHistoryLength) AndroidBridge.setHistoryLength(window.getHistoryLength());
@@ -5649,7 +5890,9 @@ window.importChartBackup = function(json) {
             ...(Array.isArray(backup.markets) ? { markets: backup.markets } : {}),
             ...(Array.isArray(backup.priceAlerts) ? { priceAlerts: backup.priceAlerts } : {})
           }));
-        } catch (_) {}
+        } catch (err) {
+          nativeRestoreWarn = ' (Watchlist/alerts restore failed.)';
+        }
       }
     }
     recalcAllDCC();
@@ -5659,9 +5902,9 @@ window.importChartBackup = function(json) {
     if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
     const status = document.getElementById('backup-status');
     if (status) {
-      status.textContent = !shouldReplaceDrawings
+      status.textContent = (!shouldReplaceDrawings
         ? 'Backup restored successfully. Chart settings restored; existing drawings preserved.'
-        : 'Backup restored successfully. Chart settings and drawings restored.';
+        : 'Backup restored successfully. Chart settings and drawings restored.') + nativeRestoreWarn;
     }
     return true;
   } catch (e) {
@@ -5678,7 +5921,7 @@ const VISUAL_ONLY_KEYS = new Set([
   'cLiveLineVisible','scaleBorderColor','scaleBorderOpacity','cUpBody','cDnBody',
   'cUpBord','cDnBord','cUpWick','cDnWick','cUpBodyOpacity','cDnBodyOpacity',
   'cUpBordOpacity','cDnBordOpacity','cUpWickOpacity','cDnWickOpacity',
-  'cDrawOpacity','cDrawFillOpacity','cDrawingBoxColor','tableBg','tableBgOpacity',
+  'tableBg','tableBgOpacity',
   'tableHeaderBg','tableHeaderOpacity','tableHeaderText','tableHeaderTextOpacity',
   'tableText','tableTextOpacity','tableLine','tableLineOpacity','tableBull',
   'tableBullOpacity','tableBear','tableBearOpacity',
@@ -5812,7 +6055,12 @@ window.filterSettings = function(query) {
     const guide = document.getElementById('settings-guide');
     const tabBtns = document.querySelectorAll('.tabs .tab-btn');
     if (guide) {
-      const names = matchedTabs.map(t => (tabBtns[t] ? tabBtns[t].textContent : '') || '').filter(Boolean);
+      const names = matchedTabs.map(t => {
+        const b = tabBtns[t];
+        if (!b) return '';
+        if (!b.dataset.baseLabel) b.dataset.baseLabel = (b.firstChild && b.firstChild.nodeType === 3 ? b.firstChild.textContent : b.textContent).trim();
+        return b.dataset.baseLabel;
+      }).filter(Boolean);
       guide.textContent = 'Search results for “' + q + '” in ' + names.join(', ') + '.';
     }
   } else {
@@ -5829,10 +6077,20 @@ window.filterSettings = function(query) {
 
 let settingsBuilt = false;
 let settingsOpening = false;
+let settingsClosing = false;
 window.toggleSettingsPanel = function() {
   const m = document.getElementById('settings-modal');
   if (!m) { console.error('Settings modal element is missing'); return; }
   if (settingsCloseTimer) { clearTimeout(settingsCloseTimer); settingsCloseTimer = null; }
+  if (settingsClosing) {
+    settingsClosing = false;
+    m.style.display = 'flex';
+    m.classList.add('show');
+    void m.offsetHeight;
+    m.style.transition = 'transform 240ms cubic-bezier(.2,.8,.25,1)';
+    m.style.transform = 'translateY(0)';
+    return;
+  }
   if (m.style.display === 'flex' && m.classList.contains('show')) { window.closeSettingsModal(); return; }
   if (settingsOpening) return;
   const show = () => {
@@ -5872,14 +6130,16 @@ window.toggleSettingsPanel = function() {
 window.closeSettingsModal = function() {
   if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
   const modal = document.getElementById('settings-modal');
-  if (!modal || modal.style.display !== 'flex') return;
+  if (!modal || modal.style.display !== 'flex' || settingsClosing) return;
   if (settingsCloseTimer) clearTimeout(settingsCloseTimer);
+  settingsClosing = true;
+  modal.classList.remove('show');
   modal.style.transition = 'transform 200ms cubic-bezier(.22,.7,.25,1)';
   modal.style.transform = 'translateY(105%)';
   settingsCloseTimer = window.setTimeout(() => {
     settingsCloseTimer = null;
+    settingsClosing = false;
     modal.style.display = 'none';
-    modal.classList.remove('show');
     modal.style.transform = 'translateY(0)';
   }, 205);
 };
@@ -5897,13 +6157,12 @@ window.closeSettingsModal = function() {
     lastTime = event.timeStamp;
     velocityY = 0;
     dragging = false;
-    modal.style.transition = 'none';
     try { header.setPointerCapture(event.pointerId); } catch (_) {}
   });
   header.addEventListener('pointermove', event => {
     if (!header.hasPointerCapture(event.pointerId)) return;
     const dy = event.clientY - startY;
-    if (!dragging && dy > 7) dragging = true;
+    if (!dragging && dy > 7) { dragging = true; modal.style.transition = 'none'; }
     if (!dragging) return;
     const now = event.timeStamp, dt = Math.max(1, now - lastTime);
     velocityY = (event.clientY - lastY) / dt;
@@ -6180,7 +6439,7 @@ function updateLegend(bar, showTime) {
     if (cachedLegendDayBounds.key === dayKey) {
       currentDayStart = cachedLegendDayBounds.start;
     } else {
-      currentDayStart = (currentSource === 'BINANCE' || isCryptoSymbolJs(currentSymbol))
+      currentDayStart = (String(currentSource || '').toUpperCase().includes('BINANCE') || isCryptoSymbolJs(currentSymbol))
         ? Math.floor(lastChartSec / 86400) * 86400
         : getDailyVolumeProfileSessionBounds(lastChartSec, currentSource).start;
       cachedLegendDayBounds = { key: dayKey, start: currentDayStart };
@@ -6438,6 +6697,8 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   currentSymbol = symbol; currentTf = tf; tfSeconds = tfMap[tf] || 300;
   if (!canTailPatch) {
     resetAnchoredVwapCache();
+    lastNativeVolHistSig = '';
+    lastNativeVolHistAligned = false;
   }
   if (!sameChart) {
     if (window.__dccLiveOverlayThrottle) { clearTimeout(window.__dccLiveOverlayThrottle); window.__dccLiveOverlayThrottle = null; }
@@ -6447,7 +6708,6 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
     sessionBoxes = []; keyLevels = []; ibLevelsData = []; activeVwapEndpoints = [];
     // Clear previous market's MA/VWAP/Volume values BEFORE fitting so they never drag the new price scale.
     clearIndicatorSeriesForSwitch();
-    lastNativeVolHistSig = '';
     try { volumeHistSeries.setData([]); } catch (_) {}
     try { volumeMaSeries.setData([]); } catch (_) {}
   }
@@ -6561,6 +6821,15 @@ window.refreshChartLayout = function() {
 if (window.AndroidBridge && AndroidBridge.setKeepScreenAwake) AndroidBridge.setKeepScreenAwake(cfg.keepScreenAwake === true);
 const scheduleDrawingRender = () => {
   renderDrawings();
+  if (cfg.vpMode === 'Visible Range') {
+    if (window.__dccVisibleVpPanThrottle) return;
+    window.__dccVisibleVpPanThrottle = setTimeout(() => {
+      window.__dccVisibleVpPanThrottle = null;
+      if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+      if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
+    }, 90);
+    return;
+  }
   if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
   if (typeof scheduleLiveOverlayLoop === 'function') scheduleLiveOverlayLoop();
 };
@@ -6609,7 +6878,8 @@ function scheduleSaveZoomBars() {
     try {
       const lr = chart.timeScale().getVisibleLogicalRange();
       if (!lr || !Number.isFinite(lr.from) || !Number.isFinite(lr.to)) return;
-      const span = Math.round(lr.to - lr.from - DEFAULT_RIGHT_OFFSET);
+      const visibleRightOffset = Math.max(0, Math.min(DEFAULT_RIGHT_OFFSET, lr.to - candles.length));
+      const span = Math.round(lr.to - lr.from - visibleRightOffset);
       if (!Number.isFinite(span) || span < 30 || span > 400) return;
       const map = loadSavedZoomBarsMap();
       if (map[currentTf] === span) return;
@@ -6619,13 +6889,18 @@ function scheduleSaveZoomBars() {
   }, 450);
 }
 window.closeTopOverlay = function() {
+  const clearOverlay = document.getElementById('clear-drawings-confirm-overlay');
+  if (clearOverlay && clearOverlay.classList.contains('open')) {
+    window.closeClearDrawingsConfirmModal();
+    return 'closed';
+  }
   const resetOverlay = document.getElementById('reset-confirm-overlay');
   if (resetOverlay && resetOverlay.classList.contains('open')) {
     window.closeResetConfirmModal();
     return 'closed';
   }
   const settingsModal = document.getElementById('settings-modal');
-  if (settingsModal && settingsModal.style.display === 'flex') {
+  if (settingsModal && settingsModal.style.display === 'flex' && !settingsClosing) {
     window.closeSettingsModal();
     return 'closed';
   }

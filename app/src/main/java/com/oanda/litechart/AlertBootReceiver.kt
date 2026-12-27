@@ -9,8 +9,7 @@ class AlertBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val count = AlertStore.load(context).length()
-        if (count <= 0) return
+        if (!AlertStore.hasActiveAlerts(context)) return
         val serviceIntent = Intent(context, PriceAlertService::class.java)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
