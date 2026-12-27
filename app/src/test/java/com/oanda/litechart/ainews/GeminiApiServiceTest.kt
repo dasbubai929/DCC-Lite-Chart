@@ -153,4 +153,40 @@ class GeminiApiServiceTest {
         assertNotNull(broken.summary)
         assertFalse(broken.isStructured)
     }
+
+    @Test
+    fun appliesMinimalThinkingConfigSafelyAndFormatsNetworkDiagnostics() {
+        val g3 = GeminiPolicy.buildGeneratePayload(
+            systemPrompt = "Check.",
+            messages = listOf("user" to "OK"),
+            modelId = "gemini-3.5-flash-lite",
+            minimalThinking = true
+        )
+        assertEquals(
+            "minimal",
+            g3.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
+        )
+
+        val g25 = GeminiPolicy.buildGeneratePayload(
+            systemPrompt = "Check.",
+            messages = listOf("user" to "OK"),
+            modelId = "gemini-2.5-flash-lite",
+            minimalThinking = true
+        )
+        assertEquals(
+            0,
+            g25.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getInt("thinkingBudget")
+        )
+
+        val timeoutMsg = GeminiPolicy.describeNetworkException(
+            java.net.SocketTimeoutException("read timed out"),
+            "gemini-3.5-flash-lite"
+        )
+        assertTrue(timeoutMsg.contains("Timed out"))
+        val dnsMsg = GeminiPolicy.describeNetworkException(
+            java.net.UnknownHostException("host"),
+            "gemini-3.5-flash-lite"
+        )
+        assertTrue(dnsMsg.contains("DNS"))
+    }
 }

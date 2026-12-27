@@ -81,8 +81,8 @@ class GeminiModelCatalogueTest {
         assertFalse(ids.contains("text-embedding-004"))
         assertFalse(ids.contains("imagen-3.0-generate-002"))
 
-        // Priority picks gemini-3.8-flash first when available
-        assertEquals("gemini-3.8-flash", GeminiModelEligibility.pickRecommendedFreeModel(filtered)?.id)
+        // Priority picks fast gemini-3.5-flash-lite first when available
+        assertEquals("gemini-3.5-flash-lite", GeminiModelEligibility.pickRecommendedFreeModel(filtered)?.id)
 
         // Roundtrip persistence keeps verified models only
         val serialized = GeminiModelEligibility.serializeCatalogue(filtered, 999L)

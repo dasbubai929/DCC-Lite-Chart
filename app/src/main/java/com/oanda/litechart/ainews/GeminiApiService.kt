@@ -1,5 +1,6 @@
 package com.oanda.litechart.ainews
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,9 +9,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 data class GeminiCompletion(
     val text: String,
@@ -79,7 +84,9 @@ object GeminiPolicy {
         systemPrompt: String,
         messages: List<Pair<String, String>>,
         maxOutputTokens: Int = 1500,
-        temperature: Double = 0.2
+        temperature: Double = 0.2,
+        modelId: String? = null,
+        minimalThinking: Boolean = false
     ): JSONObject {
         val contents = JSONArray()
         for ((role, content) in messages) {
@@ -89,6 +96,17 @@ object GeminiPolicy {
                 put("parts", JSONArray().put(JSONObject().put("text", content)))
             })
         }
+        val genCfg = JSONObject().apply {
+            put("maxOutputTokens", maxOutputTokens.coerceIn(128, 4096))
+            put("temperature", temperature.coerceIn(0.0, 1.0))
+            if (minimalThinking && !modelId.isNullOrBlank()) {
+                val m = GeminiModelEligibility.normalizeModelId(modelId)
+                when {
+                    m.startsWith("gemini-3") -> put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
+                    m.startsWith("gemini-2.5") -> put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                }
+            }
+        }
         return JSONObject().apply {
             if (systemPrompt.isNotBlank()) {
                 put("system_instruction", JSONObject().apply {
@@ -96,10 +114,25 @@ object GeminiPolicy {
                 })
             }
             put("contents", contents)
-            put("generationConfig", JSONObject().apply {
-                put("maxOutputTokens", maxOutputTokens.coerceIn(128, 4096))
-                put("temperature", temperature.coerceIn(0.0, 1.0))
-            })
+            put("generationConfig", genCfg)
+        }
+    }
+
+    /**
+     * Produces a safe user-facing network diagnostic WITHOUT leaking API keys, headers, or URLs.
+     */
+    fun describeNetworkException(e: Exception, normalizedModel: String): String {
+        return when (e) {
+            is SocketTimeoutException ->
+                "Timed out waiting for Google Gemini response ($normalizedModel, >90s). Retry or switch to Flash-Lite in Settings."
+            is UnknownHostException ->
+                "No internet connection or DNS lookup failed for Google Gemini API."
+            is SSLException ->
+                "TLS/SSL error contacting Google Gemini API (${e.javaClass.simpleName}). Check device date/time or network."
+            is IOException ->
+                "Connection error contacting Google Gemini API (${e.javaClass.simpleName}). No paid fallback attempted."
+            else ->
+                "Unexpected error contacting Google Gemini API (${e.javaClass.simpleName}). No paid fallback attempted."
         }
     }
 
@@ -398,7 +431,8 @@ class GeminiApiService(
         modelId: String = GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID,
         projectAvailableIds: Set<String> = emptySet(),
         maxOutputTokens: Int = 1500,
-        temperature: Double = 0.2
+        temperature: Double = 0.2,
+        minimalThinking: Boolean = false
     ): AiNewsResult<GeminiCompletion> = withContext(Dispatchers.IO) {
         val normalizedModel = GeminiModelEligibility.normalizeModelId(modelId)
         val endpointUrl = GeminiPolicy.generateEndpointUrl(normalizedModel)
@@ -429,7 +463,9 @@ class GeminiApiService(
             systemPrompt = systemPrompt,
             messages = messages,
             maxOutputTokens = maxOutputTokens,
-            temperature = temperature
+            temperature = temperature,
+            modelId = normalizedModel,
+            minimalThinking = minimalThinking
         )
         val req = Request.Builder()
             .url(endpointUrl)
@@ -496,8 +532,10 @@ class GeminiApiService(
                     }
                 }
             }
-        } catch (_: Exception) {
-            val msg = "Network error or timeout contacting Google Gemini API. No paid fallback attempted."
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            val msg = GeminiPolicy.describeNetworkException(e, normalizedModel)
             quotaManager.recordGeminiError(ProviderErrorKind.NETWORK_ERROR, msg)
             AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg)
         }
@@ -512,7 +550,8 @@ class GeminiApiService(
         modelId = modelId,
         projectAvailableIds = projectAvailableIds,
         maxOutputTokens = 256,
-        temperature = 0.0
+        temperature = 0.0,
+        minimalThinking = true
     )
 
     private fun parseRetryAfterMs(header: String?): Long? {
@@ -525,9 +564,11 @@ class GeminiApiService(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(100, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(false)
             .build()
     }

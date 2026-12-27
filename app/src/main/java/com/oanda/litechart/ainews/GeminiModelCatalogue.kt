@@ -1,5 +1,6 @@
 package com.oanda.litechart.ainews
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -62,15 +63,15 @@ object GeminiModelEligibility {
     // Ordered by preference for Automatic Recommended Free Model selection.
     val VERIFIED_FREE_TIER_SPECS: List<GeminiVerifiedSpec> = listOf(
         GeminiVerifiedSpec(
-            id = "gemini-3.8-flash",
-            displayName = "Gemini 3.8 Flash",
-            tierNote = "Free Tier verified · Recommended for detailed news analysis",
+            id = "gemini-3.5-flash-lite",
+            displayName = "Gemini 3.5 Flash-Lite",
+            tierNote = "Free Tier verified · Fast recommended default for summaries & analysis",
             priority = 1
         ),
         GeminiVerifiedSpec(
-            id = "gemini-3.5-flash-lite",
-            displayName = "Gemini 3.5 Flash-Lite",
-            tierNote = "Free Tier verified · Fast default for summaries & analysis",
+            id = "gemini-3.8-flash",
+            displayName = "Gemini 3.8 Flash",
+            tierNote = "Free Tier verified · Deeper reasoning for detailed news analysis",
             priority = 2
         ),
         GeminiVerifiedSpec(
@@ -307,10 +308,12 @@ class GeminiModelCatalogue(
                     } catch (_: Exception) {}
                     AiNewsResult.Success(state)
                 }
-            } catch (_: Exception) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
                 AiNewsResult.Failure(
                     ProviderErrorKind.NETWORK_ERROR,
-                    "Network error refreshing Gemini models. Showing cached list."
+                    "Network error refreshing Gemini models (${e.javaClass.simpleName}). Showing cached list."
                 )
             }
         }
@@ -321,8 +324,9 @@ class GeminiModelCatalogue(
         private const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(false)
             .build()
     }
