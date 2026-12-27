@@ -323,7 +323,8 @@ class AiNewsRepository(
             analysisType = analysisType,
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = if (detailed) 2000 else 1200
+            maxTokens = if (detailed) 2000 else 1200,
+            thinkingMode = if (detailed) GeminiThinkingMode.LOW else GeminiThinkingMode.MINIMAL
         )
     }
 
@@ -451,7 +452,8 @@ class AiNewsRepository(
         analysisType: String,
         contextVersion: String,
         allowedSourceIds: Set<String>,
-        maxTokens: Int
+        maxTokens: Int,
+        thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW
     ): AiNewsResult<AiAnalysis> {
         val mutex = lockFor("ai:$analysisType:$targetId")
         if (!mutex.tryLock()) {
@@ -467,7 +469,8 @@ class AiNewsRepository(
                 modelId = modelId,
                 projectAvailableIds = availableSet,
                 maxOutputTokens = maxTokens.coerceAtLeast(1200),
-                temperature = 0.2
+                temperature = 0.2,
+                thinkingMode = thinkingMode
             )) {
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {
@@ -569,17 +572,19 @@ class AiNewsRepository(
                 historyPairs.add(m.role to m.content.take(800))
             }
             historyPairs.add("user" to groundedTurn)
+            val normalizedHistory = GeminiPolicy.normalizeContentsRoles(historyPairs)
 
             val resolved = resolveValidatedModelForRequest()
             if (resolved is AiNewsResult.Failure) return resolved
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
             when (val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForAssistant(),
-                messages = historyPairs,
+                messages = normalizedHistory,
                 modelId = modelId,
                 projectAvailableIds = availableSet,
                 maxOutputTokens = 1600,
-                temperature = 0.25
+                temperature = 0.25,
+                thinkingMode = GeminiThinkingMode.LOW
             )) {
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {

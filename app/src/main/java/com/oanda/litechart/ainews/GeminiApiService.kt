@@ -9,13 +9,18 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import com.oanda.litechart.ainews.AiNetworkHelper.awaitExecute
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+
+enum class GeminiThinkingMode {
+    MINIMAL, // Fast: connectivity test & short summaries
+    LOW      // Balanced: detailed analysis, event explanations, assistant, daily briefing
+}
 
 data class GeminiCompletion(
     val text: String,
@@ -24,11 +29,13 @@ data class GeminiCompletion(
     val promptTokens: Int? = null,
     val candidateTokens: Int? = null,
     val totalTokens: Int? = null,
-    val thoughtTokens: Int? = null
+    val thoughtTokens: Int? = null,
+    val elapsedMs: Long = 0L
 ) {
     fun metaSummary(): String {
         val parts = ArrayList<String>()
         parts.add(modelId)
+        if (elapsedMs > 0L) parts.add(String.format(Locale.US, "%.1fs", elapsedMs / 1000.0))
         totalTokens?.let { parts.add("$it tok") }
         finishReason?.takeIf { it.isNotBlank() && it != "STOP" }?.let { parts.add("finish:$it") }
         return parts.joinToString(" · ")
@@ -77,8 +84,31 @@ object GeminiPolicy {
     }
 
     /**
+     * Normalizes conversation history for Gemini generateContent:
+     * - Maps roles to strictly "user" or "model".
+     * - Drops leading "model" turns (Gemini requires contents to start with "user").
+     * - Merges consecutive same-role turns (prevents HTTP 400 after a failed prior turn).
+     */
+    fun normalizeContentsRoles(messages: List<Pair<String, String>>): List<Pair<String, String>> {
+        val merged = ArrayList<Pair<String, String>>()
+        for ((rawRole, rawText) in messages) {
+            val text = rawText.trim()
+            if (text.isEmpty()) continue
+            val role = if (rawRole == "assistant" || rawRole == "model") "model" else "user"
+            if (merged.isEmpty() && role == "model") continue
+            val prev = merged.lastOrNull()
+            if (prev != null && prev.first == role) {
+                merged[merged.lastIndex] = role to "${prev.second}\n\n$text"
+            } else {
+                merged.add(role to text)
+            }
+        }
+        return merged
+    }
+
+    /**
      * Builds the official Gemini generateContent JSON request payload:
-     * system_instruction + contents (roles: "user" / "model") + generationConfig.
+     * system_instruction + contents (normalized alternating user/model roles) + generationConfig.
      */
     fun buildGeneratePayload(
         systemPrompt: String,
@@ -86,24 +116,33 @@ object GeminiPolicy {
         maxOutputTokens: Int = 1500,
         temperature: Double = 0.2,
         modelId: String? = null,
-        minimalThinking: Boolean = false
+        thinkingMode: GeminiThinkingMode? = null
     ): JSONObject {
+        val normalizedTurns = normalizeContentsRoles(messages)
         val contents = JSONArray()
-        for ((role, content) in messages) {
-            val geminiRole = if (role == "assistant" || role == "model") "model" else "user"
+        for ((role, content) in normalizedTurns) {
             contents.put(JSONObject().apply {
-                put("role", geminiRole)
+                put("role", role)
                 put("parts", JSONArray().put(JSONObject().put("text", content)))
             })
         }
+        val normalizedModel = modelId?.let { GeminiModelEligibility.normalizeModelId(it) }.orEmpty()
         val genCfg = JSONObject().apply {
             put("maxOutputTokens", maxOutputTokens.coerceIn(128, 4096))
-            put("temperature", temperature.coerceIn(0.0, 1.0))
-            if (minimalThinking && !modelId.isNullOrBlank()) {
-                val m = GeminiModelEligibility.normalizeModelId(modelId)
+            // gemini-3.5-flash-lite ignores custom temperature per official docs.
+            if (normalizedModel != "gemini-3.5-flash-lite") {
+                put("temperature", temperature.coerceIn(0.0, 1.0))
+            }
+            if (thinkingMode != null && normalizedModel.isNotEmpty()) {
                 when {
-                    m.startsWith("gemini-3") -> put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
-                    m.startsWith("gemini-2.5") -> put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                    normalizedModel.startsWith("gemini-3") -> {
+                        val level = if (thinkingMode == GeminiThinkingMode.MINIMAL) "minimal" else "low"
+                        put("thinkingConfig", JSONObject().put("thinkingLevel", level))
+                    }
+                    normalizedModel.startsWith("gemini-2.5") -> {
+                        val budget = if (thinkingMode == GeminiThinkingMode.MINIMAL) 0 else 512
+                        put("thinkingConfig", JSONObject().put("thinkingBudget", budget))
+                    }
                 }
             }
         }
@@ -121,18 +160,19 @@ object GeminiPolicy {
     /**
      * Produces a safe user-facing network diagnostic WITHOUT leaking API keys, headers, or URLs.
      */
-    fun describeNetworkException(e: Exception, normalizedModel: String): String {
+    fun describeNetworkException(e: Exception, normalizedModel: String, elapsedMs: Long = 0L): String {
+        val secs = if (elapsedMs > 0L) String.format(Locale.US, " after %.1fs", elapsedMs / 1000.0) else ""
         return when (e) {
             is SocketTimeoutException ->
-                "Timed out waiting for Google Gemini response ($normalizedModel, >90s). Retry or switch to Flash-Lite in Settings."
+                "Timed out waiting for Google Gemini ($normalizedModel$secs). Retry or pick Flash-Lite in Settings."
             is UnknownHostException ->
                 "No internet connection or DNS lookup failed for Google Gemini API."
             is SSLException ->
-                "TLS/SSL error contacting Google Gemini API (${e.javaClass.simpleName}). Check device date/time or network."
+                "TLS/SSL error contacting Google Gemini API (${e.javaClass.simpleName}$secs). Check device date/time or network."
             is IOException ->
-                "Connection error contacting Google Gemini API (${e.javaClass.simpleName}). No paid fallback attempted."
+                "Connection interrupted contacting Google Gemini API (${e.javaClass.simpleName}$secs). No paid fallback attempted."
             else ->
-                "Unexpected error contacting Google Gemini API (${e.javaClass.simpleName}). No paid fallback attempted."
+                "Unexpected error contacting Google Gemini API (${e.javaClass.simpleName}$secs). No paid fallback attempted."
         }
     }
 
@@ -432,7 +472,7 @@ class GeminiApiService(
         projectAvailableIds: Set<String> = emptySet(),
         maxOutputTokens: Int = 1500,
         temperature: Double = 0.2,
-        minimalThinking: Boolean = false
+        thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW
     ): AiNewsResult<GeminiCompletion> = withContext(Dispatchers.IO) {
         val normalizedModel = GeminiModelEligibility.normalizeModelId(modelId)
         val endpointUrl = GeminiPolicy.generateEndpointUrl(normalizedModel)
@@ -465,7 +505,7 @@ class GeminiApiService(
             maxOutputTokens = maxOutputTokens,
             temperature = temperature,
             modelId = normalizedModel,
-            minimalThinking = minimalThinking
+            thinkingMode = thinkingMode
         )
         val req = Request.Builder()
             .url(endpointUrl)
@@ -475,16 +515,19 @@ class GeminiApiService(
             .addHeader("Accept", "application/json")
             .build()
 
+        val startedMs = System.currentTimeMillis()
         return@withContext try {
-            httpClient.newCall(req).execute().use { resp ->
+            httpClient.awaitExecute(req).use { resp ->
+                val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
                 val code = resp.code
                 val respBody = resp.body?.string().orEmpty()
                 when {
                     code in 200..299 -> {
                         when (val parsed = GeminiPolicy.parseGenerateResponseDetailed(respBody, normalizedModel)) {
                             is GeminiParseResult.Ok -> {
-                                quotaManager.recordGeminiSuccess(parsed.completion.modelId)
-                                AiNewsResult.Success(parsed.completion, modelId = parsed.completion.modelId)
+                                val enriched = parsed.completion.copy(elapsedMs = elapsedMs)
+                                quotaManager.recordGeminiSuccess(enriched.modelId)
+                                AiNewsResult.Success(enriched, modelId = enriched.modelId)
                             }
                             is GeminiParseResult.Err -> {
                                 quotaManager.recordGeminiError(parsed.kind, parsed.message)
@@ -535,7 +578,8 @@ class GeminiApiService(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            val msg = GeminiPolicy.describeNetworkException(e, normalizedModel)
+            val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
+            val msg = GeminiPolicy.describeNetworkException(e, normalizedModel, elapsedMs)
             quotaManager.recordGeminiError(ProviderErrorKind.NETWORK_ERROR, msg)
             AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg)
         }
@@ -551,7 +595,7 @@ class GeminiApiService(
         projectAvailableIds = projectAvailableIds,
         maxOutputTokens = 256,
         temperature = 0.0,
-        minimalThinking = true
+        thinkingMode = GeminiThinkingMode.MINIMAL
     )
 
     private fun parseRetryAfterMs(header: String?): Long? {
@@ -563,13 +607,6 @@ class GeminiApiService(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(100, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .followRedirects(false)
-            .build()
+        fun defaultHttpClient(): OkHttpClient = AiNetworkHelper.geminiClient
     }
 }

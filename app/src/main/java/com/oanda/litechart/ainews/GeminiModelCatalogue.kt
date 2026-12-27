@@ -1,15 +1,16 @@
 package com.oanda.litechart.ainews
 
+import com.oanda.litechart.ainews.AiNetworkHelper.awaitExecute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 enum class GeminiModelMode {
     AUTOMATIC,   // Automatically picks best verified Free-Tier Flash / Flash-Lite available on the project
@@ -271,16 +272,26 @@ class GeminiModelCatalogue(
                     "Add your Google AI Studio API key first to verify Free-Tier models available on your project."
                 )
             }
-            val req = Request.Builder()
-                .url("$MODELS_URL?pageSize=200")
-                .get()
-                .addHeader("x-goog-api-key", cleanKey)
-                .addHeader("Accept", "application/json")
-                .build()
             try {
-                httpClient.newCall(req).execute().use { resp ->
-                    val code = resp.code
-                    val body = resp.body?.string().orEmpty()
+                val merged = ArrayList<GeminiFreeModelInfo>()
+                val seen = HashSet<String>()
+                var pageToken: String? = null
+                for (page in 0 until 3) {
+                    val urlBuilder = MODELS_URL.toHttpUrlOrNull()?.newBuilder()
+                        ?.addQueryParameter("pageSize", "200")
+                        ?: return@withContext AiNewsResult.Failure(ProviderErrorKind.UNKNOWN, "Invalid Gemini models URL.")
+                    if (!pageToken.isNullOrBlank()) {
+                        urlBuilder.addQueryParameter("pageToken", pageToken)
+                    }
+                    val req = Request.Builder()
+                        .url(urlBuilder.build())
+                        .get()
+                        .addHeader("x-goog-api-key", cleanKey)
+                        .addHeader("Accept", "application/json")
+                        .build()
+                    val (code, body) = httpClient.awaitExecute(req).use { resp ->
+                        resp.code to resp.body?.string().orEmpty()
+                    }
                     if (code !in 200..299) {
                         val kind = when (code) {
                             401, 403 -> ProviderErrorKind.INVALID_KEY
@@ -294,20 +305,30 @@ class GeminiModelCatalogue(
                         }
                         return@withContext AiNewsResult.Failure(kind, msg, httpCode = code)
                     }
-                    val verified = GeminiModelEligibility.parseAndFilterCatalogue(body)
-                    val now = System.currentTimeMillis()
-                    val state = GeminiCatalogueState(verified, now)
-                    try {
-                        val tmp = File(cacheFile.parentFile, cacheFile.name + ".tmp")
-                        val json = GeminiModelEligibility.serializeCatalogue(verified, now)
-                        tmp.writeText(json, Charsets.UTF_8)
-                        if (!tmp.renameTo(cacheFile)) {
-                            cacheFile.writeText(json, Charsets.UTF_8)
-                            tmp.delete()
-                        }
-                    } catch (_: Exception) {}
-                    AiNewsResult.Success(state)
+                    for (m in GeminiModelEligibility.parseAndFilterCatalogue(body)) {
+                        if (seen.add(m.id)) merged.add(m)
+                    }
+                    pageToken = try {
+                        val root = JSONObject(body)
+                        if (root.has("nextPageToken") && !root.isNull("nextPageToken")) {
+                            root.optString("nextPageToken", "").trim().takeIf { it.isNotEmpty() }
+                        } else null
+                    } catch (_: Exception) { null }
+                    if (pageToken.isNullOrBlank()) break
                 }
+                val sorted = merged.sortedBy { GeminiModelEligibility.specFor(it.id)?.priority ?: Int.MAX_VALUE }
+                val now = System.currentTimeMillis()
+                val state = GeminiCatalogueState(sorted, now)
+                try {
+                    val tmp = File(cacheFile.parentFile, cacheFile.name + ".tmp")
+                    val json = GeminiModelEligibility.serializeCatalogue(sorted, now)
+                    tmp.writeText(json, Charsets.UTF_8)
+                    if (!tmp.renameTo(cacheFile)) {
+                        cacheFile.writeText(json, Charsets.UTF_8)
+                        tmp.delete()
+                    }
+                } catch (_: Exception) {}
+                AiNewsResult.Success(state)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -323,11 +344,6 @@ class GeminiModelCatalogue(
         const val MODELS_URL = "$BASE_URL/models"
         private const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .followRedirects(false)
-            .build()
+        fun defaultHttpClient(): OkHttpClient = AiNetworkHelper.catalogueClient
     }
 }

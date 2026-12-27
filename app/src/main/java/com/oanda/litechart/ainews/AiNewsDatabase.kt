@@ -508,7 +508,7 @@ class AiNewsDatabase(context: Context) :
     fun getMessagesForConversation(conversationId: String): List<AiChatMessage> {
         val out = ArrayList<AiChatMessage>()
         readableDatabase.rawQuery(
-            "SELECT * FROM chat_messages WHERE conversation_id = ? ORDER BY timestamp_ms ASC",
+            "SELECT * FROM chat_messages WHERE conversation_id = ? ORDER BY timestamp_ms ASC, rowid ASC",
             arrayOf(conversationId)
         ).use { c ->
             while (c.moveToNext()) {

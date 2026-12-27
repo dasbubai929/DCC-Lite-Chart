@@ -155,38 +155,74 @@ class GeminiApiServiceTest {
     }
 
     @Test
-    fun appliesMinimalThinkingConfigSafelyAndFormatsNetworkDiagnostics() {
+    fun appliesThinkingConfigOmitsIgnoredTempAndFormatsDiagnostics() {
         val g3 = GeminiPolicy.buildGeneratePayload(
             systemPrompt = "Check.",
             messages = listOf("user" to "OK"),
             modelId = "gemini-3.5-flash-lite",
-            minimalThinking = true
+            thinkingMode = GeminiThinkingMode.MINIMAL
+        )
+        val g3Cfg = g3.getJSONObject("generationConfig")
+        assertEquals("minimal", g3Cfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertFalse(g3Cfg.has("temperature"))
+
+        val g3Low = GeminiPolicy.buildGeneratePayload(
+            systemPrompt = "Analyze.",
+            messages = listOf("user" to "Gold news"),
+            modelId = "gemini-3.8-flash",
+            thinkingMode = GeminiThinkingMode.LOW
         )
         assertEquals(
-            "minimal",
-            g3.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
+            "low",
+            g3Low.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
         )
+        assertTrue(g3Low.getJSONObject("generationConfig").has("temperature"))
 
-        val g25 = GeminiPolicy.buildGeneratePayload(
+        val g25Min = GeminiPolicy.buildGeneratePayload(
             systemPrompt = "Check.",
             messages = listOf("user" to "OK"),
             modelId = "gemini-2.5-flash-lite",
-            minimalThinking = true
+            thinkingMode = GeminiThinkingMode.MINIMAL
         )
-        assertEquals(
-            0,
-            g25.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getInt("thinkingBudget")
+        assertEquals(0, g25Min.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getInt("thinkingBudget"))
+
+        val g25Low = GeminiPolicy.buildGeneratePayload(
+            systemPrompt = "Analyze.",
+            messages = listOf("user" to "Summary"),
+            modelId = "gemini-2.5-flash-lite",
+            thinkingMode = GeminiThinkingMode.LOW
         )
+        assertEquals(512, g25Low.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getInt("thinkingBudget"))
 
         val timeoutMsg = GeminiPolicy.describeNetworkException(
             java.net.SocketTimeoutException("read timed out"),
-            "gemini-3.5-flash-lite"
+            "gemini-3.5-flash-lite",
+            elapsedMs = 42_300L
         )
         assertTrue(timeoutMsg.contains("Timed out"))
+        assertTrue(timeoutMsg.contains("42.3s"))
         val dnsMsg = GeminiPolicy.describeNetworkException(
             java.net.UnknownHostException("host"),
             "gemini-3.5-flash-lite"
         )
         assertTrue(dnsMsg.contains("DNS"))
+    }
+
+    @Test
+    fun normalizesConversationRolesForGeminiAlternation() {
+        val raw = listOf(
+            "assistant" to "Leading model turn should be dropped",
+            "user" to "First question",
+            "user" to "Second question after failed reply",
+            "assistant" to "Answer",
+            "user" to "Follow-up"
+        )
+        val norm = GeminiPolicy.normalizeContentsRoles(raw)
+        assertEquals(3, norm.size)
+        assertEquals("user", norm[0].first)
+        assertTrue(norm[0].second.contains("First question"))
+        assertTrue(norm[0].second.contains("Second question"))
+        assertEquals("model", norm[1].first)
+        assertEquals("user", norm[2].first)
     }
 }

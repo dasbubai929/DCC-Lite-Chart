@@ -1,11 +1,15 @@
 package com.oanda.litechart.ainews
 
+import com.oanda.litechart.ainews.AiNetworkHelper.awaitExecute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 /**
  * Provider 1: APIHub Forex Factory ONLY.
@@ -115,7 +119,7 @@ class ForexFactoryApiService(
         }
     }
 
-    private fun executeGet(url: String): AiNewsResult<String> {
+    private suspend fun executeGet(url: String): AiNewsResult<String> {
         // Strict HTTPS-only host enforcement for Provider 1.
         if (!url.startsWith("https://proxy.apihub.io/forexfactory/")) {
             return AiNewsResult.Failure(
@@ -145,7 +149,7 @@ class ForexFactoryApiService(
             .build()
 
         return try {
-            httpClient.newCall(req).execute().use { resp ->
+            httpClient.awaitExecute(req).use { resp ->
                 val code = resp.code
                 val body = resp.body?.string().orEmpty()
                 when {
@@ -194,9 +198,17 @@ class ForexFactoryApiService(
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
             // Never include exception messages that might leak headers/tokens.
-            val msg = "Network error contacting APIHub Forex Factory. Cached data preserved."
+            val reason = when (e) {
+                is SocketTimeoutException -> "Timed out contacting APIHub Forex Factory"
+                is UnknownHostException -> "No internet or DNS error contacting APIHub"
+                is SSLException -> "TLS/SSL error contacting APIHub (${e.javaClass.simpleName})"
+                else -> "Network error contacting APIHub (${e.javaClass.simpleName})"
+            }
+            val msg = "$reason. Cached data preserved."
             quotaManager.recordApiHubError(ProviderErrorKind.NETWORK_ERROR, msg)
             AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg)
         }
@@ -214,11 +226,6 @@ class ForexFactoryApiService(
         const val NEWS_STORIES_PATH = "/v1/news/stories"
         const val NEWS_STORY_PATH = "/v1/news/story"
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .build()
+        fun defaultHttpClient(): OkHttpClient = AiNetworkHelper.apiHubClient
     }
 }
