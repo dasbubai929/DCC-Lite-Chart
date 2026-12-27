@@ -105,45 +105,49 @@ class QuotaManagerTest {
     }
 
     @Test
-    fun openRouterDailyCapOf40AndCannotExceed40() {
+    fun geminiDailyCapOf40AndCannotExceed40() {
         var nowMs = Instant.parse("2026-05-10T10:00:00Z").toEpochMilli()
         val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
 
         // Attempting to raise above 40 clamps to 40
-        assertEquals(40, qm.setOpenRouterDailyLimit(999))
+        assertEquals(40, qm.setGeminiDailyLimit(999))
         // Lowering to 5 works
-        assertEquals(5, qm.setOpenRouterDailyLimit(5))
+        assertEquals(5, qm.setGeminiDailyLimit(5))
 
         for (i in 1..5) {
-            assertTrue(qm.reserveOpenRouterCall("openrouter/free") is QuotaReservation.Allowed)
+            assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
         }
-        val denied = qm.reserveOpenRouterCall("openrouter/free")
+        val denied = qm.reserveGeminiCall("gemini-3.5-flash-lite")
         assertTrue(denied is QuotaReservation.Denied)
         assertEquals(ProviderErrorKind.QUOTA_EXHAUSTED, (denied as QuotaReservation.Denied).kind)
 
         // Day rollover resets count
         nowMs = Instant.parse("2026-05-11T00:01:00Z").toEpochMilli()
-        assertEquals(0, qm.getOpenRouterState().usedCount)
-        assertTrue(qm.reserveOpenRouterCall("openrouter/free") is QuotaReservation.Allowed)
+        assertEquals(0, qm.getGeminiState().usedCount)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
     }
 
     @Test
-    fun openRouterBlocksAnyNonFreeModelAndAllowsVerifiedFreeSuffix() {
+    fun geminiBlocksPaidModelsAndSharesCounterAcrossFreeModels() {
         val qm = QuotaManager(InMemoryQuotaStore())
-        val paid = qm.reserveOpenRouterCall("openai/gpt-4o")
-        assertTrue(paid is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (paid as QuotaReservation.Denied).kind)
+        val pro = qm.reserveGeminiCall("gemini-2.5-pro")
+        assertTrue(pro is QuotaReservation.Denied)
+        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (pro as QuotaReservation.Denied).kind)
 
-        val auto = qm.reserveOpenRouterCall("openrouter/auto")
-        assertTrue(auto is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (auto as QuotaReservation.Denied).kind)
+        val deprecated = qm.reserveGeminiCall("gemini-2.5-flash")
+        assertTrue(deprecated is QuotaReservation.Denied)
+        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (deprecated as QuotaReservation.Denied).kind)
 
-        assertEquals(0, qm.getOpenRouterState().usedCount)
+        val argon = qm.reserveGeminiCall("gemini-4-argon")
+        assertTrue(argon is QuotaReservation.Denied)
+        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (argon as QuotaReservation.Denied).kind)
 
-        // Verified individual :free model is allowed and shares the SAME daily counter
-        assertTrue(qm.reserveOpenRouterCall("meta-llama/llama-3.3-70b-instruct:free") is QuotaReservation.Allowed)
-        assertTrue(qm.reserveOpenRouterCall("openrouter/free") is QuotaReservation.Allowed)
-        assertEquals(2, qm.getOpenRouterState().usedCount)
+        assertEquals(0, qm.getGeminiState().usedCount)
+
+        // Verified Free-Tier models share the exact same daily counter
+        assertTrue(qm.reserveGeminiCall("gemini-3.8-flash") is QuotaReservation.Allowed)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        assertEquals(2, qm.getGeminiState().usedCount)
     }
 
     @Test
@@ -151,14 +155,14 @@ class QuotaManagerTest {
         // 2026-05-10 18:29 UTC == 2026-05-10 23:59 IST
         var nowMs = Instant.parse("2026-05-10T18:29:00Z").toEpochMilli()
         val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs })
-        qm.reserveOpenRouterCall("openrouter/free")
-        assertEquals("2026-05-10", qm.getOpenRouterState().dayKey)
-        assertEquals(1, qm.getOpenRouterState().usedCount)
+        qm.reserveGeminiCall("gemini-3.5-flash-lite")
+        assertEquals("2026-05-10", qm.getGeminiState().dayKey)
+        assertEquals(1, qm.getGeminiState().usedCount)
 
         // 2026-05-10 18:31 UTC == 2026-05-11 00:01 IST (next day in IST!)
         nowMs = Instant.parse("2026-05-10T18:31:00Z").toEpochMilli()
-        assertEquals("2026-05-11", qm.getOpenRouterState().dayKey)
-        assertEquals(0, qm.getOpenRouterState().usedCount)
+        assertEquals("2026-05-11", qm.getGeminiState().dayKey)
+        assertEquals(0, qm.getGeminiState().usedCount)
     }
 
     @Test

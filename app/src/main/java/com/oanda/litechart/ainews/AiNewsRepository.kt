@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Unified repository coordinating:
  * - Provider 1: APIHub Forex Factory (calendar + news + story details)
- * - Provider 2: OpenRouter (openrouter/free ONLY)
+ * - Provider 2: Google Gemini API (Free Tier ONLY)
  * - Centralized QuotaManager
  * - Encrypted SecureKeyStore
  * - Local SQLite cache (AiNewsDatabase)
@@ -28,9 +28,9 @@ class AiNewsRepository(
     val quotaManager: QuotaManager = QuotaManager.getInstance(context),
     val db: AiNewsDatabase = AiNewsDatabase.getInstance(context),
     private val forexApi: ForexFactoryApiService = ForexFactoryApiService(keyStore, quotaManager),
-    private val openRouterApi: OpenRouterApiService = OpenRouterApiService(keyStore, quotaManager),
-    val modelCatalogue: OpenRouterModelCatalogue = OpenRouterModelCatalogue(
-        File(context.applicationContext.filesDir, "dcc_ai_models_cache.json")
+    private val geminiApi: GeminiApiService = GeminiApiService(keyStore, quotaManager),
+    val modelCatalogue: GeminiModelCatalogue = GeminiModelCatalogue(
+        File(context.applicationContext.filesDir, "dcc_ai_gemini_models_cache.json")
     )
 ) {
     private val settingsPrefs = context.applicationContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
@@ -44,27 +44,29 @@ class AiNewsRepository(
         get() = settingsPrefs.getBoolean(KEY_AUTO_CHART_CONTEXT, true)
         set(value) { settingsPrefs.edit().putBoolean(KEY_AUTO_CHART_CONTEXT, value).apply() }
 
-    var modelSelectionMode: OpenRouterModelMode
-        get() = when (settingsPrefs.getString(KEY_MODEL_MODE, OpenRouterModelMode.AUTOMATIC.name)) {
-            OpenRouterModelMode.INDIVIDUAL.name -> OpenRouterModelMode.INDIVIDUAL
-            else -> OpenRouterModelMode.AUTOMATIC
+    var modelSelectionMode: GeminiModelMode
+        get() = when (settingsPrefs.getString(KEY_MODEL_MODE, GeminiModelMode.AUTOMATIC.name)) {
+            GeminiModelMode.INDIVIDUAL.name -> GeminiModelMode.INDIVIDUAL
+            else -> GeminiModelMode.AUTOMATIC
         }
         set(value) { settingsPrefs.edit().putString(KEY_MODEL_MODE, value.name).apply() }
 
     var selectedIndividualModelId: String?
-        get() = settingsPrefs.getString(KEY_SELECTED_MODEL_ID, null)?.trim()?.takeIf { it.endsWith(":free") }
+        get() = settingsPrefs.getString(KEY_SELECTED_MODEL_ID, null)
+            ?.trim()
+            ?.takeIf { GeminiModelEligibility.isVerifiedFreeModelId(it) }
         set(value) {
-            val clean = value?.trim()
-            if (clean.isNullOrEmpty() || !clean.endsWith(":free")) {
+            val clean = value?.trim()?.let { GeminiModelEligibility.normalizeModelId(it) }
+            if (clean.isNullOrEmpty() || !GeminiModelEligibility.isVerifiedFreeModelId(clean)) {
                 settingsPrefs.edit().remove(KEY_SELECTED_MODEL_ID).apply()
             } else {
                 settingsPrefs.edit().putString(KEY_SELECTED_MODEL_ID, clean).apply()
             }
         }
 
-    fun getCachedModelCatalogue(): ModelCatalogueState = modelCatalogue.loadCached()
+    fun getCachedModelCatalogue(): GeminiCatalogueState = modelCatalogue.loadCached()
 
-    fun getSelectedModelInfo(): FreeModelInfo? {
+    fun getSelectedModelInfo(): GeminiFreeModelInfo? {
         val id = selectedIndividualModelId ?: return null
         return modelCatalogue.loadCached().models.firstOrNull { it.id == id }
     }
@@ -73,21 +75,24 @@ class AiNewsRepository(
      * Active model ID for display/settings. Never returns a paid model.
      */
     fun getActiveModelIdDisplay(): String = when (modelSelectionMode) {
-        OpenRouterModelMode.AUTOMATIC -> OpenRouterPolicy.REQUIRED_MODEL
-        OpenRouterModelMode.INDIVIDUAL -> selectedIndividualModelId ?: "None selected"
+        GeminiModelMode.AUTOMATIC -> {
+            val rec = GeminiModelEligibility.pickRecommendedFreeModel(modelCatalogue.loadCached().models)
+            rec?.id ?: GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID
+        }
+        GeminiModelMode.INDIVIDUAL -> selectedIndividualModelId ?: "None selected"
     }
 
     /**
-     * Refreshes OpenRouter's live model catalogue from GET /api/v1/models.
+     * Refreshes Google Gemini project model availability from GET /v1beta/models.
      * Does NOT consume the 40/day AI inference quota.
      */
-    suspend fun refreshModelCatalogue(): AiNewsResult<ModelCatalogueState> {
-        val mutex = lockFor("models:catalogue")
+    suspend fun refreshModelCatalogue(): AiNewsResult<GeminiCatalogueState> {
+        val mutex = lockFor("models:gemini_catalogue")
         if (!mutex.tryLock()) {
             return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, "Model catalogue refresh already in progress.")
         }
         return try {
-            val key = keyStore.getKey(ProviderKeyType.OPENROUTER)
+            val key = keyStore.getKey(ProviderKeyType.GEMINI)
             modelCatalogue.refreshFromNetwork(key)
         } finally {
             mutex.unlock()
@@ -95,18 +100,10 @@ class AiNewsRepository(
     }
 
     /**
-     * Validates and returns the model ID + verified set for an outbound inference request.
+     * Validates and returns the model ID + project-available set for an outbound Gemini call.
      * Never silently falls back to a different or paid model!
      */
     private suspend fun resolveValidatedModelForRequest(): AiNewsResult<Pair<String, Set<String>>> {
-        if (modelSelectionMode == OpenRouterModelMode.AUTOMATIC) {
-            return AiNewsResult.Success(OpenRouterPolicy.REQUIRED_MODEL to emptySet())
-        }
-        val chosen = selectedIndividualModelId
-            ?: return AiNewsResult.Failure(
-                ProviderErrorKind.MODEL_UNAVAILABLE,
-                "No individual free model selected. Choose a verified ':free' model or switch to Automatic Free Model in Settings → AI & Data Providers."
-            )
         var cat = modelCatalogue.loadCached()
         if (cat.models.isEmpty() || modelCatalogue.isStale(cat)) {
             val refreshed = refreshModelCatalogue()
@@ -114,19 +111,46 @@ class AiNewsRepository(
                 cat = refreshed.data
             }
         }
-        val verifiedIds = cat.models.map { it.id }.toSet()
-        if (!verifiedIds.contains(chosen)) {
+        val projectFreeIds = cat.models.map { it.id }.toSet()
+
+        if (modelSelectionMode == GeminiModelMode.AUTOMATIC) {
+            val picked = GeminiModelEligibility.pickRecommendedFreeModel(cat.models)
+            if (picked != null) {
+                return AiNewsResult.Success(picked.id to projectFreeIds)
+            }
+            // If catalogue hasn't been fetched yet, allow only the default verified Free-Tier Flash-Lite model.
+            if (cat.lastRefreshedMs <= 0L) {
+                return AiNewsResult.Success(GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID to emptySet())
+            }
             return AiNewsResult.Failure(
                 ProviderErrorKind.MODEL_UNAVAILABLE,
-                "Selected model '$chosen' is currently unavailable or no longer verified free. No silent fallback was used — pick another free model or switch to Automatic Free Model in Settings."
+                "No verified Free-Tier Gemini Flash/Flash-Lite models were found on your Google AI Studio project. Check your project and tap Refresh Models."
             )
         }
-        return AiNewsResult.Success(chosen to verifiedIds)
+
+        val chosen = selectedIndividualModelId
+            ?: return AiNewsResult.Failure(
+                ProviderErrorKind.MODEL_UNAVAILABLE,
+                "No individual free Gemini model selected. Pick a verified Free-Tier model or switch to Automatic Recommended Free Model in Settings."
+            )
+        if (!GeminiModelEligibility.isVerifiedFreeModelId(chosen)) {
+            return AiNewsResult.Failure(
+                ProviderErrorKind.BLOCKED_POLICY,
+                "Model '$chosen' is not on the verified Free-Tier allowlist."
+            )
+        }
+        if (cat.lastRefreshedMs > 0L && !projectFreeIds.contains(chosen)) {
+            return AiNewsResult.Failure(
+                ProviderErrorKind.MODEL_UNAVAILABLE,
+                "Selected model '$chosen' is unavailable on your project. No silent fallback was used — pick another verified Free-Tier model or switch to Automatic in Settings."
+            )
+        }
+        return AiNewsResult.Success(chosen to projectFreeIds)
     }
 
-    fun getOpenRouterDailyLimit(): Int = quotaManager.getOpenRouterState().configuredLimit
+    fun getGeminiDailyLimit(): Int = quotaManager.getGeminiState().configuredLimit
 
-    fun setOpenRouterDailyLimit(limit: Int): Int = quotaManager.setOpenRouterDailyLimit(limit)
+    fun setGeminiDailyLimit(limit: Int): Int = quotaManager.setGeminiDailyLimit(limit)
 
     fun saveApiKey(type: ProviderKeyType, rawKey: String): Boolean {
         // Explicitly does NOT reset quota counters, does NOT wipe cache, does NOT auto-fetch.
@@ -257,11 +281,11 @@ class AiNewsRepository(
 
     suspend fun testApiHubConnection(): AiNewsResult<Int> = forexApi.testConnection()
 
-    suspend fun testOpenRouterConnection(): AiNewsResult<OpenRouterCompletion> {
+    suspend fun testGeminiConnection(): AiNewsResult<GeminiCompletion> {
         val resolved = resolveValidatedModelForRequest()
         if (resolved is AiNewsResult.Failure) return resolved
-        val (modelId, verifiedSet) = (resolved as AiNewsResult.Success).data
-        return openRouterApi.testConnection(modelId = modelId, verifiedFreeIds = verifiedSet)
+        val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+        return geminiApi.testConnection(modelId = modelId, projectAvailableIds = availableSet)
     }
 
     // ---------------- AI Intelligence (Strictly free-only, cached) ----------------
@@ -436,28 +460,28 @@ class AiNewsRepository(
         return try {
             val resolved = resolveValidatedModelForRequest()
             if (resolved is AiNewsResult.Failure) return resolved
-            val (modelId, verifiedSet) = (resolved as AiNewsResult.Success).data
-            when (val res = openRouterApi.complete(
+            val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+            when (val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForStructured(),
                 messages = listOf("user" to prompt),
                 modelId = modelId,
-                verifiedFreeIds = verifiedSet,
-                maxTokens = maxTokens.coerceAtLeast(1200),
+                projectAvailableIds = availableSet,
+                maxOutputTokens = maxTokens.coerceAtLeast(1200),
                 temperature = 0.2
             )) {
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {
-                    val analysis = OpenRouterPolicy.parseStructuredAnalysis(
+                    val analysis = GeminiPolicy.parseAnalysis(
                         rawText = res.data.text,
                         targetId = targetId,
                         targetType = targetType,
                         analysisType = analysisType,
                         contextVersion = contextVersion,
-                        modelId = res.data.returnedModelId,
+                        modelId = res.data.modelId,
                         allowedSourceIds = allowedSourceIds
                     )
                     withContext(Dispatchers.IO) { db.saveAnalysis(analysis) }
-                    AiNewsResult.Success(analysis, fromCache = false, modelId = res.data.returnedModelId)
+                    AiNewsResult.Success(analysis, fromCache = false, modelId = res.data.modelId)
                 }
             }
         } finally {
@@ -548,13 +572,13 @@ class AiNewsRepository(
 
             val resolved = resolveValidatedModelForRequest()
             if (resolved is AiNewsResult.Failure) return resolved
-            val (modelId, verifiedSet) = (resolved as AiNewsResult.Success).data
-            when (val res = openRouterApi.complete(
+            val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+            when (val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForAssistant(),
                 messages = historyPairs,
                 modelId = modelId,
-                verifiedFreeIds = verifiedSet,
-                maxTokens = 1600,
+                projectAvailableIds = availableSet,
+                maxOutputTokens = 1600,
                 temperature = 0.25
             )) {
                 is AiNewsResult.Failure -> res
@@ -567,11 +591,11 @@ class AiNewsRepository(
                         role = "assistant",
                         content = replyText,
                         timestampMs = System.currentTimeMillis(),
-                        modelId = res.data.returnedModelId,
+                        modelId = res.data.modelId,
                         sourceIds = matchedIds
                     )
                     withContext(Dispatchers.IO) { db.appendChatMessage(assistantMsg) }
-                    AiNewsResult.Success(assistantMsg, fromCache = false, modelId = res.data.returnedModelId)
+                    AiNewsResult.Success(assistantMsg, fromCache = false, modelId = res.data.modelId)
                 }
             }
         } finally {
@@ -582,8 +606,8 @@ class AiNewsRepository(
     companion object {
         private const val SETTINGS_PREFS = "dcc_ai_news_settings"
         private const val KEY_AUTO_CHART_CONTEXT = "auto_chart_context"
-        private const val KEY_MODEL_MODE = "openrouter_model_mode"
-        private const val KEY_SELECTED_MODEL_ID = "openrouter_selected_model_id"
+        private const val KEY_MODEL_MODE = "gemini_model_mode"
+        private const val KEY_SELECTED_MODEL_ID = "gemini_selected_model_id"
         private const val CALENDAR_REFRESH_COOLDOWN_MS = 10L * 60L * 1000L
         private const val NEWS_REFRESH_COOLDOWN_MS = 5L * 60L * 1000L
 

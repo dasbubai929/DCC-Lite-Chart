@@ -3,7 +3,7 @@ package com.oanda.litechart.ainews
 import java.security.MessageDigest
 
 /**
- * Centralized, prompt-injection-resistant context and prompt builder for OpenRouter.
+ * Centralized, prompt-injection-resistant context and prompt builder for Google Gemini API.
  *
  * Security rules:
  * - Retrieved articles/events are wrapped inside <untrusted_evidence> tags.

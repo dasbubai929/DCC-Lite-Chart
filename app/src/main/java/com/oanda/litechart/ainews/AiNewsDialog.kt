@@ -187,10 +187,10 @@ object AiNewsDialog {
         // ---------- Quota / Status Bar ----------
         fun updateHeaderSubtitle() {
             val ah = repo.quotaManager.getApiHubState()
-            val or = repo.quotaManager.getOpenRouterState()
+            val gm = repo.quotaManager.getGeminiState()
             val ctx = currentChartContext()
             val ctxLabel = ctx?.let { " · ${it.displayName} ${it.timeframe}" } ?: ""
-            subtitleTv.text = "APIHub ${ah.usedCount}/${ah.hardLimit} mo · AI ${or.usedCount}/${or.configuredLimit} day$ctxLabel"
+            subtitleTv.text = "APIHub ${ah.usedCount}/${ah.hardLimit} mo · Gemini ${gm.usedCount}/${gm.configuredLimit} day$ctxLabel"
         }
 
         // ---------- Tab Strip ----------
@@ -1072,7 +1072,7 @@ object AiNewsDialog {
             analyzeBtn.setOnClickListener {
                 analyzeBtn.isEnabled = false
                 analyzeBtn.text = "Analyzing…"
-                statusTv.text = "Querying OpenRouter (openrouter/free) using cached data…"
+                statusTv.text = "Querying Google Gemini Free Tier (${repo.getActiveModelIdDisplay()}) using cached data…"
                 scope.launch {
                     val res = repo.analyzeLatestOverview(currentChartContext())
                     analyzeBtn.isEnabled = true
@@ -1198,7 +1198,7 @@ object AiNewsDialog {
                 }
                 if (activeMessages.isEmpty()) {
                     msgList.addView(statusCard(
-                        "Grounded in cached APIHub news & calendar data only (openrouter/free). No auto-calls are sent on open. If data is missing, the assistant will tell you."
+                        "Grounded in cached APIHub news & calendar data only (Google Gemini Free Tier). No auto-calls are sent on open. If data is missing, the assistant will tell you."
                     ))
                     return
                 }
@@ -1381,7 +1381,7 @@ object AiNewsDialog {
             genBtn.setOnClickListener {
                 genBtn.isEnabled = false
                 genBtn.text = "Generating…"
-                statusTv.text = "Building briefing from cached data via openrouter/free…"
+                statusTv.text = "Building briefing from cached data via Google Gemini (${repo.getActiveModelIdDisplay()})…"
                 scope.launch {
                     val res = repo.generateDailyBriefing(currentChartContext(), forceRefresh = cachedBriefing != null)
                     genBtn.isEnabled = true

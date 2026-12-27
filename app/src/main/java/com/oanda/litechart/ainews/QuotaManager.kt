@@ -64,7 +64,7 @@ data class ApiHubQuotaState(
     val remaining: Int get() = (hardLimit - usedCount).coerceAtLeast(0)
 }
 
-data class OpenRouterQuotaState(
+data class GeminiQuotaState(
     val dayKey: String,
     val usedCount: Int,
     val configuredLimit: Int,
@@ -85,12 +85,12 @@ sealed class QuotaReservation {
 }
 
 /**
- * Single centralized authority for ALL outbound APIHub and OpenRouter requests.
+ * Single centralized authority for ALL outbound APIHub and Google Gemini requests.
  *
  * Guarantees:
  * - APIHub shared monthly hard cap: 80 requests / calendar month (20 buffer out of 100).
- * - OpenRouter daily hard cap: 40 requests / calendar day (user may lower, never exceed 40).
- * - OpenRouter model strictly locked to "openrouter/free".
+ * - Gemini daily hard cap: 40 requests / calendar day IST (user may lower, never exceed 40).
+ * - Gemini model strictly limited to verified Google AI Studio Free-Tier Flash/Flash-Lite IDs.
  * - Counter increments synchronously BEFORE every real outbound request.
  * - Failed requests stay counted because they may have consumed provider quota.
  * - Replacing an API key never resets quota counters.
@@ -181,73 +181,73 @@ class QuotaManager(
         )
     }
 
-    private fun readOpenRouterLocked(): OpenRouterQuotaState {
+    private fun readGeminiLocked(): GeminiQuotaState {
         val nowDay = currentDayKey()
-        val storedDay = store.getString(KEY_OR_DAY, "")
-        val rawUsed = store.getInt(KEY_OR_COUNT, -1)
-        val userLimit = store.getInt(KEY_OR_USER_LIMIT, OPENROUTER_DAILY_HARD_MAX)
-            .coerceIn(1, OPENROUTER_DAILY_HARD_MAX)
+        val storedDay = store.getString(KEY_GM_DAY, "")
+        val rawUsed = store.getInt(KEY_GM_COUNT, -1)
+        val userLimit = store.getInt(KEY_GM_USER_LIMIT, GEMINI_DAILY_HARD_MAX)
+            .coerceIn(1, GEMINI_DAILY_HARD_MAX)
         val corrupted = (storedDay.isNotEmpty() && !isValidDayKey(storedDay)) ||
             (storedDay.isNotEmpty() && rawUsed < 0)
         if (corrupted) {
-            return OpenRouterQuotaState(
+            return GeminiQuotaState(
                 dayKey = storedDay.ifEmpty { nowDay },
-                usedCount = OPENROUTER_DAILY_HARD_MAX,
+                usedCount = GEMINI_DAILY_HARD_MAX,
                 configuredLimit = userLimit,
-                hardMax = OPENROUTER_DAILY_HARD_MAX,
-                lastRequestMs = store.getLong(KEY_OR_LAST_REQ, 0L),
-                lastSuccessMs = store.getLong(KEY_OR_LAST_OK, 0L),
-                lastModelId = store.getString(KEY_OR_LAST_MODEL, "").takeIf { it.isNotBlank() },
+                hardMax = GEMINI_DAILY_HARD_MAX,
+                lastRequestMs = store.getLong(KEY_GM_LAST_REQ, 0L),
+                lastSuccessMs = store.getLong(KEY_GM_LAST_OK, 0L),
+                lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
                 lastError = "AI quota state corrupted; failing safely until reviewed",
-                cooldownUntilMs = store.getLong(KEY_OR_COOLDOWN_UNTIL, 0L),
+                cooldownUntilMs = store.getLong(KEY_GM_COOLDOWN_UNTIL, 0L),
                 stateCorrupted = true
             )
         }
         val dayRolled = storedDay.isEmpty() || storedDay != nowDay
         if (dayRolled) {
             store.update {
-                putString(KEY_OR_DAY, nowDay)
-                putInt(KEY_OR_COUNT, 0)
-                putLong(KEY_OR_COOLDOWN_UNTIL, 0L)
+                putString(KEY_GM_DAY, nowDay)
+                putInt(KEY_GM_COUNT, 0)
+                putLong(KEY_GM_COOLDOWN_UNTIL, 0L)
             }
-            return OpenRouterQuotaState(
+            return GeminiQuotaState(
                 dayKey = nowDay,
                 usedCount = 0,
                 configuredLimit = userLimit,
-                hardMax = OPENROUTER_DAILY_HARD_MAX,
-                lastRequestMs = store.getLong(KEY_OR_LAST_REQ, 0L),
-                lastSuccessMs = store.getLong(KEY_OR_LAST_OK, 0L),
-                lastModelId = store.getString(KEY_OR_LAST_MODEL, "").takeIf { it.isNotBlank() },
-                lastError = store.getString(KEY_OR_LAST_ERR, "").takeIf { it.isNotBlank() },
+                hardMax = GEMINI_DAILY_HARD_MAX,
+                lastRequestMs = store.getLong(KEY_GM_LAST_REQ, 0L),
+                lastSuccessMs = store.getLong(KEY_GM_LAST_OK, 0L),
+                lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
+                lastError = store.getString(KEY_GM_LAST_ERR, "").takeIf { it.isNotBlank() },
                 cooldownUntilMs = 0L,
                 stateCorrupted = false
             )
         }
         val safeUsed = rawUsed.coerceAtLeast(0)
-        return OpenRouterQuotaState(
+        return GeminiQuotaState(
             dayKey = storedDay,
             usedCount = safeUsed,
             configuredLimit = userLimit,
-            hardMax = OPENROUTER_DAILY_HARD_MAX,
-            lastRequestMs = store.getLong(KEY_OR_LAST_REQ, 0L),
-            lastSuccessMs = store.getLong(KEY_OR_LAST_OK, 0L),
-            lastModelId = store.getString(KEY_OR_LAST_MODEL, "").takeIf { it.isNotBlank() },
-            lastError = store.getString(KEY_OR_LAST_ERR, "").takeIf { it.isNotBlank() },
-            cooldownUntilMs = store.getLong(KEY_OR_COOLDOWN_UNTIL, 0L),
+            hardMax = GEMINI_DAILY_HARD_MAX,
+            lastRequestMs = store.getLong(KEY_GM_LAST_REQ, 0L),
+            lastSuccessMs = store.getLong(KEY_GM_LAST_OK, 0L),
+            lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
+            lastError = store.getString(KEY_GM_LAST_ERR, "").takeIf { it.isNotBlank() },
+            cooldownUntilMs = store.getLong(KEY_GM_COOLDOWN_UNTIL, 0L),
             stateCorrupted = false
         )
     }
 
     fun getApiHubState(): ApiHubQuotaState = synchronized(lock) { readApiHubLocked() }
 
-    fun getOpenRouterState(): OpenRouterQuotaState = synchronized(lock) { readOpenRouterLocked() }
+    fun getGeminiState(): GeminiQuotaState = synchronized(lock) { readGeminiLocked() }
 
     /**
-     * Allows user to lower OpenRouter daily cap, NEVER raise above OPENROUTER_DAILY_HARD_MAX (40).
+     * Allows user to lower Gemini daily cap, NEVER raise above GEMINI_DAILY_HARD_MAX (40).
      */
-    fun setOpenRouterDailyLimit(limit: Int): Int = synchronized(lock) {
-        val clamped = limit.coerceIn(1, OPENROUTER_DAILY_HARD_MAX)
-        store.update { putInt(KEY_OR_USER_LIMIT, clamped) }
+    fun setGeminiDailyLimit(limit: Int): Int = synchronized(lock) {
+        val clamped = limit.coerceIn(1, GEMINI_DAILY_HARD_MAX)
+        store.update { putInt(KEY_GM_USER_LIMIT, clamped) }
         clamped
     }
 
@@ -338,20 +338,18 @@ class QuotaManager(
     }
 
     /**
-     * Atomically reserves one OpenRouter free-model request slot.
-     * Allows ONLY "openrouter/free" or a verified zero-cost model ID ending in ":free".
+     * Atomically reserves one Google Gemini Free-Tier inference request slot.
+     * Rejects any model ID not present in GeminiModelEligibility.VERIFIED_FREE_TIER_SPECS.
      */
-    fun reserveOpenRouterCall(requestedModel: String): QuotaReservation = synchronized(lock) {
-        val m = requestedModel.trim()
-        val allowedFree = m == REQUIRED_OPENROUTER_MODEL ||
-            (m.endsWith(":free", ignoreCase = false) && m != "openrouter/auto" && m.contains("/"))
-        if (!allowedFree) {
+    fun reserveGeminiCall(requestedModel: String): QuotaReservation = synchronized(lock) {
+        val normalized = GeminiModelEligibility.normalizeModelId(requestedModel)
+        if (!GeminiModelEligibility.isVerifiedFreeModelId(normalized)) {
             return QuotaReservation.Denied(
                 ProviderErrorKind.BLOCKED_POLICY,
-                "Blocked non-free model request '$m'. Only '$REQUIRED_OPENROUTER_MODEL' or verified ':free' models are permitted."
+                "Blocked non-free Gemini model '$normalized'. Only verified Free-Tier Flash/Flash-Lite models are permitted."
             )
         }
-        val state = readOpenRouterLocked()
+        val state = readGeminiLocked()
         val now = clockMs()
         if (state.stateCorrupted) {
             return QuotaReservation.Denied(
@@ -362,7 +360,7 @@ class QuotaManager(
         if (state.usedCount >= state.configuredLimit) {
             return QuotaReservation.Denied(
                 ProviderErrorKind.QUOTA_EXHAUSTED,
-                "Daily AI request cap reached (${state.usedCount}/${state.configuredLimit}). Resets tomorrow."
+                "Daily AI request cap reached (${state.usedCount}/${state.configuredLimit} IST). Resets tomorrow."
             )
         }
         if (state.cooldownUntilMs > now) {
@@ -370,38 +368,38 @@ class QuotaManager(
             val secs = ((remain + 999L) / 1_000L).coerceAtLeast(1L)
             return QuotaReservation.Denied(
                 ProviderErrorKind.COOLDOWN_ACTIVE,
-                "OpenRouter rate-limit cooldown active. Please wait ~${secs}s before retrying.",
+                "Google Gemini rate-limit cooldown active. Please wait ~${secs}s before retrying.",
                 retryAfterMs = remain
             )
         }
         val nextCount = state.usedCount + 1
         store.update {
-            putString(KEY_OR_DAY, state.dayKey)
-            putInt(KEY_OR_COUNT, nextCount)
-            putLong(KEY_OR_LAST_REQ, now)
+            putString(KEY_GM_DAY, state.dayKey)
+            putInt(KEY_GM_COUNT, nextCount)
+            putLong(KEY_GM_LAST_REQ, now)
         }
         return QuotaReservation.Allowed
     }
 
-    fun recordOpenRouterSuccess(returnedModelId: String?) = synchronized(lock) {
+    fun recordGeminiSuccess(returnedModelId: String?) = synchronized(lock) {
         store.update {
-            putLong(KEY_OR_LAST_OK, clockMs())
-            putString(KEY_OR_LAST_ERR, "")
-            putLong(KEY_OR_COOLDOWN_UNTIL, 0L)
+            putLong(KEY_GM_LAST_OK, clockMs())
+            putString(KEY_GM_LAST_ERR, "")
+            putLong(KEY_GM_COOLDOWN_UNTIL, 0L)
             if (!returnedModelId.isNullOrBlank()) {
-                putString(KEY_OR_LAST_MODEL, returnedModelId.take(120))
+                putString(KEY_GM_LAST_MODEL, returnedModelId.take(120))
             }
         }
     }
 
-    fun recordOpenRouterError(kind: ProviderErrorKind, message: String, retryAfterMs: Long? = null) = synchronized(lock) {
+    fun recordGeminiError(kind: ProviderErrorKind, message: String, retryAfterMs: Long? = null) = synchronized(lock) {
         val now = clockMs()
         store.update {
-            putString(KEY_OR_LAST_ERR, message.take(240))
+            putString(KEY_GM_LAST_ERR, message.take(240))
             if (kind == ProviderErrorKind.RATE_LIMITED_429 || kind == ProviderErrorKind.FREE_ROUTER_UNAVAILABLE) {
                 val cooldown = (retryAfterMs ?: DEFAULT_AI_COOLDOWN_MS)
                     .coerceIn(10_000L, MAX_COOLDOWN_MS)
-                putLong(KEY_OR_COOLDOWN_UNTIL, now + cooldown)
+                putLong(KEY_GM_COOLDOWN_UNTIL, now + cooldown)
             }
         }
     }
@@ -409,8 +407,7 @@ class QuotaManager(
     companion object {
         const val PREFS_NAME = "dcc_ai_quota_prefs"
         const val APIHUB_MONTHLY_LIMIT = 80
-        const val OPENROUTER_DAILY_HARD_MAX = 40
-        const val REQUIRED_OPENROUTER_MODEL = "openrouter/free"
+        const val GEMINI_DAILY_HARD_MAX = 40
         val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
 
         private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 15L * 60L * 1000L
@@ -430,14 +427,14 @@ class QuotaManager(
         private const val KEY_AH_402_BLOCKED = "ah_402_blocked"
         private const val KEY_AH_COOLDOWN_UNTIL = "ah_cooldown_until"
 
-        private const val KEY_OR_DAY = "or_day"
-        private const val KEY_OR_COUNT = "or_count"
-        private const val KEY_OR_USER_LIMIT = "or_user_limit"
-        private const val KEY_OR_LAST_REQ = "or_last_req"
-        private const val KEY_OR_LAST_OK = "or_last_ok"
-        private const val KEY_OR_LAST_MODEL = "or_last_model"
-        private const val KEY_OR_LAST_ERR = "or_last_err"
-        private const val KEY_OR_COOLDOWN_UNTIL = "or_cooldown_until"
+        private const val KEY_GM_DAY = "gm_day"
+        private const val KEY_GM_COUNT = "gm_count"
+        private const val KEY_GM_USER_LIMIT = "gm_user_limit"
+        private const val KEY_GM_LAST_REQ = "gm_last_req"
+        private const val KEY_GM_LAST_OK = "gm_last_ok"
+        private const val KEY_GM_LAST_MODEL = "gm_last_model"
+        private const val KEY_GM_LAST_ERR = "gm_last_err"
+        private const val KEY_GM_COOLDOWN_UNTIL = "gm_cooldown_until"
 
         @Volatile
         private var instance: QuotaManager? = null

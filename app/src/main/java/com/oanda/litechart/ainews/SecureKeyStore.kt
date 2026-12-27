@@ -12,7 +12,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 enum class ProviderKeyType(val prefKey: String, val label: String) {
     APIHUB_FOREX_FACTORY("apihub_ff_key_enc", "APIHub Forex Factory"),
-    OPENROUTER("openrouter_key_enc", "OpenRouter")
+    GEMINI("gemini_key_enc", "Google Gemini API")
 }
 
 interface KeyCipher {
@@ -97,7 +97,7 @@ class SharedPrefsKeyValueStore(context: Context, prefsName: String) : KeyValueSt
 /**
  * Manages encrypted storage of the exactly TWO provider API keys:
  * 1. APIHub Forex Factory
- * 2. OpenRouter
+ * 2. Google Gemini API (Free Tier)
  *
  * Keys are never logged, never exposed in exception messages, and excluded from Android backups.
  */

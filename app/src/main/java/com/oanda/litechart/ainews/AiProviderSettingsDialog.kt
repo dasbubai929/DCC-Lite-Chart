@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * Main Settings → AI & Data Providers dialog.
  * Strictly manages EXACTLY TWO providers:
  *   1. APIHub Forex Factory (80/month local hard cap)
- *   2. OpenRouter (openrouter/free ONLY, 40/day hard max)
+ *   2. Google Gemini API — Free Tier ONLY (40/day IST hard max)
  *
  * Key replacement rules enforced:
  * - Never wipes cached news, calendar, analyses, or chat history.
@@ -286,13 +286,13 @@ object AiProviderSettingsDialog {
         ahCard.addView(ahAck402Btn)
         root.addView(ahCard)
 
-        // ---------- Provider 2: OpenRouter (openrouter/free ONLY) ----------
+        // ---------- Provider 2: Google Gemini API (Free Tier ONLY) ----------
         val orStatusTv = TextView(activity).apply { textSize = 11.5f }
         val orUsageTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(TEXT_MUTED)) }
         val orModelTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(ACCENT)) }
         val orErrorTv = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(ERR_RED)); visibility = View.GONE }
         val orProgress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = QuotaManager.OPENROUTER_DAILY_HARD_MAX
+            max = QuotaManager.GEMINI_DAILY_HARD_MAX
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
                 topMargin = dp(4)
                 bottomMargin = dp(6)
@@ -300,17 +300,17 @@ object AiProviderSettingsDialog {
         }
         val orLimitLabel = TextView(activity).apply { textSize = 11f; setTextColor(Color.parseColor(TEXT_MUTED)) }
         val orLimitSeek = SeekBar(activity).apply {
-            max = QuotaManager.OPENROUTER_DAILY_HARD_MAX - 1
-            progress = (repo.getOpenRouterDailyLimit() - 1).coerceIn(0, QuotaManager.OPENROUTER_DAILY_HARD_MAX - 1)
+            max = QuotaManager.GEMINI_DAILY_HARD_MAX - 1
+            progress = (repo.getGeminiDailyLimit() - 1).coerceIn(0, QuotaManager.GEMINI_DAILY_HARD_MAX - 1)
         }
         val orInput = EditText(activity).apply {
-            hint = "Enter OpenRouter API key"
+            hint = "Enter Google AI Studio API key"
             setHintTextColor(Color.parseColor("#6E7B8F"))
             setTextColor(Color.parseColor(TEXT_PRIMARY))
             textSize = 12.5f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(repo.keyStore.getKey(ProviderKeyType.OPENROUTER).orEmpty())
+            setText(repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty())
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#111722"))
                 cornerRadius = dp(6).toFloat()
@@ -332,44 +332,44 @@ object AiProviderSettingsDialog {
         }
 
         fun refreshOrUi() {
-            val orHasKey = repo.keyStore.hasKey(ProviderKeyType.OPENROUTER)
-            val orState = repo.quotaManager.getOpenRouterState()
-            val orMasked = repo.keyStore.maskKey(repo.keyStore.getKey(ProviderKeyType.OPENROUTER))
+            val gmHasKey = repo.keyStore.hasKey(ProviderKeyType.GEMINI)
+            val gmState = repo.quotaManager.getGeminiState()
+            val gmMasked = repo.keyStore.maskKey(repo.keyStore.getKey(ProviderKeyType.GEMINI))
             orStatusTv.text = when {
-                orState.stateCorrupted -> "Status: PAUSED (quota state error)"
-                !orHasKey -> "Status: Not configured"
-                orState.usedCount >= orState.configuredLimit -> "Status: Daily cap reached (${orState.usedCount}/${orState.configuredLimit})"
-                orState.lastSuccessMs > 0L -> "Status: Connected · $orMasked"
-                else -> "Status: Key saved · $orMasked"
+                gmState.stateCorrupted -> "Status: PAUSED (quota state error)"
+                !gmHasKey -> "Status: Not configured"
+                gmState.usedCount >= gmState.configuredLimit -> "Status: Daily cap reached (${gmState.usedCount}/${gmState.configuredLimit})"
+                gmState.lastSuccessMs > 0L -> "Status: Connected · $gmMasked"
+                else -> "Status: Key saved · $gmMasked"
             }
             orStatusTv.setTextColor(Color.parseColor(when {
-                orState.stateCorrupted -> ERR_RED
-                orState.usedCount >= orState.configuredLimit -> WARN_AMBER
-                orHasKey && orState.lastSuccessMs > 0L -> OK_GREEN
+                gmState.stateCorrupted -> ERR_RED
+                gmState.usedCount >= gmState.configuredLimit -> WARN_AMBER
+                gmHasKey && gmState.lastSuccessMs > 0L -> OK_GREEN
                 else -> ACCENT
             }))
-            val lastOk = if (orState.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(orState.lastSuccessMs) else "Never"
-            orUsageTv.text = "Usage (${orState.dayKey} IST): ${orState.usedCount} / ${orState.configuredLimit} (max 40/day) · Last OK: $lastOk"
+            val lastOk = if (gmState.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(gmState.lastSuccessMs) else "Never"
+            orUsageTv.text = "Usage (${gmState.dayKey} IST): ${gmState.usedCount} / ${gmState.configuredLimit} (max 40/day) · Remaining: ${gmState.remaining} · Last OK: $lastOk"
             val cat = repo.getCachedModelCatalogue()
-            val modeLabel = if (repo.modelSelectionMode == OpenRouterModelMode.AUTOMATIC) {
-                "Auto: ${OpenRouterPolicy.REQUIRED_MODEL}"
+            val modeLabel = if (repo.modelSelectionMode == GeminiModelMode.AUTOMATIC) {
+                "Auto Recommended Free: ${repo.getActiveModelIdDisplay()}"
             } else {
                 val sel = repo.getSelectedModelInfo()
                 if (sel != null) {
-                    "Individual: ${sel.name} (${sel.id}) · Free verified"
+                    "Individual: ${sel.displayName} (${sel.id}) · Free Tier verified"
                 } else {
                     val rawSel = repo.selectedIndividualModelId
-                    if (rawSel != null) "Individual: $rawSel (UNAVAILABLE — refresh or switch)" else "Individual: None selected"
+                    if (rawSel != null) "Individual: $rawSel (UNAVAILABLE on project — refresh or switch)" else "Individual: None selected"
                 }
             }
             val refLabel = if (cat.lastRefreshedMs > 0L) " · Catalogue: ${ForexFactoryParser.formatIstDateTime(cat.lastRefreshedMs)}" else ""
             orModelTv.text = "$modeLabel$refLabel" +
-                (orState.lastModelId?.let { "\nLast responding model: $it" } ?: "")
-            orProgress.max = orState.configuredLimit
-            orProgress.progress = orState.usedCount.coerceIn(0, orState.configuredLimit)
-            orLimitLabel.text = "Daily AI request limit (1–40, cannot exceed 40): ${orState.configuredLimit}"
-            if (!orState.lastError.isNullOrBlank()) {
-                orErrorTv.text = orState.lastError
+                (gmState.lastModelId?.let { "\nLast responding model: $it" } ?: "")
+            orProgress.max = gmState.configuredLimit
+            orProgress.progress = gmState.usedCount.coerceIn(0, gmState.configuredLimit)
+            orLimitLabel.text = "Daily AI request limit (1–40, cannot exceed 40): ${gmState.configuredLimit}"
+            if (!gmState.lastError.isNullOrBlank()) {
+                orErrorTv.text = gmState.lastError
                 orErrorTv.visibility = View.VISIBLE
             } else {
                 orErrorTv.visibility = View.GONE
@@ -379,7 +379,7 @@ object AiProviderSettingsDialog {
         fun showFreeModelPicker() {
             val cat = repo.getCachedModelCatalogue()
             if (cat.models.isEmpty()) {
-                Toast.makeText(activity, "Tap 'Refresh Models' first to load verified free models.", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, "Tap 'Refresh Models' first (requires Google AI Studio key) to check Free-Tier models available on your project.", Toast.LENGTH_LONG).show()
                 return
             }
             val pickerWrap = LinearLayout(activity).apply {
@@ -387,7 +387,7 @@ object AiProviderSettingsDialog {
                 setPadding(dp(14), dp(10), dp(14), dp(6))
             }
             val searchEt = EditText(activity).apply {
-                hint = "Search verified :free models…"
+                hint = "Search verified Free-Tier Gemini models…"
                 setHintTextColor(Color.parseColor("#6E7B8F"))
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 textSize = 12.5f
@@ -411,7 +411,7 @@ object AiProviderSettingsDialog {
             pickerWrap.addView(pickerScroll)
 
             val pickerDialog = AlertDialog.Builder(activity)
-                .setTitle("Select Individual Free AI (${cat.models.size})")
+                .setTitle("Select Free-Tier Gemini Model (${cat.models.size})")
                 .setView(pickerWrap)
                 .setNegativeButton("Close", null)
                 .create()
@@ -421,13 +421,12 @@ object AiProviderSettingsDialog {
                 val q = query.trim().lowercase(java.util.Locale.US)
                 val matches = cat.models.filter {
                     q.isEmpty() ||
-                        it.name.lowercase(java.util.Locale.US).contains(q) ||
-                        it.id.lowercase(java.util.Locale.US).contains(q) ||
-                        it.displayProvider().lowercase(java.util.Locale.US).contains(q)
+                        it.displayName.lowercase(java.util.Locale.US).contains(q) ||
+                        it.id.lowercase(java.util.Locale.US).contains(q)
                 }
                 if (matches.isEmpty()) {
                     listCol.addView(TextView(activity).apply {
-                        text = "No verified :free models match your search."
+                        text = "No verified Free-Tier Gemini models match your search."
                         textSize = 12f
                         setTextColor(Color.parseColor(TEXT_MUTED))
                         setPadding(dp(4), dp(12), dp(4), dp(12))
@@ -435,7 +434,7 @@ object AiProviderSettingsDialog {
                     return
                 }
                 for (m in matches) {
-                    val isSelected = repo.modelSelectionMode == OpenRouterModelMode.INDIVIDUAL &&
+                    val isSelected = repo.modelSelectionMode == GeminiModelMode.INDIVIDUAL &&
                         repo.selectedIndividualModelId == m.id
                     val card = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
@@ -451,22 +450,25 @@ object AiProviderSettingsDialog {
                         ).apply { bottomMargin = dp(6) }
                         setOnClickListener {
                             repo.selectedIndividualModelId = m.id
-                            repo.modelSelectionMode = OpenRouterModelMode.INDIVIDUAL
+                            repo.modelSelectionMode = GeminiModelMode.INDIVIDUAL
                             refreshOrUi()
                             onChanged?.invoke()
-                            Toast.makeText(activity, "Selected ${m.name}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, "Selected ${m.displayName}", Toast.LENGTH_SHORT).show()
                             pickerDialog.dismiss()
                         }
                     }
                     card.addView(TextView(activity).apply {
-                        text = (if (isSelected) "✓ " else "") + m.name
+                        text = (if (isSelected) "✓ " else "") + m.displayName
                         textSize = 12.5f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isSelected) ACCENT else TEXT_PRIMARY))
                     })
                     card.addView(TextView(activity).apply {
-                        val ctx = m.contextLength?.let { " · ${it} ctx" } ?: ""
-                        text = "${m.id}\n${m.displayProvider()}$ctx · $0 prompt / $0 completion (Verified)"
+                        val inCtx = m.inputTokenLimit?.let { "In: ${it} tok" } ?: ""
+                        val outCtx = m.outputTokenLimit?.let { "Out: ${it} tok" } ?: ""
+                        val limits = listOf(inCtx, outCtx).filter { it.isNotEmpty() }.joinToString(" · ")
+                        text = "${m.id}\n${m.tierNote}" + (if (limits.isNotEmpty()) "\n$limits" else "") +
+                            "\nCapabilities: generateContent · Available on your project"
                         textSize = 10.5f
                         setTextColor(Color.parseColor(TEXT_MUTED))
                     })
@@ -496,10 +498,10 @@ object AiProviderSettingsDialog {
         val pickModelBtn = makeActionBtn("Pick Free AI")
         val refreshModelsBtn = makeActionBtn("Refresh Models")
         autoModeBtn.setOnClickListener {
-            repo.modelSelectionMode = OpenRouterModelMode.AUTOMATIC
+            repo.modelSelectionMode = GeminiModelMode.AUTOMATIC
             refreshOrUi()
             onChanged?.invoke()
-            Toast.makeText(activity, "Switched to Automatic Free Model (openrouter/free).", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, "Switched to Automatic Recommended Free Model.", Toast.LENGTH_SHORT).show()
         }
         pickModelBtn.setOnClickListener { showFreeModelPicker() }
         refreshModelsBtn.setOnClickListener {
@@ -512,7 +514,7 @@ object AiProviderSettingsDialog {
                 when (res) {
                     is AiNewsResult.Success -> Toast.makeText(
                         activity,
-                        "Loaded ${res.data.models.size} verified :free models (0 AI quota used).",
+                        "Found ${res.data.models.size} verified Free-Tier Gemini model(s) on your project (0 AI quota used).",
                         Toast.LENGTH_LONG
                     ).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
@@ -528,7 +530,7 @@ object AiProviderSettingsDialog {
         orLimitSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
-                    val saved = repo.setOpenRouterDailyLimit(progress + 1)
+                    val saved = repo.setGeminiDailyLimit(progress + 1)
                     orLimitLabel.text = "Daily AI request limit (1–40, cannot exceed 40): $saved"
                     refreshOrUi()
                 }
@@ -546,13 +548,13 @@ object AiProviderSettingsDialog {
             }
         }
         orCard.addView(TextView(activity).apply {
-            text = "2. OpenRouter (Free Router Only)"
+            text = "2. Google Gemini API (Free Tier Only)"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(ACCENT))
         })
         orCard.addView(TextView(activity).apply {
-            text = "Automatic (openrouter/free) or verified ':free' model · Zero paid fallback"
+            text = "Verified Flash / Flash-Lite Free Tier only · No billing · No paid fallback"
             textSize = 11f
             setTextColor(Color.parseColor(TEXT_MUTED))
             setPadding(0, dp(2), 0, dp(6))
@@ -579,13 +581,13 @@ object AiProviderSettingsDialog {
         orSaveBtn.setOnClickListener {
             val raw = orInput.text.toString().trim()
             if (raw.isEmpty()) {
-                Toast.makeText(activity, "Enter an OpenRouter key first, or tap Remove.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, "Enter a Google AI Studio API key first, or tap Remove.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val ok = repo.saveApiKey(ProviderKeyType.OPENROUTER, raw)
+            val ok = repo.saveApiKey(ProviderKeyType.GEMINI, raw)
             Toast.makeText(
                 activity,
-                if (ok) "OpenRouter key saved. Cache, history, and daily cap preserved." else "Failed to encrypt key.",
+                if (ok) "Gemini key saved. Cache, history, and daily cap preserved." else "Failed to encrypt key.",
                 Toast.LENGTH_SHORT
             ).show()
             refreshOrUi()
@@ -595,13 +597,12 @@ object AiProviderSettingsDialog {
             orTestBtn.isEnabled = false
             orTestBtn.text = "Testing…"
             scope.launch {
-                val res = repo.testOpenRouterConnection()
+                val res = repo.testGeminiConnection()
                 orTestBtn.isEnabled = true
                 orTestBtn.text = "Test"
                 when (res) {
                     is AiNewsResult.Success -> {
-                        val m = res.data.returnedModelId ?: "free model (unspecified)"
-                        Toast.makeText(activity, "OpenRouter OK via $m. Counted as 1 request.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, "Google Gemini OK via ${res.data.modelId}. Counted as 1 request.", Toast.LENGTH_LONG).show()
                     }
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
@@ -611,10 +612,10 @@ object AiProviderSettingsDialog {
         }
         orRemoveBtn.setOnClickListener {
             AlertDialog.Builder(activity)
-                .setTitle("Remove OpenRouter key?")
-                .setMessage("Cached analyses, chat history, and daily usage count will be preserved.")
+                .setTitle("Remove Google Gemini key?")
+                .setMessage("Cached analyses, chat history, and daily usage count will be preserved. Gemini requests will stop until a key is added.")
                 .setPositiveButton("Remove") { _, _ ->
-                    repo.removeApiKey(ProviderKeyType.OPENROUTER)
+                    repo.removeApiKey(ProviderKeyType.GEMINI)
                     orInput.setText("")
                     refreshOrUi()
                     onChanged?.invoke()
