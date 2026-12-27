@@ -92,14 +92,17 @@
       backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
     }
     #draw-popup-overlay.open { display: flex; animation: uiFadeIn 150ms ease both; }
+    #draw-popup-overlay.closing { display: flex; animation: uiFadeOut 160ms ease both; pointer-events: none; }
     #draw-popup {
-      display: grid; grid-template-columns: repeat(4, 60px); align-items: center; justify-content: center;
-      width: auto; max-width: 100%; gap: 8px; padding: 12px; border-radius: 18px;
+      display: grid; grid-template-columns: repeat(5, minmax(52px, 60px)); align-items: center; justify-content: center;
+      width: auto; max-width: calc(100% - 8px); gap: 6px; padding: 11px; border-radius: 18px;
       background: linear-gradient(160deg, rgba(31,42,58,0.96) 0%, rgba(17,24,36,0.96) 100%);
       border: 1px solid rgba(230,212,172,0.22);
       box-shadow: 0 22px 54px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08);
       animation: uiPopIn 210ms cubic-bezier(.2,.78,.22,1) both;
     }
+    #draw-popup-overlay.closing #draw-popup { animation: uiPopOut 160ms cubic-bezier(.32,0,.67,0) both; }
+    #draw-popup .d-btn { width: 100%; }
     .d-btn {
       width: 60px; height: 56px; flex: 0 0 auto; border-radius: 12px;
       border: 1px solid rgba(230,212,172,0.16); background: rgba(38,50,68,0.88); color: var(--ui-accent);
@@ -174,8 +177,29 @@
       animation: uiHintIn 180ms cubic-bezier(.2,.78,.22,1) both;
     }
 
+    #draw-undo-toast {
+      display: none; position: absolute; bottom: 42px; left: 50%; z-index: 30;
+      align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-radius: 99px;
+      background: rgba(17,23,34,0.94); border: 1px solid rgba(230,212,172,0.26);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.44), inset 0 1px 0 rgba(255,255,255,0.06);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      color: #E5E7EB; font-size: 12px; font-weight: 600; white-space: nowrap;
+      transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
+      transition: opacity 180ms ease, transform 200ms cubic-bezier(.2,.78,.22,1);
+    }
+    #draw-undo-toast.open { display: flex; }
+    #draw-undo-toast.visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+    #draw-undo-toast button {
+      border: 0; background: rgba(230,212,172,0.16); color: var(--ui-accent);
+      border-radius: 99px; padding: 5px 11px; font-size: 11px; font-weight: 800;
+      letter-spacing: .04em; cursor: pointer; transition: transform 110ms ease, background 120ms ease;
+    }
+    #draw-undo-toast button:active { transform: scale(0.92); background: rgba(230,212,172,0.28); }
+
     @keyframes uiFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes uiFadeOut { from { opacity: 1; } to { opacity: 0; } }
     @keyframes uiPopIn { from { opacity: 0; transform: scale(0.94) translateY(5px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    @keyframes uiPopOut { from { opacity: 1; transform: scale(1) translateY(0); } to { opacity: 0; transform: scale(0.94) translateY(5px); } }
     @keyframes uiSlideInLeft { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
     @keyframes uiHintIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
@@ -467,7 +491,7 @@
     @keyframes loaderPulse { 0% { box-shadow: 0 0 0 0 rgba(178, 181, 190, 0.42); transform: scale(1); } 70% { box-shadow: 0 0 0 8px transparent; transform: scale(1.06); } 100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); } }
     @media (prefers-reduced-motion: reduce) {
       #chart, #tz-badge, #conn-pill, #loader, #loader .progress-card, #loader .progress-fill,
-      #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage,
+      #snap-live-btn, #draw-popup-overlay, #draw-popup, #draw-manage, #draw-undo-toast, #settings-modal,
       #draw-custom-overlay, #draw-custom-modal, #draw-hint, #tsm-overlay, .d-btn {
         transition: none !important; animation: none !important;
       }
@@ -547,14 +571,6 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16M19 4v16" opacity=".45"/><path d="M19 8h-5M19 12h-9M19 16h-6"/></svg>
         <span>FRVP</span>
       </button>
-      <button class="d-btn" id="btn-draw-popup-undo" type="button" title="Undo Last Drawing Change" aria-label="Undo drawing change">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
-        <span>Undo</span>
-      </button>
-      <button class="d-btn" id="btn-draw-popup-redo" type="button" title="Redo Last Drawing Change" aria-label="Redo drawing change">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a5 5 0 0 0 0 10h2"/></svg>
-        <span>Redo</span>
-      </button>
     </div>
   </div>
   <div id="draw-manage">
@@ -579,6 +595,10 @@
     <button class="d-btn danger" id="btn-draw-del" title="Delete Selected" aria-label="Delete selected drawing">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/></svg>
     </button>
+  </div>
+  <div id="draw-undo-toast" role="status" aria-live="polite">
+    <span>Drawing deleted</span>
+    <button type="button" id="btn-draw-toast-undo">UNDO</button>
   </div>
   <div id="draw-custom-overlay">
     <div id="draw-custom-modal">
@@ -1742,12 +1762,17 @@ function recordDrawingHistory() {
   if (drawingUndoStack.length > DRAW_HISTORY_LIMIT) drawingUndoStack.shift();
   drawingRedoStack = [];
 }
-function restoreDrawingSnapshot(snapshot) {
+let drawHistorySessionActive = false;
+let drawPopupCloseTimer = null;
+let drawUndoToastTimer = null;
+let drawUndoToastFadeTimer = null;
+
+function restoreDrawingSnapshot(snapshot, prevType, prevIdx) {
   if (drawPointerState && drawPointerState.lockedChart) {
     chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: true }, handleScale: { pinch: true } });
   }
   drawings = cloneDrawingsFrom(snapshot);
-  selectedDrawIdx = -1;
+  selectedDrawIdx = (prevIdx >= 0 && prevIdx < drawings.length && drawings[prevIdx] && drawings[prevIdx].type === prevType) ? prevIdx : -1;
   selectedDrawTouch = null;
   selectedDrawHandle = null;
   drawPointerState = null;
@@ -1764,16 +1789,47 @@ function cloneDrawingsFrom(snapshot) {
 
 const drawPopupOverlay = document.getElementById('draw-popup-overlay');
 const drawManage = document.getElementById('draw-manage');
+const drawUndoToast = document.getElementById('draw-undo-toast');
 const drawCustomOverlay = document.getElementById('draw-custom-overlay');
 const drawHint = document.getElementById('draw-hint');
 const btnDelSelected = document.getElementById('btn-draw-del');
 
+function hideDrawUndoToast() {
+  if (drawUndoToastTimer) { clearTimeout(drawUndoToastTimer); drawUndoToastTimer = null; }
+  if (!drawUndoToast) return;
+  drawUndoToast.classList.remove('visible');
+  if (drawUndoToastFadeTimer) clearTimeout(drawUndoToastFadeTimer);
+  drawUndoToastFadeTimer = window.setTimeout(() => {
+    drawUndoToastFadeTimer = null;
+    drawUndoToast.classList.remove('open');
+  }, 210);
+}
+function showDrawUndoToast() {
+  if (!drawUndoToast) return;
+  if (drawUndoToastTimer) { clearTimeout(drawUndoToastTimer); drawUndoToastTimer = null; }
+  if (drawUndoToastFadeTimer) { clearTimeout(drawUndoToastFadeTimer); drawUndoToastFadeTimer = null; }
+  drawUndoToast.classList.add('open');
+  void drawUndoToast.offsetWidth;
+  drawUndoToast.classList.add('visible');
+  drawUndoToastTimer = window.setTimeout(() => {
+    drawUndoToastTimer = null;
+    hideDrawUndoToast();
+  }, 3500);
+}
+
 window.openDrawingPopup = function() {
+  if (drawPopupCloseTimer) { clearTimeout(drawPopupCloseTimer); drawPopupCloseTimer = null; }
+  drawPopupOverlay.classList.remove('closing');
   if (typeof updateSelectedUI === 'function') updateSelectedUI();
   drawPopupOverlay.classList.add('open');
 };
 window.closeDrawingPopup = function() {
-  drawPopupOverlay.classList.remove('open');
+  if (!drawPopupOverlay.classList.contains('open') || drawPopupOverlay.classList.contains('closing')) return;
+  drawPopupOverlay.classList.add('closing');
+  drawPopupCloseTimer = window.setTimeout(() => {
+    drawPopupCloseTimer = null;
+    drawPopupOverlay.classList.remove('open', 'closing');
+  }, 165);
 };
 drawPopupOverlay.addEventListener('click', (e) => {
   if (e.target === drawPopupOverlay) window.closeDrawingPopup();
@@ -1808,6 +1864,8 @@ function loadDrawingsForSymbol(sym, legacyName) {
   selectedDrawIdx = -1;
   selectedDrawTouch = null;
   selectedDrawHandle = null;
+  drawHistorySessionActive = false;
+  hideDrawUndoToast();
   drawingUndoStack = [];
   drawingRedoStack = [];
   if (drawCustomOverlay && drawCustomOverlay.classList.contains('open')) closeDrawingCustomization();
@@ -1989,6 +2047,8 @@ function toggleDrawingsHidden() {
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
     selectedDrawHandle = null;
+    drawHistorySessionActive = false;
+    hideDrawUndoToast();
     if (activeDrawTool) setActiveTool(null);
   }
   syncDrawingsHiddenUi();
@@ -2002,8 +2062,9 @@ syncDrawingsHiddenUi();
 function updateSelectedUI() {
   const hasSel = selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length;
   const hasTool = !!activeDrawTool;
-  // Show the floating action bar ONLY while a drawing is selected or a tool is active.
-  drawManage.classList.toggle('visible', hasSel || hasTool);
+  const showHistory = hasSel || drawHistorySessionActive;
+  // Show the floating action bar while a drawing is selected, a tool is active, or stepping Undo/Redo.
+  drawManage.classList.toggle('visible', hasSel || hasTool || drawHistorySessionActive);
   const selected = hasSel ? drawings[selectedDrawIdx] : null;
   const isLocked = !!(selected && selected.locked);
   const magnetBtn = document.getElementById('btn-draw-magnet-bar');
@@ -2021,20 +2082,18 @@ function updateSelectedUI() {
   btnDelSelected.style.display = hasSel && !isLocked ? '' : 'none';
   const canUndo = drawingUndoStack.length > 0;
   const canRedo = drawingRedoStack.length > 0;
-  ['btn-draw-undo', 'btn-draw-popup-undo'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    if (id === 'btn-draw-undo') el.style.display = hasSel ? '' : 'none';
-    el.disabled = !canUndo;
-    el.style.opacity = canUndo ? '1' : '0.35';
-  });
-  ['btn-draw-redo', 'btn-draw-popup-redo'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    if (id === 'btn-draw-redo') el.style.display = hasSel ? '' : 'none';
-    el.disabled = !canRedo;
-    el.style.opacity = canRedo ? '1' : '0.35';
-  });
+  const undoBtn = document.getElementById('btn-draw-undo');
+  if (undoBtn) {
+    undoBtn.style.display = showHistory ? '' : 'none';
+    undoBtn.disabled = !canUndo;
+    undoBtn.style.opacity = canUndo ? '1' : '0.35';
+  }
+  const redoBtn = document.getElementById('btn-draw-redo');
+  if (redoBtn) {
+    redoBtn.style.display = showHistory ? '' : 'none';
+    redoBtn.disabled = !canRedo;
+    redoBtn.style.opacity = canRedo ? '1' : '0.35';
+  }
   syncDrawingsHiddenUi();
 }
 
@@ -2046,10 +2105,13 @@ function formatActiveToolHint(tool) {
 }
 
 function setActiveTool(tool) {
-  if (tool && drawingsHidden) {
-    drawingsHidden = false;
-    try { localStorage.setItem(DRAW_HIDDEN_STORAGE_KEY, '0'); } catch (_) {}
-    syncDrawingsHiddenUi();
+  if (tool) {
+    drawHistorySessionActive = false;
+    if (drawingsHidden) {
+      drawingsHidden = false;
+      try { localStorage.setItem(DRAW_HIDDEN_STORAGE_KEY, '0'); } catch (_) {}
+      syncDrawingsHiddenUi();
+    }
   }
   activeDrawTool = tool;
   draftDrawing = null;
@@ -2080,24 +2142,30 @@ document.querySelectorAll('#draw-popup .d-btn[data-tool]').forEach(btn => {
   });
 });
 
-function performDrawingUndo() {
+function performDrawingUndo(fromToast) {
   if (!drawingUndoStack.length) return;
+  const prevIdx = selectedDrawIdx;
+  const prevType = (prevIdx >= 0 && prevIdx < drawings.length && drawings[prevIdx]) ? drawings[prevIdx].type : null;
+  hideDrawUndoToast();
+  drawHistorySessionActive = !fromToast;
   drawingRedoStack.push(cloneDrawings());
-  restoreDrawingSnapshot(drawingUndoStack.pop());
+  restoreDrawingSnapshot(drawingUndoStack.pop(), prevType, prevIdx);
   updateSelectedUI();
 }
 function performDrawingRedo() {
   if (!drawingRedoStack.length) return;
+  const prevIdx = selectedDrawIdx;
+  const prevType = (prevIdx >= 0 && prevIdx < drawings.length && drawings[prevIdx]) ? drawings[prevIdx].type : null;
+  hideDrawUndoToast();
+  drawHistorySessionActive = true;
   drawingUndoStack.push(cloneDrawings());
-  restoreDrawingSnapshot(drawingRedoStack.pop());
+  restoreDrawingSnapshot(drawingRedoStack.pop(), prevType, prevIdx);
   updateSelectedUI();
 }
-document.getElementById('btn-draw-undo').addEventListener('click', performDrawingUndo);
+document.getElementById('btn-draw-undo').addEventListener('click', () => performDrawingUndo(false));
 document.getElementById('btn-draw-redo').addEventListener('click', performDrawingRedo);
-const _popupUndoBtn = document.getElementById('btn-draw-popup-undo');
-if (_popupUndoBtn) _popupUndoBtn.addEventListener('click', (e) => { e.stopPropagation(); performDrawingUndo(); });
-const _popupRedoBtn = document.getElementById('btn-draw-popup-redo');
-if (_popupRedoBtn) _popupRedoBtn.addEventListener('click', (e) => { e.stopPropagation(); performDrawingRedo(); });
+const _toastUndoBtn = document.getElementById('btn-draw-toast-undo');
+if (_toastUndoBtn) _toastUndoBtn.addEventListener('click', () => performDrawingUndo(true));
 
 btnDelSelected.addEventListener('click', () => {
   if (selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length) {
@@ -2107,11 +2175,13 @@ btnDelSelected.addEventListener('click', () => {
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
     selectedDrawHandle = null;
+    drawHistorySessionActive = false;
     updateSelectedUI();
     saveDrawingsForSymbol();
     renderDrawings();
     syncVolumeProfileSourceRequirement();
     if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
+    showDrawUndoToast();
   }
 });
 const _lockDrawBtn = document.getElementById('btn-draw-lock');
@@ -2582,7 +2652,7 @@ function finishDrawingPointer(e) {
 window.addEventListener('pointerup', finishDrawingPointer);
 window.addEventListener('pointercancel', finishDrawingPointer);
 chart.subscribeClick(param => {
-  if (activeDrawTool || drawingsHidden || !param || !param.point || !drawings.length) return;
+  if (activeDrawTool || drawingsHidden || !param || !param.point || (!drawings.length && !drawHistorySessionActive)) return;
   const { x, y } = param.point;
   let found = -1;
   for (let i = drawings.length - 1; i >= 0; i--) {
@@ -2591,6 +2661,7 @@ chart.subscribeClick(param => {
   selectedDrawIdx = found;
   selectedDrawTouch = found >= 0 ? {x,y} : null;
   selectedDrawHandle = null;
+  if (found < 0) drawHistorySessionActive = false;
   updateSelectedUI();
   renderDrawings();
 });
@@ -5766,10 +5837,13 @@ window.toggleSettingsPanel = function() {
   if (settingsOpening) return;
   const show = () => {
     settingsOpening = false;
-    m.style.transition = 'transform 210ms cubic-bezier(.2,.75,.25,1)';
-    m.style.transform = 'translateY(0)';
+    m.style.transition = 'none';
+    m.style.transform = 'translateY(105%)';
     m.style.display = 'flex';
     m.classList.add('show');
+    void m.offsetHeight;
+    m.style.transition = 'transform 240ms cubic-bezier(.2,.8,.25,1)';
+    m.style.transform = 'translateY(0)';
   };
   const body = document.getElementById('settings-body');
   const search = document.getElementById('settings-search');
@@ -5800,14 +5874,14 @@ window.closeSettingsModal = function() {
   const modal = document.getElementById('settings-modal');
   if (!modal || modal.style.display !== 'flex') return;
   if (settingsCloseTimer) clearTimeout(settingsCloseTimer);
-  modal.style.transition = 'transform 190ms cubic-bezier(.22,.7,.25,1)';
+  modal.style.transition = 'transform 200ms cubic-bezier(.22,.7,.25,1)';
   modal.style.transform = 'translateY(105%)';
   settingsCloseTimer = window.setTimeout(() => {
     settingsCloseTimer = null;
     modal.style.display = 'none';
     modal.classList.remove('show');
     modal.style.transform = 'translateY(0)';
-  }, 195);
+  }, 205);
 };
 
 // Drag-to-dismiss is restricted to the DCC Settings header only.
@@ -6562,7 +6636,7 @@ window.closeTopOverlay = function() {
     return 'closed';
   }
   const drawPopup = document.getElementById('draw-popup-overlay');
-  if (drawPopup && drawPopup.classList.contains('open')) {
+  if (drawPopup && drawPopup.classList.contains('open') && !drawPopup.classList.contains('closing')) {
     window.closeDrawingPopup();
     return 'closed';
   }
@@ -6570,10 +6644,11 @@ window.closeTopOverlay = function() {
     if (typeof setActiveTool === 'function') setActiveTool(null);
     return 'closed';
   }
-  if (typeof selectedDrawIdx !== 'undefined' && selectedDrawIdx >= 0) {
+  if ((typeof selectedDrawIdx !== 'undefined' && selectedDrawIdx >= 0) || (typeof drawHistorySessionActive !== 'undefined' && drawHistorySessionActive)) {
     selectedDrawIdx = -1;
     selectedDrawTouch = null;
     selectedDrawHandle = null;
+    if (typeof drawHistorySessionActive !== 'undefined') drawHistorySessionActive = false;
     if (typeof updateSelectedUI === 'function') updateSelectedUI();
     if (typeof renderDrawings === 'function') renderDrawings();
     return 'closed';
