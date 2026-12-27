@@ -670,8 +670,7 @@ object AiNewsDialog {
 
                 if (initialLoadDone && filtered.isEmpty() && cachedStories.isNotEmpty()) {
                     listContainer.addView(statusBanner("No stories match your current search or filter."))
-                    return@renderStoryList
-                }
+                } else {
                 for (s in filtered) {
                     val card = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
@@ -835,6 +834,7 @@ object AiNewsDialog {
                         addView(actions)
                     })
                     listContainer.addView(card)
+                }
                 }
             }
 
@@ -1181,8 +1181,7 @@ object AiNewsDialog {
                 val allDay = filtered.filter { it.isAllDay }
                 if (initialLoadDone && timed.isEmpty() && allDay.isEmpty() && cachedCalendar.isNotEmpty()) {
                     listContainer.addView(statusBanner("No events match the active local filters."))
-                    return@renderCalendar
-                }
+                } else {
                 for (e in timed) addEventCard(e)
                 if (allDay.isNotEmpty()) {
                     listContainer.addView(TextView(activity).apply {
@@ -1194,6 +1193,7 @@ object AiNewsDialog {
                         setPadding(dp(2), dp(8), 0, dp(5))
                     })
                     for (e in allDay) addEventCard(e)
+                }
                 }
             }
 
