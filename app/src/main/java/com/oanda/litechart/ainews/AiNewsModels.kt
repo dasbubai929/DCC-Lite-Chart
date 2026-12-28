@@ -100,8 +100,8 @@ enum class NewsSentiment(val label: String) {
 data class AiAnalysis(
     val analysisId: String,
     val targetId: String,
-    val targetType: String, // "story", "event", "batch", "briefing"
-    val analysisType: String, // "short_summary", "detailed_summary", "sentiment", "event_explain", "instrument", "briefing"
+    val targetType: String, // "story", "event", "batch"
+    val analysisType: String, // "short_summary", "detailed_summary", "sentiment", "event_explain", "instrument"
     val summary: String,
     val detailedSummary: String?,
     val facts: List<String>,

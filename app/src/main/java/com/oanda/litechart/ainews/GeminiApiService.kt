@@ -19,7 +19,7 @@ import javax.net.ssl.SSLException
 
 enum class GeminiThinkingMode {
     MINIMAL, // Fast: connectivity test & short summaries
-    LOW      // Balanced: detailed analysis, event explanations, assistant, daily briefing
+    LOW      // Balanced: detailed analysis, event explanations, insights, assistant
 }
 
 data class GeminiCompletion(

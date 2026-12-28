@@ -2203,17 +2203,28 @@ class MainActivity : AppCompatActivity() {
             start()
         }
 
+        val symbolPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pill("#1D2736", 8, "#2E3B4E")
+            clipChildren = true
+            layoutParams = LinearLayout.LayoutParams(0, dp(29), 1f)
+        }
+
         symbolBtn = TextView(this).apply {
             textSize = 10.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F3F4F7"))
-            background = ripplePill("#1D2736", 8, "#2E3B4E")
-            setPadding(dp(6), dp(2), dp(5), dp(2))
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.parseColor("#33E6D4AC")),
+                null,
+                pill("#FFFFFF", 8)
+            )
+            setPadding(dp(7), dp(2), dp(4), dp(2))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            minHeight = dp(29)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            layoutParams = LinearLayout.LayoutParams(0, dp(29), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             contentDescription = "Select market and watchlist"
             isFocusable = true
             setOnClickListener {
@@ -2222,13 +2233,42 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val aiNewsBtn = styledIconButton(R.drawable.ic_ai_news).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply {
-                leftMargin = dp(3)
-            }
+        val aiNewsBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_ai_news)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.parseColor("#33E6D4AC")),
+                null,
+                pill("#FFFFFF", 8)
+            )
+            setPadding(dp(5), dp(5), dp(7), dp(5))
+            layoutParams = LinearLayout.LayoutParams(dp(28), LinearLayout.LayoutParams.MATCH_PARENT)
+            isFocusable = true
             contentDescription = "AI News and Market Intelligence"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                // Twinkle Pop animation: squish-and-bloom scale + shimmer fade + 90° quarter-turn.
+                it.animate().cancel()
+                it.scaleX = 0.80f
+                it.scaleY = 0.80f
+                it.alpha = 0.60f
+                it.rotation = it.rotation % 360f
+                it.animate()
+                    .scaleX(1.18f)
+                    .scaleY(1.18f)
+                    .alpha(1f)
+                    .rotationBy(90f)
+                    .setDuration(190L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        it.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(170L)
+                            .setInterpolator(AccelerateDecelerateInterpolator())
+                            .start()
+                    }
+                    .start()
                 if (activeAiNewsDialog?.isShowing == true) return@setOnClickListener
                 activeAiNewsDialog = com.oanda.litechart.ainews.AiNewsDialog.show(
                     activity = this@MainActivity,
@@ -2240,6 +2280,8 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+        symbolPill.addView(symbolBtn)
+        symbolPill.addView(aiNewsBtn)
 
         timeframeBtn = TextView(this).apply {
             textSize = 9.5f
@@ -2429,8 +2471,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         topBar.addView(statusDot)
-        topBar.addView(symbolBtn)
-        topBar.addView(aiNewsBtn)
+        topBar.addView(symbolPill)
         topBar.addView(timeframeBtn)
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)

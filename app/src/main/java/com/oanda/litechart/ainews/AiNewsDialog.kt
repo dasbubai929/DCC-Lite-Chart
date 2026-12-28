@@ -1,5 +1,8 @@
 package com.oanda.litechart.ainews
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -20,8 +23,12 @@ import android.text.TextWatcher
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -36,6 +43,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
@@ -363,7 +371,6 @@ object AiNewsDialog {
         var cachedStories: List<NewsStory> = emptyList()
         var cachedCalendar: List<CalendarEvent> = emptyList()
         var cachedAnalyses: List<AiAnalysis> = emptyList()
-        var cachedBriefing: AiAnalysis? = null
         var lastNewsFetchMs: Long = 0L
         var lastCalFetchMs: Long = 0L
         lateinit var openKeysSettings: () -> Unit
@@ -378,13 +385,12 @@ object AiNewsDialog {
         var conversations: List<AiChatConversation> = emptyList()
         var activeConv: AiChatConversation? = null
         var activeMessages: List<AiChatMessage> = emptyList()
-        var activeChatScroll: ScrollView? = null
+        var activeChatScroll: NestedScrollView? = null
         var assistantInFlight = false
         var assistantJob: Job? = null
         var inFlightConvId: String? = null
         var pendingAssistantQuestion: String? = null
         var insightsInFlight = false
-        var briefingInFlight = false
         val majorCurrencies = listOf("USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD")
         fun orderedCurrencyChips(available: List<String>, activeFilter: String): List<String> {
             val availSorted = available.distinct().sortedWith(
@@ -730,7 +736,8 @@ object AiNewsDialog {
             val statusTv = statusBanner("Loading local cache…")
             wrap.addView(statusTv)
             val listContainer = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            wrap.addView(ScrollView(activity).apply {
+            wrap.addView(NestedScrollView(activity).apply {
+                isNestedScrollingEnabled = true
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
                 addView(listContainer)
             })
@@ -1163,7 +1170,8 @@ object AiNewsDialog {
             wrap.addView(statusTv)
 
             val listContainer = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            wrap.addView(ScrollView(activity).apply {
+            wrap.addView(NestedScrollView(activity).apply {
+                isNestedScrollingEnabled = true
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
                 addView(listContainer)
             })
@@ -1397,80 +1405,62 @@ object AiNewsDialog {
             return wrap
         }
 
-        // ---------- TAB 3: INSIGHTS & DAILY BRIEFING (MERGED) ----------
+        // ---------- TAB 3: AI INSIGHTS ----------
         fun buildInsightsTab(): View {
             val wrap = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
-            val titleBox = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
-            }
-            titleBox.addView(TextView(activity).apply {
-                text = "Insights & Daily Briefing"
-                textSize = 13f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(TEXT_PRIMARY))
-            })
-            titleBox.addView(TextView(activity).apply {
-                text = "Model: ${repo.getActiveModelIdDisplay()} · Chart Insight = 24h Smart Hybrid · Briefing = macro/calendar"
-                textSize = 9.5f
-                setTextColor(Color.parseColor(ACCENT))
-            })
-            wrap.addView(titleBox)
-
-            val btnRow = LinearLayout(activity).apply {
+            val topBar = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(8) }
             }
-            val analyzeBtn = makeBtn("Analyze Chart", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(6) }
+            val titleBox = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
             }
-            fun briefingBtnLabel(): String =
-                if (cachedBriefing?.targetId == ForexFactoryParser.todayIstDateString()) "Refresh Briefing" else "Daily Briefing"
-            val briefingBtn = makeBtn(briefingBtnLabel(), ACCENT, "#1F2A3C", "#3D4C63", bold = true, heightDp = 34).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
-            }
-            btnRow.addView(analyzeBtn)
-            btnRow.addView(briefingBtn)
-            wrap.addView(btnRow)
+            titleBox.addView(TextView(activity).apply {
+                text = "AI Insights"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(TEXT_PRIMARY))
+            })
+            titleBox.addView(TextView(activity).apply {
+                text = "Model: ${repo.getActiveModelIdDisplay()} · 24h Smart Hybrid snapshot"
+                textSize = 9.5f
+                setTextColor(Color.parseColor(ACCENT))
+            })
+            val analyzeBtn = makeBtn("Analyze Chart", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34)
+            topBar.addView(titleBox)
+            topBar.addView(analyzeBtn)
+            wrap.addView(topBar)
 
-            val statusTv = statusBanner("Sentiment is an AI interpretation, never a trading signal. Manual triggers only; cached results use 0 quota.")
+            val statusTv = statusBanner("Sentiment is an AI interpretation, never a trading signal. Manual trigger only; cached results use 0 quota.")
             wrap.addView(statusTv)
 
             val listContainer = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            wrap.addView(ScrollView(activity).apply {
+            wrap.addView(NestedScrollView(activity).apply {
+                isNestedScrollingEnabled = true
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
                 addView(listContainer)
             })
 
             fun renderInsights() {
                 listContainer.removeAllViews()
-                briefingBtn.text = briefingBtnLabel()
                 if (!initialLoadDone) {
                     listContainer.addView(statusBanner("Loading saved analyses…"))
                     return
                 }
-                val todayNow = ForexFactoryParser.todayIstDateString()
-                val todayBriefing = cachedBriefing?.takeIf { it.targetId == todayNow }
-                if (todayBriefing != null) {
-                    listContainer.addView(analysisCard(todayBriefing, "Today's Daily Macro Briefing · $todayNow"))
-                }
-                val history = cachedAnalyses.filterNot { todayBriefing != null && it.analysisId == todayBriefing.analysisId }
-                if (todayBriefing == null && history.isEmpty()) {
-                    listContainer.addView(statusBanner("No saved analyses yet. Tap 'Analyze Chart' (active 24h chart + relevant news), 'Daily Briefing' (broad macro/calendar), or Summary / Detailed AI on any story or event."))
+                if (cachedAnalyses.isEmpty()) {
+                    listContainer.addView(statusBanner("No saved analyses yet. Tap 'Analyze Chart' (active 24h chart + relevant news), or tap Summary / Detailed AI on any story or event."))
                     return
                 }
-                for (a in history) {
+                for (a in cachedAnalyses) {
                     val label = when (a.targetType) {
-                        "briefing" -> "Daily Macro Briefing · ${a.targetId}"
                         "event" -> "Calendar Event Explanation"
                         "story" -> "News Story Analysis"
                         else -> "Active Chart Insight"
@@ -1480,16 +1470,13 @@ object AiNewsDialog {
             }
 
             fun syncInsightButtons() {
-                val busy = insightsInFlight || briefingInFlight
-                analyzeBtn.isEnabled = !busy
-                briefingBtn.isEnabled = !busy
+                analyzeBtn.isEnabled = !insightsInFlight
                 analyzeBtn.text = if (insightsInFlight) "Analyzing…" else "Analyze Chart"
-                briefingBtn.text = if (briefingInFlight) "Generating…" else briefingBtnLabel()
             }
             syncInsightButtons()
 
             analyzeBtn.setOnClickListener {
-                if (insightsInFlight || briefingInFlight) return@setOnClickListener
+                if (insightsInFlight) return@setOnClickListener
                 insightsInFlight = true
                 syncInsightButtons()
                 statusTv.text = "Analyzing active chart (24h Smart Hybrid) via ${repo.getActiveModelIdDisplay()}…"
@@ -1507,42 +1494,6 @@ object AiNewsDialog {
                                 "Loaded identical chart insight from cache (0 quota used)."
                             } else {
                                 "Chart insight complete via ${res.data.displayModel()}."
-                            }
-                            statusTv.setTextColor(Color.parseColor(BULL_GREEN))
-                            statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
-                            if (activeTab == Tab.INSIGHTS) renderInsights()
-                        }
-                        is AiNewsResult.Failure -> {
-                            statusTv.text = res.message
-                            statusTv.setTextColor(Color.parseColor(BEAR_RED))
-                            statusTv.background = rounded(ERR_BG, 9, "#5E2A30")
-                        }
-                    }
-                }
-            }
-            briefingBtn.setOnClickListener {
-                if (insightsInFlight || briefingInFlight) return@setOnClickListener
-                val todayNow = ForexFactoryParser.todayIstDateString()
-                val alreadyHasToday = cachedBriefing?.targetId == todayNow
-                briefingInFlight = true
-                syncInsightButtons()
-                statusTv.text = "Generating Daily Macro Briefing ($todayNow) via ${repo.getActiveModelIdDisplay()}…"
-                statusTv.setTextColor(Color.parseColor(ACCENT))
-                statusTv.background = rounded("#221F17", 9, "#52462A")
-                scope.launch {
-                    val res = repo.generateDailyBriefing(null, null, forceRefresh = alreadyHasToday)
-                    briefingInFlight = false
-                    syncInsightButtons()
-                    updateHeaderChips()
-                    when (res) {
-                        is AiNewsResult.Success -> {
-                            cachedBriefing = res.data
-                            cachedAnalyses = repo.getRecentAnalyses()
-                            syncInsightButtons()
-                            statusTv.text = if (res.fromCache) {
-                                "Showing cached today's macro briefing."
-                            } else {
-                                "Daily Macro Briefing ready via ${res.data.displayModel()}."
                             }
                             statusTv.setTextColor(Color.parseColor(BULL_GREEN))
                             statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
@@ -1601,7 +1552,8 @@ object AiNewsDialog {
             wrap.addView(topBar)
 
             val msgList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            val scroll = ScrollView(activity).apply {
+            val scroll = NestedScrollView(activity).apply {
+                isNestedScrollingEnabled = true
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
                 addView(msgList)
             }
@@ -1966,7 +1918,6 @@ object AiNewsDialog {
                         cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
                         lastCalFetchMs = repo.getCachedCalendarFetchMs(calDateStr)
                         cachedAnalyses = repo.getRecentAnalyses()
-                        cachedBriefing = repo.getCachedTodayBriefing()
                         renderActiveTab()
                     }
                 }
@@ -2005,7 +1956,84 @@ object AiNewsDialog {
                 val behavior = BottomSheetBehavior.from(sheet).apply {
                     state = BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
+                    // Disable sheet-wide drag so scrolling inside tabs never accidentally dismisses the dialog.
+                    isDraggable = false
                 }
+                sheet.translationY = 0f
+                // Header-only drag-to-dismiss matching Watchlist and Alert bottom sheets.
+                val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+                fun attachHeaderDrag(target: View) {
+                    var downX = 0f
+                    var downY = 0f
+                    var startY = 0f
+                    var dragging = false
+                    var vt: VelocityTracker? = null
+                    target.setOnTouchListener { view, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                (sheet.tag as? ValueAnimator)?.cancel()
+                                sheet.tag = null
+                                downX = event.rawX
+                                downY = event.rawY
+                                startY = sheet.translationY
+                                dragging = false
+                                vt?.recycle()
+                                vt = VelocityTracker.obtain().also { it.addMovement(event) }
+                                true
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                vt?.addMovement(event)
+                                val dx = event.rawX - downX
+                                val dy = event.rawY - downY
+                                if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
+                                    dragging = true
+                                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                                }
+                                if (dragging) {
+                                    sheet.translationY = (startY + dy).coerceAtLeast(0f)
+                                }
+                                true
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                vt?.addMovement(event)
+                                vt?.computeCurrentVelocity(1000)
+                                val vy = vt?.yVelocity ?: 0f
+                                vt?.recycle()
+                                vt = null
+                                if (dragging) {
+                                    val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                                        (sheet.translationY >= dp(96) || vy >= dp(900))
+                                    val endY = if (dismiss) sheet.height.toFloat() else 0f
+                                    (sheet.tag as? ValueAnimator)?.cancel()
+                                    sheet.tag = ValueAnimator.ofFloat(sheet.translationY, endY).apply {
+                                        duration = if (dismiss) 190L else 230L
+                                        interpolator = DecelerateInterpolator(1.8f)
+                                        addUpdateListener { sheet.translationY = it.animatedValue as Float }
+                                        if (dismiss) {
+                                            addListener(object : AnimatorListenerAdapter() {
+                                                override fun onAnimationEnd(animation: Animator) {
+                                                    if (dialog.isShowing && !activity.isFinishing && !activity.isDestroyed) {
+                                                        dialog.dismiss()
+                                                    }
+                                                }
+                                            })
+                                        }
+                                        start()
+                                    }
+                                } else if (event.actionMasked == MotionEvent.ACTION_UP && view.isClickable) {
+                                    view.performClick()
+                                }
+                                dragging = false
+                                view.parent?.requestDisallowInterceptTouchEvent(false)
+                                true
+                            }
+                            else -> true
+                        }
+                    }
+                }
+                attachHeaderDrag(handleWrap)
+                attachHeaderDrag(header)
+                attachHeaderDrag(titleCol)
                 var lastImeBottom = 0
                 val insetTarget = container ?: sheet
                 ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { _, insets ->
@@ -2065,7 +2093,6 @@ object AiNewsDialog {
             cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
             lastCalFetchMs = repo.getCachedCalendarFetchMs(calDateStr)
             cachedAnalyses = repo.getRecentAnalyses()
-            cachedBriefing = repo.getCachedTodayBriefing()
             conversations = repo.getConversations()
             activeConv = conversations.firstOrNull()
             activeMessages = activeConv?.let { repo.getMessages(it.conversationId) } ?: emptyList()

@@ -204,10 +204,6 @@ class AiNewsRepository(
         db.getRecentAnalyses(50)
     }
 
-    suspend fun getCachedTodayBriefing(): AiAnalysis? = withContext(Dispatchers.IO) {
-        db.getLatestBriefing(ForexFactoryParser.todayIstDateString())
-    }
-
     suspend fun toggleBookmark(storyId: String, bookmarked: Boolean) = withContext(Dispatchers.IO) {
         db.setBookmarked(storyId, bookmarked)
     }
@@ -408,49 +404,6 @@ class AiNewsRepository(
             contextVersion = version,
             allowedSourceIds = ids,
             maxTokens = 1600
-        )
-    }
-
-    suspend fun generateDailyBriefing(
-        chartContext: ChartContext?,
-        chartSnapshot: ChartSnapshot? = null,
-        forceRefresh: Boolean = false
-    ): AiNewsResult<AiAnalysis> {
-        val today = ForexFactoryParser.todayIstDateString()
-        if (!forceRefresh) {
-            val existing = withContext(Dispatchers.IO) { db.getLatestBriefing(today) }
-            if (existing != null) return AiNewsResult.Success(existing, fromCache = true, modelId = existing.modelId)
-        }
-        val stories = withContext(Dispatchers.IO) { db.getNewsStories(25) }
-        val events = withContext(Dispatchers.IO) { db.getCalendarForDate(today) }
-        if (stories.isEmpty() && events.isEmpty()) {
-            return AiNewsResult.Failure(
-                ProviderErrorKind.UNKNOWN,
-                "No cached news or calendar events for today ($today). Refresh News or Calendar first to generate a Daily Macro Briefing."
-            )
-        }
-        val version = AiContextBuilder.computeContextVersion(
-            listOf("briefing", today, getActiveModelIdDisplay()) +
-                stories.map { it.storyId } +
-                events.map { "${it.eventId}:${it.actual.orEmpty()}" }
-        )
-        // Daily Macro Briefing is deliberately broad macro/calendar (no single-chart M5 candle dump)
-        // so it stays clearly distinct from active-chart Insights.
-        val (prompt, ids) = AiContextBuilder.buildBatchOrBriefingPrompt(
-            title = "Produce a Daily Macro Briefing for $today (Asia/Kolkata). Cover ONLY themes supported by <untrusted_evidence>: top news stories, major currency drivers, high-impact upcoming/released calendar events (with IST times and A/F/P values), cross-market themes, and any conflicting reports.",
-            stories = stories,
-            events = events,
-            chartContext = null,
-            chartSnapshot = null
-        )
-        return runStructuredAnalysis(
-            prompt = prompt,
-            targetId = today,
-            targetType = "briefing",
-            analysisType = "briefing",
-            contextVersion = version,
-            allowedSourceIds = ids,
-            maxTokens = 1500
         )
     }
 

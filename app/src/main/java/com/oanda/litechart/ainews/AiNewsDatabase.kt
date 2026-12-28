@@ -438,19 +438,16 @@ class AiNewsDatabase(context: Context) :
         db.beginTransaction()
         try {
             db.insertWithOnConflict("ai_analyses", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            // Keep at most 100 recent analyses while preserving today's briefing.
-            val todayKey = ForexFactoryParser.todayIstDateString()
+            // Keep at most 100 recent analyses.
             db.execSQL(
                 """
                 DELETE FROM ai_analyses
-                WHERE NOT (target_type = 'briefing' AND target_id = ?)
-                  AND analysis_id NOT IN (
-                      SELECT analysis_id FROM ai_analyses
-                      ORDER BY created_at_ms DESC
-                      LIMIT 100
-                  )
-                """.trimIndent(),
-                arrayOf(todayKey)
+                WHERE analysis_id NOT IN (
+                    SELECT analysis_id FROM ai_analyses
+                    ORDER BY created_at_ms DESC
+                    LIMIT 100
+                )
+                """.trimIndent()
             )
             db.setTransactionSuccessful()
         } finally {
@@ -480,19 +477,6 @@ class AiNewsDatabase(context: Context) :
             while (c.moveToNext()) out.add(readAnalysisCursor(c))
         }
         return out
-    }
-
-    fun getLatestBriefing(dayKey: String): AiAnalysis? {
-        readableDatabase.rawQuery(
-            """
-            SELECT * FROM ai_analyses
-            WHERE target_type = 'briefing' AND target_id = ?
-            ORDER BY created_at_ms DESC LIMIT 1
-            """.trimIndent(),
-            arrayOf(dayKey)
-        ).use { c ->
-            return if (c.moveToFirst()) readAnalysisCursor(c) else null
-        }
     }
 
     private fun readAnalysisCursor(c: Cursor): AiAnalysis {
