@@ -174,14 +174,45 @@ class AiNewsDatabase(context: Context) :
     // ---------------- Calendar ----------------
 
     fun replaceCalendarForDate(cacheDate: String, events: List<CalendarEvent>, fetchedAtMs: Long = System.currentTimeMillis()) {
+        replaceCalendarRange(cacheDate, cacheDate, events, fetchedAtMs)
+    }
+
+    /**
+     * Atomically stores calendar events spanning [fromDate]..[toDate] grouped by each event's
+     * computed IST date, and stamps calendar_fetch_meta for ALL dates in the range (including
+     * 0-event days like weekends/holidays so navigating to them never triggers redundant API calls).
+     */
+    fun replaceCalendarRange(
+        fromDate: String,
+        toDate: String,
+        events: List<CalendarEvent>,
+        fetchedAtMs: Long = System.currentTimeMillis()
+    ) {
         val db = writableDatabase
+        val start = try { java.time.LocalDate.parse(fromDate) } catch (_: Exception) { null }
+        val end = try { java.time.LocalDate.parse(toDate) } catch (_: Exception) { null }
+        val coveredDates = ArrayList<String>()
+        if (start != null && end != null && !end.isBefore(start)) {
+            var cursor = start
+            var guard = 0
+            while (!cursor.isAfter(end) && guard < 31) {
+                coveredDates.add(cursor.toString())
+                cursor = cursor.plusDays(1)
+                guard++
+            }
+        } else {
+            coveredDates.add(fromDate)
+        }
+        val firstDate = coveredDates.first()
+        val lastDate = coveredDates.last()
         db.beginTransaction()
         try {
-            db.delete("calendar_events", "cache_date = ?", arrayOf(cacheDate))
+            db.delete("calendar_events", "cache_date >= ? AND cache_date <= ?", arrayOf(firstDate, lastDate))
             for (e in events) {
+                val targetDate = if (e.date.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) e.date else firstDate
                 val cv = ContentValues().apply {
                     put("event_id", e.eventId)
-                    put("cache_date", cacheDate)
+                    put("cache_date", targetDate)
                     put("indicator_id", e.indicatorId)
                     put("name", e.name)
                     put("title", e.title)
@@ -207,11 +238,13 @@ class AiNewsDatabase(context: Context) :
                 }
                 db.insertWithOnConflict("calendar_events", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            val metaCv = ContentValues().apply {
-                put("cache_date", cacheDate)
-                put("fetched_at_ms", fetchedAtMs)
+            for (d in coveredDates) {
+                val metaCv = ContentValues().apply {
+                    put("cache_date", d)
+                    put("fetched_at_ms", fetchedAtMs)
+                }
+                db.insertWithOnConflict("calendar_fetch_meta", null, metaCv, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            db.insertWithOnConflict("calendar_fetch_meta", null, metaCv, SQLiteDatabase.CONFLICT_REPLACE)
             // Keep at most 60 days of old calendar cache.
             val cutoffDate = try {
                 java.time.LocalDate.now(ForexFactoryParser.IST_ZONE).minusDays(60).toString()
@@ -228,6 +261,49 @@ class AiNewsDatabase(context: Context) :
         }
     }
 
+    fun getCalendarForDateRange(fromDate: String, toDate: String): List<CalendarEvent> {
+        val out = ArrayList<CalendarEvent>()
+        readableDatabase.rawQuery(
+            "SELECT * FROM calendar_events WHERE cache_date >= ? AND cache_date <= ?",
+            arrayOf(fromDate, toDate)
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(readCalendarCursor(c))
+            }
+        }
+        return ForexFactoryParser.sortCalendarEvents(out)
+    }
+
+    private fun readCalendarCursor(c: Cursor): CalendarEvent {
+        val impactStr = c.getString(c.getColumnIndexOrThrow("impact"))
+        val impact = try { CalendarImpact.valueOf(impactStr) } catch (_: Exception) { CalendarImpact.UNKNOWN }
+        return CalendarEvent(
+            eventId = c.getString(c.getColumnIndexOrThrow("event_id")),
+            indicatorId = c.getNullableString("indicator_id"),
+            name = c.getString(c.getColumnIndexOrThrow("name")),
+            title = c.getString(c.getColumnIndexOrThrow("title")),
+            currency = c.getString(c.getColumnIndexOrThrow("currency")),
+            impact = impact,
+            rawImpact = c.getString(c.getColumnIndexOrThrow("raw_impact")),
+            date = c.getString(c.getColumnIndexOrThrow("event_date")),
+            time = c.getNullableString("event_time"),
+            datetimeIso = c.getNullableString("datetime_iso"),
+            epochMs = c.getNullableLong("epoch_ms"),
+            timeLabel = c.getString(c.getColumnIndexOrThrow("time_label")),
+            isAllDay = c.getInt(c.getColumnIndexOrThrow("is_all_day")) != 0,
+            actual = c.getNullableString("actual"),
+            forecast = c.getNullableString("forecast"),
+            previous = c.getNullableString("previous"),
+            revisedPrevious = c.getNullableString("revised_previous"),
+            actualVsForecast = c.getNullableString("actual_vs_forecast"),
+            revisionDirection = c.getNullableString("revision_direction"),
+            notice = c.getNullableString("notice"),
+            historyAvailable = c.getNullableBool("history_available"),
+            cacheDate = c.getString(c.getColumnIndexOrThrow("cache_date")),
+            retrievedAtMs = c.getLong(c.getColumnIndexOrThrow("retrieved_at_ms"))
+        )
+    }
+
     fun getCalendarForDate(cacheDate: String): List<CalendarEvent> {
         val out = ArrayList<CalendarEvent>()
         readableDatabase.rawQuery(
@@ -235,35 +311,7 @@ class AiNewsDatabase(context: Context) :
             arrayOf(cacheDate)
         ).use { c ->
             while (c.moveToNext()) {
-                val impactStr = c.getString(c.getColumnIndexOrThrow("impact"))
-                val impact = try { CalendarImpact.valueOf(impactStr) } catch (_: Exception) { CalendarImpact.UNKNOWN }
-                out.add(
-                    CalendarEvent(
-                        eventId = c.getString(c.getColumnIndexOrThrow("event_id")),
-                        indicatorId = c.getNullableString("indicator_id"),
-                        name = c.getString(c.getColumnIndexOrThrow("name")),
-                        title = c.getString(c.getColumnIndexOrThrow("title")),
-                        currency = c.getString(c.getColumnIndexOrThrow("currency")),
-                        impact = impact,
-                        rawImpact = c.getString(c.getColumnIndexOrThrow("raw_impact")),
-                        date = c.getString(c.getColumnIndexOrThrow("event_date")),
-                        time = c.getNullableString("event_time"),
-                        datetimeIso = c.getNullableString("datetime_iso"),
-                        epochMs = c.getNullableLong("epoch_ms"),
-                        timeLabel = c.getString(c.getColumnIndexOrThrow("time_label")),
-                        isAllDay = c.getInt(c.getColumnIndexOrThrow("is_all_day")) != 0,
-                        actual = c.getNullableString("actual"),
-                        forecast = c.getNullableString("forecast"),
-                        previous = c.getNullableString("previous"),
-                        revisedPrevious = c.getNullableString("revised_previous"),
-                        actualVsForecast = c.getNullableString("actual_vs_forecast"),
-                        revisionDirection = c.getNullableString("revision_direction"),
-                        notice = c.getNullableString("notice"),
-                        historyAvailable = c.getNullableBool("history_available"),
-                        cacheDate = c.getString(c.getColumnIndexOrThrow("cache_date")),
-                        retrievedAtMs = c.getLong(c.getColumnIndexOrThrow("retrieved_at_ms"))
-                    )
-                )
+                out.add(readCalendarCursor(c))
             }
         }
         return ForexFactoryParser.sortCalendarEvents(out)
@@ -293,12 +341,12 @@ class AiNewsDatabase(context: Context) :
         db.beginTransaction()
         try {
             for (s in stories) {
-                val (existingBody, existingDetailMs) = getStoryDetailMetaLocked(db, s.storyId)
+                val (existingSummary, existingBody, existingDetailMs) = getStoryDetailMetaLocked(db, s.storyId)
                 val cv = ContentValues().apply {
                     put("story_id", s.storyId)
                     put("headline", s.headline)
-                    put("summary", s.summary)
-                    // Preserve detailed body & fetch timestamp if a list refresh omits full text.
+                    // Preserve cached preview & full body if a subsequent response omits them.
+                    put("summary", s.summary ?: existingSummary)
                     put("body", s.body ?: existingBody)
                     put("source", s.source)
                     put("published_at_iso", s.publishedAtIso)
@@ -332,13 +380,14 @@ class AiNewsDatabase(context: Context) :
         }
     }
 
-    private fun getStoryDetailMetaLocked(db: SQLiteDatabase, storyId: String): Pair<String?, Long?> {
-        db.rawQuery("SELECT body, detail_fetched_at_ms FROM news_stories WHERE story_id = ?", arrayOf(storyId)).use { c ->
+    private fun getStoryDetailMetaLocked(db: SQLiteDatabase, storyId: String): Triple<String?, String?, Long?> {
+        db.rawQuery("SELECT summary, body, detail_fetched_at_ms FROM news_stories WHERE story_id = ?", arrayOf(storyId)).use { c ->
             return if (c.moveToFirst()) {
-                val b = if (!c.isNull(0)) c.getString(0) else null
-                val ms = if (!c.isNull(1)) c.getLong(1) else null
-                b to ms
-            } else null to null
+                val s = if (!c.isNull(0)) c.getString(0) else null
+                val b = if (!c.isNull(1)) c.getString(1) else null
+                val ms = if (!c.isNull(2)) c.getLong(2) else null
+                Triple(s, b, ms)
+            } else Triple(null, null, null)
         }
     }
 
@@ -591,6 +640,10 @@ class AiNewsDatabase(context: Context) :
             "SELECT 1 FROM chat_conversations WHERE conversation_id = ? LIMIT 1",
             arrayOf(conversationId)
         ).use { c -> return c.moveToFirst() }
+    }
+
+    fun clearAllAnalyses() {
+        writableDatabase.delete("ai_analyses", null, null)
     }
 
     fun clearAllConversations() {

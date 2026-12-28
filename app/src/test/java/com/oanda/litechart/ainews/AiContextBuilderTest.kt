@@ -69,4 +69,65 @@ class AiContextBuilderTest {
         val matched = AiContextBuilder.matchCitedSourceIds(text, allowed)
         assertEquals(listOf("1447393", "148214"), matched)
     }
+
+    @Test
+    fun contextPromptPrefersFullBodyOverShortSummaryAndIncludesEventDate() {
+        val story = NewsStory(
+            storyId = "1447393",
+            headline = "Fed signals patience",
+            summary = "Short preview line.",
+            body = "Full detailed article explaining the committee vote and inflation outlook.",
+            source = "Reuters",
+            publishedAtIso = null,
+            publishedAtMs = null,
+            articleUrl = null,
+            currency = "USD",
+            categories = listOf("EUR/USD"),
+            impact = "High",
+            commentCount = 5,
+            retrievedAtMs = 1L
+        )
+        val headlineOnly = story.copy(storyId = "999", headline = "Headline only item", summary = null, body = null)
+        val ev = CalendarEvent(
+            eventId = "e1",
+            indicatorId = null,
+            name = "US CPI",
+            title = "US CPI m/m",
+            currency = "USD",
+            impact = CalendarImpact.HIGH,
+            rawImpact = "High",
+            date = "2026-12-30",
+            time = "19:00",
+            datetimeIso = null,
+            epochMs = null,
+            timeLabel = "07:00 PM IST",
+            isAllDay = false,
+            actual = null,
+            forecast = "0.3%",
+            previous = "0.2%",
+            revisedPrevious = null,
+            actualVsForecast = null,
+            revisionDirection = null,
+            notice = null,
+            historyAvailable = null,
+            cacheDate = "2026-12-30",
+            retrievedAtMs = 1L
+        )
+        val (prompt, ids) = AiContextBuilder.buildContextPrompt(
+            title = "Test",
+            stories = listOf(story, headlineOnly),
+            events = listOf(ev),
+            chartContext = null
+        )
+        assertTrue(prompt.contains("Full detailed article explaining the committee vote"))
+        assertTrue(prompt.contains("Short preview line."))
+        assertTrue(prompt.contains("[Headline only — full story details not fetched yet]"))
+        assertTrue(prompt.contains("2026-12-30 07:00 PM IST"))
+        assertTrue(ids.containsAll(listOf("1447393", "999", "e1")))
+
+        // Short summary prompt must be distinct from detailed structured analysis prompt
+        assertFalse(AiContextBuilder.systemPromptForShortSummary() == AiContextBuilder.systemPromptForStructured())
+        assertTrue(AiContextBuilder.systemPromptForShortSummary().contains("2-3 short factual sentences"))
+        assertTrue(AiContextBuilder.systemPromptForStructured().contains("Market Implications:"))
+    }
 }

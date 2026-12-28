@@ -15,9 +15,9 @@ import java.util.Locale
  */
 object AiContextBuilder {
     private const val MAX_STORIES_IN_CONTEXT = 12
-    private const val MAX_EVENTS_IN_CONTEXT = 20
-    private const val MAX_BODY_CHARS_PER_STORY = 1400
-    private const val MAX_TOTAL_EVIDENCE_CHARS = 10_000
+    private const val MAX_EVENTS_IN_CONTEXT = 28
+    private const val MAX_BODY_CHARS_PER_STORY = 1600
+    private const val MAX_TOTAL_EVIDENCE_CHARS = 14_000
     private const val MAX_RAW_BARS_IN_CONTEXT = 60
     private const val MAX_HOURLY_BARS_IN_CONTEXT = 24
 
@@ -47,6 +47,17 @@ Conflicts: (any source disagreements, or "None noted")
 Uncertainties: (what is missing or unconfirmed)
 Sources: (exact story/event IDs from evidence)
 """.trimIndent()
+
+    private val SHORT_SUMMARY_CONTRACT = """
+Write an ultra-concise plain-text TL;DR (no JSON, no code fences, no long bullet lists) using ONLY these exact headings:
+Summary: (strictly 2-3 short factual sentences capturing the main development and why it matters)
+Sentiment: (one of: Bullish | Bearish | Neutral | Mixed | Unclear — plus 1 short phrase)
+Evidence Level: (one of: Strong supporting evidence | Moderate supporting evidence | Limited evidence | Conflicting information)
+Relevant Instruments: (comma-separated, only those supported by evidence)
+Sources: (exact story ID)
+""".trimIndent()
+
+    fun systemPromptForShortSummary(): String = "$SYSTEM_BASE\n\n$SHORT_SUMMARY_CONTRACT"
 
     fun systemPromptForStructured(): String = "$SYSTEM_BASE\n\n$PLAIN_TEXT_ANALYSIS_CONTRACT"
 
@@ -226,18 +237,35 @@ Sources: (exact story/event IDs from evidence)
         return sb.toString()
     }
 
+    /**
+     * Prefers full article body over preview summary; combines both when preview adds distinct context.
+     */
+    fun fullStoryText(story: NewsStory): String {
+        val body = story.body?.trim().orEmpty()
+        val summary = story.summary?.trim().orEmpty()
+        return when {
+            body.isNotEmpty() && summary.isNotEmpty() -> {
+                val head = body.take(summary.length.coerceAtLeast(120)).lowercase(Locale.US)
+                if (head.contains(summary.take(60).lowercase(Locale.US))) body
+                else "$summary\n$body"
+            }
+            body.isNotEmpty() -> body
+            else -> summary
+        }
+    }
+
     fun buildStoryAnalysisPrompt(
         story: NewsStory,
         chartContext: ChartContext?,
         detailed: Boolean = false
     ): Pair<String, Set<String>> {
-        val bodyText = story.body?.takeIf { it.isNotBlank() } ?: story.summary.orEmpty()
-        val clippedBody = sanitizeEvidenceText(bodyText).take(3500)
+        val combinedText = fullStoryText(story)
+        val clippedBody = sanitizeEvidenceText(combinedText).take(if (detailed) 4500 else 1800)
         val sb = StringBuilder()
         if (detailed) {
-            sb.appendLine("Task: Provide a detailed analysis of this news story: what happened, what is confirmed vs uncertain, potential market relevance, possible bullish/bearish implications, and conflicting information if any.")
+            sb.appendLine("Task: Provide a thorough, detailed analysis of this news story. Cover every heading in depth: what happened, confirmed facts vs unconfirmed/missing details, potential market relevance, balanced bullish/bearish implications, and any conflicting claims.")
         } else {
-            sb.appendLine("Task: Provide a concise short summary of this news story: main development, key facts, relevant currency/market, and why it matters.")
+            sb.appendLine("Task: Give a fast 2-3 sentence TL;DR of this news story and its immediate currency/market relevance.")
         }
         if (chartContext != null) {
             sb.appendLine("Active chart context (relevance hint only, NOT news): ${chartContext.displayName} (${chartContext.symbol}) · ${chartContext.timeframe}")
@@ -248,9 +276,13 @@ Sources: (exact story/event IDs from evidence)
         story.source?.let { sb.appendLine("Source: ${sanitizeEvidenceText(it)}") }
         story.publishedAtMs?.let { sb.appendLine("Published (IST): ${ForexFactoryParser.formatIstDateTime(it)}") }
         story.currency?.let { sb.appendLine("Currency tag: $it") }
-        if (story.categories.isNotEmpty()) sb.appendLine("Categories: ${story.categories.joinToString(", ")}")
-        if (clippedBody.isNotEmpty()) sb.appendLine("Content: $clippedBody")
-        else sb.appendLine("Content: [Only headline available — do not fabricate article details]")
+        if (story.categories.isNotEmpty()) sb.appendLine("Categories/Instruments: ${story.categories.joinToString(", ")}")
+        if (clippedBody.isNotEmpty()) {
+            val label = if (!story.body.isNullOrBlank()) "Full Article Content" else "Preview Snippet (full article not fetched yet)"
+            sb.appendLine("$label: $clippedBody")
+        } else {
+            sb.appendLine("Content: [Only headline available — do not fabricate article details]")
+        }
         sb.appendLine("</untrusted_evidence>")
         return sb.toString() to setOf(story.storyId)
     }
@@ -303,13 +335,18 @@ Sources: (exact story/event IDs from evidence)
             sb.appendLine("NEWS STORIES:")
             for (s in rankedStories) {
                 if (budget <= 0) break
-                val snippet = sanitizeEvidenceText(s.summary ?: s.body.orEmpty()).take(MAX_BODY_CHARS_PER_STORY.coerceAtMost(budget))
+                val rawContent = fullStoryText(s)
+                val snippet = sanitizeEvidenceText(rawContent).take(MAX_BODY_CHARS_PER_STORY.coerceAtMost(budget))
                 val entry = buildString {
                     append("- [ID:${s.storyId}] ${sanitizeEvidenceText(s.headline)}")
                     s.currency?.let { append(" ($it)") }
                     s.source?.let { append(" | Source: ${sanitizeEvidenceText(it)}") }
                     s.publishedAtMs?.let { append(" | ${ForexFactoryParser.formatIstDateTime(it)}") }
-                    if (snippet.isNotEmpty()) append("\n  $snippet")
+                    if (snippet.isNotEmpty()) {
+                        append("\n  $snippet")
+                    } else {
+                        append("\n  [Headline only — full story details not fetched yet]")
+                    }
                 }
                 if (entry.length <= budget) {
                     sb.appendLine(entry)
@@ -320,12 +357,12 @@ Sources: (exact story/event IDs from evidence)
         }
         val rankedEvents = prioritizeEvents(events, chartContext).take(MAX_EVENTS_IN_CONTEXT)
         if (rankedEvents.isEmpty()) {
-            sb.appendLine("CALENDAR EVENTS (Asia/Kolkata): None cached for today.")
+            sb.appendLine("CALENDAR EVENTS (Asia/Kolkata): None cached for today or upcoming week.")
         } else {
             sb.appendLine("CALENDAR EVENTS (Asia/Kolkata):")
             for (e in rankedEvents) {
                 if (budget <= 0) break
-                val line = "- [ID:${e.eventId}] ${e.timeLabel} | ${e.currency} | ${e.impact.displayLabel} | ${sanitizeEvidenceText(e.title)} | A:${e.displayActual()} F:${e.displayForecast()} P:${e.displayPrevious()}"
+                val line = "- [ID:${e.eventId}] ${e.date} ${e.timeLabel} | ${e.currency} | ${e.impact.displayLabel} | ${sanitizeEvidenceText(e.title)} | A:${e.displayActual()} F:${e.displayForecast()} P:${e.displayPrevious()}"
                 if (line.length <= budget) {
                     sb.appendLine(line)
                     budget -= line.length

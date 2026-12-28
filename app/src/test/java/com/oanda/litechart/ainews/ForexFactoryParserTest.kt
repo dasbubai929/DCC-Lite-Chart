@@ -135,4 +135,79 @@ class ForexFactoryParserTest {
         val decoded = ForexFactoryParser.sanitizeText("Fed&rsquo;s shift &mdash; Gold &#8217;26 &#x27;rally&#x27;")
         assertEquals("Fed\u2019s shift \u2014 Gold \u201926 'rally'", decoded)
     }
+
+    @Test
+    fun parsesApiHubStoriesPreviewCommentsInstrumentsAndLocalIdGuard() {
+        val listJson = """
+            {
+              "page": 1,
+              "page_size": 30,
+              "has_more": true,
+              "items": [
+                {
+                  "id": 1447393,
+                  "title": "USD rallies after CPI",
+                  "preview": "Core inflation beat expectations by 0.1%.",
+                  "source": "ForexLive",
+                  "impact": "High",
+                  "comments": 14,
+                  "instruments": ["EUR/USD", "Gold/USD"],
+                  "date": "2026-12-28T10:00:00Z"
+                },
+                {
+                  "title": "No server id headline"
+                }
+              ]
+            }
+        """.trimIndent()
+        val stories = ForexFactoryParser.parseNewsStories(listJson)
+        assertEquals(2, stories.size)
+        val real = stories.first { it.storyId == "1447393" }
+        assertEquals("Core inflation beat expectations by 0.1%.", real.summary)
+        assertEquals(14, real.commentCount)
+        assertTrue(real.categories.contains("EUR/USD"))
+        assertTrue(real.categories.contains("Gold/USD"))
+        assertTrue(ForexFactoryParser.isRealApiHubStoryId(real.storyId))
+
+        val synth = stories.first { it.headline == "No server id headline" }
+        assertTrue(synth.storyId.startsWith("local_"))
+        assertFalse(ForexFactoryParser.isRealApiHubStoryId(synth.storyId))
+    }
+
+    @Test
+    fun parsesApiHubStoryDetailUpdatesXPostAndLinkedEvents() {
+        val detailJson = """
+            {
+              "id": 1447393,
+              "title": "USD rallies after CPI",
+              "source": "Reuters",
+              "source_url": "https://example.com/story",
+              "text": "Full article paragraph one.",
+              "comments": 22,
+              "instruments": ["USD"],
+              "updates": [{"date": "12:15", "text": "Yields jumped 8 bps."}],
+              "x_post": {"author": "FedWatch", "text": "Markets reprice cuts."},
+              "linked_events": [{"currency": "USD", "title": "Core CPI m/m", "impact": "High"}]
+            }
+        """.trimIndent()
+        val story = ForexFactoryParser.parseSingleStory(detailJson)!!
+        assertEquals("1447393", story.storyId)
+        assertEquals("USD", story.currency)
+        assertEquals(22, story.commentCount)
+        assertEquals("https://example.com/story", story.articleUrl)
+        assertTrue(story.body!!.contains("Full article paragraph one."))
+        assertTrue(story.body!!.contains("Yields jumped 8 bps."))
+        assertTrue(story.body!!.contains("@FedWatch: Markets reprice cuts."))
+        assertTrue(story.body!!.contains("Core CPI m/m"))
+    }
+
+    @Test
+    fun computesMondayToSundayIstWeekRange() {
+        // 2026-12-28 is a Monday
+        assertEquals("2026-12-28" to "2027-01-03", ForexFactoryParser.weekRangeIst("2026-12-28"))
+        // 2026-12-30 is a Wednesday -> same week
+        assertEquals("2026-12-28" to "2027-01-03", ForexFactoryParser.weekRangeIst("2026-12-30"))
+        // 2027-01-03 is a Sunday -> same week
+        assertEquals("2026-12-28" to "2027-01-03", ForexFactoryParser.weekRangeIst("2027-01-03"))
+    }
 }

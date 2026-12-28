@@ -2,6 +2,7 @@ package com.oanda.litechart.ainews
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -9,6 +10,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /**
@@ -245,12 +247,90 @@ object ForexFactoryParser {
         val headline = sanitizeText(rawHeadline)
         if (headline.isBlank()) return null
 
-        val storyId = optNonBlank(obj, "story_id", "storyId", "id")
-            ?: headline.lowercase(Locale.US).hashCode().toUInt().toString()
-        val summary = optNonBlank(obj, "summary", "excerpt", "description", "snippet")
+        val realId = optNonBlank(obj, "story_id", "storyId", "id")
+        val storyId = realId ?: "local_${headline.lowercase(Locale.US).hashCode().toUInt()}"
+        val summary = optNonBlank(obj, "preview", "summary", "excerpt", "description", "snippet")
             ?.let { sanitizeText(it) }
-        val body = optNonBlank(obj, "body", "content", "text", "full_text", "article")
+        val mainBody = optNonBlank(obj, "body", "content", "text", "full_text", "article")
             ?.let { sanitizeText(it) }
+
+        val extraSections = ArrayList<String>()
+        val updatesArr = obj.optJSONArray("updates")
+        if (updatesArr != null && updatesArr.length() > 0) {
+            val updateLines = ArrayList<String>()
+            for (j in 0 until updatesArr.length()) {
+                val u = updatesArr.opt(j) ?: continue
+                val line = when (u) {
+                    is JSONObject -> {
+                        val txt = optNonBlank(u, "text", "message", "body", "update", "content", "title")
+                        val dt = optNonBlank(u, "date", "time", "published_at")
+                        if (!txt.isNullOrBlank()) {
+                            val cleanTxt = sanitizeText(txt)
+                            if (!dt.isNullOrBlank()) "[${sanitizeText(dt)}] $cleanTxt" else cleanTxt
+                        } else null
+                    }
+                    is String -> u.trim().takeIf { it.isNotEmpty() }?.let { sanitizeText(it) }
+                    else -> null
+                }
+                if (!line.isNullOrBlank()) updateLines.add("• $line")
+            }
+            if (updateLines.isNotEmpty()) {
+                extraSections.add("Updates:\n" + updateLines.joinToString("\n"))
+            }
+        }
+
+        val xPostVal = obj.opt("x_post")
+        if (xPostVal != null && xPostVal != JSONObject.NULL) {
+            val xText = when (xPostVal) {
+                is JSONObject -> {
+                    val author = optNonBlank(xPostVal, "author", "username", "handle", "name")
+                    val content = optNonBlank(xPostVal, "text", "content", "body", "message")
+                    if (!content.isNullOrBlank()) {
+                        val clean = sanitizeText(content)
+                        if (!author.isNullOrBlank()) "@${sanitizeText(author).removePrefix("@")}: $clean" else clean
+                    } else null
+                }
+                is String -> xPostVal.trim().takeIf { it.isNotEmpty() }?.let { sanitizeText(it) }
+                else -> null
+            }
+            if (!xText.isNullOrBlank()) {
+                extraSections.add("X Post:\n$xText")
+            }
+        }
+
+        val linkedEventsArr = obj.optJSONArray("linked_events")
+        if (linkedEventsArr != null && linkedEventsArr.length() > 0) {
+            val linkedLines = ArrayList<String>()
+            for (j in 0 until linkedEventsArr.length()) {
+                val ev = linkedEventsArr.opt(j) ?: continue
+                val line = when (ev) {
+                    is JSONObject -> {
+                        val title = optNonBlank(ev, "title", "name", "event")
+                        val ccy = optNonBlank(ev, "currency", "country")
+                        val imp = optNonBlank(ev, "impact")
+                        if (!title.isNullOrBlank()) {
+                            listOfNotNull(
+                                ccy?.let { sanitizeText(it).uppercase(Locale.US) },
+                                sanitizeText(title),
+                                imp?.let { "(${sanitizeText(it)})" }
+                            ).joinToString(" ")
+                        } else null
+                    }
+                    is String -> ev.trim().takeIf { it.isNotEmpty() }?.let { sanitizeText(it) }
+                    else -> null
+                }
+                if (!line.isNullOrBlank()) linkedLines.add("• $line")
+            }
+            if (linkedLines.isNotEmpty()) {
+                extraSections.add("Linked Calendar Events:\n" + linkedLines.joinToString("\n"))
+            }
+        }
+
+        val body = buildList {
+            if (!mainBody.isNullOrBlank()) add(mainBody)
+            addAll(extraSections)
+        }.joinToString("\n\n").ifBlank { null }
+
         val source = optNonBlank(obj, "source", "publisher", "author", "provider")
             ?.let { sanitizeText(it) }
         val publishedIso = optNonBlank(
@@ -261,9 +341,6 @@ object ForexFactoryParser {
             ?: obj.optLong("published_ms", 0L).takeIf { it > 0L }
         val rawUrl = optNonBlank(obj, "url", "article_url", "articleUrl", "link", "source_url")
         val safeUrl = sanitizeExternalUrl(rawUrl)
-        val currency = optNonBlank(obj, "currency", "ccy", "pair", "instrument")
-            ?.let { sanitizeText(it).uppercase(Locale.US) }
-        val impact = optNonBlank(obj, "impact", "importance")?.let { sanitizeText(it) }
 
         val categories = ArrayList<String>()
         val catArr = obj.optJSONArray("categories") ?: obj.optJSONArray("tags") ?: obj.optJSONArray("topics")
@@ -278,10 +355,36 @@ object ForexFactoryParser {
             }
         }
 
+        val instruments = ArrayList<String>()
+        val instArr = obj.optJSONArray("instruments")
+        if (instArr != null) {
+            for (j in 0 until instArr.length()) {
+                val item = instArr.opt(j) ?: continue
+                val label = when (item) {
+                    is JSONObject -> optNonBlank(item, "symbol", "name", "pair", "instrument", "code")
+                    is String -> item.trim().takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+                if (!label.isNullOrBlank()) {
+                    val clean = sanitizeText(label)
+                    instruments.add(clean)
+                    categories.add(clean)
+                }
+            }
+        }
+
+        val explicitCurrency = optNonBlank(obj, "currency", "ccy", "pair", "instrument")
+            ?.let { sanitizeText(it).uppercase(Locale.US) }
+        val currency = explicitCurrency ?: instruments.firstOrNull()
+            ?.takeIf { it.length <= 10 }
+            ?.uppercase(Locale.US)
+        val impact = optNonBlank(obj, "impact", "importance")?.let { sanitizeText(it) }
+
         val commentCount = when {
             obj.has("comment_count") && !obj.isNull("comment_count") -> obj.optInt("comment_count", -1).takeIf { it >= 0 }
             obj.has("commentCount") && !obj.isNull("commentCount") -> obj.optInt("commentCount", -1).takeIf { it >= 0 }
             obj.has("comments_count") && !obj.isNull("comments_count") -> obj.optInt("comments_count", -1).takeIf { it >= 0 }
+            obj.has("comments") && !obj.isNull("comments") -> obj.optInt("comments", -1).takeIf { it >= 0 }
             else -> null
         }
 
@@ -300,6 +403,32 @@ object ForexFactoryParser {
             commentCount = commentCount,
             retrievedAtMs = retrievedAtMs
         )
+    }
+
+    fun isRealApiHubStoryId(storyId: String): Boolean {
+        val clean = storyId.trim()
+        if (clean.isEmpty() || clean.startsWith("local_")) return false
+        val num = clean.toLongOrNull() ?: return false
+        return num > 0L
+    }
+
+    fun hasStoryDetail(story: NewsStory): Boolean {
+        return (story.detailFetchedAtMs != null && story.detailFetchedAtMs > 0L) ||
+            (!story.body.isNullOrBlank() && story.body.length > 220)
+    }
+
+    /**
+     * Returns the Monday..Sunday (inclusive) IST week range covering [dateStr] (YYYY-MM-DD).
+     */
+    fun weekRangeIst(dateStr: String): Pair<String, String> {
+        val base = try {
+            LocalDate.parse(dateStr)
+        } catch (_: Exception) {
+            LocalDate.now(IST_ZONE)
+        }
+        val monday = base.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val sunday = monday.plusDays(6)
+        return monday.toString() to sunday.toString()
     }
 
     fun formatIstDateTime(epochMs: Long?): String {

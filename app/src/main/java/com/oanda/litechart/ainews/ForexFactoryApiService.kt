@@ -60,14 +60,13 @@ class ForexFactoryApiService(
 
     /**
      * Fetches Forex Factory news stories list from the verified marketplace path.
-     * If the user's subscription does not include /v1/news/stories, returns ENDPOINT_UNAVAILABLE cleanly.
+     * APIHub returns 30 stories per page (no `limit` parameter in the API schema).
      */
-    suspend fun fetchNewsStories(page: Int? = null, limit: Int? = null): AiNewsResult<List<NewsStory>> =
+    suspend fun fetchNewsStories(page: Int? = null): AiNewsResult<List<NewsStory>> =
         withContext(Dispatchers.IO) {
             val builder = (BASE_URL + NEWS_STORIES_PATH).toHttpUrlOrNull()?.newBuilder()
                 ?: return@withContext AiNewsResult.Failure(ProviderErrorKind.UNKNOWN, "Invalid APIHub URL")
             if (page != null && page >= 1) builder.addQueryParameter("page", page.toString())
-            if (limit != null && limit in 1..50) builder.addQueryParameter("limit", limit.toString())
 
             when (val raw = executeGet(builder.build().toString())) {
                 is AiNewsResult.Failure -> raw
@@ -92,23 +91,34 @@ class ForexFactoryApiService(
         }
 
     /**
-     * Fetches individual story details if the endpoint is available on the user's plan.
+     * Fetches individual story details via required integer `story_id` query parameter.
      */
     suspend fun fetchStoryDetail(storyId: String): AiNewsResult<NewsStory> = withContext(Dispatchers.IO) {
         val safeId = storyId.trim()
-        if (safeId.isEmpty()) {
-            return@withContext AiNewsResult.Failure(ProviderErrorKind.UNKNOWN, "Missing story ID")
+        if (!ForexFactoryParser.isRealApiHubStoryId(safeId)) {
+            return@withContext AiNewsResult.Failure(
+                ProviderErrorKind.PARSE_ERROR,
+                "This story does not have a valid APIHub story ID. Refresh News first or open Source."
+            )
         }
         val url = (BASE_URL + NEWS_STORY_PATH).toHttpUrlOrNull()
             ?.newBuilder()
-            ?.addQueryParameter("id", safeId)
+            ?.addQueryParameter("story_id", safeId)
             ?.build()
             ?: return@withContext AiNewsResult.Failure(ProviderErrorKind.UNKNOWN, "Invalid APIHub URL")
 
         when (val raw = executeGet(url.toString())) {
             is AiNewsResult.Failure -> raw
             is AiNewsResult.Success -> {
-                val parsed = ForexFactoryParser.parseSingleStory(raw.data)
+                val trimmed = raw.data.trim()
+                val apiErr = ForexFactoryParser.extractApiError(trimmed)
+                if (apiErr != null) {
+                    return@withContext AiNewsResult.Failure(
+                        ProviderErrorKind.NETWORK_ERROR,
+                        "APIHub error: $apiErr"
+                    )
+                }
+                val parsed = ForexFactoryParser.parseSingleStory(trimmed)
                 if (parsed != null) {
                     AiNewsResult.Success(parsed)
                 } else {
@@ -204,8 +214,23 @@ class ForexFactoryApiService(
                         quotaManager.recordApiHubError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs)
                         AiNewsResult.Failure(ProviderErrorKind.RATE_LIMITED_429, msg, httpCode = 429, retryAfterMs = retryMs)
                     }
+                    code == 400 -> {
+                        val detail = extractSafeErrorDetail(body)
+                        val msg = if (detail != null) {
+                            "APIHub rejected request (HTTP 400): $detail"
+                        } else {
+                            "APIHub rejected request (HTTP 400)."
+                        }
+                        quotaManager.recordApiHubError(ProviderErrorKind.PARSE_ERROR, msg)
+                        AiNewsResult.Failure(ProviderErrorKind.PARSE_ERROR, msg, httpCode = 400)
+                    }
                     else -> {
-                        val msg = "APIHub request failed (HTTP $code)."
+                        val detail = extractSafeErrorDetail(body)
+                        val msg = if (detail != null) {
+                            "APIHub request failed (HTTP $code): $detail"
+                        } else {
+                            "APIHub request failed (HTTP $code)."
+                        }
                         quotaManager.recordApiHubError(ProviderErrorKind.NETWORK_ERROR, msg)
                         AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg, httpCode = code)
                     }
@@ -230,6 +255,34 @@ class ForexFactoryApiService(
             quotaManager.recordApiHubError(ProviderErrorKind.NETWORK_ERROR, msg)
             AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg)
         }
+    }
+
+    private fun extractSafeErrorDetail(body: String): String? {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return null
+        val jsonErr = ForexFactoryParser.extractApiError(trimmed)
+        if (!jsonErr.isNullOrBlank()) return jsonErr.take(200)
+        // Also check common FastAPI/REST "detail" or "message" keys when not nested under "error".
+        if (trimmed.startsWith("{")) {
+            return try {
+                val obj = org.json.JSONObject(trimmed)
+                val detailVal = obj.opt("detail") ?: obj.opt("message")
+                val raw = when (detailVal) {
+                    is String -> detailVal
+                    is org.json.JSONArray -> (0 until detailVal.length()).joinToString("; ") { idx ->
+                        val item = detailVal.opt(idx)
+                        if (item is org.json.JSONObject) item.optString("msg", item.toString()) else item?.toString().orEmpty()
+                    }
+                    is org.json.JSONObject -> detailVal.optString("message", detailVal.optString("msg", ""))
+                    else -> ""
+                }
+                ForexFactoryParser.sanitizeText(raw).take(200).ifBlank { null }
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (trimmed.startsWith("<")) return null
+        return ForexFactoryParser.sanitizeText(trimmed).take(160).ifBlank { null }
     }
 
     private fun parseRetryAfterMs(header: String?): Long? {

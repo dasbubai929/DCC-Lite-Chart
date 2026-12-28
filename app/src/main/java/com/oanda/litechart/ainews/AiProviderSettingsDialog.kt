@@ -589,7 +589,7 @@ object AiProviderSettingsDialog {
                 ahTestBtn.isEnabled = true
                 ahTestBtn.text = "Test"
                 when (res) {
-                    is AiNewsResult.Success -> Toast.makeText(activity, "APIHub OK · ${res.data} calendar events today (1 of 80/mo used).", Toast.LENGTH_LONG).show()
+                    is AiNewsResult.Success -> Toast.makeText(activity, "APIHub OK · ${res.data} events cached for this week (1 credit used).", Toast.LENGTH_LONG).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
                 refreshAhUi()

@@ -643,6 +643,50 @@ object AiNewsDialog {
             )
         }
 
+        fun showStoryDetailDialog(story: NewsStory) {
+            val box = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor(BG_SHEET))
+                setPadding(dp(16), dp(12), dp(16), dp(10))
+            }
+            val metaParts = buildList {
+                story.currency?.let { add(it) }
+                story.impact?.let { add(it) }
+                story.source?.let { add(it) }
+                story.publishedAtMs?.let { add(ForexFactoryParser.formatIstDateTime(it)) }
+                story.commentCount?.let { add("$it comments") }
+            }
+            if (metaParts.isNotEmpty()) {
+                box.addView(TextView(activity).apply {
+                    text = metaParts.joinToString(" · ")
+                    textSize = 10.5f
+                    setTextColor(Color.parseColor(TEXT_MUTED))
+                    setPadding(0, 0, 0, dp(8))
+                })
+            }
+            val contentText = AiContextBuilder.fullStoryText(story)
+                .ifBlank { "No additional story text returned by APIHub." }
+            box.addView(TextView(activity).apply {
+                text = contentText
+                textSize = 12.5f
+                setTextColor(Color.parseColor(TEXT_PRIMARY))
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setTextIsSelectable(true)
+            })
+            val sv = ScrollView(activity).apply {
+                setBackgroundColor(Color.parseColor(BG_SHEET))
+                addView(box)
+            }
+            val builder = AlertDialog.Builder(activity)
+                .setTitle(story.headline)
+                .setView(sv)
+                .setPositiveButton("Close", null)
+            if (story.articleUrl != null) {
+                builder.setNeutralButton("Open Source ↗") { _, _ -> openSafeUrl(story.articleUrl) }
+            }
+            showSafeAlert(builder)
+        }
+
         lateinit var renderActiveTab: () -> Unit
 
         fun updateTabStyles() {
@@ -760,8 +804,10 @@ object AiNewsDialog {
                     val okQ = q.isEmpty() ||
                         s.headline.lowercase(Locale.US).contains(q) ||
                         s.summary.orEmpty().lowercase(Locale.US).contains(q) ||
+                        s.body.orEmpty().lowercase(Locale.US).contains(q) ||
                         s.source.orEmpty().lowercase(Locale.US).contains(q) ||
-                        s.currency.orEmpty().lowercase(Locale.US).contains(q)
+                        s.currency.orEmpty().lowercase(Locale.US).contains(q) ||
+                        s.categories.any { it.lowercase(Locale.US).contains(q) }
                     okBm && okCcy && okQ
                 }
                 val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
@@ -855,19 +901,35 @@ object AiNewsDialog {
                         setLineSpacing(dp(1).toFloat(), 1f)
                     })
                     val snippet = s.summary ?: s.body?.take(260)
+                    val metaFoot = buildList {
+                        when {
+                            ForexFactoryParser.hasStoryDetail(s) -> add("Full text")
+                            !s.summary.isNullOrBlank() -> add("Preview")
+                            else -> add("Headline only")
+                        }
+                        s.commentCount?.let { if (it > 0) add("$it comments") }
+                    }.joinToString(" · ")
                     if (!snippet.isNullOrBlank()) {
                         card.addView(TextView(activity).apply {
                             text = snippet
                             textSize = 11.5f
                             setTextColor(Color.parseColor(TEXT_SECONDARY))
                             setLineSpacing(dp(1).toFloat(), 1f)
-                            setPadding(0, dp(4), 0, dp(8))
-                        })
-                    } else {
-                        card.addView(View(activity).apply {
-                            layoutParams = LinearLayout.LayoutParams(1, dp(7))
+                            setPadding(0, dp(4), 0, dp(3))
                         })
                     }
+                    card.addView(TextView(activity).apply {
+                        text = metaFoot
+                        textSize = 9.5f
+                        setTextColor(Color.parseColor(
+                            when {
+                                ForexFactoryParser.hasStoryDetail(s) -> BULL_GREEN
+                                !s.summary.isNullOrBlank() -> TEXT_MUTED
+                                else -> AMBER_MED
+                            }
+                        ))
+                        setPadding(0, dp(1), 0, dp(7))
+                    })
                     val actions = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
                     actions.addView(makeBtn(
                         if (s.isBookmarked) "★ Saved" else "☆ Save",
@@ -890,33 +952,31 @@ object AiNewsDialog {
                         textSize = 10.5f
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(5) }
                         setOnClickListener {
-                            val hasCachedDetail = (s.detailFetchedAtMs != null && s.detailFetchedAtMs > 0L) ||
-                                (!s.body.isNullOrBlank() && s.body.length > 220)
+                            val hasCachedDetail = ForexFactoryParser.hasStoryDetail(s)
                             if (hasCachedDetail) {
-                                showSafeAlert(
-                                    AlertDialog.Builder(activity)
-                                        .setTitle(s.headline)
-                                        .setMessage(s.body ?: s.summary ?: "No additional body returned by APIHub.")
-                                        .setPositiveButton("Close", null)
-                                )
+                                showStoryDetailDialog(s)
+                            } else if (!ForexFactoryParser.isRealApiHubStoryId(s.storyId)) {
+                                Toast.makeText(activity, "Refresh News to get APIHub story IDs for full details.", Toast.LENGTH_SHORT).show()
+                                showStoryDetailDialog(s)
                             } else {
+                                isEnabled = false
+                                text = "…"
                                 scope.launch {
                                     statusTv.text = "Loading story details from APIHub…"
-                                    when (val res = repo.fetchStoryDetail(s.storyId)) {
+                                    val res = repo.fetchStoryDetail(s.storyId)
+                                    isEnabled = true
+                                    text = "Details"
+                                    updateHeaderChips()
+                                    when (res) {
                                         is AiNewsResult.Success -> {
                                             cachedStories = repo.getCachedNewsStories()
-                                            updateHeaderChips()
+                                            syncNewsFilterChips()
                                             renderStoryList(null, TEXT_MUTED, BG_SUBCARD, STROKE)
-                                            showSafeAlert(
-                                                AlertDialog.Builder(activity)
-                                                    .setTitle(res.data.headline)
-                                                    .setMessage(res.data.body ?: res.data.summary ?: "No additional body returned by APIHub.")
-                                                    .setPositiveButton("Close", null)
-                                            )
+                                            showStoryDetailDialog(res.data)
                                         }
                                         is AiNewsResult.Failure -> {
-                                            updateHeaderChips()
                                             renderStoryList(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                                            Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                                         }
                                     }
                                 }
@@ -937,7 +997,7 @@ object AiNewsDialog {
                                 when (res) {
                                     is AiNewsResult.Success -> {
                                         cachedAnalyses = repo.getRecentAnalyses()
-                                        showAnalysisDialog(if (res.fromCache) "Short AI Summary (Cached)" else "Short AI Summary", res.data)
+                                        showAnalysisDialog(if (res.fromCache) "Quick TL;DR (Cached)" else "Quick TL;DR", res.data)
                                     }
                                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                                 }
@@ -1019,19 +1079,9 @@ object AiNewsDialog {
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             val today = ForexFactoryParser.todayIstDateString()
-            fun shiftDate(deltaDays: Long) {
-                val base = try { LocalDate.parse(calDateStr) } catch (_: Exception) { LocalDate.parse(today) }
-                val targetDate = base.plusDays(deltaDays).toString()
-                calDateStr = targetDate
-                scope.launch {
-                    val events = repo.getCachedCalendarForDate(targetDate)
-                    val fetchMs = repo.getCachedCalendarFetchMs(targetDate)
-                    if (calDateStr != targetDate) return@launch
-                    cachedCalendar = events
-                    lastCalFetchMs = fetchMs
-                    renderActiveTab()
-                }
-            }
+            lateinit var renderCalendar: (String?, String, String, String) -> Unit
+            lateinit var syncCalCcyChips: () -> Unit
+            var calAutoFetchWeekKey: String? = null
             val topRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1040,12 +1090,7 @@ object AiNewsDialog {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(8) }
             }
-            topRow.addView(makeBtn("◀", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
-                contentDescription = "Previous day"
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(4) }
-                setOnClickListener { shiftDate(-1) }
-            })
-            topRow.addView(makeBtn(
+            val todayBtn = makeBtn(
                 "Today",
                 if (calDateStr == today) ACCENT_DARK else TEXT_MUTED,
                 if (calDateStr == today) ACCENT else BG_CARD,
@@ -1055,36 +1100,85 @@ object AiNewsDialog {
             ).apply {
                 textSize = 10.5f
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { rightMargin = dp(4) }
-                setOnClickListener {
-                    val targetDate = today
-                    calDateStr = targetDate
-                    scope.launch {
-                        val events = repo.getCachedCalendarForDate(targetDate)
-                        val fetchMs = repo.getCachedCalendarFetchMs(targetDate)
-                        if (calDateStr != targetDate) return@launch
-                        cachedCalendar = events
-                        lastCalFetchMs = fetchMs
-                        renderActiveTab()
-                    }
-                }
-            })
-            topRow.addView(makeBtn("▶", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
-                contentDescription = "Next day"
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(8) }
-                setOnClickListener { shiftDate(1) }
-            })
-            topRow.addView(TextView(activity).apply {
+            }
+            val dateLabelTv = TextView(activity).apply {
                 text = "$calDateStr\nAsia/Kolkata"
                 textSize = 10.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
+            }
             val refreshBtn = makeBtn("Refresh", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34)
+
+            fun syncDateHeader() {
+                dateLabelTv.text = "$calDateStr\nAsia/Kolkata"
+                val isToday = calDateStr == today
+                todayBtn.setTextColor(Color.parseColor(if (isToday) ACCENT_DARK else TEXT_MUTED))
+                todayBtn.background = rippleRounded(if (isToday) ACCENT else BG_CARD, 8, if (isToday) ACCENT else STROKE)
+                todayBtn.setTypeface(null, if (isToday) Typeface.BOLD else Typeface.NORMAL)
+            }
+
+            fun navigateToDate(targetDate: String) {
+                calDateStr = targetDate
+                syncDateHeader()
+                scope.launch {
+                    val events = repo.getCachedCalendarForDate(targetDate)
+                    val fetchMs = repo.getCachedCalendarFetchMs(targetDate)
+                    if (calDateStr != targetDate) return@launch
+                    cachedCalendar = events
+                    lastCalFetchMs = fetchMs
+                    syncCalCcyChips()
+                    val (weekStart, weekEnd) = ForexFactoryParser.weekRangeIst(targetDate)
+                    val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
+                    if (fetchMs == 0L && hasKey && calAutoFetchWeekKey != weekStart) {
+                        calAutoFetchWeekKey = weekStart
+                        renderCalendar(
+                            "Fetching week ($weekStart to $weekEnd) from APIHub…",
+                            ACCENT, "#221F17", "#52462A"
+                        )
+                        val res = repo.refreshCalendarForDate(targetDate, force = false)
+                        if (calAutoFetchWeekKey == weekStart) calAutoFetchWeekKey = null
+                        updateHeaderChips()
+                        if (calDateStr != targetDate) return@launch
+                        when (res) {
+                            is AiNewsResult.Success -> {
+                                cachedCalendar = res.data
+                                lastCalFetchMs = repo.getCachedCalendarFetchMs(targetDate)
+                                syncCalCcyChips()
+                                renderCalendar(
+                                    if (res.fromCache) null else "Loaded week ($weekStart to $weekEnd) · ${res.data.size} events on $targetDate.",
+                                    BULL_GREEN, OK_BG, "#1D4A3C"
+                                )
+                            }
+                            is AiNewsResult.Failure -> renderCalendar(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                        }
+                    } else {
+                        renderCalendar(null, TEXT_MUTED, BG_SUBCARD, STROKE)
+                    }
+                }
+            }
+
+            fun shiftDate(deltaDays: Long) {
+                val base = try { LocalDate.parse(calDateStr) } catch (_: Exception) { LocalDate.parse(today) }
+                navigateToDate(base.plusDays(deltaDays).toString())
+            }
+
+            topRow.addView(makeBtn("◀", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
+                contentDescription = "Previous day"
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(4) }
+                setOnClickListener { shiftDate(-1) }
+            })
+            todayBtn.setOnClickListener { navigateToDate(today) }
+            topRow.addView(todayBtn)
+            topRow.addView(makeBtn("▶", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
+                contentDescription = "Next day"
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(8) }
+                setOnClickListener { shiftDate(1) }
+            })
+            topRow.addView(dateLabelTv)
             topRow.addView(refreshBtn)
             wrap.addView(topRow)
 
-            lateinit var renderCalendar: (String?, String, String, String) -> Unit
             val searchRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
@@ -1140,7 +1234,7 @@ object AiNewsDialog {
 
             val ccyRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             val calCcyBtns = LinkedHashMap<String, Button>()
-            fun syncCalCcyChips() {
+            syncCalCcyChips = {
                 val avail = cachedCalendar.map { it.currency }.distinct().sorted()
                 if (calCurrencyFilter != "ALL" && avail.isNotEmpty() && avail.none { it.equals(calCurrencyFilter, ignoreCase = true) }) {
                     calCurrencyFilter = "ALL"
@@ -1391,9 +1485,10 @@ object AiNewsDialog {
 
             refreshBtn.setOnClickListener {
                 val requestedDate = calDateStr
+                val (weekStart, weekEnd) = ForexFactoryParser.weekRangeIst(requestedDate)
                 refreshBtn.isEnabled = false
                 refreshBtn.text = "…"
-                statusTv.text = "Refreshing $requestedDate calendar from APIHub…"
+                statusTv.text = "Refreshing week ($weekStart to $weekEnd) from APIHub…"
                 scope.launch {
                     val res = repo.refreshCalendarForDate(requestedDate, force = true)
                     refreshBtn.isEnabled = true
@@ -1406,7 +1501,7 @@ object AiNewsDialog {
                             lastCalFetchMs = repo.getCachedCalendarFetchMs(requestedDate)
                             syncCalCcyChips()
                             renderCalendar(
-                                if (res.fromCache) "Using recent cached calendar." else "Loaded ${res.data.size} events for $requestedDate.",
+                                if (res.fromCache) "Using recent cached calendar." else "Week cached ($weekStart to $weekEnd) · ${res.data.size} events on $requestedDate.",
                                 BULL_GREEN, OK_BG, "#1D4A3C"
                             )
                         }
@@ -1443,8 +1538,15 @@ object AiNewsDialog {
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
             })
+            val clearInsightsBtn = makeBtn("Clear", BEAR_RED, "#241920", "#4A2A31", heightDp = 34).apply {
+                textSize = 10.5f
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
+                    rightMargin = dp(6)
+                }
+            }
             val analyzeBtn = makeBtn("Analyze Chart", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34)
             topBar.addView(titleBox)
+            topBar.addView(clearInsightsBtn)
             topBar.addView(analyzeBtn)
             wrap.addView(topBar)
 
@@ -1458,7 +1560,12 @@ object AiNewsDialog {
                 addView(listContainer)
             })
 
+            fun syncClearInsightsBtn() {
+                clearInsightsBtn.visibility = if (cachedAnalyses.isNotEmpty()) View.VISIBLE else View.GONE
+            }
+
             fun renderInsights() {
+                syncClearInsightsBtn()
                 listContainer.removeAllViews()
                 if (!initialLoadDone) {
                     listContainer.addView(statusBanner("Loading saved analyses…"))
@@ -1469,13 +1576,34 @@ object AiNewsDialog {
                     return
                 }
                 for (a in cachedAnalyses) {
-                    val label = when (a.targetType) {
-                        "event" -> "Calendar Event Explanation"
-                        "story" -> "News Story Analysis"
+                    val label = when {
+                        a.targetType == "event" -> "Calendar Event Explanation"
+                        a.targetType == "story" && a.analysisType == "story_summary" -> "News Quick TL;DR"
+                        a.targetType == "story" -> "News Detailed Analysis"
                         else -> "Active Chart Insight"
                     }
                     listContainer.addView(analysisCard(a, label))
                 }
+            }
+
+            clearInsightsBtn.setOnClickListener {
+                showSafeAlert(
+                    AlertDialog.Builder(activity)
+                        .setTitle("Clear saved insights?")
+                        .setMessage("Deletes saved news summaries, event explanations, and chart insights. News, calendar, bookmarks, chat history, and API keys are preserved.")
+                        .setPositiveButton("Clear") { _, _ ->
+                            scope.launch {
+                                repo.clearAllAnalyses()
+                                cachedAnalyses = emptyList()
+                                statusTv.visibility = View.VISIBLE
+                                statusTv.text = "Saved insights cleared."
+                                statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
+                                statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
+                                renderInsights()
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                )
             }
 
             fun syncInsightButtons() {
@@ -1624,6 +1752,7 @@ object AiNewsDialog {
             wrap.addView(sendRow)
 
             fun renderMessages(banner: String? = null, bannerColor: String = TEXT_MUTED, bannerBg: String = BG_SUBCARD, bannerStroke: String = STROKE) {
+                newChatBtn.visibility = if (activeMessages.isNotEmpty() || assistantInFlight) View.VISIBLE else View.GONE
                 msgList.removeAllViews()
                 if (banner != null) msgList.addView(statusBanner(banner, bannerColor, bannerBg, bannerStroke))
                 val showPending = assistantInFlight && pendingAssistantQuestion != null &&
@@ -1649,7 +1778,7 @@ object AiNewsDialog {
                         })
                     } else {
                         msgList.addView(statusBanner(
-                            "Grounded in your Smart Hybrid 24h chart snapshot (window stats, sessions, hourly structure, last 60 bars, indicators, VP & DWM levels) plus cached APIHub news & calendar data. Missing data is disclosed explicitly."
+                            "Grounded in your Smart Hybrid 24h chart snapshot (window stats, sessions, hourly structure, last 60 bars, indicators, VP & DWM levels) plus cached APIHub news (previews/full text) and upcoming 7-day calendar events. Missing data is disclosed explicitly."
                         ))
                     }
                     return
@@ -1744,12 +1873,12 @@ object AiNewsDialog {
             }
 
             newChatBtn.setOnClickListener {
-                scope.launch {
-                    activeConv = repo.createConversation(currentChartContext())
-                    conversations = repo.getConversations()
-                    activeMessages = emptyList()
-                    renderMessages("Started a new conversation.", BULL_GREEN, OK_BG, "#1D4A3C")
-                }
+                // Lazy in-memory reset — never writes an empty "New Chat" row to SQLite.
+                activeConv = null
+                activeMessages = emptyList()
+                pendingAssistantQuestion = null
+                inFlightConvId = null
+                renderMessages("Ready for a new conversation.", BULL_GREEN, OK_BG, "#1D4A3C")
             }
             histBtn.setOnClickListener {
                 scope.launch {

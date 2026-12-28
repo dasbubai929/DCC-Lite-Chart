@@ -280,6 +280,11 @@ class AiNewsRepository(
         db.getCalendarForDate(dateStr)
     }
 
+    suspend fun getUpcomingCalendarEvents(daysAhead: Long = 6L): List<CalendarEvent> = withContext(Dispatchers.IO) {
+        val today = java.time.LocalDate.now(ForexFactoryParser.IST_ZONE)
+        db.getCalendarForDateRange(today.toString(), today.plusDays(daysAhead.coerceAtLeast(0L)).toString())
+    }
+
     suspend fun getCachedCalendarFetchMs(dateStr: String): Long = withContext(Dispatchers.IO) {
         db.getLastCalendarFetchMs(dateStr)
     }
@@ -306,22 +311,31 @@ class AiNewsRepository(
 
     // ---------------- APIHub Refreshes (Quota-gated, deduplicated) ----------------
 
-    suspend fun refreshCalendarForDate(dateStr: String, force: Boolean = false): AiNewsResult<List<CalendarEvent>> =
-        withNonReentrantLock("calendar:$dateStr", "Calendar refresh already in progress.") {
+    /**
+     * Fetches the entire Monday..Sunday (IST) week covering [dateStr] in a SINGLE APIHub request
+     * and caches all 7 days (including empty weekends/holidays) in SQLite.
+     */
+    suspend fun refreshCalendarForDate(dateStr: String, force: Boolean = false): AiNewsResult<List<CalendarEvent>> {
+        val (weekStart, weekEnd) = ForexFactoryParser.weekRangeIst(dateStr)
+        return withNonReentrantLock("calendar:week:$weekStart", "Calendar week refresh already in progress.") {
             val cached = withContext(Dispatchers.IO) { db.getCalendarForDate(dateStr) }
             val lastMs = withContext(Dispatchers.IO) { db.getLastCalendarFetchMs(dateStr) }
             val ageMs = System.currentTimeMillis() - lastMs
-            if (!force && cached.isNotEmpty() && lastMs > 0L && ageMs < CALENDAR_REFRESH_COOLDOWN_MS) {
+            if (!force && lastMs > 0L && ageMs < CALENDAR_REFRESH_COOLDOWN_MS) {
                 return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
             }
-            when (val res = forexApi.fetchCalendarEvents(dateStr, dateStr)) {
+            when (val res = forexApi.fetchCalendarEvents(weekStart, weekEnd)) {
                 is AiNewsResult.Success -> {
-                    withContext(Dispatchers.IO) { db.replaceCalendarForDate(dateStr, res.data) }
-                    res
+                    val dayEvents = withContext(Dispatchers.IO) {
+                        db.replaceCalendarRange(weekStart, weekEnd, res.data)
+                        db.getCalendarForDate(dateStr)
+                    }
+                    AiNewsResult.Success(dayEvents)
                 }
                 is AiNewsResult.Failure -> res
             }
         }
+    }
 
     suspend fun refreshNewsStories(force: Boolean = false): AiNewsResult<List<NewsStory>> =
         withNonReentrantLock("news:stories", "News refresh already in progress.") {
@@ -346,11 +360,7 @@ class AiNewsRepository(
     suspend fun fetchStoryDetail(storyId: String): AiNewsResult<NewsStory> =
         withNonReentrantLock("news:story:$storyId", "Already loading story details.") {
             val existing = withContext(Dispatchers.IO) { db.getStoryById(storyId) }
-            if (existing != null && (
-                    (existing.detailFetchedAtMs != null && existing.detailFetchedAtMs > 0L) ||
-                        (!existing.body.isNullOrBlank() && existing.body.length > 220)
-                    )
-            ) {
+            if (existing != null && ForexFactoryParser.hasStoryDetail(existing)) {
                 return@withNonReentrantLock AiNewsResult.Success(existing, fromCache = true)
             }
             when (val res = forexApi.fetchStoryDetail(storyId)) {
@@ -366,7 +376,18 @@ class AiNewsRepository(
             }
         }
 
-    suspend fun testApiHubConnection(): AiNewsResult<Int> = forexApi.testConnection()
+    suspend fun testApiHubConnection(): AiNewsResult<Int> {
+        val today = ForexFactoryParser.todayIstDateString()
+        val (weekStart, weekEnd) = ForexFactoryParser.weekRangeIst(today)
+        return when (val res = forexApi.fetchCalendarEvents(weekStart, weekEnd)) {
+            is AiNewsResult.Success -> {
+                // Warm the full week's local calendar cache using the exact same 1 credit test call.
+                withContext(Dispatchers.IO) { db.replaceCalendarRange(weekStart, weekEnd, res.data) }
+                AiNewsResult.Success(res.data.size)
+            }
+            is AiNewsResult.Failure -> res
+        }
+    }
 
     suspend fun testGeminiConnection(): AiNewsResult<GeminiCompletion> {
         val resolved = resolveValidatedModelForRequest()
@@ -388,14 +409,16 @@ class AiNewsRepository(
     ): AiNewsResult<AiAnalysis> {
         val effectiveCtx = if (autoChartContextEnabled) chartContext else null
         val analysisType = if (detailed) "story_detailed" else "story_summary"
+        val bodyText = story.body.orEmpty()
+        val summaryText = story.summary.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
             listOf(
                 story.storyId,
                 story.headline,
                 analysisType,
-                getActiveModelIdDisplay(),
-                story.body.orEmpty().take(300),
-                story.summary.orEmpty().take(300),
+                "v2",
+                "${bodyText.length}:${bodyText.hashCode()}",
+                "${summaryText.length}:${summaryText.hashCode()}",
                 effectiveCtx?.symbol.orEmpty()
             )
         )
@@ -413,8 +436,9 @@ class AiNewsRepository(
             analysisType = analysisType,
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = if (detailed) 4096 else 2400,
-            thinkingMode = if (detailed) GeminiThinkingMode.LOW else GeminiThinkingMode.MINIMAL
+            maxTokens = if (detailed) 4096 else 1024,
+            thinkingMode = if (detailed) GeminiThinkingMode.LOW else GeminiThinkingMode.MINIMAL,
+            systemPromptOverride = if (detailed) AiContextBuilder.systemPromptForStructured() else AiContextBuilder.systemPromptForShortSummary()
         )
     }
 
@@ -431,8 +455,7 @@ class AiNewsRepository(
                 event.forecast.orEmpty(),
                 event.previous.orEmpty(),
                 event.revisedPrevious.orEmpty(),
-                effectiveCtx?.symbol.orEmpty(),
-                getActiveModelIdDisplay()
+                effectiveCtx?.symbol.orEmpty()
             )
         )
         if (!forceRefresh) {
@@ -461,7 +484,7 @@ class AiNewsRepository(
         val effectiveCtx = if (autoChartContextEnabled) chartContext else null
         val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
         val stories = withContext(Dispatchers.IO) { db.getNewsStories(20) }
-        val events = withContext(Dispatchers.IO) { db.getCalendarForDate(ForexFactoryParser.todayIstDateString()) }
+        val events = getUpcomingCalendarEvents(6L)
         if (stories.isEmpty() && events.isEmpty() && effectiveSnapshot == null) {
             return AiNewsResult.Failure(
                 ProviderErrorKind.UNKNOWN,
@@ -475,9 +498,11 @@ class AiNewsRepository(
             "${snap.symbol}:${snap.timeframe}:${snap.bars.lastOrNull()?.timeSec ?: 0L}:${snap.adx.orEmpty()}:${snap.maBias.orEmpty()}:${snap.vwapBias.orEmpty()}:${snap.tsm.orEmpty()}:${snap.sqz.orEmpty()}:$maKey"
         }.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
-            stories.map { "${it.storyId}:${it.headline.hashCode()}" } +
+            stories.map {
+                "${it.storyId}:${it.headline.hashCode()}:${it.summary.orEmpty().hashCode()}:${it.body.orEmpty().hashCode()}:${it.detailFetchedAtMs ?: 0L}"
+            } +
                 events.map { "${it.eventId}:${it.actual.orEmpty()}" } +
-                listOf(effectiveCtx?.symbol.orEmpty(), snapKey, getActiveModelIdDisplay())
+                listOf(effectiveCtx?.symbol.orEmpty(), snapKey)
         )
         val targetId = "overview_${today}_${effectiveCtx?.symbol ?: "ALL"}"
         if (!forceRefresh) {
@@ -487,9 +512,9 @@ class AiNewsRepository(
             if (cached != null) return AiNewsResult.Success(cached, fromCache = true, modelId = cached.modelId)
         }
         val task = if (effectiveCtx != null) {
-            "Analyze the active chart (${effectiveCtx.displayName} / ${effectiveCtx.symbol} · ${effectiveCtx.timeframe}) using the supplied 24h <chart_data> snapshot (window stats, sessions, hourly structure, recent candles, indicators, and MAs) alongside relevant macro/news developments in <untrusted_evidence>. Highlight confluence, conflicts/divergences, key levels, and missing information."
+            "Analyze the active chart (${effectiveCtx.displayName} / ${effectiveCtx.symbol} · ${effectiveCtx.timeframe}) using the supplied 24h <chart_data> snapshot (window stats, sessions, hourly structure, recent candles, indicators, and MAs) alongside relevant macro/news developments and upcoming week calendar events in <untrusted_evidence>. Highlight confluence, conflicts/divergences, key levels, and missing information."
         } else {
-            "Synthesize the most important market developments across available chart data, news stories, and today's economic calendar. Highlight any conflicting claims and missing data."
+            "Synthesize the most important market developments across available chart data, news stories, and upcoming week's economic calendar. Highlight any conflicting claims and missing data."
         }
         val (prompt, ids) = AiContextBuilder.buildContextPrompt(task, stories, events, effectiveCtx, effectiveSnapshot)
         return runStructuredAnalysis(
@@ -511,7 +536,8 @@ class AiNewsRepository(
         contextVersion: String,
         allowedSourceIds: Set<String>,
         maxTokens: Int,
-        thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW
+        thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW,
+        systemPromptOverride: String? = null
     ): AiNewsResult<AiAnalysis> =
         withNonReentrantLock("ai:$analysisType:$targetId", "AI analysis already in progress.") {
             val resolved = resolveValidatedModelForRequest()
@@ -519,11 +545,11 @@ class AiNewsRepository(
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
             val startedMs = System.currentTimeMillis()
             val res = geminiApi.generate(
-                systemPrompt = AiContextBuilder.systemPromptForStructured(),
+                systemPrompt = systemPromptOverride ?: AiContextBuilder.systemPromptForStructured(),
                 messages = listOf("user" to prompt),
                 modelId = modelId,
                 projectAvailableIds = availableSet,
-                maxOutputTokens = maxTokens.coerceAtLeast(2048),
+                maxOutputTokens = maxTokens.coerceAtLeast(1024),
                 temperature = 0.2,
                 thinkingMode = thinkingMode
             )
@@ -571,6 +597,10 @@ class AiNewsRepository(
             conv
         }
 
+    suspend fun clearAllAnalyses() = withContext(Dispatchers.IO) {
+        db.clearAllAnalyses()
+    }
+
     suspend fun clearAllConversations() = withContext(Dispatchers.IO) {
         db.clearAllConversations()
     }
@@ -592,7 +622,7 @@ class AiNewsRepository(
             val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
             val priorMessages = withContext(Dispatchers.IO) { db.getMessagesForConversation(conversation.conversationId) }
             val stories = withContext(Dispatchers.IO) { db.getNewsStories(16) }
-            val events = withContext(Dispatchers.IO) { db.getCalendarForDate(ForexFactoryParser.todayIstDateString()) }
+            val events = getUpcomingCalendarEvents(6L)
             val (groundedTurn, sourceIds) = AiContextBuilder.buildAssistantTurnPrompt(
                 question, stories, events, effectiveCtx, effectiveSnapshot
             )
