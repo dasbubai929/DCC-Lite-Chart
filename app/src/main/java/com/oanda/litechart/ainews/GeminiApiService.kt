@@ -651,8 +651,7 @@ class GeminiApiService(
                     code == 401 -> {
                         val msg = "Google Gemini authentication failed (HTTP 401). Check your Google AI Studio API key."
                         quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg, modelId = normalizedModel)
-                        if (isPoolKey) quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
-                        else quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
+                        quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 401)
                     }
                     code == 402 -> {

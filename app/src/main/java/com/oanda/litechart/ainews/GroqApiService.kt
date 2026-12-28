@@ -483,7 +483,7 @@ class GroqApiService(
         val activeClient = clientOverride ?: httpClient
         var attemptMode = structuredMode
         var retriedSchema = false
-        while (true) {
+        for (attempt in 0..1) {
             val payload = GroqPolicy.buildChatPayload(
                 modelId = normModel,
                 systemPrompt = systemPrompt,
@@ -588,6 +588,10 @@ class GroqApiService(
             }
             if (outcome != null) return@withContext outcome
         }
+        return@withContext AiNewsResult.Failure(
+            ProviderErrorKind.PARSE_ERROR,
+            "Groq schema retry failed without producing a response."
+        )
     }
 
     /**

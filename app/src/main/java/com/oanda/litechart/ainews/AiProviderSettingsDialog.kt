@@ -1318,7 +1318,7 @@ object AiProviderSettingsDialog {
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(5) }
                 }
-                val top = LinearLayout(activity).apply { orientation = Gravity.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val top = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 top.addView(TextView(activity).apply {
                     text = "Key ${i + 1} · ${repo.keyStore.maskKey(rawKey)}"
                     textSize = 11.5f
@@ -1867,7 +1867,7 @@ object AiProviderSettingsDialog {
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(5) }
                 }
-                val top = LinearLayout(activity).apply { orientation = Gravity.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val top = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 top.addView(TextView(activity).apply {
                     text = "Key ${i + 1} · ${repo.keyStore.maskKey(rawKey)}"
                     textSize = 11.5f; setTypeface(null, Typeface.BOLD)
