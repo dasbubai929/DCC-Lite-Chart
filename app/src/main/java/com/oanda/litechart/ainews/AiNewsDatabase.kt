@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 
 /**
- * Local SQLite persistence for the AI News Free Edition module.
+ * Local SQLite persistence for the Market AI module.
  * Isolated from existing app SharedPreferences and candle history files.
  * Never stores API keys or authorization secrets.
  */

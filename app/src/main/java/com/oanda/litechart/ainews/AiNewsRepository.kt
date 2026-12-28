@@ -52,7 +52,11 @@ class AiNewsRepository(
     @Volatile var lastGeminiDiagnostic: GeminiDiagnostic? = null
         private set
 
-    private fun recordDiagnostic(requestedModel: String, res: AiNewsResult<GeminiCompletion>) {
+    private fun recordDiagnostic(
+        requestedModel: String,
+        res: AiNewsResult<GeminiCompletion>,
+        fallbackElapsedMs: Long = 0L
+    ) {
         when (res) {
             is AiNewsResult.Success -> {
                 val c = res.data
@@ -61,7 +65,7 @@ class AiNewsRepository(
                 lastGeminiDiagnostic = GeminiDiagnostic(
                     modelId = c.modelId,
                     ok = true,
-                    elapsedMs = c.elapsedMs,
+                    elapsedMs = c.elapsedMs.takeIf { it > 0L } ?: fallbackElapsedMs,
                     promptTokens = c.promptTokens,
                     candidateTokens = c.candidateTokens,
                     thoughtTokens = c.thoughtTokens,
@@ -77,7 +81,7 @@ class AiNewsRepository(
                 lastGeminiDiagnostic = GeminiDiagnostic(
                     modelId = requestedModel,
                     ok = false,
-                    elapsedMs = 0L,
+                    elapsedMs = fallbackElapsedMs,
                     httpCode = res.httpCode,
                     errorKind = res.kind,
                     message = res.message
@@ -144,12 +148,15 @@ class AiNewsRepository(
     }
 
     /**
-     * Active model ID for display/settings. Never returns a paid model.
+     * Active model ID for display/settings, matching Automatic cooldown-aware routing.
      */
     fun getActiveModelIdDisplay(): String = when (modelSelectionMode) {
         GeminiModelMode.AUTOMATIC -> {
+            val nowMs = System.currentTimeMillis()
             val working = getWorkingProjectModels()
-            val rec = GeminiModelEligibility.pickRecommendedFreeModel(working)
+            val ready = working.filter { quotaManager.getGeminiModelCooldownUntilMs(it.id) <= nowMs }
+            val rec = GeminiModelEligibility.pickRecommendedFreeModel(ready)
+                ?: GeminiModelEligibility.pickRecommendedFreeModel(working)
                 ?: GeminiModelEligibility.pickRecommendedFreeModel(modelCatalogue.loadCached().models)
             rec?.id ?: GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID
         }
@@ -200,25 +207,25 @@ class AiNewsRepository(
             }
             return AiNewsResult.Failure(
                 ProviderErrorKind.MODEL_UNAVAILABLE,
-                "No verified Free-Tier Gemini Flash/Flash-Lite models were found on your Google AI Studio project. Check your project and tap Refresh Models."
+                "No supported Gemini Flash/Flash-Lite models were found on your Google AI Studio project. Check your project and tap Refresh."
             )
         }
 
         val chosen = selectedIndividualModelId
             ?: return AiNewsResult.Failure(
                 ProviderErrorKind.MODEL_UNAVAILABLE,
-                "No individual free Gemini model selected. Pick a verified Free-Tier model or switch to Automatic Recommended Free Model in Settings."
+                "No Gemini model selected. Pick an active model or switch to Auto in AI Settings."
             )
         if (!GeminiModelEligibility.isVerifiedFreeModelId(chosen)) {
             return AiNewsResult.Failure(
                 ProviderErrorKind.BLOCKED_POLICY,
-                "Model '$chosen' is not on the verified Free-Tier allowlist."
+                "Model '$chosen' is not supported in this app configuration."
             )
         }
         if (cat.lastRefreshedMs > 0L && !projectFreeIds.contains(chosen)) {
             return AiNewsResult.Failure(
                 ProviderErrorKind.MODEL_UNAVAILABLE,
-                "Selected model '$chosen' is unavailable on your project. No silent fallback was used — pick another verified Free-Tier model or switch to Automatic in Settings."
+                "Selected model '$chosen' is unavailable on your project. Pick another active model or switch to Auto in AI Settings."
             )
         }
         return AiNewsResult.Success(chosen to projectFreeIds)
@@ -365,8 +372,9 @@ class AiNewsRepository(
         val resolved = resolveValidatedModelForRequest()
         if (resolved is AiNewsResult.Failure) return resolved
         val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+        val startedMs = System.currentTimeMillis()
         val res = geminiApi.testConnection(modelId = modelId, projectAvailableIds = availableSet)
-        recordDiagnostic(modelId, res)
+        recordDiagnostic(modelId, res, (System.currentTimeMillis() - startedMs).coerceAtLeast(0L))
         return res
     }
 
@@ -509,6 +517,7 @@ class AiNewsRepository(
             val resolved = resolveValidatedModelForRequest()
             if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+            val startedMs = System.currentTimeMillis()
             val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForStructured(),
                 messages = listOf("user" to prompt),
@@ -518,7 +527,7 @@ class AiNewsRepository(
                 temperature = 0.2,
                 thinkingMode = thinkingMode
             )
-            recordDiagnostic(modelId, res)
+            recordDiagnostic(modelId, res, (System.currentTimeMillis() - startedMs).coerceAtLeast(0L))
             when (res) {
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {
@@ -598,6 +607,7 @@ class AiNewsRepository(
             val resolved = resolveValidatedModelForRequest()
             if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+            val startedMs = System.currentTimeMillis()
             val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForAssistant(),
                 messages = normalizedHistory,
@@ -607,7 +617,7 @@ class AiNewsRepository(
                 temperature = 0.25,
                 thinkingMode = GeminiThinkingMode.LOW
             )
-            recordDiagnostic(modelId, res)
+            recordDiagnostic(modelId, res, (System.currentTimeMillis() - startedMs).coerceAtLeast(0L))
             when (res) {
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {

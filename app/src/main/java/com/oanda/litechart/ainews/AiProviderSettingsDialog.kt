@@ -291,7 +291,7 @@ object AiProviderSettingsDialog {
             "gemini-3.8-flash" -> "REASONING" to "#60A5FA"
             "gemini-3.1-flash-lite" -> "ULTRA-FAST" to ACCENT
             "gemini-2.5-flash-lite" -> "LEGACY" to TEXT_MUTED
-            else -> "FREE TIER" to OK_GREEN
+            else -> "AVAILABLE" to OK_GREEN
         }
 
         fun cooldownText(untilMs: Long): String? {
@@ -349,7 +349,6 @@ object AiProviderSettingsDialog {
                 rightMargin = dp(7)
             }
         })
-        titleRow.addView(badgePill("FREE TIER", OK_GREEN, OK_BG, "#1D4A3C"))
         titleCol.addView(titleRow)
         titleCol.addView(TextView(activity).apply {
             text = "Keys are Keystore-encrypted & excluded from cloud backups"
@@ -433,7 +432,7 @@ object AiProviderSettingsDialog {
             setPadding(0, dp(2), 0, 0)
         }
         ahCapHeader.addView(TextView(activity).apply {
-            text = "Monthly local cap (free plan max: 100)"
+            text = "Monthly local cap (max: 100)"
             textSize = 11f
             setTextColor(Color.parseColor(TEXT_MUTED))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -615,7 +614,7 @@ object AiProviderSettingsDialog {
             showNested(
                 AlertDialog.Builder(activity)
                     .setTitle("Clear HTTP 402 block?")
-                    .setMessage("Only clear after confirming your APIHub account is on a free quota with no charges. The monthly counter will NOT reset.")
+                    .setMessage("Only clear after confirming your APIHub account quota is active. The monthly counter will NOT reset.")
                     .setPositiveButton("Clear Block") { _, _ ->
                         repo.quotaManager.acknowledgeApiHub402Block()
                         refreshAhUi()
@@ -657,7 +656,7 @@ object AiProviderSettingsDialog {
             setTextColor(Color.parseColor(TEXT_PRIMARY))
         })
         gmTitleCol.addView(TextView(activity).apply {
-            text = "Verified Free-Tier Flash & Flash-Lite models only"
+            text = "Gemini Flash & Flash-Lite models"
             textSize = 10.5f
             setTextColor(Color.parseColor(TEXT_MUTED))
         })
@@ -696,7 +695,7 @@ object AiProviderSettingsDialog {
             }
         }
         val autoModeTv = TextView(activity).apply {
-            text = "Auto Free"
+            text = "Auto"
             textSize = 11f
             gravity = Gravity.CENTER
             maxLines = 1
@@ -728,7 +727,7 @@ object AiProviderSettingsDialog {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val refreshModelsBtn = Button(activity).apply {
-            text = "Refresh (0 quota)"
+            text = "Refresh"
             isAllCaps = false
             textSize = 10f
             setTextColor(Color.parseColor(ACCENT))
@@ -811,7 +810,7 @@ object AiProviderSettingsDialog {
             isChecked = repo.isGeminiProviderEnforced()
             thumbTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
             trackTintList = ColorStateList.valueOf(Color.parseColor("#3B4B63"))
-            contentDescription = "Auto let Google enforce Gemini Free-Tier limits"
+            contentDescription = "Auto let Google enforce Gemini limits"
         }
         autoCapRow.addView(autoCapTextCol)
         autoCapRow.addView(autoCapSwitch)
@@ -946,11 +945,11 @@ object AiProviderSettingsDialog {
             if (workingModels.isEmpty()) {
                 modelsListCol.addView(TextView(activity).apply {
                     text = if (!hasKey) {
-                        "Save your Google AI Studio key, then tap 'Refresh (0 quota)' to load available working models."
+                        "Save your Google AI Studio key, then tap 'Refresh' to load active models."
                     } else if (cat.lastRefreshedMs <= 0L) {
-                        "Tap 'Refresh (0 quota)' to verify which Free-Tier models are active on your project."
+                        "Tap 'Refresh' to verify which models are active on your project."
                     } else {
-                        "No working verified Free-Tier models found ($refLabel). Deprecated (e.g. gemini-2.5-flash) and paid models are excluded."
+                        "No active models found ($refLabel)."
                     }
                     textSize = 10.5f
                     setTextColor(Color.parseColor(TEXT_MUTED))
@@ -1014,7 +1013,6 @@ object AiProviderSettingsDialog {
                 val footNote = buildString {
                     append(refLabel)
                     if (hiddenCount > 0) append(" · $hiddenCount unavailable hidden")
-                    append(" · Deprecated/paid models excluded")
                 }
                 modelsListCol.addView(TextView(activity).apply {
                     text = footNote
@@ -1081,11 +1079,11 @@ object AiProviderSettingsDialog {
             scope.launch {
                 val res = repo.refreshModelCatalogue()
                 refreshModelsBtn.isEnabled = true
-                refreshModelsBtn.text = "Refresh (0 quota)"
+                refreshModelsBtn.text = "Refresh"
                 when (res) {
                     is AiNewsResult.Success -> Toast.makeText(
                         activity,
-                        "Found ${res.data.models.size} working verified Free-Tier model(s) (0 quota used).",
+                        "Found ${res.data.models.size} active model(s).",
                         Toast.LENGTH_LONG
                     ).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
@@ -1105,6 +1103,7 @@ object AiProviderSettingsDialog {
                     val saved = repo.setGeminiDailyLimit(progress + 1)
                     capValuePill.text = "$saved / day"
                     refreshGmUi()
+                    onChanged?.invoke()
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}

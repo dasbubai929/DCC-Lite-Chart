@@ -3,7 +3,7 @@ package com.oanda.litechart.ainews
 import java.util.Locale
 
 /**
- * Pure Kotlin models for the DCC Lite Chart AI News Free Edition module.
+ * Pure Kotlin models for the DCC Lite Chart Market AI module.
  * Kept isolated from existing chart, indicator, Volume Profile, FRVP, and OANDA models.
  */
 enum class CalendarImpact(val displayLabel: String) {

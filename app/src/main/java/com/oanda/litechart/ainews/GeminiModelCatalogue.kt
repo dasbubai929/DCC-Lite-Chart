@@ -64,25 +64,25 @@ object GeminiModelEligibility {
         GeminiVerifiedSpec(
             id = "gemini-3.5-flash-lite",
             displayName = "Gemini 3.5 Flash-Lite",
-            tierNote = "Free Tier verified · Fast recommended default for summaries & analysis",
+            tierNote = "Fast recommended default for summaries & analysis",
             priority = 1
         ),
         GeminiVerifiedSpec(
             id = "gemini-3.8-flash",
             displayName = "Gemini 3.8 Flash",
-            tierNote = "Free Tier verified · Deeper reasoning for detailed news analysis",
+            tierNote = "Deeper reasoning · ~5 RPM · 20 RPD limit",
             priority = 2
         ),
         GeminiVerifiedSpec(
             id = "gemini-3.1-flash-lite",
             displayName = "Gemini 3.1 Flash-Lite",
-            tierNote = "Free Tier verified · Ultra-low latency lightweight tasks",
+            tierNote = "Ultra-low latency lightweight tasks",
             priority = 3
         ),
         GeminiVerifiedSpec(
             id = "gemini-2.5-flash-lite",
             displayName = "Gemini 2.5 Flash-Lite",
-            tierNote = "Free Tier verified · Legacy Flash-Lite (existing projects)",
+            tierNote = "Legacy Flash-Lite (existing projects)",
             priority = 4
         )
     )
@@ -273,7 +273,7 @@ class GeminiModelCatalogue(
             if (cleanKey.isEmpty()) {
                 return@withContext AiNewsResult.Failure(
                     ProviderErrorKind.MISSING_KEY,
-                    "Add your Google AI Studio API key first to verify Free-Tier models available on your project."
+                    "Add your Google AI Studio API key first to load available models."
                 )
             }
             try {

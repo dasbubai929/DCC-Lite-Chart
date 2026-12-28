@@ -190,7 +190,7 @@ class GeminiApiServiceTest {
             thinkingMode = GeminiThinkingMode.MINIMAL
         )
         val g3Cfg = g3.getJSONObject("generationConfig")
-        assertEquals("minimal", g3Cfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertEquals("MINIMAL", g3Cfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
         assertFalse(g3Cfg.has("temperature"))
 
         val g38Min = GeminiPolicy.buildGeneratePayload(
@@ -200,7 +200,7 @@ class GeminiApiServiceTest {
             thinkingMode = GeminiThinkingMode.MINIMAL
         )
         val g38MinCfg = g38Min.getJSONObject("generationConfig")
-        assertEquals("low", g38MinCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertEquals("LOW", g38MinCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
         assertFalse(g38MinCfg.has("temperature"))
 
         val g3Low = GeminiPolicy.buildGeneratePayload(
@@ -210,7 +210,7 @@ class GeminiApiServiceTest {
             thinkingMode = GeminiThinkingMode.LOW
         )
         assertEquals(
-            "low",
+            "LOW",
             g3Low.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
         )
         assertFalse(g3Low.getJSONObject("generationConfig").has("temperature"))
@@ -238,6 +238,12 @@ class GeminiApiServiceTest {
         )
         assertTrue(timeoutMsg.contains("Timed out"))
         assertTrue(timeoutMsg.contains("42.3s"))
+
+        val err429 = GeminiPolicy.extractGoogleErrorMessage(
+            """{"error":{"code":429,"message":"Quota exceeded for metric: generate_requests_per_day","status":"RESOURCE_EXHAUSTED"}}"""
+        )
+        assertEquals("Quota exceeded for metric: generate_requests_per_day", err429)
+        assertNull(GeminiPolicy.extractGoogleErrorMessage("not json"))
         val dnsMsg = GeminiPolicy.describeNetworkException(
             java.net.UnknownHostException("host"),
             "gemini-3.5-flash-lite"

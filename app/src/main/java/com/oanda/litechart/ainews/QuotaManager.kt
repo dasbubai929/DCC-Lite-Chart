@@ -424,7 +424,7 @@ class QuotaManager(
         if (!GeminiModelEligibility.isVerifiedFreeModelId(normalized)) {
             return QuotaReservation.Denied(
                 ProviderErrorKind.BLOCKED_POLICY,
-                "Blocked non-free Gemini model '$normalized'. Only verified Free-Tier Flash/Flash-Lite models are permitted."
+                "Model '$normalized' is not enabled in this app configuration."
             )
         }
         val state = readGeminiLocked()
@@ -475,6 +475,7 @@ class QuotaManager(
         store.update {
             putLong(KEY_GM_LAST_OK, clockMs())
             putString(KEY_GM_LAST_ERR, "")
+            putLong(KEY_GM_COOLDOWN_UNTIL, 0L)
             if (!returnedModelId.isNullOrBlank()) {
                 putString(KEY_GM_LAST_MODEL, returnedModelId.take(120))
                 putLong(modelCooldownKey(returnedModelId), 0L)

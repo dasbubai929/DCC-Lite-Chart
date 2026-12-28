@@ -62,14 +62,14 @@ object GeminiPolicy {
     ): String? {
         val normalized = GeminiModelEligibility.normalizeModelId(modelId)
         if (!GeminiModelEligibility.isVerifiedFreeModelId(normalized)) {
-            return "Blocked model '$normalized'. Only verified Google AI Studio Free-Tier Flash/Flash-Lite models are permitted."
+            return "Model '$normalized' is not permitted in this app configuration."
         }
         val expectedUrl = "$BASE_URL/models/$normalized:generateContent"
         if (endpointUrl != expectedUrl) {
             return "Blocked request to unexpected endpoint outside Google Gemini API v1beta."
         }
         if (projectAvailableIds.isNotEmpty() && !projectAvailableIds.contains(normalized)) {
-            return "Model '$normalized' is not available on your Google AI Studio project. Select another verified free model in Settings."
+            return "Model '$normalized' is not available on your Google AI Studio project. Select another active model in AI Settings."
         }
         return null
     }
@@ -127,9 +127,10 @@ object GeminiPolicy {
             if (thinkingMode != null && normalizedModel.isNotEmpty()) {
                 when {
                     normalizedModel.startsWith("gemini-3") -> {
-                        // gemini-3.8-flash does not support "minimal" thinkingLevel (only low/medium/high).
-                        val supportsMinimal = normalizedModel != "gemini-3.8-flash"
-                        val level = if (thinkingMode == GeminiThinkingMode.MINIMAL && supportsMinimal) "minimal" else "low"
+                        // gemini-3.8-flash does not support MINIMAL thinkingLevel (only LOW/MEDIUM/HIGH).
+                        // Use uppercase REST enum names per generativelanguage v1beta schema.
+                        val supportsMinimal = !normalizedModel.contains("3.8-flash")
+                        val level = if (thinkingMode == GeminiThinkingMode.MINIMAL && supportsMinimal) "MINIMAL" else "LOW"
                         put("thinkingConfig", JSONObject().put("thinkingLevel", level))
                     }
                     normalizedModel.startsWith("gemini-2.5") -> {
@@ -151,21 +152,36 @@ object GeminiPolicy {
     }
 
     /**
+     * Extracts a safe, sanitized human-readable error message from a Google API JSON error body.
+     */
+    fun extractGoogleErrorMessage(rawBody: String): String? {
+        val trimmed = rawBody.trim()
+        if (trimmed.isEmpty()) return null
+        return try {
+            val errObj = JSONObject(trimmed).optJSONObject("error") ?: return null
+            val msg = ForexFactoryParser.sanitizeText(optClean(errObj, "message").orEmpty()).take(220)
+            msg.ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Produces a safe user-facing network diagnostic WITHOUT leaking API keys, headers, or URLs.
      */
     fun describeNetworkException(e: Exception, normalizedModel: String, elapsedMs: Long = 0L): String {
         val secs = if (elapsedMs > 0L) String.format(Locale.US, " after %.1fs", elapsedMs / 1000.0) else ""
         return when (e) {
             is SocketTimeoutException ->
-                "Timed out waiting for Google Gemini ($normalizedModel$secs). Retry or pick Flash-Lite in Settings."
+                "Timed out waiting for Google Gemini ($normalizedModel$secs). Retry or switch to Flash-Lite in AI Settings."
             is UnknownHostException ->
                 "No internet connection or DNS lookup failed for Google Gemini API."
             is SSLException ->
                 "TLS/SSL error contacting Google Gemini API (${e.javaClass.simpleName}$secs). Check device date/time or network."
             is IOException ->
-                "Connection interrupted contacting Google Gemini API (${e.javaClass.simpleName}$secs). No paid fallback attempted."
+                "Connection interrupted contacting Google Gemini API (${e.javaClass.simpleName}$secs)."
             else ->
-                "Unexpected error contacting Google Gemini API (${e.javaClass.simpleName}$secs). No paid fallback attempted."
+                "Unexpected error contacting Google Gemini API (${e.javaClass.simpleName}$secs)."
         }
     }
 
@@ -180,7 +196,7 @@ object GeminiPolicy {
         if (trimmed.isEmpty()) {
             return GeminiParseResult.Err(
                 ProviderErrorKind.EMPTY_RESPONSE,
-                "Google Gemini returned an empty body. Please retry or select another verified free model."
+                "Google Gemini returned an empty body. Please retry or select another model."
             )
         }
         val root = try {
@@ -209,7 +225,7 @@ object GeminiPolicy {
             }
             val safeMsg = when {
                 lower.contains("billing") ->
-                    "Google Gemini rejected the request due to billing/tier rules. This app never enables billing — verify your project is on Free Tier."
+                    "Google Gemini rejected the request due to billing/tier rules. Check your Google AI Studio project settings."
                 msg.isNotEmpty() -> "Gemini error${if (code > 0) " ($code)" else ""}: $msg"
                 else -> "Google Gemini returned an error."
             }
@@ -236,7 +252,7 @@ object GeminiPolicy {
         val candidates = root.optJSONArray("candidates")
             ?: return GeminiParseResult.Err(
                 ProviderErrorKind.EMPTY_RESPONSE,
-                "Google Gemini response contained no 'candidates'. Please retry or pick another verified free model."
+                "Google Gemini response contained no 'candidates'. Please retry or select another model."
             )
         if (candidates.length() == 0) {
             return GeminiParseResult.Err(
@@ -314,7 +330,7 @@ object GeminiPolicy {
             else ->
                 GeminiParseResult.Err(
                     ProviderErrorKind.EMPTY_RESPONSE,
-                    "$modelVersion returned an empty answer${finishReason?.let { " (finish: $it)" } ?: ""}. Try again or switch verified free models."
+                    "$modelVersion returned an empty answer${finishReason?.let { " (finish: $it)" } ?: ""}. Try again or switch models."
                 )
         }
     }
@@ -620,28 +636,44 @@ class GeminiApiService(
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 401)
                     }
                     code == 403 -> {
+                        val detail = GeminiPolicy.extractGoogleErrorMessage(respBody)
                         val lower = respBody.lowercase(Locale.US)
-                        val msg = if (lower.contains("billing")) {
-                            "Google Gemini blocked this request due to billing/tier rules (HTTP 403). This app never enables billing — confirm your project uses Free Tier."
-                        } else {
-                            "Google Gemini denied access (HTTP 403). Check your API key restrictions and Free-Tier eligibility."
+                        val msg = when {
+                            detail != null -> "Google Gemini denied access (HTTP 403): $detail"
+                            lower.contains("billing") -> "Google Gemini blocked this request due to billing/tier rules (HTTP 403)."
+                            else -> "Google Gemini denied access (HTTP 403). Check your API key restrictions."
                         }
                         quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 403)
                     }
                     code == 404 -> {
-                        val msg = "Gemini model '$normalizedModel' is unavailable on your project (HTTP 404). Refresh models and choose another verified free model."
+                        val detail = GeminiPolicy.extractGoogleErrorMessage(respBody)
+                        val msg = if (detail != null) {
+                            "Gemini model '$normalizedModel' unavailable (HTTP 404): $detail"
+                        } else {
+                            "Gemini model '$normalizedModel' is unavailable on your project (HTTP 404). Refresh models in AI Settings."
+                        }
                         quotaManager.recordGeminiError(ProviderErrorKind.MODEL_UNAVAILABLE, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.MODEL_UNAVAILABLE, msg, httpCode = 404)
                     }
                     code == 429 -> {
                         val retryMs = parseRetryAfterMs(resp.header("Retry-After"))
-                        val msg = "Google Gemini Free-Tier rate limit reached on $normalizedModel (HTTP 429). Per-model cooldown started — other working free models stay available."
+                        val detail = GeminiPolicy.extractGoogleErrorMessage(respBody)
+                        val msg = if (detail != null) {
+                            "Rate limit on $normalizedModel (HTTP 429): $detail"
+                        } else {
+                            "Rate limit reached on $normalizedModel (HTTP 429). Per-model cooldown started — other active models stay available."
+                        }
                         quotaManager.recordGeminiError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.RATE_LIMITED_429, msg, httpCode = 429, retryAfterMs = retryMs)
                     }
                     else -> {
-                        val msg = "Google Gemini server error (HTTP $code). Please retry later."
+                        val detail = GeminiPolicy.extractGoogleErrorMessage(respBody)
+                        val msg = if (detail != null) {
+                            "Google Gemini server error (HTTP $code): $detail"
+                        } else {
+                            "Google Gemini server error (HTTP $code). Please retry later."
+                        }
                         quotaManager.recordGeminiError(ProviderErrorKind.NETWORK_ERROR, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg, httpCode = code)
                     }
@@ -671,7 +703,11 @@ class GeminiApiService(
         projectAvailableIds = projectAvailableIds,
         maxOutputTokens = 2048,
         temperature = 0.0,
-        thinkingMode = GeminiThinkingMode.MINIMAL
+        thinkingMode = if (GeminiModelEligibility.normalizeModelId(modelId).contains("3.8-flash")) {
+            GeminiThinkingMode.LOW
+        } else {
+            GeminiThinkingMode.MINIMAL
+        }
     )
 
     private fun parseRetryAfterMs(header: String?): Long? {

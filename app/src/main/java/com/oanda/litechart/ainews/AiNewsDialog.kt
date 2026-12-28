@@ -61,7 +61,7 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Full 4-tab AI News Free Edition module integrated as a polished dark-theme BottomSheetDialog.
+ * Full 4-tab Market AI module integrated as a polished dark-theme BottomSheetDialog.
  * Tabs: News | Calendar | Insights | Assistant
  *
  * Opening this sheet renders cached SQLite data immediately (ZERO automatic outbound calls).
@@ -279,7 +279,7 @@ object AiNewsDialog {
             }
         }
         titleCol.addView(TextView(activity).apply {
-            text = "AI News Free Edition"
+            text = "Market AI"
             textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(ACCENT))
@@ -1638,7 +1638,7 @@ object AiNewsDialog {
                 if (activeMessages.isEmpty() && !showPending) {
                     if (!repo.keyStore.hasKey(ProviderKeyType.GEMINI)) {
                         msgList.addView(statusBanner(
-                            "Google Gemini API key not configured. Add your Free-Tier key to chat with the AI assistant.",
+                            "Google Gemini API key not configured. Add your API key to chat with the AI assistant.",
                             AMBER_MED, WARN_BG, "#59451F"
                         ))
                         msgList.addView(makeBtn("Configure Keys", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 36).apply {
@@ -1673,7 +1673,7 @@ object AiNewsDialog {
                         }
                     }
                     bubble.addView(TextView(activity).apply {
-                        text = if (isUser) "You" else "Gemini · ${m.modelId ?: "Free Tier"}"
+                        text = if (isUser) "You" else "Gemini" + (m.modelId?.let { " · $it" } ?: "")
                         textSize = 10f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isUser) ACCENT else TEXT_MUTED))
