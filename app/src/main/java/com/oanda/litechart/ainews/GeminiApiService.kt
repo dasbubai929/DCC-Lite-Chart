@@ -557,7 +557,7 @@ class GeminiApiService(
         val apiKey = keyStore.getKey(ProviderKeyType.GEMINI)
             ?: return@withContext AiNewsResult.Failure(
                 ProviderErrorKind.MISSING_KEY,
-                "Google Gemini API key is not configured. Add your Google AI Studio key in Settings → AI & Data Providers."
+                "Google Gemini API key is not configured. Add your Google AI Studio key in AI Settings."
             )
 
         when (val reservation = quotaManager.reserveGeminiCall(normalizedModel)) {

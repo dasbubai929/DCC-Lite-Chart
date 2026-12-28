@@ -36,6 +36,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -45,6 +47,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
+import com.oanda.litechart.R
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
@@ -304,8 +307,13 @@ object AiNewsDialog {
             addView(chipStrip)
         })
 
-        val settingsBtn = makeBtn("Keys", ACCENT, "#1F2A3C", "#3D4C63", bold = true, heightDp = 32).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply {
+        val settingsBtn = ImageButton(activity).apply {
+            setImageResource(R.drawable.ic_ai_settings_gear)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = rippleRounded(BG_SUBCARD, 8, STROKE)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            contentDescription = "AI Settings"
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
                 rightMargin = dp(6)
             }
         }

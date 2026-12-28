@@ -143,7 +143,7 @@ class ForexFactoryApiService(
         val apiKey = keyStore.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
             ?: return AiNewsResult.Failure(
                 ProviderErrorKind.MISSING_KEY,
-                "APIHub Forex Factory API key is not configured. Add it in Settings → AI & Data Providers."
+                "APIHub Forex Factory API key is not configured. Add it in AI Settings."
             )
 
         // Single centralized quota gate — increments BEFORE outbound request.

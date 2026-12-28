@@ -2615,18 +2615,6 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
-                fun showAiProviderSettings() {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            com.oanda.litechart.ainews.AiProviderSettingsDialog.show(
-                                this@MainActivity,
-                                aiNewsRepo
-                            )
-                        }
-                    }
-                }
-
-                @JavascriptInterface
                 fun setDrawingsHiddenState(hidden: Boolean) {
                     runOnUiThread { updateDrawHiddenIndicator(hidden) }
                 }
