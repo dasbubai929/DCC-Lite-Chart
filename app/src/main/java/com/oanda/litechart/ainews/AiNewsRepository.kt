@@ -364,22 +364,27 @@ class AiNewsRepository(
 
     suspend fun analyzeLatestOverview(
         chartContext: ChartContext?,
+        chartSnapshot: ChartSnapshot? = null,
         forceRefresh: Boolean = false
     ): AiNewsResult<AiAnalysis> {
         val effectiveCtx = if (autoChartContextEnabled) chartContext else null
+        val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
         val stories = withContext(Dispatchers.IO) { db.getNewsStories(20) }
         val events = withContext(Dispatchers.IO) { db.getCalendarForDate(ForexFactoryParser.todayIstDateString()) }
-        if (stories.isEmpty() && events.isEmpty()) {
+        if (stories.isEmpty() && events.isEmpty() && effectiveSnapshot == null) {
             return AiNewsResult.Failure(
                 ProviderErrorKind.UNKNOWN,
-                "No cached news or calendar events yet. Refresh News or Calendar first so AI analysis is grounded in real data."
+                "No cached news, calendar events, or chart snapshot available yet. Refresh News/Calendar or open a loaded chart first."
             )
         }
         val today = ForexFactoryParser.todayIstDateString()
+        val snapKey = effectiveSnapshot?.let {
+            "${it.symbol}:${it.timeframe}:${it.bars.lastOrNull()?.timeSec ?: 0L}:${it.lastPrice ?: 0.0}:${it.adx.orEmpty()}:${it.maBias.orEmpty()}:${it.vwapBias.orEmpty()}"
+        }.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
             stories.map { "${it.storyId}:${it.headline.hashCode()}" } +
                 events.map { "${it.eventId}:${it.actual.orEmpty()}" } +
-                listOf(effectiveCtx?.symbol.orEmpty())
+                listOf(effectiveCtx?.symbol.orEmpty(), snapKey)
         )
         val targetId = "overview_${today}_${effectiveCtx?.symbol ?: "ALL"}"
         if (!forceRefresh) {
@@ -389,11 +394,11 @@ class AiNewsRepository(
             if (cached != null) return AiNewsResult.Success(cached, fromCache = true, modelId = cached.modelId)
         }
         val task = if (effectiveCtx != null) {
-            "Synthesize the most important developments relevant to ${effectiveCtx.displayName} (${effectiveCtx.symbol}), highlight conflicts if any, and note what information is missing."
+            "Synthesize the most important technical chart conditions (from <chart_data>) and macro/news developments (from <untrusted_evidence>) relevant to ${effectiveCtx.displayName} (${effectiveCtx.symbol}). Highlight conflicts or divergences if any, and note what information is missing."
         } else {
-            "Synthesize the most important market developments across available news stories and today's economic calendar. Highlight any conflicting claims and missing data."
+            "Synthesize the most important market developments across available chart data, news stories, and today's economic calendar. Highlight any conflicting claims and missing data."
         }
-        val (prompt, ids) = AiContextBuilder.buildBatchOrBriefingPrompt(task, stories, events, effectiveCtx)
+        val (prompt, ids) = AiContextBuilder.buildBatchOrBriefingPrompt(task, stories, events, effectiveCtx, effectiveSnapshot)
         return runStructuredAnalysis(
             prompt = prompt,
             targetId = targetId,
@@ -401,12 +406,13 @@ class AiNewsRepository(
             analysisType = "batch",
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = 1100
+            maxTokens = 1400
         )
     }
 
     suspend fun generateDailyBriefing(
         chartContext: ChartContext?,
+        chartSnapshot: ChartSnapshot? = null,
         forceRefresh: Boolean = false
     ): AiNewsResult<AiAnalysis> {
         val today = ForexFactoryParser.todayIstDateString()
@@ -415,24 +421,29 @@ class AiNewsRepository(
             if (existing != null) return AiNewsResult.Success(existing, fromCache = true, modelId = existing.modelId)
         }
         val effectiveCtx = if (autoChartContextEnabled) chartContext else null
+        val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
         val stories = withContext(Dispatchers.IO) { db.getNewsStories(25) }
         val events = withContext(Dispatchers.IO) { db.getCalendarForDate(today) }
-        if (stories.isEmpty() && events.isEmpty()) {
+        if (stories.isEmpty() && events.isEmpty() && effectiveSnapshot == null) {
             return AiNewsResult.Failure(
                 ProviderErrorKind.UNKNOWN,
-                "No cached news or calendar events for today ($today). Refresh News or Calendar first to generate a grounded briefing."
+                "No cached news, calendar events, or chart snapshot for today ($today). Refresh News/Calendar or load a chart first to generate a grounded briefing."
             )
         }
+        val snapKey = effectiveSnapshot?.let {
+            "${it.symbol}:${it.timeframe}:${it.bars.lastOrNull()?.timeSec ?: 0L}:${it.lastPrice ?: 0.0}"
+        }.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
-            listOf("briefing", today) +
+            listOf("briefing", today, snapKey) +
                 stories.map { it.storyId } +
                 events.map { "${it.eventId}:${it.actual.orEmpty()}" }
         )
         val (prompt, ids) = AiContextBuilder.buildBatchOrBriefingPrompt(
-            title = "Produce a Daily Market Briefing for $today (Asia/Kolkata). Cover ONLY themes supported by the evidence below: important stories, major currency developments, high-impact upcoming/released events, and Gold/indices/crypto ONLY when supported by evidence.",
+            title = "Produce a Daily Market Briefing for $today (Asia/Kolkata). Cover ONLY themes supported by the supplied <chart_data> snapshot and <untrusted_evidence>: active chart technical state/levels, important stories, major currency developments, high-impact upcoming/released events, and any divergence between price action and news.",
             stories = stories,
             events = events,
-            chartContext = effectiveCtx
+            chartContext = effectiveCtx,
+            chartSnapshot = effectiveSnapshot
         )
         return runStructuredAnalysis(
             prompt = prompt,
@@ -441,7 +452,7 @@ class AiNewsRepository(
             analysisType = "briefing",
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = 1200
+            maxTokens = 1500
         )
     }
 
@@ -528,7 +539,8 @@ class AiNewsRepository(
     suspend fun sendAssistantMessage(
         conversation: AiChatConversation,
         userQuestion: String,
-        chartContext: ChartContext?
+        chartContext: ChartContext?,
+        chartSnapshot: ChartSnapshot? = null
     ): AiNewsResult<AiChatMessage> {
         val question = userQuestion.trim()
         if (question.isEmpty()) {
@@ -541,6 +553,7 @@ class AiNewsRepository(
         return try {
             val now = System.currentTimeMillis()
             val effectiveCtx = if (autoChartContextEnabled) chartContext else null
+            val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
             val priorMessages = withContext(Dispatchers.IO) { db.getMessagesForConversation(conversation.conversationId) }
             val userMsg = AiChatMessage(
                 conversationId = conversation.conversationId,
@@ -565,7 +578,9 @@ class AiNewsRepository(
 
             val stories = withContext(Dispatchers.IO) { db.getNewsStories(16) }
             val events = withContext(Dispatchers.IO) { db.getCalendarForDate(ForexFactoryParser.todayIstDateString()) }
-            val (groundedTurn, sourceIds) = AiContextBuilder.buildAssistantTurnPrompt(question, stories, events, effectiveCtx)
+            val (groundedTurn, sourceIds) = AiContextBuilder.buildAssistantTurnPrompt(
+                question, stories, events, effectiveCtx, effectiveSnapshot
+            )
 
             val historyPairs = ArrayList<Pair<String, String>>()
             for (m in priorMessages.takeLast(6)) {

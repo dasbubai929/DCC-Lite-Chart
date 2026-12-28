@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.text.Editable
+import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
@@ -28,6 +29,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
@@ -99,6 +103,7 @@ object AiNewsDialog {
         repo: AiNewsRepository,
         activeSymbolProvider: () -> Pair<String, String>?,
         activeTimeframeProvider: () -> String,
+        chartSnapshotProvider: (suspend () -> ChartSnapshot?)? = null,
         onDismissed: (() -> Unit)? = null
     ): BottomSheetDialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
@@ -161,6 +166,11 @@ object AiNewsDialog {
             return ChartContextResolver.resolve(pair.first, pair.second, activeTimeframeProvider())
         }
 
+        suspend fun currentChartSnapshot(): ChartSnapshot? {
+            if (!repo.autoChartContextEnabled) return null
+            return chartSnapshotProvider?.invoke()
+        }
+
         fun openSafeUrl(rawUrl: String?) {
             val safe = ForexFactoryParser.sanitizeExternalUrl(rawUrl)
             if (safe == null) {
@@ -189,7 +199,6 @@ object AiNewsDialog {
             setBackgroundColor(Color.parseColor(BG_SHEET))
             val maxH = (activity.resources.displayMetrics.heightPixels * 0.92f).toInt()
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxH)
-            minimumHeight = (activity.resources.displayMetrics.heightPixels * 0.74f).toInt()
         }
 
         // ---------- Subtle Drag Handle ----------
@@ -325,6 +334,7 @@ object AiNewsDialog {
         var conversations: List<AiChatConversation> = emptyList()
         var activeConv: AiChatConversation? = null
         var activeMessages: List<AiChatMessage> = emptyList()
+        var activeChatScroll: ScrollView? = null
 
         fun statusBanner(text: String, textColor: String = TEXT_MUTED, bg: String = BG_SUBCARD, stroke: String = STROKE): TextView =
             TextView(activity).apply {
@@ -1292,7 +1302,7 @@ object AiNewsDialog {
                 analyzeBtn.text = "Analyzing…"
                 statusTv.text = "Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…"
                 scope.launch {
-                    val res = repo.analyzeLatestOverview(currentChartContext())
+                    val res = repo.analyzeLatestOverview(currentChartContext(), currentChartSnapshot())
                     analyzeBtn.isEnabled = true
                     analyzeBtn.text = "Analyze Latest"
                     updateHeaderChips()
@@ -1365,19 +1375,25 @@ object AiNewsDialog {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
                 addView(msgList)
             }
+            activeChatScroll = scroll
             wrap.addView(scroll)
 
             val inputEt = EditText(activity).apply {
-                hint = "Ask about cached news or events…"
+                hint = "Ask about your chart, indicators, or news…"
                 setHintTextColor(Color.parseColor("#5C6A80"))
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 textSize = 12.5f
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                setHorizontallyScrolling(false)
                 maxLines = 3
                 imeOptions = EditorInfo.IME_ACTION_SEND
                 background = rounded(BG_INPUT, 10, STROKE)
                 setPadding(dp(12), dp(9), dp(12), dp(9))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     rightMargin = dp(6)
+                }
+                setOnFocusChangeListener { _, hasFocus ->
+                    if (hasFocus) scroll.postDelayed({ scroll.fullScroll(View.FOCUS_DOWN) }, 180L)
                 }
             }
 
@@ -1418,7 +1434,7 @@ object AiNewsDialog {
                 if (banner != null) msgList.addView(statusBanner(banner, bannerColor, bannerBg, bannerStroke))
                 if (activeMessages.isEmpty()) {
                     msgList.addView(statusBanner(
-                        "Grounded in cached APIHub news & calendar data only (Google Gemini Free Tier). Zero automatic requests on open. Missing data is disclosed explicitly."
+                        "Grounded in your active chart snapshot (last 40 cached bars & live indicators) plus cached APIHub news & calendar data. Zero automatic requests on open. Missing data is disclosed explicitly."
                     ))
                     return
                 }
@@ -1501,7 +1517,15 @@ object AiNewsDialog {
                             scope.launch {
                                 activeConv = picked
                                 activeMessages = repo.getMessages(picked.conversationId)
-                                renderMessages()
+                                inputEt.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    sendBtn.performClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            renderMessages()
                             }
                         }
                         .setNegativeButton("Close", null)
@@ -1536,7 +1560,7 @@ object AiNewsDialog {
                         activeConv = it
                         conversations = repo.getConversations()
                     }
-                    val res = repo.sendAssistantMessage(conv, q, currentChartContext())
+                    val res = repo.sendAssistantMessage(conv, q, currentChartContext(), currentChartSnapshot())
                     activeMessages = repo.getMessages(conv.conversationId)
                     sendBtn.isEnabled = true
                     sendBtn.text = "Send"
@@ -1545,6 +1569,14 @@ object AiNewsDialog {
                         is AiNewsResult.Success -> renderMessages()
                         is AiNewsResult.Failure -> renderMessages(res.message, BEAR_RED, ERR_BG, "#5E2A30")
                     }
+                }
+            }
+            inputEt.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    sendBtn.performClick()
+                    true
+                } else {
+                    false
                 }
             }
             renderMessages()
@@ -1619,7 +1651,7 @@ object AiNewsDialog {
                 genBtn.text = "…"
                 statusTv.text = "Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…"
                 scope.launch {
-                    val res = repo.generateDailyBriefing(currentChartContext(), forceRefresh = cachedBriefing != null)
+                    val res = repo.generateDailyBriefing(currentChartContext(), currentChartSnapshot(), forceRefresh = cachedBriefing != null)
                     genBtn.isEnabled = true
                     genBtn.text = "Refresh"
                     updateHeaderChips()
@@ -1647,6 +1679,7 @@ object AiNewsDialog {
         renderActiveTab = {
             updateTabStyles()
             updateHeaderChips()
+            activeChatScroll = null
             contentHost.removeAllViews()
             val view = when (activeTab) {
                 Tab.NEWS -> buildNewsTab()
@@ -1693,15 +1726,65 @@ object AiNewsDialog {
         }
 
         dialog.setContentView(root)
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialog.window?.let { win ->
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         dialog.setOnShowListener {
+            val container = dialog.findViewById<View>(com.google.android.material.R.id.container)
+            val coordinator = dialog.findViewById<View>(com.google.android.material.R.id.coordinator)
             val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            container?.apply {
+                fitsSystemWindows = false
+                setPadding(0, 0, 0, 0)
+            }
+            coordinator?.apply {
+                fitsSystemWindows = false
+                setPadding(0, 0, 0, 0)
+            }
             if (sheet != null) {
+                sheet.fitsSystemWindows = false
                 sheet.setBackgroundColor(Color.parseColor(BG_SHEET))
-                BottomSheetBehavior.from(sheet).apply {
+                val behavior = BottomSheetBehavior.from(sheet).apply {
                     state = BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
                 }
+                var lastImeBottom = 0
+                val insetTarget = container ?: sheet
+                ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { _, insets ->
+                    val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                    val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    val sysTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+                    val hostH = (container?.height ?: 0).takeIf { it > 0 }
+                        ?: activity.resources.displayMetrics.heightPixels
+                    val padBottom = if (imeBottom > 0) imeBottom else navBottom
+                    val availH = (hostH - sysTop - padBottom).coerceAtLeast(dp(220))
+                    val targetH = if (imeBottom > 0) {
+                        availH
+                    } else {
+                        ((hostH - sysTop) * 0.92f).toInt().coerceAtLeast(dp(320))
+                    }
+                    behavior.maxHeight = hostH
+                    val lp = root.layoutParams
+                    if (lp != null && lp.height != targetH) {
+                        lp.height = targetH
+                        root.layoutParams = lp
+                    }
+                    if (sheet.paddingBottom != padBottom) {
+                        sheet.setPadding(
+                            sheet.paddingLeft,
+                            sheet.paddingTop,
+                            sheet.paddingRight,
+                            padBottom
+                        )
+                    }
+                    if (imeBottom > 0 && imeBottom != lastImeBottom) {
+                        activeChatScroll?.post { activeChatScroll?.fullScroll(View.FOCUS_DOWN) }
+                    }
+                    lastImeBottom = imeBottom
+                    WindowInsetsCompat.CONSUMED
+                }
+                ViewCompat.requestApplyInsets(insetTarget)
             }
         }
         dialog.setOnDismissListener {

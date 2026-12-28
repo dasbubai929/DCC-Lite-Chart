@@ -148,6 +148,42 @@ data class ChartContext(
     val relevantCurrencies: List<String>
 )
 
+data class ChartOhlcvBar(
+    val timeSec: Long,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val volume: Double
+)
+
+data class ChartMaValue(
+    val slot: String,
+    val type: String,
+    val length: Int,
+    val timeframe: String,
+    val value: Double
+)
+
+data class ChartSnapshot(
+    val symbol: String,
+    val displayName: String,
+    val timeframe: String,
+    val lastPrice: Double?,
+    val spread: Double?,
+    val updatedAtMs: Long?,
+    val dailyChangePct: Double?,
+    val decimals: Int,
+    val bars: List<ChartOhlcvBar>,
+    val adxLabel: String?,
+    val adx: String?,
+    val maBias: String?,
+    val vwapBias: String?,
+    val tsm: String?,
+    val sqz: String?,
+    val mas: List<ChartMaValue>
+)
+
 enum class ProviderErrorKind {
     MISSING_KEY,
     INVALID_KEY,

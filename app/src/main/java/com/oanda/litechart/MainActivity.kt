@@ -61,7 +61,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
@@ -129,6 +132,100 @@ class MainActivity : AppCompatActivity() {
     private var backTimeoutRunnable: Runnable? = null
 
     private fun formatPriceForSymbol(symbol: String, price: Double): String = MarketSymbolUtils.formatPrice(symbol, price)
+
+    private suspend fun buildActiveChartSnapshot(): com.oanda.litechart.ainews.ChartSnapshot? {
+        val market = markets.getOrNull(currentMarketIdx) ?: return null
+        val tf = currentTf
+        val isLive = isLiveAccount()
+        val cachedBars = oanda.getRecentCachedCandles(isLive, market.symbol, tf, 40).map {
+            com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+        }
+        val livePrice = latestKnownPrice.takeIf { it.isFinite() && it > 0.0 }
+            ?: cachedBars.lastOrNull()?.close?.takeIf { it.isFinite() && it > 0.0 }
+        val spread = latestSpread.takeIf { it.isFinite() && it >= 0.0 }
+        val updatedAtMs = latestTickAtMs.takeIf { it > 0L }
+            ?: cachedBars.lastOrNull()?.timeSec?.let { it * 1000L }
+        val dailyChangePct = oanda.getCachedDailyChangePct(isLive, market.symbol, livePrice)
+        val fallbackDecimals = livePrice?.let { p ->
+            val formatted = MarketSymbolUtils.formatPrice(market.symbol, p)
+            val dot = formatted.indexOf('.')
+            if (dot >= 0) formatted.length - dot - 1 else 0
+        } ?: 2
+
+        val jsJsonStr = if (pageReady && ::webView.isInitialized && !isFinishing && !isDestroyed) {
+            withTimeoutOrNull(800L) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    webView.evaluateJavascript("window.getAiChartSnapshot ? window.getAiChartSnapshot() : ''") { raw ->
+                        if (!cont.isActive) return@evaluateJavascript
+                        val decoded = try {
+                            if (raw.isNullOrBlank() || raw == "null") null
+                            else org.json.JSONTokener(raw).nextValue() as? String
+                        } catch (_: Exception) {
+                            null
+                        }
+                        cont.resume(decoded?.takeIf { it.isNotBlank() })
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
+        val jsObj = try {
+            jsJsonStr?.let { JSONObject(it) }
+        } catch (_: Exception) {
+            null
+        }
+        val jsMatchesChart = jsObj != null &&
+            jsObj.optString("symbol").equals(market.symbol, ignoreCase = true) &&
+            jsObj.optString("timeframe").equals(tf, ignoreCase = true)
+
+        val maList = ArrayList<com.oanda.litechart.ainews.ChartMaValue>()
+        if (jsMatchesChart) {
+            val arr = jsObj!!.optJSONArray("mas")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val v = o.optDouble("value", Double.NaN)
+                    if (!v.isFinite()) continue
+                    maList.add(
+                        com.oanda.litechart.ainews.ChartMaValue(
+                            slot = o.optString("slot"),
+                            type = o.optString("type"),
+                            length = o.optInt("length", 0),
+                            timeframe = o.optString("tf"),
+                            value = v
+                        )
+                    )
+                }
+            }
+        }
+
+        val jsLastClose = if (jsMatchesChart && jsObj!!.has("lastClose") && !jsObj.isNull("lastClose")) {
+            jsObj.optDouble("lastClose", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+        } else {
+            null
+        }
+
+        return com.oanda.litechart.ainews.ChartSnapshot(
+            symbol = market.symbol,
+            displayName = market.name,
+            timeframe = tf,
+            lastPrice = jsLastClose ?: livePrice,
+            spread = spread,
+            updatedAtMs = updatedAtMs,
+            dailyChangePct = dailyChangePct,
+            decimals = if (jsMatchesChart) jsObj!!.optInt("decimals", fallbackDecimals) else fallbackDecimals,
+            bars = cachedBars,
+            adxLabel = if (jsMatchesChart) jsObj!!.optString("adxLabel").takeIf { it.isNotBlank() } else null,
+            adx = if (jsMatchesChart) jsObj!!.optString("adx").takeIf { it.isNotBlank() } else null,
+            maBias = if (jsMatchesChart) jsObj!!.optString("maBias").takeIf { it.isNotBlank() } else null,
+            vwapBias = if (jsMatchesChart) jsObj!!.optString("vwapBias").takeIf { it.isNotBlank() } else null,
+            tsm = if (jsMatchesChart) jsObj!!.optString("tsm").takeIf { it.isNotBlank() } else null,
+            sqz = if (jsMatchesChart) jsObj!!.optString("sqz").takeIf { it.isNotBlank() } else null,
+            mas = maList
+        )
+    }
 
     private fun tokenKey(token: String): String =
         if (token.isBlank()) "0" else "${tokenEpoch}_${token.hashCode()}"
@@ -734,18 +831,24 @@ class MainActivity : AppCompatActivity() {
 
                 val col = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        rightMargin = dp(4)
+                    }
                 }
                 val nameTv = TextView(this).apply {
                     text = m.name
                     setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#F3F4F6"))
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 val symTv = TextView(this).apply {
                     text = if (oanda.isCryptoSymbol(m.symbol)) "${m.symbol} · BINANCE" else "${m.symbol} · OANDA"
                     setTextColor(Color.parseColor("#8B949E"))
                     textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 col.addView(nameTv)
                 col.addView(symTv)
@@ -753,14 +856,37 @@ class MainActivity : AppCompatActivity() {
                 val pView = TextView(this@MainActivity).apply {
                     textSize = 12.5f
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                    gravity = Gravity.END
+                    maxLines = 1
+                    isSingleLine = true
+                    fontFeatureSettings = "tnum"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { gravity = Gravity.END }
                 }
                 val pctView = TextView(this@MainActivity).apply {
                     textSize = 10f
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                    gravity = Gravity.END
+                    maxLines = 1
+                    isSingleLine = true
+                    fontFeatureSettings = "tnum"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        gravity = Gravity.END
+                        topMargin = dp(1)
+                    }
                 }
                 val priceCol = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.END
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
                     setPadding(dp(8), 0, dp(4), 0)
                     addView(pView)
                     addView(pctView)
@@ -772,7 +898,9 @@ class MainActivity : AppCompatActivity() {
                     text = "\u22EE"
                     setTextColor(Color.parseColor("#9CA3AF"))
                     textSize = 16f
-                    setPadding(dp(12), dp(4), dp(10), dp(4))
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(32), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    setPadding(0, dp(4), 0, dp(4))
                     setOnClickListener {
                         dialog.dismiss()
                         showMarketOptions(idx)
@@ -2036,6 +2164,7 @@ class MainActivity : AppCompatActivity() {
                     repo = aiNewsRepo,
                     activeSymbolProvider = { markets.getOrNull(currentMarketIdx)?.let { m -> m.symbol to m.name } },
                     activeTimeframeProvider = { currentTf },
+                    chartSnapshotProvider = { buildActiveChartSnapshot() },
                     onDismissed = { activeAiNewsDialog = null }
                 )
             }

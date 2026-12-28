@@ -90,6 +90,15 @@ class OandaClient private constructor(context: Context) {
         val updatedAtMs: Long
     )
 
+    data class CachedCandleBar(
+        val timeSec: Long,
+        val open: Double,
+        val high: Double,
+        val low: Double,
+        val close: Double,
+        val volume: Double
+    )
+
     private class CachedSeriesEntry(
         val tuples: JSONArray,
         val lastClose: Double,
@@ -453,6 +462,43 @@ class OandaClient private constructor(context: Context) {
                 }
             }
             return bestClose
+        }
+    }
+
+    /**
+     * Zero-network snapshot of the most recent cached OHLCV bars for the active chart.
+     */
+    fun getRecentCachedCandles(
+        isLive: Boolean,
+        instrument: String,
+        granularity: String,
+        maxBars: Int = 40
+    ): List<CachedCandleBar> {
+        val cleanSym = instrument.trim().uppercase(Locale.US)
+        val cleanTf = granularity.trim().uppercase(Locale.US)
+        if (cleanSym.isEmpty() || cleanTf.isEmpty()) return emptyList()
+        val key = seriesKey(isCryptoSymbol(cleanSym), hostFor(isLive), cleanSym, cleanTf)
+        val limit = maxBars.coerceIn(1, 100)
+        synchronized(seriesCache) {
+            val entry = seriesCache[key] ?: return emptyList()
+            val arr = entry.tuples
+            val total = arr.length()
+            if (total == 0) return emptyList()
+            val start = (total - limit).coerceAtLeast(0)
+            val out = ArrayList<CachedCandleBar>(total - start)
+            for (i in start until total) {
+                val t = arr.optJSONArray(i) ?: continue
+                if (t.length() < 5) continue
+                val timeSec = t.optLong(0, -1L)
+                val open = t.optDouble(1, Double.NaN)
+                val high = t.optDouble(2, Double.NaN)
+                val low = t.optDouble(3, Double.NaN)
+                val close = t.optDouble(4, Double.NaN)
+                val vol = if (t.length() >= 6) t.optDouble(5, 0.0) else 0.0
+                if (timeSec <= 0L || !open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
+                out.add(CachedCandleBar(timeSec, open, high, low, close, if (vol.isFinite()) vol else 0.0))
+            }
+            return out
         }
     }
 

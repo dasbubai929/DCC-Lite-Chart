@@ -4001,6 +4001,7 @@ function updateMtfDashboardRows(close, maVals) {
   maCell.className = maBias.isLong ? 'val bull' : maBias.isShort ? 'val bear' : 'val';
 }
 
+let lastAiMaValues = [null, null, null, null];
 function recalcMtfOnly() {
   if (!candles.length) return;
   const close = candles[candles.length - 1].close;
@@ -4015,6 +4016,7 @@ function recalcMtfOnly() {
     applyLineSeriesData(maSeriesList[idx], pts);
     if (pts.length) maVals[idx] = pts[pts.length - 1].value;
   });
+  lastAiMaValues = maVals.slice();
   updateMtfDashboardRows(close, maVals);
   dataVer++;
   if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
@@ -4053,6 +4055,7 @@ function recalcAllDCC() {
     applyLineSeriesData(maSeriesList[idx], pts);
     if (pts.length) maVals[idx] = pts[pts.length - 1].value;
   });
+  lastAiMaValues = maVals.slice();
 
   const sesDefs = [
     { key: 'Sy', name: cfg.sydneyName, col: cfg.cuSydney, enAv: cfg.showAvSy, on: cfg.lblSessOn },
@@ -7036,6 +7039,47 @@ function scheduleSaveZoomBars() {
     } catch (_) {}
   }, 450);
 }
+window.getAiChartSnapshot = function() {
+  try {
+    const readText = (id) => {
+      const el = document.getElementById(id);
+      return el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    };
+    const lastBar = Array.isArray(candles) && candles.length ? candles[candles.length - 1] : null;
+    const dec = getPricePrecision(currentSymbol, lastBar ? lastBar.close : 0);
+    const maConfigs = [cfg.ma1, cfg.ma2, cfg.ma3, cfg.ma4];
+    const mas = [];
+    for (let i = 0; i < maConfigs.length; i++) {
+      const mc = maConfigs[i];
+      const val = lastAiMaValues[i];
+      if (!mc || mc.en === false || !Number.isFinite(val)) continue;
+      mas.push({
+        slot: 'MA' + (i + 1),
+        type: String(mc.typ || 'EMA'),
+        length: Number(mc.len) || 0,
+        tf: String(mc.tf || currentTf || ''),
+        value: Number(val.toFixed(dec))
+      });
+    }
+    return JSON.stringify({
+      symbol: String(currentSymbol || ''),
+      timeframe: String(currentTf || ''),
+      barCount: Array.isArray(candles) ? candles.length : 0,
+      lastClose: lastBar && Number.isFinite(lastBar.close) ? Number(lastBar.close.toFixed(dec)) : null,
+      lastTimeSec: lastBar && Number.isFinite(lastBar.time) ? lastBar.time : null,
+      decimals: dec,
+      adxLabel: readText('t-adx-lbl'),
+      adx: readText('t-adx-val'),
+      maBias: readText('t-ma-val'),
+      vwapBias: readText('t-vw-val'),
+      tsm: readText('t-tsm-val'),
+      sqz: readText('t-sqz-val'),
+      mas: mas
+    });
+  } catch (e) {
+    return '';
+  }
+};
 window.closeTopOverlay = function() {
   const clearOverlay = document.getElementById('clear-drawings-confirm-overlay');
   if (clearOverlay && clearOverlay.classList.contains('open')) {
