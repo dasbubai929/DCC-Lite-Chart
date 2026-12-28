@@ -1,11 +1,12 @@
 const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
-const html = fs.readFileSync('app/src/main/assets/chart.html', 'utf8');
+const html = fs.readFileSync(path.resolve(__dirname, '../app/src/main/assets/chart.html'), 'utf8');
 const inlineChartScript = html.split('<script>')[1]?.split('</script>')[0];
 assert(inlineChartScript, 'inline chart script exists');
 new vm.Script(inlineChartScript, { filename: 'chart.html:inline-script' });
 assert(inlineChartScript.indexOf('window.onLiveTick = function') < inlineChartScript.indexOf('const tzList'), 'live tick bridge is registered before chart initialization');
-const savedConfigGuard = "const hadSavedConfigBeforeBaseline = localStorage.getItem('dcc_ma_vwap_cfg_v8') !== null;";
+const savedConfigGuard = "const hadSavedConfigBeforeBaseline = safeGetItem('dcc_ma_vwap_cfg_v8') !== null;";
 assert(inlineChartScript.includes(savedConfigGuard), 'first-launch baseline guard is declared from saved config before migrations');
 assert(inlineChartScript.indexOf(savedConfigGuard) < inlineChartScript.indexOf('let cfg = loadSavedConfig()'), 'saved-config existence is captured before config migrations');
 
@@ -102,7 +103,7 @@ function near(actual, expected, tolerance, message) {
 
 assert(inlineChartScript.includes('const x = rawX + it.rel;') && inlineChartScript.includes('items.push({ text: k.name'), 'DO/PDH/PDL tags move with the latest chart candle instead of the pane edge');
 assert(inlineChartScript.includes('ctx.lineTo(rawX, y)') && !inlineChartScript.includes('rightEdgeLabels'), 'key-level lines and labels share a chart-relative endpoint');
-assert(html.includes('KL Lane Offset / Gap')&&html.includes('${cfg.labOffset}')&&html.includes("Number(cfg.labOffset) || 9"), 'chart-relative key-level spacing controls remain available');
+assert(html.includes('KL Lane Offset / Gap')&&html.includes('${cfg.labOffset}')&&html.includes("clampNum(cfg.labOffset, 0, 100, 9)"), 'chart-relative key-level spacing controls remain available');
 const layoutMatch = html.match(/function calculateChartAnchoredVolumeProfileLayout\([\s\S]*?\n\}/);
 assert(layoutMatch, 'chart-anchored Volume Profile layout helper exists');
 const calculateProfileLayout = vm.runInNewContext('(' + layoutMatch[0] + ')', { Math, Number });
@@ -123,7 +124,7 @@ assert(inlineChartScript.includes('profileRangeEndCenter + barPx / 2 + barPx'), 
 assert(inlineChartScript.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'profile anchor is transformed from chart logical coordinates');
 assert(!inlineChartScript.includes('constrainVolumeProfileViewport') && !inlineChartScript.includes('setVisibleLogicalRange({from:range.from+shift'), 'Volume Profile never clamps or shifts the chart viewport');
 assert(!inlineChartScript.includes('calculateNonOverlappingVolumeProfileLayout('), 'screen-space gutter layout is removed');
-assert(html.includes('rightOffset: 24') && html.includes('to: n + 24') && !html.includes("upd('vpRightOffset'") && !html.includes('<span>Right Offset</span>'), 'chart keeps a fixed navigation margin without an obsolete VP/bar-offset setting');
+assert(html.includes('rightOffset: 14') && html.includes('DEFAULT_RIGHT_OFFSET = 14') && html.includes('to: n + DEFAULT_RIGHT_OFFSET') && !html.includes("upd('vpRightOffset'") && !html.includes('<span>Right Offset</span>'), 'chart keeps a fixed compact navigation margin without an obsolete VP/bar-offset setting');
 const profileLabelXMatch = html.match(/function getProfilePriceLabelX\([\s\S]*?\n\}/);
 assert(profileLabelXMatch, 'VP labels use a candle-spacing offset from the sentiment bars');
 const getProfilePriceLabelX = vm.runInNewContext('(' + profileLabelXMatch[0] + ')', { Math });
@@ -149,10 +150,10 @@ near(negativeSentiment.delta,-50,1e-10,'DGT sentiment negative buy-minus-sell de
 near(negativeSentiment.width,60,1e-10,'DGT negative sentiment width uses absolute imbalance');
 near(balancedSentiment.width,0,1e-10,'balanced buy/sell row has zero DGT sentiment width');
 assert(html.includes('function getVolumeProfileBuySellPalette()') && html.includes('buy: cfg.vpBuyColor') && html.includes('sell: cfg.vpSellColor'), 'Volume Profile defines one master buy/sell colour palette');
-assert(html.includes('const palette = getVolumeProfileBuySellPalette()') && html.includes('palette.buy : palette.sell'), 'bottom volume histogram uses the master Volume Profile buy/sell colours');
-assert(html.includes('const vpPalette = getVolumeProfileBuySellPalette()') && html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell'), 'profile and buy/sell sentiment use the same master Volume Profile colours');
-assert(html.includes('Master Buy Colour (Profile, Sentiment &amp; Bottom Volume)') && html.includes('Master Sell Colour (Profile, Sentiment &amp; Bottom Volume)'), 'settings clearly identify the shared master buy/sell colour controls');
-assert(html.includes('const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 100)') && html.includes('max="120"') && html.includes('??100'), 'sentiment histogram uses the DGT-equivalent profile width by default');
+assert(html.includes('cfg.vpHistBuyColor') && html.includes('cfg.vpHistSellColor') && html.includes('hexToRgba(cfg.vpHistBuyColor') && html.includes('hexToRgba(cfg.vpHistSellColor') && html.includes('buyFill : sellFill'), 'bottom volume histogram uses its own customizable buy/sell colours and shared opacity');
+assert(html.includes('const vpPalette = getVolumeProfileBuySellPalette()') && html.includes('const upColor = vpPalette.buy, downColor = vpPalette.sell'), 'profile and buy/sell sentiment use the same Volume Profile colours');
+assert(html.includes('Buy Colour (Profile &amp; Sentiment)') && html.includes('Sell Colour (Profile &amp; Sentiment)') && html.includes('VOLUME HISTOGRAM'), 'settings separate Volume Histogram controls from Volume Profile & Sentiment colours');
+assert(html.includes('const sentimentWidthPct = clampNum(cfg.vpSentimentWidthPct, 10, 120, 100)') && html.includes('max="120"') && html.includes('cfg.vpSentimentWidthPct != null ? cfg.vpSentimentWidthPct : 100'), 'sentiment histogram uses the DGT-equivalent profile width by default');
 assert(html.includes('const sentimentBarH=Math.max(1,rowH*rowFillPct/100)') && html.includes('rowH-sentimentBarH'), 'sentiment rows use the same DGT 80% bin-height geometry and stay vertically centered');
 assert(html.includes("buildDevelopingVolumeProfilePoc(sample,vpLow,vpHigh,rowCount,cfg.vpPolarityMethod||'Bar Polarity',rangeChartBars,getVolumeProfileTfSeconds(currentTf))"), 'developing POC uses chart-timeframe grouping over the selected lower-timeframe source candles');
 assert(html.includes('for (const b of rangeChartBars)') && html.includes('rangeChartBars = candles.slice(startIndex, Math.max(startIndex + 1, lo))'), 'DGT profile range is fixed from the chart-timeframe OHLC range');
@@ -205,7 +206,9 @@ assert(profileResult.totalVol > 0 && profileResult.maxVol === 12,'profile expose
 const pocBuilderMatch = html.match(/function buildDevelopingVolumeProfilePoc\([\s\S]*?\n\}/);
 const historyFpMatch = html.match(/function getVolumeProfileHistoryFingerprint\([\s\S]*?\n\}/);
 assert(pocBuilderMatch && historyFpMatch, 'developing POC path builder and history fingerprint helper exist');
-const historyFp = vm.runInNewContext('(' + historyFpMatch[0] + ')', {String,Number,Math});
+const _fpF64 = new Float64Array(1);
+const _fpU32 = new Uint32Array(_fpF64.buffer);
+const historyFp = vm.runInNewContext('(' + historyFpMatch[0] + ')', {String,Number,Math,_vpFpF64:_fpF64,_vpFpU32:_fpU32});
 const buildDevelopingPoc = vm.runInNewContext('(' + pocBuilderMatch[0] + ')', {addVolumeProfileCandleToBins:addBins,getVolumeProfileHistoryFingerprint:historyFp,Math,Number,Array,performance:{now:()=>1000},developingPocCache:null});
 const developingChartBars = [
   {time:100,open:1,high:4,low:0,close:3,volume:30},
@@ -241,20 +244,20 @@ assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolu
 assert(html.includes("vpPocMode: 'Developing POC'"), 'all POC modes remain available');
 assert(!html.includes('Current candle body colours')&&!html.includes('Current chart theme colours'), 'VP settings contain no hardcoded palette instructions');
 assert(!inlineChartScript.includes("chart.addPane(true)") && !inlineChartScript.includes("volumePane"), 'volume histogram does not create a fragile extra chart pane');
-assert(!inlineChartScript.includes("HistogramSeries") && !inlineChartScript.includes("syncChartVolumeHistogram"), 'separate Lightweight Charts histogram series has been removed');
-assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHigh)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'free-moving DGT histogram calculation and canvas renderer exist');
+assert(inlineChartScript.includes("LightweightCharts.HistogramSeries") && inlineChartScript.includes("priceScaleId: 'vol'") && inlineChartScript.includes("function syncNativeVolumeHistogram("), 'bottom volume histogram uses native LWC HistogramSeries + LineSeries on dedicated vol overlay scale');
+assert(inlineChartScript.includes("function calculateDgtVolumeHistogram(rangeBars, heightScale, anchorLow, anchorHigh)") && inlineChartScript.includes("function drawDgtVolumeHistogram("), 'DGT histogram calculation and wrapper exist');
 assert(inlineChartScript.includes("const pCHR = pHSTv !== 0 ? (pHSTv - pLSTv) / pHSTv : 0") && inlineChartScript.includes("const vhVO = 1 / 20") && inlineChartScript.includes("const vhHT = 11 - safeScale;"), 'DGT price-range, baseline offset and 1-10 height scale formula are preserved');
-assert(inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? palette.buy : palette.sell'), 'bottom histogram follows DGT strict up-bar polarity; dojis are down volume');
-assert(inlineChartScript.includes("volume / geometry.vHST") && inlineChartScript.includes('const bottomAnchorPrice = baselinePrice - dgtUnitPrice;'), 'DGT geometry computes upright bar unit height normalized by peak volume');
+assert(inlineChartScript.includes('Number(bar.close) > Number(bar.open) ? buyFill : sellFill'), 'bottom histogram follows DGT strict up-bar polarity; dojis are down volume');
+assert(inlineChartScript.includes("const bottomAnchorPrice = baselinePrice - dgtUnitPrice;"), 'DGT geometry computes upright bar unit height normalized by peak volume');
 assert(!inlineChartScript.includes('histogramBottomAnchorPrice'), 'histogram no longer floats with a captured price coordinate');
-assert(inlineChartScript.includes('const baselineY = paneHeight - 2;') && inlineChartScript.includes('const heightFrac = 0.02 + geometry.heightScale * 0.02;') && inlineChartScript.includes('const maxColumnHeight = Math.max(8, Math.round(paneHeight * heightFrac));'), 'histogram anchors cleanly to the bottom edge of the chart pane with height controlled by the 1-10 scale');
-assert(inlineChartScript.includes('const barH = Math.max(1, maxColumnHeight * ratio);') && inlineChartScript.includes('const topPx = baselineY - barH;') && inlineChartScript.includes('const maY = baselineY - maxColumnHeight * ratio;'), 'bars and Volume MA share the TradingView-style bottom-edge baseline while panning and zooming horizontally with candles');
-assert(inlineChartScript.includes("context.fillRect(Math.round(x) - 1, topPx, 2, barH);"), 'histogram uses DGT two-pixel columns anchored to candle time coordinates');
+assert(inlineChartScript.includes("chart.priceScale('vol').applyOptions(") && inlineChartScript.includes('const heightFrac = Math.min(0.40, Math.max(0.05, 0.02 + heightScale * 0.025));'), 'native vol overlay price scale controls height via the 1-10 scale');
+assert(inlineChartScript.includes('volumeHistSeries.update(') && inlineChartScript.includes('volumeMaSeries.update('), 'native volume histogram and Volume MA support O(1) live tail updates');
+assert(inlineChartScript.includes("syncNativeVolumeHistogram(rangeBars)"), 'histogram delegates rendering to native LWC HistogramSeries');
 assert(inlineChartScript.includes("drawDgtVolumeHistogram(ctx, ts, paneW, paneH, histBars, histLow, histHigh)"), 'free-moving histogram renders over the active Volume Profile range and price anchor');
 assert(inlineChartScript.includes('histBars = rangeChartBars;') && inlineChartScript.includes('histLow = vpLow;') && inlineChartScript.includes('histHigh = vpHigh;'), 'histogram range tracks Anchored Daily, Visible Range, Look Back, and FRVP');
 assert(inlineChartScript.includes("const bottomSafe = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';") && inlineChartScript.includes("const dashboardBottom = Math.ceil((chart.timeScale().height() || 24) + 10) + 'px';"), 'bottom dashboards sit cleanly above the time axis without a dead strip offset');
-assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.08, bottom: 0.16 }"), 'price scale keeps clean breathing room below the active range low without reserving a pinned strip');
-assert(inlineChartScript.includes("if (key === 'vpHistogramScale') applyBottomHistogramScaleMargin()"), 'changing histogram scale updates chart layout cleanly');
+assert(inlineChartScript.includes('function applyBottomHistogramScaleMargin()') && inlineChartScript.includes("scaleMargins: { top: 0.22, bottom: showHist ? 0.22 : 0.14 }"), 'price scale keeps candles vertically balanced while reserving bottom breathing room for the histogram');
+assert(inlineChartScript.includes("if (key === 'vpHistogramScale' || key === 'vpShowVolumeHist') applyBottomHistogramScaleMargin()"), 'changing histogram scale or visibility updates chart layout cleanly');
 assert(inlineChartScript.includes("clampNum(cfg.vpHistogramScale, 1, 10, 4)"), 'histogram height uses DGT 1-10 scale with compact default 4');
 assert(inlineChartScript.includes('function tickLoaderProgress()') && inlineChartScript.includes('loader-elapsed'), 'loading overlay smoothly tracks elapsed time and progress');
 assert(!html.includes('#loader.error .progress-card { display:none; }'), 'error state keeps the loading card visible');
@@ -288,7 +291,7 @@ assert(noVolume===null, 'empty volume history safely skips histogram rendering')
 assert(html.includes("vpShowPriceLabels: true") && html.includes("POC") && html.includes("VAH") && html.includes("VAL"), 'profile price labels include POC, VAH and VAL');
 assert(!html.includes('Value Area Fill') && !html.includes('vpShowVaFill!==false'), 'value-area background fill is excluded from settings and rendering');
 assert(html.includes("tablePosInput: 'Top Left'"), 'dashboard default avoids the lower volume pane');
-assert(html.includes("Volume Histogram Height (1–10)"), 'settings UI exposes DGT 1-10 Volume Histogram Height scale');
+assert(html.includes("Histogram Height (1–10)"), 'settings UI exposes DGT 1-10 Volume Histogram Height scale');
 console.log('Volume Profile regression checks passed.');
 
 
@@ -302,7 +305,9 @@ if (!boundsMatch || !startMatch || !sampleMatch || !oandaMatch || !liveMatch) th
 const getOandaDailySessionStart = vm.runInNewContext('(' + oandaMatch[0] + ')', { Intl, Date });
 const getDailyVolumeProfileSessionBounds = vm.runInNewContext('(' + boundsMatch[0] + ')', { getOandaDailySessionStart, Math, Number, String });
 const getDailyVolumeProfileStartIndex = vm.runInNewContext('(' + startMatch[0] + ')', { getDailyVolumeProfileSessionBounds, Math, Number });
-const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, clampNum, Array });
+const bsEarlyMatch = html.match(/function findFirstBarAtOrAfter\([\s\S]*?function sliceBarsInTimeRange\([\s\S]*?\n\}/);
+const bsEarlyCtx = vm.runInNewContext(bsEarlyMatch[0] + '; ({ sliceBarsInTimeRange })', { Number });
+const selectVolumeProfileCandles = vm.runInNewContext('(' + sampleMatch[0] + ')', { getDailyVolumeProfileStartIndex, sliceBarsInTimeRange: bsEarlyCtx.sliceBarsInTimeRange, clampNum, Array });
 const updateLiveVolumeProfileCandle = vm.runInNewContext('(' + liveMatch[0] + ')', { Math, Number, getDailyVolumeProfileSessionBounds });
 function epoch(value) { return Math.floor(Date.parse(value) / 1000); }
 assert(getOandaDailySessionStart(epoch('2026-01-15T21:59:00Z')) === epoch('2026-01-14T22:00:00Z'), 'OANDA winter session before boundary');
@@ -340,7 +345,10 @@ assert(marketSpecMatch && tradingDateMatch && zonedPartsMatch && shiftDateMatch,
 const zonedFormatterCache = new Map();
 const zonedParts = vm.runInNewContext('(' + zonedPartsMatch[0] + ')', {Intl,Date,zonedFormatterCache,Number});
 const shiftLocalDate = vm.runInNewContext('(' + shiftDateMatch[0] + ')', {Date});
-const marketDaySpec = vm.runInNewContext('(' + marketSpecMatch[0] + ')', {String});
+const isCryptoJsMatch = html.match(/function isCryptoSymbolJs\(symbol\) \{[\s\S]*?\n\}/);
+assert(isCryptoJsMatch, 'isCryptoSymbolJs helper exists');
+const isCryptoSymbolJs = vm.runInNewContext('(' + isCryptoJsMatch[0] + ')', {String});
+const marketDaySpec = vm.runInNewContext('(' + marketSpecMatch[0] + ')', {String, isCryptoSymbolJs});
 const marketTradingDateParts = vm.runInNewContext('(' + tradingDateMatch[0] + ')', {zonedParts,shiftLocalDate});
 const oandaMarket = marketDaySpec('EUR_USD','OANDA LIVE');
 assert(oandaMarket.zone === 'America/New_York' && oandaMarket.hour === 17, 'OANDA AVWAP uses 17:00 New York trading-day rollover');
@@ -435,7 +443,7 @@ const applyMatch = html.match(/function addVolumeProfileCandleToBins\([\s\S]*?\n
 const snapshotMatch = html.match(/function snapshotVolumeProfileCandle\([^\n]*\}/);
 const finishMatch2 = html.match(/function finishVolumeProfile\([\s\S]*?\n\}/);
 assert(incrementalMatch && historyFingerprintMatch && applyMatch && snapshotMatch && finishMatch2, 'incremental VP cache helpers exist');
-const historyFingerprint = vm.runInNewContext('(' + historyFingerprintMatch[0] + ')', {Math,Number,String});
+const historyFingerprint = vm.runInNewContext('(' + historyFingerprintMatch[0] + ')', {Math,Number,String,_vpFpF64:_fpF64,_vpFpU32:_fpU32});
 const addToBins = vm.runInNewContext('(' + applyMatch[0] + ')', {Math,Number,clampNum});
 const snapshot = vm.runInNewContext('(' + snapshotMatch[0] + ')', {Number});
 const finishIncremental = vm.runInNewContext('(' + finishMatch2[0] + ')', {clampNum,Math});
@@ -469,7 +477,7 @@ assert(initialUpBins.some((v,i)=>updatedIncremental.upBins[i]<v-1e-8) && initial
 assert(html.includes('getIncrementalVolumeProfile(sample,'), 'render path uses cached incremental VP calculation');
 const liveTickHandler = inlineChartScript.match(/window\.onLiveTick = function\([\s\S]*?\n};/);
 assert(liveTickHandler && !liveTickHandler[0].includes('__dccVpInvalidateAt') && liveTickHandler[0].includes('dataVer++;'), 'each live tick invalidates the overlay without a timer throttle');
-assert(liveTickHandler[0].includes('selectedVpBars !== vpCandles && selectedVpBars !== candles') && liveTickHandler[0].includes('updateLiveVolumeProfileCandle(h1Candles'), 'selected source bars and H1 bars update with live ticks');
+assert(liveTickHandler[0].includes('updateLiveVolumeProfileCandle(vpCandles,') && liveTickHandler[0].includes('h1Candles.length && h1Candles !== vpCandles') && liveTickHandler[0].includes('updateLiveVolumeProfileCandle(h1Candles'), 'VP source bars and H1 bars update with live ticks');
 assert(liveTickHandler[0].includes('last.volume = Number(last.volume || 0) + liveVolumeDelta') && liveTickHandler[0].includes('volume: liveVolumeDelta'), 'live chart candles accumulate the feed volume delta');
 assert(liveTickHandler[0].includes("currentTf === 'D' ? getDailyVolumeProfileSessionBounds(epochSec, currentSource) : null"), 'live daily chart candles use the provider session boundary');
 assert(!liveTickHandler[0].includes('else return;'), 'live VP ticks are not discarded when chart candle timestamps are behind the stream');
@@ -503,8 +511,8 @@ assert(html.includes('ts.logicalToCoordinate(profileRangeEndIndex)'), 'VP anchor
 
 // Fixed Range Volume Profile drawing integration.
 assert(html.includes('data-tool="frvp"') && html.includes('Fixed Range Volume Profile'), 'FRVP is available in the chart drawing toolbar');
-assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
-assert(html.includes('const activeFrvp = drawings.find(d => d && d.type === \'frvp\' && d.p1 && d.p2);'), 'completed FRVP drawing activates the fixed-range profile');
+assert(html.includes("d.type === 'frvp'") && html.includes("drawings.filter(d => d && d.type !== 'frvp')"), 'FRVP is a single-instance drawing and replacing it removes the previous instance');
+assert(html.includes('if (dd && dd.type === \'frvp\' && dd.p1 && dd.p2) { activeFrvpForSig = dd; break; }') && html.includes('const activeFrvp = activeFrvpForSig;'), 'completed FRVP drawing activates the fixed-range profile');
 assert(html.includes('sliceBarsInTimeRange(vpSourceBars, frvpStartTime, frvpSampleEndTime)'), 'FRVP samples only source candles inside its selected time range, including the final chart candle');
 assert(html.includes('if (activeFrvp && candles.length)') && html.includes('rangeChartBars = sliceBarsInTimeRange(candles, frvpStartTime, frvpEndTime)'), 'FRVP price range uses exactly the chart candles between its two drawing anchors');
 assert(html.includes("cfg.vpNumBars") && html.includes("cfg.vpPolarityMethod || 'Bar Polarity'") && html.includes("cfg.vpVaPercent"), 'FRVP and the main chart profile share row count, polarity, and value-area settings through one calculation path');
@@ -518,14 +526,14 @@ assert(html.includes('nearSegment(left,top,right,top)') && html.includes('nearSe
 assert(html.includes('!!d.showMidline && nearSegment(left,(a.y+b.y)/2,right,(a.y+b.y)/2)'), 'rectangle midline is selectable only when it is visible');
 assert(html.includes('const hitLeft = a.x >= -tol && a.x <= paneW + tol && Math.abs(x - a.x) <= tol;') && html.includes('const hitRight = b.x >= -tol && b.x <= paneW + tol && Math.abs(x - b.x) <= tol;'), 'FRVP selection is limited to its two real vertical boundaries when in view');
 assert(html.includes('fibLevels(d).some(lv=>') && html.includes('nearSegment(xStart,levelY,xEnd,levelY)'), 'Fibonacci selection follows visible level lines');
-assert(html.includes('[0.25,0.5,1,2,4].some(r=>nearSegment'), 'Gann selection follows its visible angle lines');
+assert(!inlineChartScript.includes("d.type === 'gann'"), 'dead Gann drawing branches are removed');
 assert(html.includes('if (pointHitsDrawing(drawings[i], x, y)) { found = i; break; }'), 'chart click selection uses the same precise hit testing as direct drawing editing');
 assert(html.includes("selectedDrawHandle = 'p1'") && html.includes("selectedDrawHandle = 'p2'"), 'stroke touches select one of the existing anchor handles for repositioning');
-assert(!html.includes('previousHandleTouch') && html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'handle hit testing strictly matches current rendered anchor coordinates');
+assert(!html.includes('previousHandleTouch') && html.includes('Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'handle hit testing strictly matches current rendered anchor coordinates');
 assert(html.includes('drawHandle(dctx, s1.x, s1.y);') && html.includes('drawHandle(dctx, s2.x, s2.y);'), 'anchor handles stay strictly locked to their snapped chart anchor coordinates');
 assert(!html.includes('function drawTouchPointer(c, x, y)'), 'no extra touch-pointer graphic is rendered');
-assert(html.includes('Math.hypot(x-a.x,y-a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
-assert(html.includes("selected && selected.type === 'frvp' ? 'none' : ''"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
+assert(html.includes('Math.hypot(x - a.x, y - a.y) <= DRAWING_HANDLE_HIT_SLOP'), 'endpoint handles remain independently draggable');
+assert(html.includes("hasSel && selected && selected.type !== 'frvp' ? '' : 'none'"), 'FRVP uses the drawing selection UI without a redundant customization dialog');
 assert(html.includes('function getVolumeProfileRequiredLookbackBars()'), 'FRVP expands the shared source-history requirement to cover the loaded chart history');
 assert(html.includes('if(hasFrvp)return Math.max(1,candles.length||clampNum(cfg.vpLookbackBars,1,100000,360));'), 'FRVP uses the shared automatic source timeframe policy across its anchored range');
 assert(html.includes('AndroidBridge.setVolumeProfileAutoSource(currentTf,getVolumeProfileRequiredLookbackBars())'), 'FRVP source timeframe and history request are synchronized through the Android bridge');
@@ -619,12 +627,15 @@ assert(sqzOut && Number.isFinite(sqzOut.psi) && Number.isFinite(sqzOut.previous)
 assert(inlineChartScript.includes('function recalcMtfOnly()') && inlineChartScript.includes('recalcMtfOnly();'), 'patchMtfBundle uses lightweight recalcMtfOnly');
 assert(inlineChartScript.includes('function ensureLegendNodes()') && inlineChartScript.includes('window.setConnectionState = function(') && inlineChartScript.includes('window.closeTopOverlay = function(') && inlineChartScript.includes('function getSavedZoomBarCount('), 'legend DOM reuse, connection pill, Back overlay dismiss, and zoom memory exist');
 assert(!inlineChartScript.includes('DRAWING_DOUBLE_TAP_SLOP') && !inlineChartScript.includes('findDrawingAtPoint') && !inlineChartScript.includes('selectDrawingForQuickEdit'), 'drawing double-tap quick-edit shortcut is removed');
-assert(inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function handleChartDoubleTap(clientX, clientY)'), 'double-tap price axis and main chart reset handlers exist');
+assert(inlineChartScript.includes('function fitRightPriceScaleToVisibleCandles(') && inlineChartScript.includes('function autoFitPriceScaleOnly()') && inlineChartScript.includes('function resetChartToDefaultView()') && inlineChartScript.includes('function toggleFullscreenMode()') && inlineChartScript.includes('axisPendingDoubleTapTimer'), 'chart double-tap toggles fullscreen, axis double-tap resets default view, and axis triple-tap auto-fits vertical scale');
+assert((inlineChartScript.match(/autoscaleInfoProvider: \(\) => null/g) || []).length >= 5, 'MA and Anchored VWAP overlay series are excluded from right price-scale auto-fit');
+const isCryptoMatch = html.match(/function isCryptoSymbolJs\([\s\S]*?\n\}/);
 const precMatch = html.match(/function getPricePrecision\([\s\S]*?\n\}/);
-assert(precMatch, 'getPricePrecision helper exists');
-const getPrec = vm.runInNewContext('(' + precMatch[0] + ')', { String, Number });
+assert(isCryptoMatch && precMatch, 'isCryptoSymbolJs and getPricePrecision helpers exist');
+const getPrec = vm.runInNewContext(isCryptoMatch[0] + '\n(' + precMatch[0] + ')', { String, Number, Math });
 assert(getPrec('USD_JPY', 155.123) === 3 && getPrec('GBP_JPY', 194.5) === 3, 'JPY pairs use 3 decimal precision');
 assert(getPrec('XAG_USD', 31.456) === 3 && getPrec('XAU_USD', 2650.12) === 2 && getPrec('BTC_USD', 95000) === 2 && getPrec('EUR_USD', 1.08452) === 5, 'XAG, XAU, crypto, and major forex use expected precision');
+assert(getPrec('DOGEUSDT', 0.31245) === 5 && getPrec('XRPUSDT', 2.1543) === 4 && getPrec('ADAUSDT', 0.8542) === 5 && getPrec('PEPEUSDT', 0.00001823) === 8, 'low-priced crypto pairs use magnitude-based precision');
 assert(inlineChartScript.includes('function getCachedHtfBarsForSeconds(') && inlineChartScript.includes('getCachedHtfBarsForSeconds(reqSec) || resampleBars(candles, reqSec)'), 'buildMtfMaSeries reuses loaded HTF candle caches');
 assert(inlineChartScript.includes('const rowY = new Array(rowCount + 1);') && inlineChartScript.includes('const sentimentRows = sideWidth ? new Array(rowCount) : null;'), 'VP render loop precomputes row coordinates and sentiment once per frame');
 assert(inlineChartScript.includes('function getCachedVpHistoryFingerprint(') && !inlineChartScript.includes('candles.findIndex(c => Number(c.time) === Number(profileRangeEndCandle.time))'), 'VP history fingerprint is memoized and range-end lookup uses binary search');
@@ -642,10 +653,346 @@ assert(inlineChartScript.includes('const preDragSnapshot = cloneDrawings();') &&
 assert(inlineChartScript.includes('function scheduleOverlayLoop()') && inlineChartScript.includes('function scheduleLiveOverlayLoop()') && inlineChartScript.includes("document.addEventListener('visibilitychange'"), 'overlay rAF loops pause when hidden and resume on visibilitychange');
 assert(inlineChartScript.includes('MAGNET_STORAGE_KEY') && inlineChartScript.includes('function snapPriceToBarOhlc(') && !html.includes('id="btn-draw-magnet"') && html.includes('id="btn-draw-magnet-bar"'), 'OHLC Magnet snap toggle lives only in the individual drawing edit menu (#draw-manage)');
 assert(inlineChartScript.includes('drawHandle(dctx, s1.x, s1.y);') && inlineChartScript.includes('drawHandle(dctx, s2.x, s2.y);') && inlineChartScript.includes('const MAGNET_SNAP_PX = 12;'), 'Magnet uses 12px snap radius and locks handles strictly to snapped anchor coordinates');
-assert(inlineChartScript.includes('function fibRatio(d, value) { return d.reverse ? Number(value) : 1-Number(value); }') && inlineChartScript.includes("if (type === 'fib' && saved && typeof saved === 'object') delete saved.reverse;") && inlineChartScript.includes("if (type === 'fib') drawing.reverse = false;"), 'Fib follows TradingView retracement convention and never leaks reverse through the global template');
+assert(inlineChartScript.includes('function fibRatio(d, value) { return d.reverse ? Number(value) : 1-Number(value); }') && inlineChartScript.includes("if (type === 'fib') delete clean.reverse;") && inlineChartScript.includes("if (type === 'fib') drawing.reverse = false;"), 'Fib follows TradingView retracement convention and never leaks reverse through the global template');
 assert(inlineChartScript.includes('const containedIdx = Math.max(0, findLastBarAtOrBefore(candles, ptTime));') && inlineChartScript.includes('if (xEnd > xStart && xEnd > 0 && xStart < paneW)'), 'anchorToScreen preserves LTF-to-HTF positions and off-screen Fib levels are skipped');
 assert(inlineChartScript.includes("dctx.setLineDash([4, 4]);") && inlineChartScript.includes("if (JSON.stringify(d) !== beforeJson)"), 'rect midline is dashed and no-op Save does not pollute drawing undo history');
 assert(inlineChartScript.includes('const d1RolledBehind = lastD1Sec < currentDayStart - 3600;'), 'chart legend guards previous D1 close across daily session rollover');
 assert(inlineChartScript.includes('function loadDrawingsForSymbol(sym, legacyName)') && inlineChartScript.includes('loadDrawingsForSymbol(symbol, legacyDisplayName)'), 'drawings migrate seamlessly from legacy display names to canonical market symbols');
 assert(inlineChartScript.includes('fibSettings') && inlineChartScript.includes('drawingTemplates') && inlineChartScript.includes('zoomBars'), 'backup/restore preserves Fib settings, drawing templates, and zoom preferences');
-console.log('Performance, DST offset, SQZ, and UX polish checks passed.');
+// Initial Balance (IB Levels) checks
+assert(html.includes('onclick="switchTab(3)">IB Levels</button>') && html.includes('<div class="tab-pane" id="pane-9">'), 'IB Levels tab button and pane-9 exist');
+assert(html.indexOf('Volume Profile</button>') < html.indexOf('IB Levels</button>') && html.indexOf('IB Levels</button>') < html.indexOf('Trend Strength</button>'), 'IB Levels tab sits immediately after Volume Profile');
+assert(inlineChartScript.includes('const SETTINGS_PANE_GROUPS = [[0], [1], [2], [9], [3,4], [5], [6], [7], [8]];') && inlineChartScript.includes('panes.length !== 10') && inlineChartScript.includes("querySelectorAll('.tab-pane').length === 10"), 'settings tab grouping and 10-pane guard match IB Levels placement');
+assert(inlineChartScript.includes('ctx.lineWidth = 0.5;') && inlineChartScript.includes('ctx.setLineDash([2, 2]);') && inlineChartScript.includes('ctx.setLineDash([]);'), 'IB lines render at fixed 0.5px, faint dotted while developing and solid once locked');
+assert(!html.includes('ibWidth') && !html.includes('ibLineStyle') && !html.includes('ibStyle'), 'IB line style/width customization controls are intentionally omitted');
+assert(!html.includes('ibSel') && html.includes("upd('ibShowSyd'") && html.includes("upd('ibShowTok'") && html.includes("upd('ibShowLon'") && html.includes("upd('ibShowNy'") && html.includes("upd('ibView'"), 'IB uses SYD/TOK/LDN/NY checkboxes without Session dropdown while keeping Display mode intact');
+assert(inlineChartScript.includes('if (ib.isOpen && ib.x2 >= lastBarTime) {\n            x2 = rawX;') && inlineChartScript.includes('if (x2 > rawX) x2 = rawX;'), 'IB line endpoints match Key levels/VWAPs at rawX and never extend past current candle');
+assert(inlineChartScript.includes('fillRoundBadge(ctx, it.x - 3, it.drawY - 6, it.w, 12, 3.5, hexToRgba(cfg.cBg || \'#ece1cd\', 0.92), hexToRgba(it.col || \'#8C8174\', 0.38));'), 'IB labels use staggered rounded badge backgrounds matching Key levels and VWAPs');
+const parseSessMatch = html.match(/function parseSessionRange\([\s\S]*?\n\}/);
+const ibHelpersMatch = html.match(/const ibZoneFmtCache = new Map\(\);[\s\S]*?function computeInitialBalanceLevels\([\s\S]*?\n\}/);
+assert(parseSessMatch && ibHelpersMatch, 'IB helper functions exist');
+const ibCtx = vm.runInNewContext(
+  bsMatch[0] + '\n' + parseSessMatch[0] + '\n' + ibHelpersMatch[0] +
+  '\nfunction getDailyVolumeProfileSessionBounds(sec, src) { const s = Math.floor(sec / 86400) * 86400; return { start: s, end: s + 86400 }; }' +
+  '\n({ normalizeIbSession, getIbSessionWindow, computeInitialBalanceLevels })',
+  { Map, Date, Intl, Math, Number, String, Array, RegExp }
+);
+assert(ibCtx.normalizeIbSession('0930-1600', '0800-1700') === '0930-1600', 'normalizeIbSession accepts valid HHMM-HHMM');
+assert(ibCtx.normalizeIbSession('2500-1700', '0800-1700') === '0800-1700' && ibCtx.normalizeIbSession('bad', '0800-1700') === '0800-1700', 'normalizeIbSession rejects invalid session strings');
+const fullDayRef = Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000);
+const fullDayWin = ibCtx.getIbSessionWindow('0000-0000', 'UTC', fullDayRef);
+assert(fullDayWin.end - fullDayWin.start === 86400, '0000-0000 session spans full 24 hours');
+const overnightRef = Math.floor(Date.UTC(2026, 0, 15, 2, 0, 0) / 1000);
+const overnightWin = ibCtx.getIbSessionWindow('2200-0600', 'UTC', overnightRef);
+assert(overnightWin.start === Math.floor(Date.UTC(2026, 0, 14, 22, 0, 0) / 1000) && overnightWin.end === Math.floor(Date.UTC(2026, 0, 15, 6, 0, 0) / 1000), 'midnight-crossing IB session rolls back to previous day start');
+const nyWinterWin = ibCtx.getIbSessionWindow('0800-1700', 'America/New_York', Math.floor(Date.UTC(2026, 0, 15, 15, 0, 0) / 1000));
+const nySummerWin = ibCtx.getIbSessionWindow('0800-1700', 'America/New_York', Math.floor(Date.UTC(2026, 6, 15, 15, 0, 0) / 1000));
+assert(nyWinterWin.start === Math.floor(Date.UTC(2026, 0, 15, 13, 0, 0) / 1000) && nySummerWin.start === Math.floor(Date.UTC(2026, 6, 15, 12, 0, 0) / 1000), 'getIbSessionWindow handles New York DST transitions accurately');
+const sampleDayBars = [];
+const dayStart = Math.floor(Date.UTC(2026, 0, 14, 20, 0, 0) / 1000);
+for (let t = dayStart; t <= Math.floor(Date.UTC(2026, 0, 15, 16, 0, 0) / 1000); t += 1800) {
+  sampleDayBars.push({ time: t, open: 100, high: 100 + (t - dayStart) / 3600, low: 99, close: 100 });
+}
+const baseIbCfg = { ibShow: true, ibShowSyd: true, ibShowTok: true, ibShowLon: true, ibShowNy: true, ibDurSel: 'H1', ibView: "All of today's sessions", ibSydSess: '0800-1700', ibTokSess: '0900-1800', ibLonSess: '0800-1700', ibNySess: '0800-1700', ibIdxSess: '0930-1600', ibOilSess: '0900-1700' };
+const us30Ib = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'US30_USD', 'OANDA', baseIbCfg);
+assert(us30Ib.map(x => x.name).join(',') === 'SYD,TOK,LDN,US' && us30Ib.find(x => x.name === 'US').start === Math.floor(Date.UTC(2026, 0, 15, 14, 30, 0) / 1000), 'US30_USD respects checkboxes and keeps US cash hours for NY');
+const us30OnlyNy = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'US30_USD', 'OANDA', { ...baseIbCfg, ibShowSyd: false, ibShowTok: false, ibShowLon: false, ibShowNy: true });
+assert(us30OnlyNy.length === 1 && us30OnlyNy[0].name === 'US', 'Unchecking SYD/TOK/LDN leaves only US cash session on US30_USD');
+const oilIb = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'WTICO_USD', 'OANDA', baseIbCfg);
+assert(oilIb.map(x => x.name).join(',') === 'SYD,TOK,LDN,NY' && oilIb.find(x => x.name === 'NY').start === Math.floor(Date.UTC(2026, 0, 15, 14, 0, 0) / 1000), 'WTICO_USD respects checkboxes and keeps Oil NY hours');
+const eurAll = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
+assert(eurAll.map(x => x.name).join(',') === 'SYD,TOK,LDN,NY' && eurAll.every(x => !x.forming), 'EUR_USD shows all checked sessions locked after IB close');
+const eurCustom = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', { ...baseIbCfg, ibShowSyd: false, ibShowTok: false });
+assert(eurCustom.map(x => x.name).join(',') === 'LDN,NY', 'EUR_USD freely mixes selected IB checkboxes');
+const eurLiveOnly = ibCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', { ...baseIbCfg, ibView: 'Live session only' });
+assert(eurLiveOnly.length === 1 && eurLiveOnly[0].name === 'NY', 'Live session only displays the most recently started open session');
+const formingBars = sampleDayBars.filter(b => b.time <= Math.floor(Date.UTC(2026, 0, 15, 13, 30, 0) / 1000));
+const formingIb = ibCtx.computeInitialBalanceLevels(formingBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
+assert(formingIb.find(x => x.name === 'NY').forming === true && formingIb.find(x => x.name === 'LDN').forming === false, 'IB distinguishes developing vs locked sessions accurately');
+assert(ibCtx.computeInitialBalanceLevels(sampleDayBars, 3600, 'EUR_USD', 'OANDA', baseIbCfg).length === 0, 'IB hides on timeframes above M30');
+
+// Batch audit regression tests
+// 1. calcSQZ seeded from price avoids zero-anchor distortion on high-priced BTC bars
+const btcSqzBars = Array.from({ length: 40 }, (_, i) => ({ close: 95000 + Math.sin(i / 3) * 120 }));
+const btcSqzOut = vm.runInNewContext('(' + sqzMatch[0] + ')()', {
+  cfg: { enableSqz: true, sqzLen: 10, sqzConv: 40, sqzSrc: 'close' },
+  candles: btcSqzBars,
+  getPriceSrc: b => b.close,
+  Array, Math
+});
+assert(btcSqzOut && Number.isFinite(btcSqzOut.psi) && Number.isFinite(btcSqzOut.previous), 'calcSQZ produces finite PSI for high-priced BTC bars');
+
+// 2. Monday PDH/PDL resolves Friday's trading day on OANDA when weekend has no bars
+const localEpochMatch = html.match(/function localDateEpoch\([\s\S]*?\n\}/);
+const dailyLevelsMatch = html.match(/function buildMarketDailyLevels\([\s\S]*?\n\}/);
+assert(localEpochMatch && dailyLevelsMatch, 'localDateEpoch and buildMarketDailyLevels exist');
+const localDateEpochFn = vm.runInNewContext('(' + localEpochMatch[0] + ')', { zonedParts, Date, Math });
+const buildDailyFn = vm.runInNewContext('(' + dailyLevelsMatch[0] + ')', {
+  marketDaySpec, marketTradingDateParts, localDateEpoch: localDateEpochFn, zonedParts, shiftLocalDate, Math, Number, String, Date, Map, Intl,
+  isFinite: Number.isFinite
+});
+// Friday 2026-01-16 bars followed by Monday 2026-01-19 bars (skipping Sat/Sun)
+const monBars = [
+  { time: Math.floor(Date.UTC(2026, 0, 16, 12, 0, 0) / 1000), open: 1.090, high: 1.095, low: 1.085, close: 1.092 },
+  { time: Math.floor(Date.UTC(2026, 0, 16, 16, 0, 0) / 1000), open: 1.092, high: 1.099, low: 1.088, close: 1.094 },
+  { time: Math.floor(Date.UTC(2026, 0, 19, 12, 0, 0) / 1000), open: 1.094, high: 1.096, low: 1.091, close: 1.095 }
+];
+const monLevels = buildDailyFn(monBars, 'EUR_USD', 'OANDA LIVE');
+assert(monLevels && monLevels.previous && monLevels.previous.high === 1.099 && monLevels.previous.low === 1.085, 'Monday PDH/PDL uses Friday trading day when weekend has no bars');
+
+// 3. sameCandleArrayData catches a modified bar in the middle of the series
+const sameCandlePointMatch = html.match(/function sameCandlePoint\([\s\S]*?\n\}/);
+const sameCandlesMatch = html.match(/function sameCandleArrayData\([\s\S]*?\n\}/);
+assert(sameCandlePointMatch && sameCandlesMatch, 'sameCandlePoint and sameCandleArrayData exist');
+const sameCandlePointFn = vm.runInNewContext('(' + sameCandlePointMatch[0] + ')', { Number });
+const sameCandlesFn = vm.runInNewContext('(' + sameCandlesMatch[0] + ')', { sameCandlePoint: sameCandlePointFn, Number, Array });
+const seqA = Array.from({ length: 120 }, (_, i) => ({ time: i * 60, open: 10, high: 12, low: 9, close: 11, volume: 100 }));
+const seqB = seqA.map((b, i) => i === 57 ? { ...b, close: 11.5 } : { ...b });
+assert(sameCandlesFn(seqA, seqA.map(b => ({ ...b }))) === true, 'sameCandleArrayData returns true for identical series');
+assert(sameCandlesFn(seqA, seqB) === false, 'sameCandleArrayData detects middle-bar modification');
+
+// 4. tsmTf4 defaults to 'D' (not '1D') and pickReadableTextColor selects contrasting text
+assert(inlineChartScript.includes("tsmTf4:'D'"), "DEFAULT_CFG.tsmTf4 defaults to 'D'");
+const pickTextMatch = html.match(/function pickReadableTextColor\([\s\S]*?\n\}/);
+assert(pickTextMatch, 'pickReadableTextColor helper exists');
+const pickText = vm.runInNewContext('(' + pickTextMatch[0] + ')', { String, Number, parseInt });
+assert(pickText('#FFFFFF') === '#141A24' && pickText('#000000') === '#FFFFFF', 'pickReadableTextColor picks dark ink on white and light ink on black');
+
+// 5. OANDA token EditText remains unmasked plain text per user preference
+const mainKt = fs.readFileSync(require('path').resolve(__dirname, '../app/src/main/java/com/oanda/litechart/MainActivity.kt'), 'utf8');
+assert(!mainKt.includes('TYPE_TEXT_VARIATION_PASSWORD') && !mainKt.includes('PasswordTransformationMethod'), 'OANDA tokenInput stays unmasked plain text');
+assert(!mainKt.includes('settings.allowFileAccess = true'), 'WebView allowFileAccess is disabled');
+
+// Deep audit (beta-build-565) regression checks
+// A. ES2017 / older WebView compatibility (minSdk 26)
+assert(!/\?\?/.test(inlineChartScript), 'inline chart script avoids ES2020 nullish coalescing (??)');
+assert(!/\?\.[A-Za-z_$\[\(]/.test(inlineChartScript), 'inline chart script avoids ES2020 optional chaining (?.)');
+const inlineCss = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
+assert(!/\binset\s*:\s*0\b/.test(inlineCss), 'CSS avoids bare inset: 0 shorthand for older WebViews');
+assert(!inlineChartScript.includes('editing-active'), 'dead editing-active class toggles are removed');
+assert(!inlineChartScript.includes('subscribeVisiblePriceRangeChange'), 'dead subscribeVisiblePriceRangeChange listener is removed');
+
+// B. DEFAULT_CFG baseline uses DGT values directly (fresh installs & Reset)
+const defCfgMatch = html.match(/const DEFAULT_CFG = \{[\s\S]*?\n\};/);
+const defAssignMatch = html.match(/Object\.assign\(DEFAULT_CFG, \{[\s\S]*?\}\);/);
+assert(defCfgMatch && defAssignMatch, 'DEFAULT_CFG declaration and baseline Object.assign exist');
+const defaultCfgObj = vm.runInNewContext(defCfgMatch[0] + '\n' + defAssignMatch[0] + '\nDEFAULT_CFG;', { Object });
+assert(defaultCfgObj.vpBarThickness === 80 && defaultCfgObj.vpBarLenMult === 31 && defaultCfgObj.vpHistogramScale === 4, 'DEFAULT_CFG ships DGT VP defaults directly');
+assert(defaultCfgObj.vpNumBars === 100 && defaultCfgObj.vpPocMode === 'Developing POC' && defaultCfgObj.vpShowSentiment === true, 'DEFAULT_CFG ships DGT row count, POC mode, and sentiment defaults');
+
+// C. renderTSMOverlay maps '' -> 'Chart' and 'D' -> '1D'
+const tsmOverlayMatch = html.match(/function renderTSMOverlay\([\s\S]*?\n\}/);
+assert(tsmOverlayMatch && tsmOverlayMatch[0].includes("'CHART':'Chart'") && tsmOverlayMatch[0].includes("'D':'1D'"), "renderTSMOverlay maps ''/CHART to Chart and D to 1D");
+
+// D. inSession treats 0000-0000 as full 24h session
+const inSessMatch = html.match(/function inSession\([\s\S]*?\n\}/);
+assert(inSessMatch, 'inSession helper exists');
+const inSessionFn = vm.runInNewContext(parseSessMatch[0] + '\n(' + inSessMatch[0] + ')', {
+  cfg: { enableSessions: true, enableNY: true, nyTime: '0000-0000' },
+  fmtNY, getMinutesInZone: getMins,
+  Number, Math, parseInt, String
+});
+assert(inSessionFn(Date.UTC(2026, 0, 15, 0, 0) / 1000, 'Ny') === true && inSessionFn(Date.UTC(2026, 0, 15, 12, 0) / 1000, 'Ny') === true && inSessionFn(Date.UTC(2026, 0, 15, 23, 59) / 1000, 'Ny') === true, 'inSession returns true for 0000-0000 24h range');
+
+// E. Fractional crypto volumes preserved in VWMA and buildAnchoredVWAP
+const avwapMatch = html.match(/function buildAnchoredVWAP\([\s\S]*?\n\}/);
+assert(avwapMatch && !avwapMatch[0].includes('Math.max(vol || 1, 1)') && !avwapMatch[0].includes('Math.max(c.volume || 1, 1)'), 'buildAnchoredVWAP preserves fractional crypto volumes');
+assert(!inlineChartScript.includes('Math.max(c.volume || 1, 1)'), 'VWMA and resampling preserve fractional crypto volumes');
+
+// F. Real NY 17:00 getDailyVolumeProfileSessionBounds with computeInitialBalanceLevels (no UTC mock)
+const oandaDayStartMatch = html.match(/function getOandaDailySessionStart\([\s\S]*?\n\}/);
+const dailyVpBoundsMatch = html.match(/function getDailyVolumeProfileSessionBounds\([\s\S]*?\n\}/);
+assert(oandaDayStartMatch && dailyVpBoundsMatch && oandaDayStartMatch[0].includes('local.hour === 24'), 'getOandaDailySessionStart includes hour === 24 guard');
+assert(dailyVpBoundsMatch[0].includes('isCryptoSymbolJs(currentSymbol)'), 'getDailyVolumeProfileSessionBounds treats OANDA crypto as UTC 00:00');
+const realIbCtx = vm.runInNewContext(
+  isCryptoMatch[0] + '\n' +
+  'const currentSymbol = "EUR_USD";\n' +
+  bsMatch[0] + '\n' + parseSessMatch[0] + '\n' +
+  'const nyZoneFmtCache = new Map();\n' +
+  oandaDayStartMatch[0] + '\n' +
+  dailyVpBoundsMatch[0] + '\n' +
+  ibHelpersMatch[0] + '\n' +
+  '({ getDailyVolumeProfileSessionBounds, computeInitialBalanceLevels })',
+  { Map, Date, Intl, Math, Number, String, Array, RegExp, zonedParts: (sec, tz) => {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(sec * 1000));
+      const get = t => Number((parts.find(p => p.type === t) || {}).value || 0);
+      let hour = get('hour'); if (hour === 24) hour = 0;
+      return { year: get('year'), month: get('month'), day: get('day'), hour, minute: get('minute') };
+    }
+  }
+);
+const winterNyDay = realIbCtx.getDailyVolumeProfileSessionBounds(Math.floor(Date.UTC(2026, 0, 15, 10, 0, 0) / 1000), 'OANDA');
+assert(winterNyDay.start === Math.floor(Date.UTC(2026, 0, 14, 22, 0, 0) / 1000), 'real NY 17:00 EST daily session starts at 22:00 UTC');
+const summerNyDay = realIbCtx.getDailyVolumeProfileSessionBounds(Math.floor(Date.UTC(2026, 6, 15, 10, 0, 0) / 1000), 'OANDA');
+assert(summerNyDay.start === Math.floor(Date.UTC(2026, 6, 14, 21, 0, 0) / 1000), 'real NY 17:00 EDT daily session starts at 21:00 UTC');
+const realEurIb = realIbCtx.computeInitialBalanceLevels(sampleDayBars, 1800, 'EUR_USD', 'OANDA', baseIbCfg);
+assert(realEurIb.some(x => x.name === 'SYD') && realEurIb.some(x => x.name === 'LDN') && realEurIb.some(x => x.name === 'NY'), 'computeInitialBalanceLevels works with real NY 17:00 daily bounds');
+
+// G. Non-adjacent ibLabels horizontal overlap detection
+assert(inlineChartScript.includes('const ibHorzOverlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x;') && inlineChartScript.includes('for (let j = 0; j < i; j++)'), 'ibLabels collision pass compares against all previously placed labels');
+
+// H. Event-driven overlay rAF, H-Line contrast, and Kotlin invariants
+assert(inlineChartScript.includes('if (performance.now() < overlayInteractionUntil) scheduleOverlayLoop();') && inlineChartScript.includes('function syncCountdownTimer()'), 'overlay loops are event-driven with 1s countdown timer');
+assert(inlineChartScript.includes('drawAxisTag(p.toFixed(priceDec),candleSeries.priceToCoordinate(p),hCol,pickReadableTextColor(hCol));'), 'H-Line drag tag uses contrasting text color');
+assert(inlineChartScript.includes('const HLINE_HIT_SLOP = 14;') && inlineChartScript.includes('abortActiveDrawingDragForPinch'), 'H-Line uses consistent slop and aborts drag for pinch-zoom');
+
+const oandaKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/OandaClient.kt'), 'utf8');
+const alertKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/PriceAlertService.kt'), 'utf8');
+assert(oandaKt.includes('fun getInstance(') && oandaKt.includes('seriesCacheMaxBytes = 36L * 1024L * 1024L') && oandaKt.includes('keyMutexes'), 'OandaClient is singleton with 36MB cache and per-key mutexes');
+assert(alertKt.includes('internal object AlertStore') && alertKt.includes('isOandaMarketClosedNy(') && alertKt.includes('EXTRA_RESET_AUTH_BACKOFF'), 'PriceAlertService uses AlertStore lock, NY DST market hours, and auth backoff reset');
+assert(mainKt.includes('window.completeChartLoading') && mainKt.includes('streamGen.incrementAndGet()') && mainKt.includes('AlertStore.'), 'MainActivity handles warm-switch completion, onPause streamGen bump, and AlertStore sync');
+
+// I. MA crossover bias (replaces Price vs MA & removes maBiasMode)
+const maBiasMatch = html.match(/function evaluateMaCrossoverBias\([\s\S]*?\n\}/);
+assert(maBiasMatch, 'evaluateMaCrossoverBias helper exists');
+const evalMaBias = vm.runInNewContext('(' + maBiasMatch[0] + ')', { Array, Number });
+assert(defaultCfgObj.biasUseMA12 === true && defaultCfgObj.biasUseMA34 === true && !('maBiasMode' in defaultCfgObj), 'DEFAULT_CFG uses biasUseMA12/biasUseMA34 without maBiasMode');
+assert(!html.includes("upd('maBiasMode'") && html.includes("upd('biasUseMA12'") && html.includes("upd('biasUseMA34'"), 'Settings UI replaces M1-M4 and Verdict Mode with MA1/2 and MA3/4 checkboxes');
+assert(!inlineChartScript.includes('close > v ? 1 : close < v ? -1 : 0'), 'Price-vs-MA bias calculation is completely removed');
+const fullOn = { biasUseMA12: true, biasUseMA34: true, ma1: { bias: true }, ma2: { bias: true }, ma3: { bias: true }, ma4: { bias: true } };
+assert(evalMaBias([10, 9, 20, 18], fullOn).text === 'MA1/2▲ MA3/4▲   LONG 2/2' && evalMaBias([10, 9, 20, 18], fullOn).isLong, 'both bullish pairs yield LONG 2/2');
+assert(evalMaBias([9, 10, 18, 20], fullOn).text === 'MA1/2▼ MA3/4▼   SHORT 2/2' && evalMaBias([9, 10, 18, 20], fullOn).isShort, 'both bearish pairs yield SHORT 2/2');
+assert(evalMaBias([10, 9, 18, 20], fullOn).text === 'MA1/2▲ MA3/4▼   NEUT' && !evalMaBias([10, 9, 18, 20], fullOn).isLong, 'split pairs yield NEUT');
+assert(evalMaBias([10, 9, 20, 20], fullOn).text === 'MA1/2▲ MA3/4•   NEUT', 'bullish + equal pair yields NEUT without Majority mode');
+assert(evalMaBias([10, 9, 18, 20], { ...fullOn, biasUseMA34: false }).text === 'MA1/2▲   LONG 1/1', 'only MA1/2 checked yields LONG 1/1');
+assert(evalMaBias([10, 9, 18, 20], { ...fullOn, biasUseMA12: false }).text === 'MA3/4▼   SHORT 1/1', 'only MA3/4 checked yields SHORT 1/1');
+assert(evalMaBias([10, 9, 18, 20], { ...fullOn, biasUseMA12: false, biasUseMA34: false }).text === 'N/A', 'no pairs checked yields N/A');
+assert(evalMaBias([10, null, 18, 20], fullOn).text === 'MA3/4▼   SHORT 1/1', 'missing MA in pair skips only that pair');
+assert(evalMaBias([10, 9, 20, 18], { ...fullOn, ma2: { bias: false } }).text === 'MA3/4▲   LONG 1/1', 'per-MA bias=false disables its pair');
+assert(inlineChartScript.includes('merged.biasUseMA12 = safeParsed.biasUseMA1 !== false && safeParsed.biasUseMA2 !== false;'), 'normalizeConfig migrates legacy biasUseMA1..4 flags');
+
+// J. Deep audit v2 (beta-build-567) invariants & regression tests
+// 1. Trailing-timer frame scheduler (no silent 33ms dropped frames)
+assert(inlineChartScript.includes('let overlayThrottleTimer = null;') && inlineChartScript.includes('let liveOverlayThrottleTimer = null;'), 'overlay & live overlay loops use trailing throttle timers instead of dropping frames');
+// 2. Visible Range VP includes rightmost visible bar intrabars
+assert(inlineChartScript.includes('const visibleEndTime = veCandle ? Number(veCandle.time) + Math.max(1, getVolumeProfileTfSeconds(currentTf)) - 1 : undefined;'), 'Visible Range VP includes full rightmost candle span');
+// 3. 0000-0000 session range in recalcAllDCC & chronological lastSessKey
+assert(inlineChartScript.includes('state.startM === state.endM') && inlineChartScript.includes('state.lastActiveIdx >= latestSessBarIdx'), 'recalcAllDCC handles 0000-0000 and picks chronological lastSessKey');
+// 4. NaN safety in evaluateMaCrossoverBias
+assert(evalMaBias([NaN, 10, 20, 18], fullOn).text === 'MA3/4▲   LONG 1/1', 'evaluateMaCrossoverBias skips NaN values cleanly');
+// 5. resetDccConfig calls runRecalc & syncs native/UI state
+assert(/window\.resetDccConfig = function\(\)[\s\S]*?runRecalc\(\);[\s\S]*?renderDrawings\(\);/.test(inlineChartScript), 'resetDccConfig triggers runRecalc and full UI/overlay sync');
+// 6. updateLiveVolumeProfileCandle preserves zero-volume ticks (0, not 1)
+const zeroVolBars = [{ time: 1700000040, open: 10, high: 10, low: 10, close: 10, volume: 5 }];
+updateLiveVolumeProfileCandle(zeroVolBars, 10.5, 1700000045, 0, 10.5, 10, 60);
+assert(zeroVolBars[0].volume === 5, 'updateLiveVolumeProfileCandle preserves explicit 0 volume ticks');
+// 7. formatTz hour === 24 guard & clampNum empty string guard
+assert(inlineChartScript.includes("if (h === '24') h = '00';"), 'formatTz guards hour 24 -> 00');
+const clampMatch = html.match(/function clampNum\([^)]*\)\{[^\n]*\}/);
+assert(clampMatch, 'clampNum helper exists');
+const clampFn = vm.runInNewContext('(' + clampMatch[0] + ')', { Math, Number });
+assert(clampFn('', 0, 100, 80) === 80 && clampFn('   ', 0, 100, 80) === 80 && clampFn('0', 0, 100, 80) === 0, 'clampNum returns fallback for blank strings and keeps explicit 0');
+// 8. Retired AutoDST keys removed from DEFAULT_CFG & VP keys moved to VISUAL_ONLY_KEYS
+assert(!('londonAutoDST' in defaultCfgObj) && !('nyAutoDST' in defaultCfgObj) && !('sydneyAutoDST' in defaultCfgObj), 'retired AutoDST keys removed from DEFAULT_CFG');
+assert(inlineChartScript.includes("'vpMode','vpLookbackBars','vpNumBars','vpVaPercent','vpPolarityMethod','vpPocMode'"), 'VP-only keys live in VISUAL_ONLY_KEYS');
+// 9. isCryptoSymbolJs recognizes OANDA non-BTC/ETH crypto pairs
+const isCryptoFn = vm.runInNewContext('(' + isCryptoMatch[0] + ')', { String });
+assert(isCryptoFn('SOL_USD') === true && isCryptoFn('LTC_USD') === true && isCryptoFn('EUR_USD') === false, 'isCryptoSymbolJs matches marketDaySpec crypto coverage');
+// 10. Kotlin & Android invariants for beta-build-567
+const manifestXml = fs.readFileSync(path.resolve(__dirname, '../app/src/main/AndroidManifest.xml'), 'utf8');
+assert(manifestXml.includes('uiMode|density'), 'AndroidManifest handles uiMode/density configChanges');
+assert(fs.existsSync(path.resolve(__dirname, '../app/src/main/res/drawable/ic_alert_chart.xml')), 'monochrome ic_alert_chart notification icon exists');
+assert(mainKt.includes('mtfSyncPending') && mainKt.includes('vpSyncPending'), 'MainActivity tracks pending MTF/VP sync across pause/resume');
+assert(mainKt.includes('!mtfSyncPending && !vpSyncPending'), 'reloadFeed does not short-circuit when MTF/VP sync is pending');
+assert(mainKt.includes('settings.allowContentAccess = false') && mainKt.includes('shouldOverrideUrlLoading'), 'WebView disables content access and allowlists local assets');
+assert(mainKt.includes('val safeSpread = if (spread.isFinite() && spread >= 0.0) spread else -1.0'), 'MainActivity passes -1.0 for unknown spread instead of 0.0');
+assert(mainKt.includes('!url.startsWith("file:///android_asset/")'), 'shouldOverrideUrlLoading blocks non-asset origins');
+assert(oandaKt.includes('entry.tuples === tuples') && oandaKt.includes('cacheEpoch') && oandaKt.includes('accountMutex'), 'OandaClient guards disk writes, cache epoch, and accountId resolution');
+assert(alertKt.includes('nextOandaPollAtMs') && alertKt.includes('nextBinancePollAtMs') && alertKt.includes('R.drawable.ic_alert_chart') && alertKt.includes('batchBadRequest'), 'PriceAlertService uses per-provider poll deadlines, custom alert icon, and 400-only fallback');
+
+// 11. beta-build-568 audit polish, cleanup, and upgrade-safety invariants
+const buildGradle = fs.readFileSync(path.resolve(__dirname, '../app/build.gradle.kts'), 'utf8');
+const themesXml = fs.readFileSync(path.resolve(__dirname, '../app/src/main/res/values/themes.xml'), 'utf8');
+assert(buildGradle.includes('1_800_000_000 + ciRun') && buildGradle.includes('versionName = "1.0.$ciRun"'), 'build.gradle.kts uses upgrade-safe deterministic versionCode/versionName');
+assert(fs.existsSync(path.resolve(__dirname, '../app/proguard-rules.pro')), 'app/proguard-rules.pro exists for JavascriptInterface preservation');
+assert(!inlineChartScript.includes('lastDrawingTap'), 'drawing double-tap quick-edit is removed');
+assert(inlineChartScript.includes("mode = 'move-shape'"), 'selected two-point drawings support whole-shape body drag');
+assert(inlineChartScript.includes('openResetConfirmModal') && !html.includes("confirm('Reset all chart settings"), 'styled dark reset confirmation modal replaces window.confirm');
+assert(inlineChartScript.includes('POC Opacity (%)') && inlineChartScript.includes('vp-lookback-row') && inlineChartScript.includes('tsm-pos-row'), 'POC Opacity control and conditional row IDs exist');
+assert(inlineChartScript.includes('btn-fib-add-level') && inlineChartScript.includes('normalizeIbSession') && inlineChartScript.includes('function escAttr('), 'Fib level add button, IB validation, and escAttr exist');
+assert(!html.includes('inset: 0;'), 'avoid CSS inset shorthand for older Android WebView compatibility');
+assert(mainKt.includes('import androidx.appcompat.app.AlertDialog') && !mainKt.includes('import android.app.AlertDialog'), 'MainActivity uses AppCompat AlertDialog matching Theme.OandaLite.Dialog');
+assert(themesXml.includes('android:colorAccent'), 'themes.xml sets android:colorAccent alongside colorAccent');
+assert(mainKt.includes('TYPE_TEXT_FLAG_NO_SUGGESTIONS'), 'OANDA token input disables keyboard suggestions while remaining unmasked');
+assert(mainKt.includes('registerForActivityResult') && !mainKt.includes('onActivityResult('), 'backup export/import uses Activity Result API');
+assert(mainKt.includes('onAuthError') && mainKt.includes('AtomicBoolean') && oandaKt.includes('onAuthError?.invoke(resp.code)'), 'auth error handling stops retry loop cleanly and thread-safely');
+assert(mainKt.includes('ACTION_APP_NOTIFICATION_SETTINGS'), 'alert sheet surfaces blocked-notification banner with settings link');
+
+// 12. beta-build-571 audit hardening invariants
+const marketUtilsKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/MarketSymbolUtils.kt'), 'utf8');
+assert(marketUtilsKt.includes('object MarketSymbolUtils') && marketUtilsKt.includes('SOL') && marketUtilsKt.includes('WTICO'), 'MarketSymbolUtils centralizes crypto and oil/gas precision');
+assert(oandaKt.includes('MarketSymbolUtils.isCryptoSymbol') && oandaKt.includes('MarketSymbolUtils.toBinanceSymbol'), 'OandaClient delegates crypto helpers to MarketSymbolUtils');
+assert(alertKt.includes('MarketSymbolUtils.isCryptoSymbol') && alertKt.includes('MarketSymbolUtils.toBinanceSymbol') && alertKt.includes('MarketSymbolUtils.formatPrice'), 'PriceAlertService delegates crypto and formatting helpers to MarketSymbolUtils');
+assert(mainKt.includes('MarketSymbolUtils.formatPrice'), 'MainActivity delegates price formatting to MarketSymbolUtils');
+assert(inlineChartScript.includes("up.startsWith('XAG') || up.startsWith('WTICO') || up.startsWith('BCO') || up.startsWith('NATGAS')"), 'chart.html getPricePrecision formats WTICO/BCO/NATGAS to 3 decimals');
+assert(inlineChartScript.includes('ALLOWED_DRAWING_TYPES') && inlineChartScript.includes('backupSnapshot') && inlineChartScript.includes('shouldReplaceDrawings'), 'importChartBackup validates drawing types/timestamps, rolls back on QuotaExceededError, and protects against empty wipes');
+assert(inlineChartScript.includes('if (cw <= 0 || ch <= 0) return;'), 'handleChartContainerResize guards zero-size layout passes');
+assert(oandaKt.includes('resp.code == 429') && oandaKt.includes('Retry-After'), 'streamOandaHttp honors Retry-After on HTTP 429');
+assert(alertKt.includes('override fun onTimeout(startId: Int)'), 'PriceAlertService overrides onTimeout defensively');
+assert(mainKt.includes('pending_backup_export.json') && mainKt.includes('Export expired'), 'MainActivity persists pending backup export across process death');
+
+// 13. Compact header, narrower price scale, balanced default zoom, and fullscreen gestures
+assert(mainKt.includes('fun toggleFullscreen()') && mainKt.includes('WindowInsetsCompat.Type.statusBars()') && mainKt.includes('if (isFullscreen)'), 'MainActivity implements fullscreen header+status-bar toggle with Back exit');
+assert(mainKt.includes('headerContainer') && mainKt.includes('headerContent') && mainKt.includes('minimumWidth = dp(29)'), 'MainActivity wraps compact top header for animated fullscreen collapse');
+assert(inlineChartScript.includes('const DEFAULT_VISIBLE_BARS = 65;') && inlineChartScript.includes('const DEFAULT_RIGHT_OFFSET = 14;'), 'chart uses wider default visible bars and compact right offset');
+assert(inlineChartScript.includes("({tiny:'6px',small:'7px',normal:'8.5px'}[dashSize] || '6px')"), 'dashboard table uses compact font sizing');
+assert(inlineChartScript.includes('const VERTICAL_FIT_PAD_MULT = 1.85;') && inlineChartScript.includes('const VERTICAL_FIT_MIN_BARS = 28;') && inlineChartScript.includes('fitRightPriceScaleToVisibleCandles(initialTargetRange)'), 'double-tap, triple-tap, and initial load share compact ~30% vertical fit');
+
+// 14. Full audit #1-#18 fixes (alert provider wake, IB live colors, shiftAnchor, lifecycle, backup IO, hardening)
+assert(alertKt.includes('nextOandaPollAtMs == Long.MAX_VALUE') && alertKt.includes('nextBinancePollAtMs == Long.MAX_VALUE') && alertKt.includes('coroutineScope {'), 'PriceAlertService resets Long.MAX_VALUE poll timestamps and polls OANDA/Binance concurrently');
+assert(oandaKt.includes('badWatchlistSymbolUntilMs') && oandaKt.includes('badWatchlistSymbolBackoffMs'), 'OandaClient quarantines HTTP 400/404 watchlist symbols with backoff');
+assert(marketUtilsKt.includes('SUI|ARB|OP|NEAR|ATOM|UNI|PEPE') && inlineChartScript.includes('SUI|ARB|OP|NEAR|ATOM|UNI|PEPE'), 'MarketSymbolUtils and chart.html share expanded crypto base tickers');
+assert(mainKt.includes('dataJob?.cancel()') && mainKt.includes('Lifecycle.State.STARTED'), 'MainActivity cancels dataJob onPause and guards mtfJob launch');
+assert(mainKt.includes('LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES'), 'MainActivity uses shortEdges cutout mode in fullscreen');
+assert(mainKt.includes('lifecycleScope.launch(Dispatchers.IO)') && mainKt.includes('tmp.renameTo(target)'), 'MainActivity writes pending backup file atomically off the UI thread');
+assert(inlineChartScript.includes("const ibColor = (ib.name === 'SYD' ? cfg.ibSydColor"), 'IB session colors resolve live from cfg during overlay render');
+assert(inlineChartScript.includes('const contained = findLastBarAtOrBefore(candles, Number(anchor.time));'), 'shiftAnchor falls back to containing HTF bar instead of teleporting to live bar');
+assert(inlineChartScript.includes('LEGACY_MIGRATION_FLAGS') && inlineChartScript.includes('if (hadSavedConfigBeforeBaseline)'), 'legacy migrations run only on existing installs and flags are marked on fresh installs');
+assert(inlineChartScript.includes('fixedObstacles') && inlineChartScript.includes('ibHorzOverlap(cur, obs)'), 'IB labels avoid overlapping VWAP/key-level/VP labels');
+assert(inlineChartScript.includes('const chgSign = chgZero ?') && inlineChartScript.includes('const pctSign = pctZero ?'), 'legend daily change suppresses negative sign when rounded to zero');
+assert(inlineChartScript.includes('normHex(merged[k]) || defVal') && inlineChartScript.includes('Number.isFinite(n) ? n : defVal'), 'normalizeConfig sanitizes all hex colors and numeric config fields');
+assert(inlineChartScript.includes('if (magnetBtn) magnetBtn.style.display = (hasSel || hasTool)'), 'OHLC Magnet toggle is available while a drawing tool is active');
+assert(inlineChartScript.includes('tickMarkFormatter:') && inlineChartScript.includes('applyCanvasSettings()'), 'applyCanvasSettings refreshes time-axis tick formatter for timezone changes');
+assert(inlineChartScript.includes('setVisibleLogicalRange({ from: prevLr.from - excess, to: prevLr.to - excess })'), 'onLiveTick overflow trim preserves visible logical range');
+assert(inlineChartScript.includes('function getMedianCandleRange(startIdx, endIdx)'), 'getMedianCandleRange measures the visible window');
+
+// 15. Native Histogram (Option B), Section 2/3/4 upgrades
+assert(inlineChartScript.includes('Math.max(1, Math.min(window.devicePixelRatio || 1, 4))') && !inlineChartScript.includes('Math.min(window.devicePixelRatio || 1, 2)'), 'all overlay canvases use full DPR up to 4x');
+assert(inlineChartScript.includes('cfg.cBg, cfg.cLines, cfg.lblSizeTxt'), 'overlay sig includes cfg.cLines');
+assert(inlineChartScript.includes('const x1Direct = ts.timeToCoordinate(b.t1), x2Direct = ts.timeToCoordinate(b.t2);'), 'session boxes fall back to getChartTimeCoordinate when partially off-screen');
+assert(inlineChartScript.includes('if (Math.abs(fibP1 - fibP2) < 1e-12)'), 'Fib customization rejects identical anchor prices');
+assert(inlineChartScript.includes('function updateTabSearchBadges(') && html.includes('.tab-badge'), 'settings search displays match count badges on tab chips');
+assert(inlineChartScript.includes('btn-draw-lock') && inlineChartScript.includes('btn-draw-dup') && !html.includes('btn-draw-hide-all') && !html.includes('btn-draw-unhide-all'), 'drawing lock and duplicate exist; Hide/Show buttons moved to header long-press');
+assert(!html.includes('btn-draw-popup-undo') && !html.includes('btn-draw-popup-redo') && inlineChartScript.includes("drawManage.classList.toggle('visible', hasSel || hasTool || drawHistorySessionActive);"), 'drawing popup contains only tools; Undo/Redo stay in #draw-manage with history session support');
+assert(html.includes('grid-template-columns: repeat(5, minmax(52px, 60px))') && html.includes('@keyframes uiFadeOut') && html.includes('@keyframes uiPopOut'), 'drawing popup uses single-row 5-tool grid with smooth pop-out/fade-out closing animation');
+assert(inlineChartScript.includes("m.style.transition = 'none';") && inlineChartScript.includes('void m.offsetHeight;'), 'settings modal forces pre-frame translateY(105%) reflow for smooth slide-up open animation');
+assert(html.includes('id="draw-undo-toast"') && inlineChartScript.includes('}, 3500);') && inlineChartScript.includes("showDrawUndoToast('Drawing deleted'"), 'deleting a drawing shows a 3.5s Undo toast pill');
+assert(mainKt.includes('setOnLongClickListener') && mainKt.includes('setDrawingsHiddenState') && mainKt.includes('#D67A80') && inlineChartScript.includes('window.toggleDrawingsHidden'), 'header Draw button long-press toggles hidden drawings with Option B muted red tint + border');
+assert(inlineChartScript.includes('if (tool) {\n    drawHistorySessionActive = false;\n    hideDrawUndoToast();\n    if (drawingsHidden)'), 'activating a drawing tool ends Undo session, clears stale toast, and automatically unhides drawings');
+assert(inlineChartScript.includes('Math.max(idx1, idx2) + 3 >= candles.length ? -3 : 3'), 'duplicate drawing shifts left when near live edge');
+assert(mainKt.includes('editAboveChip') && mainKt.includes('editModeChips') && !mainKt.includes('simple_spinner_dropdown_item'), 'Edit Alert dialog uses dark-themed Above/Below and MID/BID/ASK chips');
+assert(mainKt.includes('selectMarket(0)') && alertKt.includes('badSymbolUntilMs.clear()'), 'backup restore switches away from removed active symbol and credential reset clears bad-symbol quarantine');
+assert(inlineChartScript.includes('(n === prevN + 1 && lastT > prevLastT)'), 'native volume histogram supports O(1) new-bar append');
+assert(inlineChartScript.includes('if (!d || d.locked) return false;'), 'locked drawings resist drag editing');
+assert(inlineChartScript.includes("parts.push('R ' + f(rng))") && inlineChartScript.includes("parts.push('V ' +"), 'interactive crosshair readout displays % change, range, and volume');
+assert(mainKt.includes('settings.textZoom = 100'), 'WebView locks textZoom to 100 for system font size resilience');
+assert(mainKt.includes('activeAlertPriceRefresh'), 'open alert sheet refreshes current price on live ticks');
+assert(mainKt.includes('fun getWatchlistAndAlertsJson()') && mainKt.includes('fun restoreWatchlistAndAlertsJson(') && inlineChartScript.includes('getWatchlistAndAlertsJson') && inlineChartScript.includes('restoreWatchlistAndAlertsJson'), 'JSON backup includes watchlist and price alerts');
+assert(mainKt.includes('"All Alerts"') && mainKt.includes('showEditAlertPopup') && mainKt.includes('triggerMode'), 'alert sheet supports All Alerts view, edit popup, repeat, and Bid/Ask/Mid trigger mode');
+assert(alertKt.includes('badSymbolUntilMs') && alertKt.includes('data class AlertQuote') && alertKt.includes('rearmIds'), 'PriceAlertService supports bad-symbol quarantine, Bid/Ask/Mid quotes, and repeat auto-rearm');
+assert(mainKt.includes('listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach'), 'onNewIntent dismisses all open dialogs before switching symbols');
+
+// 16. Pre-stable audit fixes & drawing management UX
+assert(inlineChartScript.includes('function safeSetItem(') && inlineChartScript.includes('FORBIDDEN_KEYS'), 'chart.html wraps legacy localStorage writes and blocks prototype-pollution keys on backup import');
+assert(html.includes('id="clear-drawings-confirm-overlay"') && html.includes('id="btn-clear-all-drawings"') && !html.includes('cDrawOpacity"'), 'clear-current modal and clear-all button exist; retired global drawing opacity removed from Settings');
+assert(inlineChartScript.includes('if (!anchor) return false;'), 'tryBeginSelectedDrawingDrag guards null anchor before locking chart');
+assert(inlineChartScript.includes('btn-draw-alert') && mainKt.includes('fun openAlertDialogWithPrice('), 'H-Line quick-edit bar opens Alert dialog pre-filled with line price');
+assert(mainKt.includes('override fun onRenderProcessGone(') && mainKt.includes('pendingImportBackupJson'), 'MainActivity recovers from WebView renderer kills and queues backup imports across recreation');
+assert(mainKt.includes('openClearCurrentChartConfirm') && mainKt.includes('drawDoubleHoldRunnable'), 'drawBtn supports double-tap-and-hold current-chart clear confirmation');
+assert(alertKt.includes('repeatRearmCooldownMs') && alertKt.includes('commitSync = true') && alertKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
+assert(oandaKt.includes('hostCooldownUntilMs') && oandaKt.includes('cont.resume(response) { response.close() }') && alertKt.includes('cont.resume(response) { response.close() }'), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
+assert(html.includes('z-index: 240;') && html.includes('id="view-fit-pill"') && inlineChartScript.includes('function animateChartViewRange(') && inlineChartScript.includes("animateChartViewRange(targetRange, targetPrice, 260, 'Default View')") && inlineChartScript.includes("animateChartViewRange(null, targetPrice, 220, 'Auto Fit')"), 'Undo toast sits above Settings (z-index 240) and double/triple-tap use smooth dual-axis glide with confirmation pill');
+assert(mainKt.includes('v.cancelLongPress()') && mainKt.includes('v.jumpDrawablesToCurrentState()'), 'drawBtn cancels long-press and resets ripple cleanly on move/up/cancel');
+assert(inlineChartScript.includes('vpShowVolumeHist') && inlineChartScript.includes('vpHistOpacity') && inlineChartScript.includes('prevBarChanged'), 'bottom histogram supports toggle, shared opacity, separate colors, and n-2 updates');
+
+console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');

@@ -17,23 +17,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.10.2'
 
       - name: Validate Volume Profile calculations
         run: node scripts/check_volume_profile.js
+
+      - name: Run JVM unit tests
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -49,7 +52,7 @@ jobs:
           gh release create "main-build-${{ github.run_number }}" "DCC-Lite-Chart-main-${{ github.run_number }}.apk" \
             --target "$GITHUB_SHA" \
             --title "DCC Lite Chart - Main Build #${{ github.run_number }}" \
-            --notes "Automated stable Android APK release from the main branch.
+            --notes "Automated stable Android APK release from the main branch (promoted from beta-build-604 / 87459df).
 
           Commit: ${{ github.sha }}" \
             --latest

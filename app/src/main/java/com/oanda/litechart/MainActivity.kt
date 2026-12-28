@@ -2,8 +2,11 @@ package com.oanda.litechart
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AlertDialog
+import android.app.Dialog
+import androidx.appcompat.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -18,6 +21,9 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -32,90 +38,369 @@ import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : AppCompatActivity() {
 
     private class Market(var symbol: String, var name: String)
 
     private lateinit var webView: WebView
+    private lateinit var headerContainer: FrameLayout
+    private lateinit var headerContent: LinearLayout
+    private var isFullscreen: Boolean = false
+    private var headerAnimator: ValueAnimator? = null
+    private var headerMeasuredHeight: Int = 0
     private lateinit var statusDot: View
     private var statusPulseAnimator: ObjectAnimator? = null
     private lateinit var symbolBtn: TextView
     private lateinit var alertBtn: FrameLayout
     private lateinit var alertBadgeTv: TextView
     private lateinit var reloadBtn: ImageButton
+    private lateinit var drawBtn: ImageButton
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
-    private val oanda by lazy { OandaClient(applicationContext) }
+    private val oanda by lazy { OandaClient.getInstance(applicationContext) }
+    private val aiNewsRepo by lazy { com.oanda.litechart.ainews.AiNewsRepository.getInstance(applicationContext) }
 
     private var streamJob: Job? = null
     private var dataJob: Job? = null
     private var mtfJob: Job? = null
     private var vpJob: Job? = null
+    @Volatile private var mtfSyncPending: Boolean = false
+    @Volatile private var vpSyncPending: Boolean = false
     private var prefetchJob: Job? = null
     private var watchlistQuoteJob: Job? = null
+    private var activeWatchlistDialog: BottomSheetDialog? = null
+    private var activeAiNewsDialog: BottomSheetDialog? = null
+    private var activeAlertDialog: BottomSheetDialog? = null
+    private var activeTimeframeDialog: BottomSheetDialog? = null
+    private var activeApiDialog: AlertDialog? = null
+    private var activePopupDialog: Dialog? = null
+    private var activeWatchlistPollingStarter: (() -> Unit)? = null
+    private var activeAlertListRefresh: (() -> Unit)? = null
+    @Volatile private var activeAlertPriceRefresh: (() -> Unit)? = null
+    private var activeAlertNotifRefresh: (() -> Unit)? = null
+    @Volatile private var lastAlertPriceUiPushMs: Long = 0L
+    @Volatile private var latestSpread: Double = -1.0
+    private var headerMeasuredWidth: Int = 0
+    private var backupExportJob: Job? = null
+    private var pendingImportBackupJson: String? = null
+    private var drawSingleTapRunnable: Runnable? = null
+    private var drawDoubleHoldRunnable: Runnable? = null
+    private var lastDrawTapUpMs: Long = 0L
+    private var drawDoubleTapCandidate: Boolean = false
+    private var drawGestureConsumed: Boolean = false
     private lateinit var syncBar: View
     private var syncBarAnimator: ObjectAnimator? = null
+    private var syncBarLastWidth: Int = 0
     private var lastFeedSyncAtMs: Long = 0L
     private var lastJsErrorToastMsg: String = ""
     private var lastJsErrorToastAtMs: Long = 0L
     private var currentHistoryCount: Int = 10000
+    private var lastConnectionState: String = ""
+    private var backDispatchInFlight: Boolean = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var backTimeoutRunnable: Runnable? = null
 
-    private fun formatPriceForSymbol(symbol: String, price: Double): String {
-        val up = symbol.uppercase()
-        val dec = when {
-            up.contains("JPY") -> 3
-            up.startsWith("XAG") -> 3
-            up.startsWith("XAU") || up.contains("US30") || up.contains("NAS100") || up.contains("SPX500") || oanda.isCryptoSymbol(up) || price > 50.0 -> 2
-            else -> 5
+    private fun formatPriceForSymbol(symbol: String, price: Double): String = MarketSymbolUtils.formatPrice(symbol, price)
+
+    private suspend fun buildActiveChartSnapshot(): com.oanda.litechart.ainews.ChartSnapshot? {
+        val market = markets.getOrNull(currentMarketIdx) ?: return null
+        val tf = currentTf
+        val isLive = isLiveAccount()
+        val targetBars = when (tf.uppercase(java.util.Locale.US)) {
+            "M1" -> 240
+            "M5" -> 300
+            "M15" -> 120
+            "M30" -> 60
+            "H1" -> 48
+            "H4" -> 48
+            else -> 40
         }
-        return String.format(java.util.Locale.US, "%.${dec}f", price)
+        val cachedBars = oanda.getRecentCachedCandles(isLive, market.symbol, tf, targetBars).map {
+            com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+        }
+        val cachedHourlyBars = if (tf.equals("M1", ignoreCase = true)) {
+            oanda.getRecentCachedCandles(isLive, market.symbol, "H1", 24).map {
+                com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+            }
+        } else {
+            emptyList()
+        }
+        val livePrice = latestKnownPrice.takeIf { it.isFinite() && it > 0.0 }
+            ?: cachedBars.lastOrNull()?.close?.takeIf { it.isFinite() && it > 0.0 }
+        // Keep trailing cached bar aligned with the fresher live tick between REST syncs.
+        val syncedBars = if (cachedBars.isNotEmpty() && livePrice != null) {
+            val last = cachedBars.last()
+            val patched = last.copy(
+                high = maxOf(last.high, livePrice),
+                low = minOf(last.low, livePrice),
+                close = livePrice
+            )
+            cachedBars.dropLast(1) + patched
+        } else {
+            cachedBars
+        }
+        val spread = latestSpread.takeIf { it.isFinite() && it >= 0.0 }
+        val updatedAtMs = latestTickAtMs.takeIf { it > 0L }
+            ?: cachedBars.lastOrNull()?.timeSec?.let { it * 1000L }
+        val dailyChangePct = oanda.getCachedDailyChangePct(isLive, market.symbol, livePrice)
+        val fallbackDecimals = livePrice?.let { p ->
+            val formatted = MarketSymbolUtils.formatPrice(market.symbol, p)
+            val dot = formatted.indexOf('.')
+            if (dot >= 0) formatted.length - dot - 1 else 0
+        } ?: 2
+
+        val jsJsonStr = if (pageReady && ::webView.isInitialized && !isFinishing && !isDestroyed) {
+            withTimeoutOrNull(800L) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    webView.evaluateJavascript("window.getAiChartSnapshot ? window.getAiChartSnapshot() : ''") { raw ->
+                        if (!cont.isActive) return@evaluateJavascript
+                        val decoded = try {
+                            if (raw.isNullOrBlank() || raw == "null") null
+                            else org.json.JSONTokener(raw).nextValue() as? String
+                        } catch (_: Exception) {
+                            null
+                        }
+                        cont.resume(decoded?.takeIf { it.isNotBlank() })
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
+        val jsObj = try {
+            jsJsonStr?.let { JSONObject(it) }
+        } catch (_: Exception) {
+            null
+        }
+        val jsMatchesChart = jsObj != null &&
+            jsObj.optString("symbol").equals(market.symbol, ignoreCase = true) &&
+            jsObj.optString("timeframe").equals(tf, ignoreCase = true)
+
+        val maList = ArrayList<com.oanda.litechart.ainews.ChartMaValue>()
+        if (jsMatchesChart) {
+            val arr = jsObj!!.optJSONArray("mas")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val v = o.optDouble("value", Double.NaN)
+                    if (!v.isFinite()) continue
+                    maList.add(
+                        com.oanda.litechart.ainews.ChartMaValue(
+                            slot = o.optString("slot"),
+                            type = o.optString("type"),
+                            length = o.optInt("length", 0),
+                            timeframe = o.optString("tf"),
+                            value = v
+                        )
+                    )
+                }
+            }
+        }
+
+        val vpLevels = if (jsMatchesChart && jsObj!!.has("vp") && !jsObj.isNull("vp")) {
+            val vpObj = jsObj.optJSONObject("vp")
+            if (vpObj != null) {
+                com.oanda.litechart.ainews.ChartVpLevels(
+                    poc = vpObj.optDouble("poc", Double.NaN).takeIf { it.isFinite() },
+                    vah = vpObj.optDouble("vah", Double.NaN).takeIf { it.isFinite() },
+                    valueAreaLow = vpObj.optDouble("val", Double.NaN).takeIf { it.isFinite() },
+                    mode = vpObj.optString("mode").takeIf { it.isNotBlank() }
+                )
+            } else null
+        } else null
+
+        val keyLevelsMap = LinkedHashMap<String, Double>()
+        if (jsMatchesChart && jsObj!!.has("keyLevels") && !jsObj.isNull("keyLevels")) {
+            val klObj = jsObj.optJSONObject("keyLevels")
+            if (klObj != null) {
+                val it = klObj.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    val v = klObj.optDouble(k, Double.NaN)
+                    if (v.isFinite()) keyLevelsMap[k] = v
+                }
+            }
+        }
+
+        val jsLastClose = if (jsMatchesChart && jsObj!!.has("lastClose") && !jsObj.isNull("lastClose")) {
+            jsObj.optDouble("lastClose", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+        } else {
+            null
+        }
+
+        return com.oanda.litechart.ainews.ChartSnapshot(
+            symbol = market.symbol,
+            displayName = market.name,
+            timeframe = tf,
+            lastPrice = livePrice ?: jsLastClose,
+            spread = spread,
+            updatedAtMs = updatedAtMs,
+            dailyChangePct = dailyChangePct,
+            decimals = if (jsMatchesChart) jsObj!!.optInt("decimals", fallbackDecimals) else fallbackDecimals,
+            bars = syncedBars,
+            adxLabel = if (jsMatchesChart) jsObj!!.optString("adxLabel").takeIf { it.isNotBlank() } else null,
+            adx = if (jsMatchesChart) jsObj!!.optString("adx").takeIf { it.isNotBlank() } else null,
+            maBias = if (jsMatchesChart) jsObj!!.optString("maBias").takeIf { it.isNotBlank() } else null,
+            vwapBias = if (jsMatchesChart) jsObj!!.optString("vwapBias").takeIf { it.isNotBlank() } else null,
+            tsm = if (jsMatchesChart) jsObj!!.optString("tsm").takeIf { it.isNotBlank() } else null,
+            sqz = if (jsMatchesChart) jsObj!!.optString("sqz").takeIf { it.isNotBlank() } else null,
+            mas = maList,
+            hourlyBars = cachedHourlyBars,
+            vpLevels = vpLevels,
+            keyLevels = keyLevelsMap
+        )
     }
+
+    private fun tokenKey(token: String): String =
+        if (token.isBlank()) "0" else "${tokenEpoch}_${token.hashCode()}"
+
     private var currentVpLookbackBars: Int = 360
     private var currentVpSourceTf: String = "M1"
     private var streamKey = ""
-    private var streamGen = 0
+    private val streamGen = AtomicInteger(0)
+    private var tokenEpoch = 0
     private var loadedKey = ""
     private var pageReady = false
     private var pendingBackupJson: String? = null
-    private val backupExportRequest = 7401
-    private val backupImportRequest = 7402
+    private fun pendingBackupFile(): java.io.File = java.io.File(cacheDir, "pending_backup_export.json")
+    private var lastStreamAuthWarnKey = ""
+    private val exportBackupLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val inMemory = pendingBackupJson
+        pendingBackupJson = null
+        val backupFile = pendingBackupFile()
+        if (uri == null) {
+            val writeJob = backupExportJob
+            lifecycleScope.launch(Dispatchers.IO) {
+                try { writeJob?.join() } catch (_: Exception) {}
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+            }
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            try {
+                val writeJob = backupExportJob
+                withContext(Dispatchers.IO) {
+                    writeJob?.join()
+                    val payload = inMemory ?: (if (backupFile.isFile) backupFile.readText(Charsets.UTF_8) else null)
+                        ?: throw IllegalStateException("Export expired. Please try exporting again.")
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
+                        ?: throw IllegalStateException("Unable to write backup file")
+                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+                }
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "Chart backup exported", Toast.LENGTH_LONG).show()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "Backup failed: " + (e.message ?: "Unable to write"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+    private val importBackupLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            try {
+                val payload = withContext(Dispatchers.IO) {
+                    val maxBytes = 5L * 1024L * 1024L
+                    val text = contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                throw IllegalArgumentException("Backup file is too large (max 5 MB)")
+                            }
+                            out.write(buf, 0, read)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    } ?: throw IllegalStateException("Unable to read backup file")
+                    val parsed = JSONObject(text)
+                    if (parsed.optString("app") != "DCC-Lite-Chart" || parsed.optInt("formatVersion", 0) != 1) {
+                        throw IllegalArgumentException("This is not a supported DCC Lite Chart backup")
+                    }
+                    text
+                }
+                if (!isFinishing && !isDestroyed && ::webView.isInitialized && pageReady) {
+                    webView.evaluateJavascript("window.importChartBackup ? window.importChartBackup(" + JSONObject.quote(payload) + ") : false") { result ->
+                        if (isFinishing || isDestroyed) return@evaluateJavascript
+                        val ok = result?.trim() == "true"
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "Chart backup restored" else "Backup restore failed. Check Settings status.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } else if (!isFinishing && !isDestroyed) {
+                    pendingImportBackupJson = payload
+                    Toast.makeText(this@MainActivity, "Chart is loading — backup will restore automatically.", Toast.LENGTH_SHORT).show()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MainActivity, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
     private var apiDialogShowing = false
     private var lastPromptedMarketKey = ""
 
     private val markets = mutableListOf<Market>()
     private var currentMarketIdx = 0
     private var currentTf = "M5"
-    private var latestKnownPrice = 0.0
+    @Volatile private var latestKnownPrice = 0.0
+    @Volatile private var latestTickAtMs = 0L
     private val timeframes = listOf("M1", "M5", "M15", "M30", "H1", "H4", "D")
-
-    private var lastFlush = 0L
-    private var tkHi = 0.0
-    private var tkLo = 0.0
-    private var tkVolume = 0.0
-    private var tkHas = false
 
     private val alertReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             syncAlertsToChart()
             updateAlertBadge()
+            activeAlertListRefresh?.invoke()
         }
     }
 
@@ -148,6 +433,26 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun updateConnectionUi(state: String, dotColorHex: String, description: String) {
+        if (isFinishing || isDestroyed) return
+        if (::statusDot.isInitialized) {
+            (statusDot.background as? GradientDrawable)?.setColor(Color.parseColor(dotColorHex))
+            statusDot.contentDescription = description
+            if (state == "connecting") {
+                statusPulseAnimator?.let { anim ->
+                    if (anim.isPaused) anim.resume() else if (!anim.isStarted) anim.start()
+                }
+            } else {
+                statusPulseAnimator?.pause()
+                statusDot.alpha = 1f
+            }
+        }
+        if (pageReady && ::webView.isInitialized && state != lastConnectionState) {
+            lastConnectionState = state
+            webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('$state');", null)
+        }
+    }
+
     private fun setSyncingIndicator(active: Boolean) {
         if (!::syncBar.isInitialized) return
         runOnUiThread {
@@ -156,10 +461,15 @@ class MainActivity : AppCompatActivity() {
                 syncBar.visibility = View.VISIBLE
                 syncBar.animate().cancel()
                 syncBar.animate().alpha(1f).setDuration(140L).start()
-                if (syncBarAnimator == null) {
-                    val parentW = (syncBar.parent as? View)?.width?.toFloat()?.takeIf { it > 0f }
-                        ?: resources.displayMetrics.widthPixels.toFloat()
-                    syncBarAnimator = ObjectAnimator.ofFloat(syncBar, View.TRANSLATION_X, -parentW * 0.45f, parentW).apply {
+                val parentW = (syncBar.parent as? View)?.width?.takeIf { it > 0 }
+                    ?: resources.displayMetrics.widthPixels
+                if (syncBarAnimator == null || syncBarLastWidth != parentW) {
+                    syncBarAnimator?.cancel()
+                    syncBarLastWidth = parentW
+                    syncBar.layoutParams = (syncBar.layoutParams as FrameLayout.LayoutParams).apply {
+                        width = (parentW * 0.45f).toInt().coerceAtLeast(dp(120))
+                    }
+                    syncBarAnimator = ObjectAnimator.ofFloat(syncBar, View.TRANSLATION_X, -parentW * 0.45f, parentW.toFloat()).apply {
                         duration = 920L
                         repeatCount = ValueAnimator.INFINITE
                         interpolator = AccelerateDecelerateInterpolator()
@@ -179,7 +489,88 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun installSheetHeaderDrag(dialog: BottomSheetDialog, target: View, sheetView: View) {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var startTranslationY = 0f
+        var dragging = false
+        var velocityTracker: VelocityTracker? = null
+
+        fun cancelSheetAnimator() {
+            (sheetView.tag as? ValueAnimator)?.cancel()
+            sheetView.tag = null
+        }
+
+        target.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cancelSheetAnimator()
+                    downX = event.rawX
+                    downY = event.rawY
+                    startTranslationY = sheetView.translationY
+                    dragging = false
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    velocityTracker?.addMovement(event)
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
+                        dragging = true
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) {
+                        sheetView.translationY = (startTranslationY + dy).coerceAtLeast(0f)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    velocityTracker?.addMovement(event)
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val velocityY = velocityTracker?.yVelocity ?: 0f
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+
+                    if (dragging) {
+                        val distance = sheetView.translationY
+                        val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                            (distance >= dp(96) || velocityY >= dp(900))
+                        val endY = if (dismiss) sheetView.height.toFloat() else 0f
+                        cancelSheetAnimator()
+                        sheetView.tag = ValueAnimator.ofFloat(sheetView.translationY, endY).apply {
+                            duration = if (dismiss) 190L else 230L
+                            interpolator = DecelerateInterpolator(1.8f)
+                            addUpdateListener { animator ->
+                                sheetView.translationY = animator.animatedValue as Float
+                            }
+                            if (dismiss) {
+                                addListener(object : android.animation.AnimatorListenerAdapter() {
+                                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                                        if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                                            dialog.dismiss()
+                                        }
+                                    }
+                                })
+                            }
+                            start()
+                        }
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP && view.isClickable) {
+                        view.performClick()
+                    }
+                    dragging = false
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
     private fun showTimeframeSheet() {
+        if (activeTimeframeDialog?.isShowing == true) return
         val dialog = BottomSheetDialog(this)
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -240,10 +631,14 @@ class MainActivity : AppCompatActivity() {
         sheet.addView(title)
         sheet.addView(row)
         dialog.setContentView(sheet)
+        dialog.setOnDismissListener {
+            if (activeTimeframeDialog === dialog) activeTimeframeDialog = null
+        }
         dialog.setOnShowListener {
             dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
                 ?.setBackgroundColor(Color.TRANSPARENT)
         }
+        activeTimeframeDialog = dialog
         dialog.show()
     }
 
@@ -263,13 +658,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadMarkets() {
         markets.clear()
+        val seen = mutableSetOf<String>()
         val raw = prefs().getString("markets_v1", null)
         if (raw != null) {
             try {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    markets.add(Market(o.getString("s"), o.getString("n")))
+                    val o = arr.optJSONObject(i) ?: continue
+                    val sym = o.optString("s", "").trim().uppercase(java.util.Locale.US)
+                    val nm = o.optString("n", "").trim()
+                    if (sym.isNotEmpty() && seen.add(sym)) markets.add(Market(sym, nm.ifEmpty { sym }))
                 }
             } catch (e: Exception) {
                 markets.clear()
@@ -295,7 +693,10 @@ class MainActivity : AppCompatActivity() {
         currentMarketIdx = idx
         val m = markets[idx]
         if (m.symbol != prevSym) {
-            latestKnownPrice = oanda.getCachedWatchlistQuote(isLiveAccount(), m.symbol)?.price ?: 0.0
+            val cachedQuote = oanda.getCachedWatchlistQuote(isLiveAccount(), m.symbol)
+            latestKnownPrice = cachedQuote?.price ?: 0.0
+            latestSpread = -1.0
+            latestTickAtMs = cachedQuote?.updatedAtMs ?: 0L
         }
         animateButtonText(symbolBtn, "${m.name} \u25BE")
         prefs().edit().putString("last_symbol", m.symbol).apply()
@@ -313,6 +714,7 @@ class MainActivity : AppCompatActivity() {
     // ---------------- Swipe-up BottomSheet Symbol Selector ----------------
 
     private fun showSymbolBottomSheet() {
+        if (activeWatchlistDialog?.isShowing == true) return
         prefetchForWatchlistSheet()
         val dialog = BottomSheetDialog(this)
         val sheet = LinearLayout(this).apply {
@@ -346,9 +748,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#171A20"))
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            background = pill("#E0D2B8", 8)
+            background = ripplePill("#E0D2B8", 8, rippleColor = "#33171A20")
             setPadding(dp(12), dp(6), dp(12), dp(6))
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 dialog.dismiss()
                 showAddDialog()
             }
@@ -356,85 +761,13 @@ class MainActivity : AppCompatActivity() {
         header.addView(title)
         header.addView(addBtn)
 
-        // Drag-to-dismiss is deliberately scoped to the visible selector header.
-        // The symbol list and search field never participate in this gesture.
-        fun installHeaderDrag(target: View, sheetView: View) {
-            val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-            var downX = 0f
-            var downY = 0f
-            var startTranslationY = 0f
-            var dragging = false
-            var velocityTracker: VelocityTracker? = null
-
-            target.setOnTouchListener { view, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX
-                        downY = event.rawY
-                        startTranslationY = sheetView.translationY
-                        dragging = false
-                        velocityTracker?.recycle()
-                        velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        velocityTracker?.addMovement(event)
-                        val dx = event.rawX - downX
-                        val dy = event.rawY - downY
-                        if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
-                            dragging = true
-                            view.parent?.requestDisallowInterceptTouchEvent(true)
-                        }
-                        if (dragging) {
-                            sheetView.translationY = (startTranslationY + dy).coerceAtLeast(0f)
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        velocityTracker?.addMovement(event)
-                        velocityTracker?.computeCurrentVelocity(1000)
-                        val velocityY = velocityTracker?.yVelocity ?: 0f
-                        velocityTracker?.recycle()
-                        velocityTracker = null
-
-                        if (dragging) {
-                            val distance = sheetView.translationY
-                            val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
-                                (distance >= dp(96) || velocityY >= dp(900))
-                            val endY = if (dismiss) sheetView.height.toFloat() else 0f
-                            ValueAnimator.ofFloat(sheetView.translationY, endY).apply {
-                                duration = if (dismiss) 190L else 230L
-                                interpolator = DecelerateInterpolator(1.8f)
-                                addUpdateListener { animator ->
-                                    sheetView.translationY = animator.animatedValue as Float
-                                }
-                                if (dismiss) {
-                                    addListener(object : android.animation.AnimatorListenerAdapter() {
-                                        override fun onAnimationEnd(animation: android.animation.Animator) {
-                                            dialog.dismiss()
-                                        }
-                                    })
-                                }
-                                start()
-                            }
-                        } else if (event.actionMasked == MotionEvent.ACTION_UP && view.isClickable) {
-                            // Preserve the + Add tap while allowing a drag to take over.
-                            view.performClick()
-                        }
-                        dragging = false
-                        view.parent?.requestDisallowInterceptTouchEvent(false)
-                        true
-                    }
-                    else -> true
-                }
-            }
-        }
-
         val searchInput = EditText(this).apply {
             hint = "Search symbol (e.g. XAU, BTC, EUR)..."
             setHintTextColor(Color.parseColor("#6B7280"))
             setTextColor(Color.parseColor("#F3F4F6"))
             textSize = 13.5f
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
             background = pill("#222631", 10, "#323846")
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
@@ -443,8 +776,9 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(10) }
         }
 
+        val listHeight = (resources.displayMetrics.heightPixels * 0.52f).toInt().coerceIn(dp(180), dp(420))
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, listHeight)
             isFillViewport = true
             isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -458,7 +792,12 @@ class MainActivity : AppCompatActivity() {
         fun applyQuoteToViews(symbol: String, isSelected: Boolean, quote: OandaClient.WatchlistQuote?) {
             val pair = quoteViews[symbol] ?: return
             val (pView, pctView) = pair
-            val price = if (isSelected && latestKnownPrice > 0.0) latestKnownPrice else quote?.price
+            val quoteFresh = quote != null && quote.updatedAtMs > latestTickAtMs
+            val price = if (isSelected && latestKnownPrice > 0.0 && !quoteFresh) {
+                latestKnownPrice
+            } else {
+                quote?.price ?: if (isSelected && latestKnownPrice > 0.0) latestKnownPrice else null
+            }
             if (price != null && price.isFinite() && price > 0.0) {
                 pView.text = formatPriceForSymbol(symbol, price)
                 pView.setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#C9D1DC"))
@@ -478,10 +817,12 @@ class MainActivity : AppCompatActivity() {
                 quote?.changePct
             }
             if (changeAbs != null && changeAbs.isFinite() && pct != null && pct.isFinite()) {
-                val absSign = if (changeAbs >= 0.0) "+" else "-"
-                val pctSign = if (pct >= 0.0) "+" else "-"
                 val absFormatted = formatPriceForSymbol(symbol, kotlin.math.abs(changeAbs))
                 val pctFormatted = String.format(java.util.Locale.US, "%.2f%%", kotlin.math.abs(pct))
+                val absIsZero = absFormatted.toDoubleOrNull() == 0.0
+                val pctIsZero = pctFormatted == "0.00%"
+                val absSign = if (absIsZero) "" else if (changeAbs > 0.0) "+" else "-"
+                val pctSign = if (pctIsZero) "" else if (pct > 0.0) "+" else "-"
                 val colHex = when {
                     pct > 0.004 -> "#4F9B75"
                     pct < -0.004 -> "#C86E74"
@@ -496,28 +837,53 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        fun populateList(filter: String) {
+        val rowEntries = mutableListOf<Triple<Market, View, Int>>()
+        var currentFilterText = ""
+        val emptyTv = TextView(this).apply {
+            setTextColor(Color.parseColor("#8B95A5"))
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(22), dp(16), dp(22))
+            background = pill("#1E222B", 9)
+            visibility = View.GONE
+        }
+
+        fun applyFilter(filter: String) {
+            currentFilterText = filter
+            val q = filter.trim().uppercase(java.util.Locale.US)
+            var matchCount = 0
+            for ((m, row, _) in rowEntries) {
+                val matches = q.isEmpty() || m.name.uppercase(java.util.Locale.US).contains(q) || m.symbol.uppercase(java.util.Locale.US).contains(q)
+                row.visibility = if (matches) View.VISIBLE else View.GONE
+                if (matches) matchCount++
+            }
+            if (matchCount == 0) {
+                emptyTv.text = "No markets match \"${filter.trim()}\""
+                emptyTv.visibility = View.VISIBLE
+            } else {
+                emptyTv.visibility = View.GONE
+            }
+        }
+
+        fun buildRows() {
             listContainer.removeAllViews()
             quoteViews.clear()
-            val q = filter.trim().uppercase()
+            rowEntries.clear()
             val isLive = isLiveAccount()
-            var matchCount = 0
             markets.forEachIndexed { idx, m ->
-                if (q.isNotEmpty() && !m.name.uppercase().contains(q) && !m.symbol.uppercase().contains(q)) {
-                    return@forEachIndexed
-                }
-                matchCount++
                 val isSelected = idx == currentMarketIdx
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(11), dp(8), dp(11))
-                    background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                    background = ripplePill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                    isClickable = true
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(6) }
                     setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         dialog.dismiss()
                         selectMarket(idx)
                     }
@@ -525,18 +891,24 @@ class MainActivity : AppCompatActivity() {
 
                 val col = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        rightMargin = dp(4)
+                    }
                 }
                 val nameTv = TextView(this).apply {
                     text = m.name
                     setTextColor(Color.parseColor(if (isSelected) "#E0D2B8" else "#F3F4F6"))
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 val symTv = TextView(this).apply {
                     text = if (oanda.isCryptoSymbol(m.symbol)) "${m.symbol} · BINANCE" else "${m.symbol} · OANDA"
                     setTextColor(Color.parseColor("#8B949E"))
                     textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 col.addView(nameTv)
                 col.addView(symTv)
@@ -544,14 +916,37 @@ class MainActivity : AppCompatActivity() {
                 val pView = TextView(this@MainActivity).apply {
                     textSize = 12.5f
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                    gravity = Gravity.END
+                    maxLines = 1
+                    isSingleLine = true
+                    fontFeatureSettings = "tnum"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { gravity = Gravity.END }
                 }
                 val pctView = TextView(this@MainActivity).apply {
                     textSize = 10f
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                    gravity = Gravity.END
+                    maxLines = 1
+                    isSingleLine = true
+                    fontFeatureSettings = "tnum"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        gravity = Gravity.END
+                        topMargin = dp(1)
+                    }
                 }
                 val priceCol = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.END
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
                     setPadding(dp(8), 0, dp(4), 0)
                     addView(pView)
                     addView(pctView)
@@ -561,115 +956,83 @@ class MainActivity : AppCompatActivity() {
 
                 val moreBtn = TextView(this).apply {
                     text = "\u22EE"
+                    contentDescription = "Market options for ${m.name}"
                     setTextColor(Color.parseColor("#9CA3AF"))
                     textSize = 16f
-                    setPadding(dp(12), dp(4), dp(10), dp(4))
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(32), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    setPadding(0, dp(4), 0, dp(4))
                     setOnClickListener {
                         dialog.dismiss()
                         showMarketOptions(idx)
                     }
                 }
 
-                if (q.isEmpty()) {
-                    row.setOnLongClickListener {
-                        val dragData = ClipData.newPlainText("market-index", idx.toString())
-                        row.startDragAndDrop(dragData, View.DragShadowBuilder(row), row, 0)
-                        true
-                    }
-                    row.setOnDragListener { view, event ->
-                        when (event.action) {
-                            android.view.DragEvent.ACTION_DRAG_STARTED -> true
-                            android.view.DragEvent.ACTION_DRAG_ENTERED -> {
-                                view.background = pill("#343B4A", 9, "#E0D2B8")
-                                true
-                            }
-                            android.view.DragEvent.ACTION_DRAG_EXITED -> {
-                                view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
-                                true
-                            }
-                            android.view.DragEvent.ACTION_DROP -> {
-                                val from = event.clipData.getItemAt(0).text.toString().toIntOrNull()
-                                val to = idx
-                                if (from != null && from in markets.indices && to in markets.indices && from != to) {
-                                    val moved = markets.removeAt(from)
-                                    markets.add(to, moved)
-                                    currentMarketIdx = when {
-                                        currentMarketIdx == from -> to
-                                        from < currentMarketIdx && to >= currentMarketIdx -> currentMarketIdx - 1
-                                        from > currentMarketIdx && to <= currentMarketIdx -> currentMarketIdx + 1
-                                        else -> currentMarketIdx
-                                    }
-                                    saveMarkets()
-                                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
-                                    populateList(q)
-                                }
-                                true
-                            }
-                            android.view.DragEvent.ACTION_DRAG_ENDED -> {
-                                view.background = pill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
-                                true
-                            }
-                            else -> true
+                row.setOnLongClickListener {
+                    if (currentFilterText.trim().isNotEmpty()) return@setOnLongClickListener false
+                    val dragData = ClipData.newPlainText("market-index", idx.toString())
+                    row.startDragAndDrop(dragData, View.DragShadowBuilder(row), row, 0)
+                    true
+                }
+                row.setOnDragListener { view, event ->
+                    when (event.action) {
+                        android.view.DragEvent.ACTION_DRAG_STARTED -> {
+                            currentFilterText.trim().isEmpty() &&
+                                event.localState != null &&
+                                event.clipDescription?.label == "market-index"
                         }
+                        android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                            view.background = pill("#343B4A", 9, "#E0D2B8")
+                            true
+                        }
+                        android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                            view.background = ripplePill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                            true
+                        }
+                        android.view.DragEvent.ACTION_DROP -> {
+                            val from = event.clipData?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)?.text?.toString()?.toIntOrNull()
+                            val to = idx
+                            if (from != null && from in markets.indices && to in markets.indices && from != to) {
+                                val moved = markets.removeAt(from)
+                                markets.add(to, moved)
+                                currentMarketIdx = when {
+                                    currentMarketIdx == from -> to
+                                    from < currentMarketIdx && to >= currentMarketIdx -> currentMarketIdx - 1
+                                    from > currentMarketIdx && to <= currentMarketIdx -> currentMarketIdx + 1
+                                    else -> currentMarketIdx
+                                }
+                                saveMarkets()
+                                symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                buildRows()
+                            }
+                            true
+                        }
+                        android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                            view.background = ripplePill(if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) "#E0D2B8" else null)
+                            true
+                        }
+                        else -> true
                     }
                 }
                 row.addView(col)
                 row.addView(priceCol)
                 row.addView(moreBtn)
                 listContainer.addView(row)
+                rowEntries.add(Triple(m, row, idx))
             }
-            if (matchCount == 0) {
-                val emptyTv = TextView(this).apply {
-                    text = "No markets match \"${filter.trim()}\""
-                    setTextColor(Color.parseColor("#8B95A5"))
-                    textSize = 12.5f
-                    gravity = Gravity.CENTER
-                    setPadding(dp(16), dp(22), dp(16), dp(22))
-                    background = pill("#1E222B", 9)
-                }
-                listContainer.addView(emptyTv)
-            }
+            listContainer.addView(emptyTv)
+            applyFilter(currentFilterText)
         }
 
-        searchInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                populateList(s?.toString() ?: "")
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        populateList("")
-        sheet.addView(handle)
-        sheet.addView(header)
-        sheet.addView(searchInput)
-        sheet.addView(scroll)
-        dialog.setContentView(sheet)
-        dialog.setOnDismissListener {
-            watchlistQuoteJob?.cancel()
-            watchlistQuoteJob = null
-        }
-        dialog.setOnShowListener {
-            val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            bottomSheet?.let {
-                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
-                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-                behavior.skipCollapsed = true
-                // Keep native sheet dragging disabled; only the selector header owns drag-to-dismiss.
-                behavior.isDraggable = false
-                it.translationY = 0f
-                installHeaderDrag(handle, it)
-                installHeaderDrag(header, it)
-                installHeaderDrag(title, it)
-                installHeaderDrag(addBtn, it)
-            }
+        val startPolling: () -> Unit = {
             watchlistQuoteJob?.cancel()
             watchlistQuoteJob = lifecycleScope.launch {
-                while (isActive && dialog.isShowing) {
+                while (isActive && dialog.isShowing && !isFinishing && !isDestroyed) {
                     val symbols = markets.map { it.symbol }
                     val isLive = isLiveAccount()
                     val fresh = oanda.fetchWatchlistQuotes(getToken(), isLive, symbols)
-                    if (isActive && dialog.isShowing && fresh.isNotEmpty()) {
+                    if (isActive && dialog.isShowing && !isFinishing && !isDestroyed && fresh.isNotEmpty()) {
                         val activeSym = markets.getOrNull(currentMarketIdx)?.symbol
                         for ((sym, quote) in fresh) {
                             applyQuoteToViews(sym, sym == activeSym, quote)
@@ -679,6 +1042,52 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                applyFilter(s?.toString() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        buildRows()
+        sheet.addView(handle)
+        sheet.addView(header)
+        sheet.addView(searchInput)
+        sheet.addView(scroll)
+        dialog.setContentView(sheet)
+        dialog.setOnDismissListener {
+            watchlistQuoteJob?.cancel()
+            watchlistQuoteJob = null
+            if (activeWatchlistDialog === dialog) {
+                activeWatchlistDialog = null
+                activeWatchlistPollingStarter = null
+            }
+        }
+        dialog.setOnShowListener {
+            activeWatchlistPollingStarter = startPolling
+            val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            bottomSheet?.let {
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+                // Keep native sheet dragging disabled; only the selector header owns drag-to-dismiss.
+                behavior.isDraggable = false
+                it.translationY = 0f
+                installSheetHeaderDrag(dialog, handle, it)
+                installSheetHeaderDrag(dialog, header, it)
+                installSheetHeaderDrag(dialog, title, it)
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(it) { v, insets ->
+                    val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav)
+                    insets
+                }
+                androidx.core.view.ViewCompat.requestApplyInsets(it)
+            }
+            startPolling()
+        }
+        activeWatchlistDialog = dialog
         dialog.show()
     }
 
@@ -696,24 +1105,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMarketOptions(idx: Int) {
+        if (activePopupDialog?.isShowing == true) return
         val m = markets[idx]
         val opts = arrayOf<CharSequence>("Rename", "Delete")
-        AlertDialog.Builder(this)
+        val d = AlertDialog.Builder(this)
             .setTitle("${m.name} (${m.symbol})")
             .setItems(opts) { _, which ->
                 if (which == 0) showRenameDialog(idx) else showDeleteConfirm(idx)
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        d.setOnDismissListener { if (activePopupDialog === d) activePopupDialog = null }
+        activePopupDialog = d
+        d.show()
     }
 
     private fun showRenameDialog(idx: Int) {
+        try { if (activePopupDialog?.isShowing == true) activePopupDialog?.dismiss() } catch (_: Exception) {}
         val m = markets[idx]
         val input = EditText(this).apply {
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
             setText(m.name)
+            setSelectAllOnFocus(true)
             setSelection(text.length)
         }
-        AlertDialog.Builder(this)
+        val d = AlertDialog.Builder(this)
             .setTitle("Rename market")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
@@ -725,16 +1142,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        d.setOnDismissListener { if (activePopupDialog === d) activePopupDialog = null }
+        activePopupDialog = d
+        d.show()
     }
 
     private fun showDeleteConfirm(idx: Int) {
+        try { if (activePopupDialog?.isShowing == true) activePopupDialog?.dismiss() } catch (_: Exception) {}
         if (markets.size <= 1) {
             Toast.makeText(this, "Keep at least one market", Toast.LENGTH_SHORT).show()
             return
         }
         val m = markets[idx]
-        AlertDialog.Builder(this)
+        val d = AlertDialog.Builder(this)
             .setTitle("Delete ${m.name}?")
             .setPositiveButton("Delete") { _, _ ->
                 val deletedActive = idx == currentMarketIdx
@@ -751,10 +1172,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        d.setOnDismissListener { if (activePopupDialog === d) activePopupDialog = null }
+        activePopupDialog = d
+        d.show()
     }
 
     private fun showAddDialog() {
+        if (activePopupDialog?.isShowing == true) return
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(4))
@@ -765,20 +1190,24 @@ class MainActivity : AppCompatActivity() {
         }
         val symInput = EditText(this).apply {
             hint = "Symbol (required)"
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_NEXT
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
         val nameInput = EditText(this).apply {
             hint = "Display name (optional)"
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
         }
         box.addView(info)
         box.addView(symInput)
         box.addView(nameInput)
 
-        AlertDialog.Builder(this)
+        val d = AlertDialog.Builder(this)
             .setTitle("Add market")
             .setView(box)
             .setPositiveButton("Add") { _, _ ->
-                val sym = symInput.text.toString().trim().uppercase().replace(" ", "")
+                val sym = symInput.text.toString().trim().uppercase(java.util.Locale.US).replace(" ", "")
                 val nm = nameInput.text.toString().trim()
                 val err = validateSymbol(sym)
                 if (err != null) {
@@ -795,34 +1224,33 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        d.setOnDismissListener { if (activePopupDialog === d) activePopupDialog = null }
+        activePopupDialog = d
+        d.show()
     }
 
     // ---------------- Price Alerts ----------------
 
-    private fun loadAlerts(): JSONArray {
-        val raw = prefs().getString("price_alerts_v1", "[]") ?: "[]"
-        return try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
-    }
+    private fun loadAlerts(): JSONArray = AlertStore.load(this)
 
-    private fun saveAlerts(arr: JSONArray) {
-        prefs().edit().putString("price_alerts_v1", arr.toString()).apply()
-        updateAlertBadge()
-        syncAlertsToChart()
-        ensureAlertServiceRunning()
-    }
-
-    private fun ensureAlertServiceRunning() {
-        val arr = loadAlerts()
-        val intent = Intent(this, PriceAlertService::class.java)
-        if (arr.length() > 0) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(intent)
+    private fun ensureAlertServiceRunning(resetAuthBackoff: Boolean = false) {
+        val arr = AlertStore.load(this)
+        val intent = Intent(this, PriceAlertService::class.java).apply {
+            if (resetAuthBackoff) putExtra(PriceAlertService.EXTRA_RESET_AUTH_BACKOFF, true)
+        }
+        try {
+            if (arr.length() > 0) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
             } else {
-                startService(intent)
+                stopService(intent)
             }
-        } else {
-            stopService(intent)
+        } catch (e: Exception) {
+            Log.w("LiteChart", "Alert service transition failed: ${e.message}")
         }
     }
 
@@ -832,7 +1260,8 @@ class MainActivity : AppCompatActivity() {
         val arr = loadAlerts()
         var count = 0
         for (i in 0 until arr.length()) {
-            if (arr.getJSONObject(i).getString("symbol") == curSym) count++
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("symbol", "") == curSym) count++
         }
         alertBadgeTv.text = if (count > 9) "9+" else count.toString()
         alertBadgeTv.visibility = if (count > 0) View.VISIBLE else View.GONE
@@ -844,15 +1273,23 @@ class MainActivity : AppCompatActivity() {
         val arr = loadAlerts()
         val filtered = JSONArray()
         for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            if (o.getString("symbol") == curSym) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("symbol", "") == curSym) {
                 filtered.put(o)
             }
         }
         js("if(window.setChartAlerts) window.setChartAlerts(${filtered});")
     }
 
-    private fun showAlertDialog() {
+    private fun showAlertDialog(prefillPrice: String? = null) {
+        if (markets.isEmpty()) return
+        if (activeAlertDialog?.isShowing == true) {
+            if (!prefillPrice.isNullOrBlank()) {
+                try { activeAlertDialog?.dismiss() } catch (_: Exception) {}
+            } else {
+                return
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
@@ -898,22 +1335,150 @@ class MainActivity : AppCompatActivity() {
             addView(symbolSubtitle)
         }
 
+        val notifDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        val notifBanner = TextView(this).apply {
+            text = "Notifications are blocked. Tap to enable alerts in system settings."
+            setTextColor(Color.parseColor("#F5D79B"))
+            textSize = 11.5f
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = ripplePill("#3A2E1B", 8, "#A68346")
+            visibility = if (notifDenied) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+            setOnClickListener {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                    })
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Enable notifications in App Info", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val refreshNotifBanner: () -> Unit = {
+            val denied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            notifBanner.visibility = if (denied) View.VISIBLE else View.GONE
+        }
+
         val curTv = TextView(this).apply {
-            text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Enter target price below"
+            text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Current price unavailable — pick direction below"
             setTextColor(Color.parseColor("#9CA3AF"))
             textSize = 12f
             setPadding(0, 0, 0, dp(10))
         }
 
+        var manualDir = "ABOVE"
+        val dirRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (latestKnownPrice > 0.0) View.GONE else View.VISIBLE
+            setPadding(0, 0, 0, dp(10))
+        }
+        val aboveChip = TextView(this).apply {
+            text = "▲ Above"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+        }
+        val belowChip = TextView(this).apply {
+            text = "▼ Below"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun refreshDirChips() {
+            val isAbove = manualDir == "ABOVE"
+            aboveChip.setTextColor(Color.parseColor(if (isAbove) "#141A24" else "#62A383"))
+            aboveChip.background = ripplePill(if (isAbove) "#62A383" else "#202B3B", 8, "#62A383")
+            belowChip.setTextColor(Color.parseColor(if (!isAbove) "#141A24" else "#CC727A"))
+            belowChip.background = ripplePill(if (!isAbove) "#CC727A" else "#202B3B", 8, "#CC727A")
+        }
+        aboveChip.setOnClickListener { manualDir = "ABOVE"; refreshDirChips() }
+        belowChip.setOnClickListener { manualDir = "BELOW"; refreshDirChips() }
+        refreshDirChips()
+        dirRow.addView(aboveChip)
+        dirRow.addView(belowChip)
+
+        fun parseAlertPrice(raw: String): Double? {
+            val cleaned = raw.trim().replace(" ", "")
+            val normalized = when {
+                cleaned.contains(',') && cleaned.contains('.') -> cleaned.replace(",", "")
+                cleaned.count { it == ',' } == 1 -> cleaned.replace(',', '.')
+                else -> cleaned.replace(",", "")
+            }
+            return normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        }
+
+        val isCurrentCrypto = oanda.isCryptoSymbol(m.symbol)
+        var selectedTriggerMode = "MID"
+        val triggerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (isCurrentCrypto) View.GONE else View.VISIBLE
+            setPadding(0, 0, 0, dp(8))
+        }
+        val triggerLabel = TextView(this).apply {
+            text = "Trigger:"
+            setTextColor(Color.parseColor("#9AA6B7"))
+            textSize = 11f
+            setPadding(0, 0, dp(8), 0)
+        }
+        triggerRow.addView(triggerLabel)
+        val triggerChips = mutableMapOf<String, TextView>()
+        fun refreshTriggerChips() {
+            listOf("MID", "BID", "ASK").forEach { mode ->
+                val chip = triggerChips[mode] ?: return@forEach
+                val sel = selectedTriggerMode == mode
+                chip.setTextColor(Color.parseColor(if (sel) "#141A24" else "#CBD5E1"))
+                chip.background = ripplePill(if (sel) "#E0D2B8" else "#202B3B", 7, if (sel) "#E0D2B8" else "#344154")
+            }
+        }
+        listOf("MID", "BID", "ASK").forEach { mode ->
+            val chip = TextView(this).apply {
+                text = mode
+                textSize = 10.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
+                setOnClickListener { selectedTriggerMode = mode; refreshTriggerChips() }
+            }
+            triggerChips[mode] = chip
+            triggerRow.addView(chip)
+        }
+        refreshTriggerChips()
+
+        val repeatCheck = CheckBox(this).apply {
+            text = "Repeat (auto-rearms when price crosses back)"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11f
+            setPadding(dp(4), 0, 0, dp(8))
+        }
+
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(8))
         }
 
         val priceInput = EditText(this).apply {
             hint = "Target Price"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            if (!prefillPrice.isNullOrBlank()) {
+                setText(prefillPrice)
+                setSelection(prefillPrice.length)
+            }
+            setSelectAllOnFocus(true)
             setTextColor(Color.parseColor("#F3F4F6"))
             setHintTextColor(Color.parseColor("#6B7280"))
             background = pill("#222631", 8, "#3B4252")
@@ -929,58 +1494,319 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#171A20"))
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
-            background = pill("#E0D2B8", 8)
+            background = ripplePill("#E0D2B8", 8, rippleColor = "#33171A20")
             setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+
+        priceInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                addAlertBtn.performClick()
+                true
+            } else {
+                false
+            }
         }
 
         inputRow.addView(priceInput)
         inputRow.addView(addAlertBtn)
+
+        var showAllAlerts = false
+        val scopeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(6))
+        }
+        val tabCurrent = TextView(this).apply {
+            text = "This Symbol"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+        }
+        val tabAll = TextView(this).apply {
+            text = "All Alerts"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun refreshScopeTabs() {
+            tabCurrent.setTextColor(Color.parseColor(if (!showAllAlerts) "#141A24" else "#CBD5E1"))
+            tabCurrent.background = ripplePill(if (!showAllAlerts) "#E0D2B8" else "#202B3B", 8, if (!showAllAlerts) "#E0D2B8" else "#344154")
+            tabAll.setTextColor(Color.parseColor(if (showAllAlerts) "#141A24" else "#CBD5E1"))
+            tabAll.background = ripplePill(if (showAllAlerts) "#E0D2B8" else "#202B3B", 8, if (showAllAlerts) "#E0D2B8" else "#344154")
+        }
+        refreshScopeTabs()
+        scopeRow.addView(tabCurrent)
+        scopeRow.addView(tabAll)
 
         val listHeader = TextView(this).apply {
             text = "ACTIVE ALERTS"
             setTextColor(Color.parseColor("#9AA6B7"))
             textSize = 10f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(8), 0, dp(7))
+            setPadding(0, dp(4), 0, dp(6))
         }
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val alertListHeight = (resources.displayMetrics.heightPixels * 0.28f).toInt().coerceIn(dp(120), dp(260))
         val alertScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alertListHeight)
             isFillViewport = true
             isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(listContainer)
         }
 
+        fun updateCurrentPriceHeader() {
+            curTv.text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Current price unavailable — pick direction below"
+            dirRow.visibility = if (latestKnownPrice > 0.0) View.GONE else View.VISIBLE
+        }
+
+        fun showEditAlertPopup(alertId: Long, alertSym: String, oldTarget: Double, oldDir: String, oldMode: String, oldRepeat: Boolean, onSaved: () -> Unit) {
+            if (activePopupDialog?.isShowing == true) return
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(14), dp(20), dp(4))
+            }
+            val editPrice = EditText(this).apply {
+                hint = "Target Price"
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                isSingleLine = true
+                setText(formatPriceForSymbol(alertSym, oldTarget))
+                setSelectAllOnFocus(true)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+            }
+            var selectedEditDir = if (oldDir == "BELOW") "BELOW" else "ABOVE"
+            val editDirRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            val editAboveChip = TextView(this).apply {
+                text = "▲ Above"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+            }
+            val editBelowChip = TextView(this).apply {
+                text = "▼ Below"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            fun refreshEditDirChips() {
+                val isAbove = selectedEditDir == "ABOVE"
+                editAboveChip.setTextColor(Color.parseColor(if (isAbove) "#141A24" else "#62A383"))
+                editAboveChip.background = ripplePill(if (isAbove) "#62A383" else "#202B3B", 8, "#62A383")
+                editBelowChip.setTextColor(Color.parseColor(if (!isAbove) "#141A24" else "#CC727A"))
+                editBelowChip.background = ripplePill(if (!isAbove) "#CC727A" else "#202B3B", 8, "#CC727A")
+            }
+            editAboveChip.setOnClickListener { selectedEditDir = "ABOVE"; refreshEditDirChips() }
+            editBelowChip.setOnClickListener { selectedEditDir = "BELOW"; refreshEditDirChips() }
+            refreshEditDirChips()
+            editDirRow.addView(editAboveChip)
+            editDirRow.addView(editBelowChip)
+
+            val isSymCrypto = oanda.isCryptoSymbol(alertSym)
+            var selectedEditMode = oldMode.uppercase(java.util.Locale.US).takeIf { it == "BID" || it == "ASK" } ?: "MID"
+            val editModeRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                visibility = if (isSymCrypto) View.GONE else View.VISIBLE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            val editModeLabel = TextView(this).apply {
+                text = "Trigger:"
+                setTextColor(Color.parseColor("#9AA6B7"))
+                textSize = 11f
+                setPadding(0, 0, dp(8), 0)
+            }
+            editModeRow.addView(editModeLabel)
+            val editModeChips = mutableMapOf<String, TextView>()
+            fun refreshEditModeChips() {
+                listOf("MID", "BID", "ASK").forEach { mode ->
+                    val chip = editModeChips[mode] ?: return@forEach
+                    val sel = selectedEditMode == mode
+                    chip.setTextColor(Color.parseColor(if (sel) "#141A24" else "#CBD5E1"))
+                    chip.background = ripplePill(if (sel) "#E0D2B8" else "#202B3B", 7, if (sel) "#E0D2B8" else "#344154")
+                }
+            }
+            listOf("MID", "BID", "ASK").forEach { mode ->
+                val chip = TextView(this).apply {
+                    text = mode
+                    textSize = 10.5f
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(11), dp(5), dp(11), dp(5))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
+                    setOnClickListener { selectedEditMode = mode; refreshEditModeChips() }
+                }
+                editModeChips[mode] = chip
+                editModeRow.addView(chip)
+            }
+            refreshEditModeChips()
+
+            val editRepeat = CheckBox(this).apply {
+                text = "Repeat (auto-rearms on cross back)"
+                isChecked = oldRepeat
+            }
+            box.addView(editPrice)
+            box.addView(editDirRow)
+            if (!isSymCrypto) box.addView(editModeRow)
+            box.addView(editRepeat)
+            val ed = AlertDialog.Builder(this)
+                .setTitle("Edit alert · $alertSym")
+                .setView(box)
+                .setPositiveButton("Save") { _, _ ->
+                    val nextTarget = parseAlertPrice(editPrice.text.toString())
+                    if (nextTarget == null) {
+                        Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    val nextMode = if (isSymCrypto) "MID" else selectedEditMode
+                    val nextDir = selectedEditDir
+                    val savedOk = AlertStore.mutate(this) { fresh ->
+                        for (j in 0 until fresh.length()) {
+                            val item = fresh.optJSONObject(j) ?: continue
+                            val itemId = item.optLong("id", Long.MIN_VALUE)
+                            val isSelf = (alertId != Long.MIN_VALUE && itemId == alertId) ||
+                                (alertId == Long.MIN_VALUE && itemId == Long.MIN_VALUE &&
+                                    item.optString("symbol", "") == alertSym &&
+                                    item.optString("dir", "") == oldDir &&
+                                    kotlin.math.abs(item.optDouble("target", Double.NaN) - oldTarget) < 1e-9)
+                            if (isSelf) continue
+                            if (item.optString("symbol", "") == alertSym &&
+                                item.optString("dir", "") == nextDir &&
+                                item.optString("triggerMode", "MID") == nextMode &&
+                                kotlin.math.abs(item.optDouble("target", Double.NaN) - nextTarget) < 1e-9
+                            ) {
+                                return@mutate fresh to false
+                            }
+                        }
+                        val updated = JSONArray()
+                        var matchedOnce = false
+                        for (j in 0 until fresh.length()) {
+                            val item = fresh.optJSONObject(j) ?: continue
+                            val itemId = item.optLong("id", Long.MIN_VALUE)
+                            val matched = !matchedOnce && (
+                                (alertId != Long.MIN_VALUE && itemId == alertId) ||
+                                    (alertId == Long.MIN_VALUE && itemId == Long.MIN_VALUE &&
+                                        item.optString("symbol", "") == alertSym &&
+                                        item.optString("dir", "") == oldDir &&
+                                        kotlin.math.abs(item.optDouble("target", Double.NaN) - oldTarget) < 1e-9)
+                            )
+                            if (matched) {
+                                matchedOnce = true
+                                item.put("target", nextTarget)
+                                item.put("dir", nextDir)
+                                item.put("triggerMode", nextMode)
+                                item.put("repeat", editRepeat.isChecked)
+                                item.put("armed", true)
+                            }
+                            updated.put(item)
+                        }
+                        updated to true
+                    }
+                    if (!savedOk) {
+                        Toast.makeText(this, "Another alert already exists at that price and side", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    updateAlertBadge()
+                    syncAlertsToChart()
+                    ensureAlertServiceRunning()
+                    onSaved()
+                }
+                .setNegativeButton("Cancel", null)
+                .create()
+            ed.setOnDismissListener { if (activePopupDialog === ed) activePopupDialog = null }
+            activePopupDialog = ed
+            ed.show()
+        }
+
         fun renderAlertList() {
             listContainer.removeAllViews()
+            updateCurrentPriceHeader()
             val all = loadAlerts()
             var hasAny = false
             var activeCount = 0
             for (i in 0 until all.length()) {
-                val o = all.getJSONObject(i)
-                if (o.getString("symbol") != m.symbol) continue
+                val o = all.optJSONObject(i) ?: continue
+                val alertSym = o.optString("symbol", "").trim().uppercase(java.util.Locale.US)
+                if (alertSym.isEmpty()) continue
+                if (!showAllAlerts && alertSym != m.symbol) continue
+                val target = o.optDouble("target", Double.NaN)
+                if (!target.isFinite() || target <= 0.0) continue
+                val dir = o.optString("dir", "ABOVE")
+                val mode = o.optString("triggerMode", "MID").uppercase(java.util.Locale.US)
+                val repeat = o.optBoolean("repeat", false)
+                val armed = o.optBoolean("armed", true)
+                val alertId = o.optLong("id", Long.MIN_VALUE)
                 hasAny = true
                 activeCount++
-                val target = o.getDouble("target")
-                val targetStr = formatPriceForSymbol(m.symbol, target)
-                val dir = o.getString("dir")
+                val targetStr = formatPriceForSymbol(alertSym, target)
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     background = pill("#222631", 8)
-                    setPadding(dp(12), dp(8), dp(10), dp(8))
+                    setPadding(dp(12), dp(8), dp(6), dp(8))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(6) }
                 }
-                val info = TextView(this).apply {
-                    text = "${if (dir == "ABOVE") "\u25B2 Crossing Up" else "\u25BC Crossing Down"}  $targetStr"
-                    setTextColor(Color.parseColor(if (dir == "ABOVE") "#62A383" else "#CC727A"))
-                    textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
+                val infoCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val symPrefix = if (showAllAlerts) "$alertSym · " else ""
+                val info = TextView(this).apply {
+                    text = "${symPrefix}${if (dir == "ABOVE") "\u25B2 Up" else "\u25BC Down"}  $targetStr"
+                    setTextColor(Color.parseColor(if (dir == "ABOVE") "#62A383" else "#CC727A"))
+                    textSize = 12.5f
+                    setTypeface(null, Typeface.BOLD)
+                }
+                infoCol.addView(info)
+                val tags = mutableListOf<String>()
+                if (mode != "MID" && !oanda.isCryptoSymbol(alertSym)) tags.add(mode)
+                if (repeat) tags.add(if (armed) "REPEAT" else "RE-ARMING")
+                if (tags.isNotEmpty()) {
+                    val meta = TextView(this).apply {
+                        text = tags.joinToString(" · ")
+                        setTextColor(Color.parseColor(if (!armed) "#E6C17A" else "#9AA6B7"))
+                        textSize = 9.5f
+                        setTypeface(null, Typeface.BOLD)
+                    }
+                    infoCol.addView(meta)
+                }
+                val editBtn = TextView(this).apply {
+                    text = "\u270E"
+                    contentDescription = "Edit alert at $targetStr"
+                    setTextColor(Color.parseColor("#E0D2B8"))
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    background = ripplePill("#222631", 8, rippleColor = "#33E0D2B8")
+                    isClickable = true
+                    minimumWidth = dp(36)
+                    minimumHeight = dp(36)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        showEditAlertPopup(alertId, alertSym, target, dir, mode, repeat) { renderAlertList() }
+                    }
                 }
                 val delBtn = TextView(this).apply {
                     text = "✕"
@@ -988,25 +1814,45 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor("#E08B91"))
                     textSize = 14f
                     gravity = Gravity.CENTER
-                    minimumWidth = dp(40)
-                    minimumHeight = dp(40)
-                    setPadding(dp(10), dp(4), dp(6), dp(4))
+                    background = ripplePill("#222631", 8, rippleColor = "#33E08B91")
+                    isClickable = true
+                    minimumWidth = dp(36)
+                    minimumHeight = dp(36)
                     setOnClickListener {
-                        val updated = JSONArray()
-                        for (j in 0 until all.length()) {
-                            if (j != i) updated.put(all.getJSONObject(j))
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        AlertStore.mutate(this@MainActivity) { fresh ->
+                            val updated = JSONArray()
+                            var removed = false
+                            for (j in 0 until fresh.length()) {
+                                val item = fresh.optJSONObject(j) ?: continue
+                                val itemId = item.optLong("id", Long.MIN_VALUE)
+                                val matchesById = alertId != Long.MIN_VALUE && itemId == alertId
+                                val matchesFallback = !removed && alertId == Long.MIN_VALUE &&
+                                    item.optString("symbol", "") == alertSym &&
+                                    item.optString("dir", "") == dir &&
+                                    kotlin.math.abs(item.optDouble("target", Double.NaN) - target) < 1e-9
+                                if (!removed && (matchesById || matchesFallback)) {
+                                    removed = true
+                                    continue
+                                }
+                                updated.put(item)
+                            }
+                            updated to removed
                         }
-                        saveAlerts(updated)
+                        updateAlertBadge()
+                        syncAlertsToChart()
+                        ensureAlertServiceRunning()
                         renderAlertList()
                     }
                 }
-                row.addView(info)
+                row.addView(infoCol)
+                row.addView(editBtn)
                 row.addView(delBtn)
                 listContainer.addView(row)
             }
             if (!hasAny) {
                 val emptyTv = TextView(this).apply {
-                    text = "No active alerts for ${m.name}. Add a target price above to get notified when price crosses it."
+                    text = if (showAllAlerts) "No active alerts across any market." else "No active alerts for ${m.name}. Add a target price above to get notified when price crosses it."
                     setTextColor(Color.parseColor("#8B95A5"))
                     textSize = 12f
                     setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -1014,131 +1860,311 @@ class MainActivity : AppCompatActivity() {
                 }
                 listContainer.addView(emptyTv)
             }
-            listHeader.text = "ACTIVE ALERTS  ·  $activeCount"
+            listHeader.text = (if (showAllAlerts) "ALL ALERTS" else "ACTIVE ALERTS") + "  ·  $activeCount"
         }
 
+        tabCurrent.setOnClickListener { showAllAlerts = false; refreshScopeTabs(); renderAlertList() }
+        tabAll.setOnClickListener { showAllAlerts = true; refreshScopeTabs(); renderAlertList() }
+
         addAlertBtn.setOnClickListener {
-            if (!oanda.isCryptoSymbol(m.symbol) && getToken().isBlank()) {
+            if (!isCurrentCrypto && getToken().isBlank()) {
                 Toast.makeText(this, "OANDA API token required for ${m.name} alerts", Toast.LENGTH_SHORT).show()
                 showApiDialog(reasonMessage = "Enter your OANDA API token to monitor price alerts on ${m.name}.")
                 return@setOnClickListener
             }
-            val target = priceInput.text.toString().trim().toDoubleOrNull()
-            if (target == null || target <= 0.0) {
+            val target = parseAlertPrice(priceInput.text.toString())
+            if (target == null) {
                 Toast.makeText(this, "Enter a valid price", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val dir = if (latestKnownPrice > 0.0 && target < latestKnownPrice) "BELOW" else "ABOVE"
-            val arr = loadAlerts()
-            arr.put(JSONObject().apply {
-                put("id", System.currentTimeMillis())
-                put("symbol", m.symbol)
-                put("target", target)
-                put("dir", dir)
-            })
-            saveAlerts(arr)
+            val modeToSave = if (isCurrentCrypto) "MID" else selectedTriggerMode
+            val refPrice = if (latestKnownPrice > 0.0 && latestSpread >= 0.0) {
+                when (modeToSave) {
+                    "BID" -> (latestKnownPrice - latestSpread / 2.0).coerceAtLeast(1e-9)
+                    "ASK" -> latestKnownPrice + latestSpread / 2.0
+                    else -> latestKnownPrice
+                }
+            } else latestKnownPrice
+            if (refPrice > 0.0 && kotlin.math.abs(target - refPrice) < 1e-9) {
+                Toast.makeText(this, "Choose a price above or below the current $modeToSave price", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val dir = if (refPrice > 0.0) {
+                if (target < refPrice) "BELOW" else "ABOVE"
+            } else {
+                manualDir
+            }
+            val repeatToSave = repeatCheck.isChecked
+            val added = AlertStore.mutate(this) { arr ->
+                var duplicate = false
+                for (i in 0 until arr.length()) {
+                    val existing = arr.optJSONObject(i) ?: continue
+                    if (existing.optString("symbol", "") == m.symbol &&
+                        existing.optString("dir", "") == dir &&
+                        existing.optString("triggerMode", "MID") == modeToSave &&
+                        kotlin.math.abs(existing.optDouble("target", Double.NaN) - target) < 1e-9
+                    ) {
+                        duplicate = true
+                        break
+                    }
+                }
+                if (duplicate) {
+                    arr to false
+                } else {
+                    var maxId = 0L
+                    for (i in 0 until arr.length()) {
+                        val existingId = arr.optJSONObject(i)?.optLong("id", 0L) ?: 0L
+                        if (existingId > maxId) maxId = existingId
+                    }
+                    val nextId = maxOf(System.currentTimeMillis(), maxId + 1L)
+                    arr.put(JSONObject().apply {
+                        put("id", nextId)
+                        put("symbol", m.symbol)
+                        put("target", target)
+                        put("dir", dir)
+                        put("triggerMode", modeToSave)
+                        put("repeat", repeatToSave)
+                        put("armed", true)
+                    })
+                    arr to true
+                }
+            }
+            if (!added) {
+                Toast.makeText(this, "Alert already exists at ${formatPriceForSymbol(m.symbol, target)}", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            updateAlertBadge()
+            syncAlertsToChart()
+            ensureAlertServiceRunning()
             renderAlertList()
             Toast.makeText(this, "Alert set at ${formatPriceForSymbol(m.symbol, target)}", Toast.LENGTH_SHORT).show()
         }
 
         renderAlertList()
         val hint = TextView(this).apply {
-            text = "Alerts trigger when this market crosses your target price. Direction is selected automatically from the current price."
+            text = "Alerts trigger when this market crosses your target price. Direction is auto-selected when live price is known."
             setTextColor(Color.parseColor("#8B95A5"))
             textSize = 10.5f
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(6))
         }
         sheet.addView(alertHeader)
+        sheet.addView(notifBanner)
         sheet.addView(curTv)
+        sheet.addView(dirRow)
         sheet.addView(inputRow)
+        if (!isCurrentCrypto) sheet.addView(triggerRow)
+        sheet.addView(repeatCheck)
         sheet.addView(hint)
+        sheet.addView(scopeRow)
         sheet.addView(listHeader)
         sheet.addView(alertScroll)
-        dialog.setContentView(sheet)
+        val sheetScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Color.parseColor("#181B22"))
+            addView(sheet)
+        }
+        dialog.setContentView(sheetScroll)
+        dialog.setOnDismissListener {
+            activeAlertListRefresh = null
+            activeAlertPriceRefresh = null
+            activeAlertNotifRefresh = null
+            if (activeAlertDialog === dialog) activeAlertDialog = null
+        }
         dialog.setOnShowListener {
+            activeAlertListRefresh = {
+                if (dialog.isShowing && !isFinishing && !isDestroyed) renderAlertList()
+            }
+            activeAlertPriceRefresh = {
+                if (dialog.isShowing && !isFinishing && !isDestroyed) updateCurrentPriceHeader()
+            }
+            activeAlertNotifRefresh = {
+                if (dialog.isShowing && !isFinishing && !isDestroyed) refreshNotifBanner()
+            }
             val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             bottomSheet?.let {
                 val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(it)
                 behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                 behavior.skipCollapsed = true
                 behavior.isDraggable = false
-
-                fun installAlertHeaderDrag(target: View) {
-                    val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-                    var downX = 0f
-                    var downY = 0f
-                    var dragging = false
-                    var tracker: VelocityTracker? = null
-                    target.setOnTouchListener { view, event ->
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                downX = event.rawX
-                                downY = event.rawY
-                                dragging = false
-                                tracker?.recycle()
-                                tracker = VelocityTracker.obtain().also { it.addMovement(event) }
-                                true
-                            }
-                            MotionEvent.ACTION_MOVE -> {
-                                tracker?.addMovement(event)
-                                val dx = event.rawX - downX
-                                val dy = event.rawY - downY
-                                if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
-                                    dragging = true
-                                    view.parent?.requestDisallowInterceptTouchEvent(true)
-                                }
-                                if (dragging) it.translationY = (dy).coerceAtLeast(0f)
-                                true
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                tracker?.addMovement(event)
-                                tracker?.computeCurrentVelocity(1000)
-                                val velocityY = tracker?.yVelocity ?: 0f
-                                tracker?.recycle()
-                                tracker = null
-                                if (dragging) {
-                                    val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
-                                        (it.translationY >= dp(96) || velocityY >= dp(900))
-                                    val targetY = if (dismiss) it.height.toFloat() else 0f
-                                    ValueAnimator.ofFloat(it.translationY, targetY).apply {
-                                        duration = if (dismiss) 190L else 230L
-                                        interpolator = DecelerateInterpolator(1.8f)
-                                        addUpdateListener { animator -> it.translationY = animator.animatedValue as Float }
-                                        if (dismiss) addListener(object : android.animation.AnimatorListenerAdapter() {
-                                            override fun onAnimationEnd(animation: android.animation.Animator) { dialog.dismiss() }
-                                        })
-                                        start()
-                                    }
-                                }
-                                dragging = false
-                                view.parent?.requestDisallowInterceptTouchEvent(false)
-                                true
-                            }
-                            else -> true
-                        }
-                    }
-                }
                 it.translationY = 0f
-                installAlertHeaderDrag(dragHandle)
-                installAlertHeaderDrag(alertHeader)
-                installAlertHeaderDrag(title)
-                installAlertHeaderDrag(symbolSubtitle)
+                installSheetHeaderDrag(dialog, dragHandle, it)
+                installSheetHeaderDrag(dialog, alertHeader, it)
+                installSheetHeaderDrag(dialog, title, it)
+                installSheetHeaderDrag(dialog, symbolSubtitle, it)
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(it) { v, insets ->
+                    val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav)
+                    insets
+                }
+                androidx.core.view.ViewCompat.requestApplyInsets(it)
             }
         }
+        activeAlertDialog = dialog
         dialog.show()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            activeAlertNotifRefresh?.invoke()
+            if (!granted) {
+                Toast.makeText(this, "Notifications disabled — alerts will trigger silently and clear automatically.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     // ---------------- UI Setup ----------------
+
+    private fun applySystemStatusBarFullscreen(fullscreen: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            val desiredMode = if (fullscreen) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
+            if (lp.layoutInDisplayCutoutMode != desiredMode) {
+                lp.layoutInDisplayCutoutMode = desiredMode
+                window.attributes = lp
+            }
+        }
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (fullscreen) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    private fun resolveHeaderFullHeight(): Int {
+        val currentW = resources.displayMetrics.widthPixels
+        if (headerMeasuredWidth != currentW) {
+            headerMeasuredWidth = currentW
+            headerMeasuredHeight = 0
+        }
+        if (headerMeasuredHeight > 0) return headerMeasuredHeight
+        if (headerContent.height > 0) {
+            headerMeasuredHeight = headerContent.height
+            return headerMeasuredHeight
+        }
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(
+            currentW,
+            View.MeasureSpec.EXACTLY
+        )
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        headerContent.measure(widthSpec, heightSpec)
+        headerMeasuredHeight = headerContent.measuredHeight.coerceAtLeast(dp(34))
+        return headerMeasuredHeight
+    }
+
+    private fun setFullscreen(fullscreen: Boolean, animate: Boolean = true) {
+        if (!::headerContainer.isInitialized || !::headerContent.isInitialized) return
+        if (isFullscreen == fullscreen && headerAnimator == null) {
+            applySystemStatusBarFullscreen(fullscreen)
+            return
+        }
+        isFullscreen = fullscreen
+        applySystemStatusBarFullscreen(fullscreen)
+        headerAnimator?.cancel()
+        headerAnimator = null
+
+        val fullH = resolveHeaderFullHeight()
+        if (!animate) {
+            val lp = headerContainer.layoutParams
+            if (fullscreen) {
+                lp.height = 0
+                headerContainer.layoutParams = lp
+                headerContent.translationY = -fullH.toFloat()
+                headerContainer.visibility = View.GONE
+            } else {
+                headerContainer.visibility = View.VISIBLE
+                lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                headerContainer.layoutParams = lp
+                headerContent.translationY = 0f
+            }
+            if (pageReady) js("window.refreshChartLayout && window.refreshChartLayout();")
+            return
+        }
+
+        val startH = if (headerContainer.visibility == View.VISIBLE && headerContainer.height > 0) {
+            headerContainer.height
+        } else if (fullscreen) {
+            fullH
+        } else {
+            0
+        }
+        val endH = if (fullscreen) 0 else fullH
+        if (!fullscreen) {
+            headerContainer.visibility = View.VISIBLE
+            val lp = headerContainer.layoutParams
+            lp.height = startH
+            headerContainer.layoutParams = lp
+            headerContent.translationY = (startH - fullH).toFloat()
+        }
+
+        headerAnimator = ValueAnimator.ofInt(startH, endH).apply {
+            duration = 200L
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener { anim ->
+                val curH = anim.animatedValue as Int
+                val lp = headerContainer.layoutParams
+                lp.height = curH
+                headerContainer.layoutParams = lp
+                headerContent.translationY = (curH - fullH).toFloat()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    cancelled = true
+                }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (cancelled) return
+                    headerAnimator = null
+                    val lp = headerContainer.layoutParams
+                    if (isFullscreen) {
+                        lp.height = 0
+                        headerContainer.layoutParams = lp
+                        headerContent.translationY = -fullH.toFloat()
+                        headerContainer.visibility = View.GONE
+                    } else {
+                        lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                        headerContainer.layoutParams = lp
+                        headerContent.translationY = 0f
+                    }
+                    if (pageReady) js("window.refreshChartLayout && window.refreshChartLayout();")
+                }
+            })
+            start()
+        }
+    }
+
+    private fun updateDrawHiddenIndicator(hidden: Boolean) {
+        if (!::drawBtn.isInitialized || isFinishing || isDestroyed) return
+        val tint = Color.parseColor(if (hidden) "#D67A80" else "#E6D4AC")
+        drawBtn.imageTintList = ColorStateList.valueOf(tint)
+        drawBtn.background = ripplePill("#1D2736", 8, if (hidden) "#D67A80" else "#2E3B4E")
+        drawBtn.contentDescription = if (hidden) {
+            "Drawing tools — drawings hidden (long-press to show)"
+        } else {
+            "Drawing tools (long-press to hide all drawings)"
+        }
+    }
 
     private fun styledIconButton(iconRes: Int, bg: String = "#1D2736", stroke: String = "#2E3B4E"): ImageButton {
         return ImageButton(this).apply {
             setImageResource(iconRes)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            background = ripplePill(bg, 10, stroke)
-            minimumWidth = dp(40)
-            minimumHeight = dp(40)
+            background = ripplePill(bg, 8, stroke)
+            minimumWidth = dp(29)
+            minimumHeight = dp(29)
             isFocusable = true
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
     }
 
@@ -1157,15 +2183,15 @@ class MainActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(5), dp(2), dp(5), dp(2))
             setBackgroundColor(Color.parseColor("#111722"))
             elevation = dp(4).toFloat()
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
-                rightMargin = dp(8)
-                leftMargin = dp(2)
+            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply {
+                rightMargin = dp(4)
+                leftMargin = dp(1)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -1181,17 +2207,28 @@ class MainActivity : AppCompatActivity() {
             start()
         }
 
+        val symbolPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pill("#1D2736", 8, "#2E3B4E")
+            clipChildren = true
+            layoutParams = LinearLayout.LayoutParams(0, dp(29), 1f)
+        }
+
         symbolBtn = TextView(this).apply {
-            textSize = 12.5f
+            textSize = 10.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F3F4F7"))
-            background = ripplePill("#1D2736", 10, "#2E3B4E")
-            setPadding(dp(11), dp(6), dp(10), dp(6))
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.parseColor("#33E6D4AC")),
+                null,
+                pill("#FFFFFF", 8)
+            )
+            setPadding(dp(7), dp(2), dp(4), dp(2))
             maxLines = 1
-            maxWidth = dp(128)
             ellipsize = android.text.TextUtils.TruncateAt.END
-            minHeight = dp(40)
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             contentDescription = "Select market and watchlist"
             isFocusable = true
             setOnClickListener {
@@ -1200,17 +2237,68 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val aiNewsBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_ai_news)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.parseColor("#33E6D4AC")),
+                null,
+                pill("#FFFFFF", 8)
+            )
+            setPadding(dp(5), dp(5), dp(7), dp(5))
+            layoutParams = LinearLayout.LayoutParams(dp(28), LinearLayout.LayoutParams.MATCH_PARENT)
+            isFocusable = true
+            contentDescription = "AI News and Market Intelligence"
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                // Twinkle Pop animation: squish-and-bloom scale + shimmer fade + 90° quarter-turn.
+                it.animate().cancel()
+                it.scaleX = 0.80f
+                it.scaleY = 0.80f
+                it.alpha = 0.60f
+                it.rotation = it.rotation % 360f
+                it.animate()
+                    .scaleX(1.18f)
+                    .scaleY(1.18f)
+                    .alpha(1f)
+                    .rotationBy(90f)
+                    .setDuration(190L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        it.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(170L)
+                            .setInterpolator(AccelerateDecelerateInterpolator())
+                            .start()
+                    }
+                    .start()
+                if (activeAiNewsDialog?.isShowing == true) return@setOnClickListener
+                activeAiNewsDialog = com.oanda.litechart.ainews.AiNewsDialog.show(
+                    activity = this@MainActivity,
+                    repo = aiNewsRepo,
+                    activeSymbolProvider = { markets.getOrNull(currentMarketIdx)?.let { m -> m.symbol to m.name } },
+                    activeTimeframeProvider = { currentTf },
+                    chartSnapshotProvider = { buildActiveChartSnapshot() },
+                    onDismissed = { activeAiNewsDialog = null }
+                )
+            }
+        }
+        symbolPill.addView(symbolBtn)
+        symbolPill.addView(aiNewsBtn)
+
         timeframeBtn = TextView(this).apply {
-            textSize = 11.5f
+            textSize = 9.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#E6D4AC"))
             gravity = Gravity.CENTER
             text = "$currentTf  ▾"
-            background = ripplePill("#1D2736", 10, "#3A4659")
-            setPadding(dp(10), dp(6), dp(9), dp(6))
-            layoutParams = LinearLayout.LayoutParams(dp(62), dp(40)).apply {
-                leftMargin = dp(6)
-                rightMargin = dp(6)
+            background = ripplePill("#1D2736", 8, "#3A4659")
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            minWidth = dp(38)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(29)).apply {
+                leftMargin = dp(3)
+                rightMargin = dp(3)
             }
             contentDescription = "Select chart timeframe"
             setOnClickListener {
@@ -1220,10 +2308,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         reloadBtn = styledIconButton(R.drawable.ic_reload).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { rightMargin = dp(2) }
             contentDescription = "Reload chart data"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                it.animate().cancel()
                 it.animate().rotationBy(360f).setDuration(420L).setInterpolator(DecelerateInterpolator()).start()
                 if (pageReady) {
                     reloadFeed(true)
@@ -1232,33 +2321,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         alertBadgeTv = TextView(this).apply {
-            textSize = 9f
+            textSize = 7f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#141A24"))
             background = pill("#E6D4AC", 9)
             gravity = Gravity.CENTER
-            setPadding(dp(4), 0, dp(4), 0)
+            setPadding(dp(3), 0, dp(3), 0)
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                dp(15),
+                dp(11),
                 Gravity.TOP or Gravity.END
             ).apply {
-                topMargin = dp(2)
-                rightMargin = dp(2)
+                topMargin = dp(1)
+                rightMargin = dp(1)
             }
         }
 
         alertBtn = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
-            background = ripplePill("#1D2736", 10, "#2E3B4E")
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { rightMargin = dp(2) }
+            background = ripplePill("#1D2736", 8, "#2E3B4E")
             isClickable = true
             isFocusable = true
             contentDescription = "Price alerts"
             val bellIcon = ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_bell)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
             }
             addView(bellIcon)
             addView(alertBadgeTv)
@@ -1268,8 +2357,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val dccBtn = styledIconButton(R.drawable.ic_settings).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(5) }
+        val settingsBtn = styledIconButton(R.drawable.ic_settings).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { rightMargin = dp(2) }
             contentDescription = "DCC Settings"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -1277,27 +2366,121 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val apiBtn = styledIconButton(R.drawable.ic_draw).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-            contentDescription = "Drawing tools"
+        drawBtn = styledIconButton(R.drawable.ic_draw).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29))
+            contentDescription = "Drawing tools (long-press to hide/show, double-tap & hold to clear chart)"
             setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                js("window.openDrawingPopup();")
+                if (!drawGestureConsumed) {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    js("window.openDrawingPopup();")
+                }
+            }
+            setOnLongClickListener {
+                if (drawDoubleTapCandidate || drawGestureConsumed) return@setOnLongClickListener true
+                drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                drawSingleTapRunnable = null
+                lastDrawTapUpMs = 0L
+                drawGestureConsumed = true
+                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                if (pageReady) {
+                    webView.evaluateJavascript("window.toggleDrawingsHidden ? window.toggleDrawingsHidden() : false") { result ->
+                        if (isFinishing || isDestroyed) return@evaluateJavascript
+                        val hidden = result?.trim() == "true"
+                        updateDrawHiddenIndicator(hidden)
+                        Toast.makeText(this@MainActivity, if (hidden) "Drawings hidden" else "Drawings visible", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                true
+            }
+            setOnTouchListener { v, ev ->
+                val touchSlop = dp(10).toFloat()
+                val inBounds = ev.x >= -touchSlop && ev.x <= v.width + touchSlop &&
+                    ev.y >= -touchSlop && ev.y <= v.height + touchSlop
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        drawGestureConsumed = false
+                        val nowMs = System.currentTimeMillis()
+                        val isSecondTap = (nowMs - lastDrawTapUpMs) in 1L..320L
+                        drawDoubleTapCandidate = isSecondTap
+                        drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                        drawSingleTapRunnable = null
+                        if (isSecondTap) {
+                            lastDrawTapUpMs = 0L
+                            val holdRunnable = Runnable {
+                                if (!isFinishing && !isDestroyed && v.isPressed && drawDoubleTapCandidate) {
+                                    drawGestureConsumed = true
+                                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    js("window.openClearCurrentChartConfirm && window.openClearCurrentChartConfirm();")
+                                }
+                            }
+                            drawDoubleHoldRunnable = holdRunnable
+                            mainHandler.postDelayed(holdRunnable, 420L)
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (!inBounds) {
+                            drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                            drawDoubleHoldRunnable = null
+                            drawDoubleTapCandidate = false
+                            lastDrawTapUpMs = 0L
+                            v.cancelLongPress()
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                        drawDoubleHoldRunnable = null
+                        val wasDouble = drawDoubleTapCandidate
+                        val wasConsumed = drawGestureConsumed
+                        drawDoubleTapCandidate = false
+                        v.cancelLongPress()
+                        v.isPressed = false
+                        v.jumpDrawablesToCurrentState()
+                        if (!inBounds && !wasConsumed) {
+                            lastDrawTapUpMs = 0L
+                            return@setOnTouchListener true
+                        }
+                        if (!wasConsumed && !wasDouble) {
+                            lastDrawTapUpMs = System.currentTimeMillis()
+                            val tapRunnable = Runnable {
+                                drawSingleTapRunnable = null
+                                if (!isFinishing && !isDestroyed) {
+                                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                    js("window.openDrawingPopup();")
+                                }
+                            }
+                            drawSingleTapRunnable = tapRunnable
+                            mainHandler.postDelayed(tapRunnable, 250L)
+                            return@setOnTouchListener true
+                        }
+                        if (wasConsumed) {
+                            return@setOnTouchListener true
+                        }
+                        if (wasDouble) {
+                            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            js("window.openDrawingPopup();")
+                            return@setOnTouchListener true
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                        drawDoubleHoldRunnable = null
+                        drawDoubleTapCandidate = false
+                        v.cancelLongPress()
+                        v.isPressed = false
+                        v.jumpDrawablesToCurrentState()
+                    }
+                }
+                false
             }
         }
 
-        val spacer = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        }
-
         topBar.addView(statusDot)
-        topBar.addView(symbolBtn)
+        topBar.addView(symbolPill)
         topBar.addView(timeframeBtn)
-        topBar.addView(spacer)
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
-        topBar.addView(dccBtn)
-        topBar.addView(apiBtn)
+        topBar.addView(settingsBtn)
+        topBar.addView(drawBtn)
 
         val topDivider = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
@@ -1305,12 +2488,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         val intentSym = intent?.getStringExtra("open_symbol")
+        intent?.removeExtra("open_symbol")
         val lastSym = intentSym ?: (prefs().getString("last_symbol", "") ?: "")
         val lastTf = prefs().getString("last_tf", "M5") ?: "M5"
         var symPos = markets.indexOfFirst { it.symbol == lastSym }
         if (symPos < 0) symPos = 0
         currentMarketIdx = symPos
         symbolBtn.text = "${markets[symPos].name} \u25BE"
+        val initialQuote = oanda.getCachedWatchlistQuote(isLiveAccount(), markets[symPos].symbol)
+        latestKnownPrice = initialQuote?.price ?: 0.0
+        latestTickAtMs = initialQuote?.updatedAtMs ?: 0L
 
         currentTf = if (timeframes.contains(lastTf)) lastTf else "M5"
         timeframeBtn.text = "$currentTf  ▾"
@@ -1321,38 +2508,80 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (backDispatchInFlight) return
                 if (pageReady && ::webView.isInitialized) {
+                    backDispatchInFlight = true
+                    var timeoutRef: Runnable? = null
+                    val timeout = Runnable {
+                        if (backTimeoutRunnable === timeoutRef) backTimeoutRunnable = null
+                        if (backDispatchInFlight) {
+                            backDispatchInFlight = false
+                            if (!isFinishing && !isDestroyed) {
+                                if (isFullscreen) {
+                                    setFullscreen(false)
+                                } else {
+                                    isEnabled = false
+                                    onBackPressedDispatcher.onBackPressed()
+                                    isEnabled = true
+                                }
+                            }
+                        }
+                    }
+                    timeoutRef = timeout
+                    backTimeoutRunnable = timeout
+                    mainHandler.postDelayed(timeout, 600L)
                     webView.evaluateJavascript("window.closeTopOverlay ? window.closeTopOverlay() : 'none'") { result ->
+                        mainHandler.removeCallbacks(timeout)
+                        if (backTimeoutRunnable === timeout) backTimeoutRunnable = null
+                        if (!backDispatchInFlight) return@evaluateJavascript
+                        backDispatchInFlight = false
+                        if (isFinishing || isDestroyed) return@evaluateJavascript
                         val cleaned = result?.trim()?.trim('"') ?: "none"
                         if (cleaned != "closed") {
-                            isEnabled = false
-                            onBackPressedDispatcher.onBackPressed()
-                            isEnabled = true
+                            if (isFullscreen) {
+                                setFullscreen(false)
+                            } else {
+                                isEnabled = false
+                                onBackPressedDispatcher.onBackPressed()
+                                isEnabled = true
+                            }
                         }
                     }
                 } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
+                    if (isFullscreen) {
+                        setFullscreen(false)
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
                 }
             }
         })
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#121417"))
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.allowFileAccess = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
             settings.setSupportZoom(false)
             settings.builtInZoomControls = false
+            settings.textZoom = 100
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                    Log.e("LiteChartJS", "${msg.message()} -- Line ${msg.lineNumber()}")
-                    if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    if (isDebuggable || msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        val line = "${msg.message()} -- Line ${msg.lineNumber()}"
+                        when (msg.messageLevel()) {
+                            ConsoleMessage.MessageLevel.ERROR -> Log.e("LiteChartJS", line)
+                            ConsoleMessage.MessageLevel.WARNING -> Log.w("LiteChartJS", line)
+                            else -> Log.d("LiteChartJS", line)
+                        }
+                    }
+                    if (isDebuggable && msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                         val errText = "JS Err L${msg.lineNumber()}: ${msg.message()}"
                         val nowMs = System.currentTimeMillis()
                         val sameRecent = errText == lastJsErrorToastMsg && (nowMs - lastJsErrorToastAtMs) < 10_000L
@@ -1372,6 +2601,11 @@ class MainActivity : AppCompatActivity() {
             }
             addJavascriptInterface(object {
                 @JavascriptInterface
+                fun toggleFullscreen() {
+                    runOnUiThread { setFullscreen(!isFullscreen) }
+                }
+
+                @JavascriptInterface
                 fun setKeepScreenAwake(enabled: Boolean) {
                     runOnUiThread {
                         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1380,43 +2614,153 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
-                fun onChartPriceUpdate(price: Double) {
-                    latestKnownPrice = price
+                fun showApiSettings() {
+                    runOnUiThread { showApiDialog() }
                 }
 
                 @JavascriptInterface
-                fun showApiSettings() {
-                    runOnUiThread { showApiDialog() }
+                fun setDrawingsHiddenState(hidden: Boolean) {
+                    runOnUiThread { updateDrawHiddenIndicator(hidden) }
+                }
+
+                @JavascriptInterface
+                fun openAlertDialogWithPrice(price: String) {
+                    val safe = price.trim()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) showAlertDialog(safe.ifEmpty { null })
+                    }
+                }
+
+                @JavascriptInterface
+                fun getWatchlistAndAlertsJson(): String {
+                    val obj = JSONObject()
+                    val rawMarkets = prefs().getString("markets_v1", null)
+                    val mArr = try {
+                        if (!rawMarkets.isNullOrBlank()) JSONArray(rawMarkets) else JSONArray()
+                    } catch (_: Exception) {
+                        JSONArray()
+                    }
+                    if (mArr.length() == 0) {
+                        defaultMarkets().forEach { m ->
+                            mArr.put(JSONObject().apply {
+                                put("s", m.symbol)
+                                put("n", m.name)
+                            })
+                        }
+                    }
+                    obj.put("markets", mArr)
+                    obj.put("priceAlerts", AlertStore.load(this@MainActivity))
+                    return obj.toString()
+                }
+
+                @JavascriptInterface
+                fun restoreWatchlistAndAlertsJson(json: String) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        try {
+                            val obj = JSONObject(json)
+                            val mArr = obj.optJSONArray("markets")
+                            if (mArr != null && mArr.length() > 0) {
+                                val nextMarkets = mutableListOf<Market>()
+                                val seen = mutableSetOf<String>()
+                                for (i in 0 until mArr.length().coerceAtMost(100)) {
+                                    val item = mArr.optJSONObject(i) ?: continue
+                                    val sym = item.optString("s", "").trim().uppercase(java.util.Locale.US)
+                                    val nm = item.optString("n", "").trim().ifEmpty { sym }
+                                    if (sym.isNotEmpty() && validateSymbol(sym) == null && seen.add(sym)) nextMarkets.add(Market(sym, nm))
+                                }
+                                if (nextMarkets.isNotEmpty()) {
+                                    val activeSym = markets.getOrNull(currentMarketIdx)?.symbol
+                                    markets.clear()
+                                    markets.addAll(nextMarkets)
+                                    val matchedIdx = markets.indexOfFirst { it.symbol == activeSym }
+                                    saveMarkets()
+                                    if (matchedIdx >= 0) {
+                                        currentMarketIdx = matchedIdx
+                                        symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                    } else {
+                                        currentMarketIdx = 0
+                                        selectMarket(0)
+                                    }
+                                }
+                            }
+                            val aArr = obj.optJSONArray("priceAlerts")
+                            if (aArr != null) {
+                                val cleaned = JSONArray()
+                                for (i in 0 until aArr.length().coerceAtMost(200)) {
+                                    val item = aArr.optJSONObject(i) ?: continue
+                                    val sym = item.optString("symbol", "").trim().uppercase(java.util.Locale.US)
+                                    val target = item.optDouble("target", Double.NaN)
+                                    val dir = item.optString("dir", "")
+                                    if (sym.isEmpty() || validateSymbol(sym) != null || !target.isFinite() || target <= 0.0 || (dir != "ABOVE" && dir != "BELOW")) continue
+                                    val mode = item.optString("triggerMode", "MID").uppercase(java.util.Locale.US).takeIf { it == "BID" || it == "ASK" } ?: "MID"
+                                    cleaned.put(JSONObject().apply {
+                                        put("id", item.optLong("id", System.currentTimeMillis() + i))
+                                        put("symbol", sym)
+                                        put("target", target)
+                                        put("dir", dir)
+                                        put("triggerMode", mode)
+                                        put("repeat", item.optBoolean("repeat", false))
+                                        put("armed", item.optBoolean("armed", true))
+                                    })
+                                }
+                                AlertStore.save(this@MainActivity, cleaned)
+                                updateAlertBadge()
+                                syncAlertsToChart()
+                                ensureAlertServiceRunning()
+                            }
+                        } catch (_: Exception) {}
+                    }
                 }
 
                 @JavascriptInterface
                 fun exportChartBackup(json: String) {
                     runOnUiThread {
                         pendingBackupJson = json
-                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/json"
-                            putExtra(Intent.EXTRA_TITLE, "DCC-Lite-Chart-Backup.json")
+                        val prevJob = backupExportJob
+                        backupExportJob = lifecycleScope.launch(Dispatchers.IO) {
+                            try { prevJob?.join() } catch (_: Exception) {}
+                            try {
+                                val target = pendingBackupFile()
+                                val tmp = java.io.File(cacheDir, "pending_backup_export.json.tmp")
+                                tmp.writeText(json, Charsets.UTF_8)
+                                if (!tmp.renameTo(target)) {
+                                    target.writeText(json, Charsets.UTF_8)
+                                    tmp.delete()
+                                }
+                            } catch (_: Exception) {}
                         }
-                        startActivityForResult(intent, backupExportRequest)
+                        try {
+                            exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
+                        } catch (_: ActivityNotFoundException) {
+                            pendingBackupJson = null
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                try { pendingBackupFile().delete() } catch (_: Exception) {}
+                            }
+                            Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
 
                 @JavascriptInterface
                 fun importChartBackup() {
                     runOnUiThread {
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/json"
+                        try {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(this@MainActivity, "No file picker available to open backup", Toast.LENGTH_LONG).show()
                         }
-                        startActivityForResult(intent, backupImportRequest)
                     }
                 }
 
                 @JavascriptInterface
                 fun setHistoryLength(count: Int) {
                     val safeCount = count.coerceIn(1, 100000)
-                    runOnUiThread { currentHistoryCount = safeCount; reloadFeed(true, safeCount) }
+                    runOnUiThread {
+                        if (safeCount == currentHistoryCount) return@runOnUiThread
+                        currentHistoryCount = safeCount
+                        reloadFeed(true, safeCount)
+                    }
                 }
 
                 @JavascriptInterface
@@ -1435,8 +2779,9 @@ class MainActivity : AppCompatActivity() {
                 fun pasteApiKey() {
                     runOnUiThread {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val pasted = if (clipboard.hasPrimaryClip() && clipboard.primaryClip!!.itemCount > 0) {
-                            clipboard.primaryClip!!.getItemAt(0).coerceToText(this@MainActivity).toString().trim()
+                        val clip = clipboard.primaryClip
+                        val pasted = if (clip != null && clip.itemCount > 0) {
+                            clip.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()?.trim() ?: ""
                         } else ""
                         if (pasted.isBlank()) {
                             Toast.makeText(this@MainActivity, "No API key found in clipboard", Toast.LENGTH_SHORT).show()
@@ -1448,14 +2793,70 @@ class MainActivity : AppCompatActivity() {
                 }
             }, "AndroidBridge")
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val url = request?.url?.toString() ?: return true
+                    return !url.startsWith("file:///android_asset/")
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    pageReady = true
+                    if (isFinishing || isDestroyed) return
                     webView.evaluateJavascript("window.getHistoryLength ? window.getHistoryLength() : 10000") { value ->
+                        if (isFinishing || isDestroyed) return@evaluateJavascript
+                        pageReady = true
                         val count = value?.trim('\"')?.toIntOrNull()?.coerceIn(1, 100000) ?: 10000
                         currentHistoryCount = count
                         reloadFeed(false, count)
+                        syncAlertsToChart()
+                        val queuedImport = pendingImportBackupJson
+                        if (queuedImport != null) {
+                            pendingImportBackupJson = null
+                            webView.evaluateJavascript("window.importChartBackup ? window.importChartBackup(" + JSONObject.quote(queuedImport) + ") : false") { result ->
+                                if (isFinishing || isDestroyed) return@evaluateJavascript
+                                val ok = result?.trim() == "true"
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (ok) "Chart backup restored" else "Backup restore failed. Check Settings status.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
                     }
-                    syncAlertsToChart()
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true && !isFinishing && !isDestroyed) {
+                        pageReady = false
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Chart failed to load: ${error?.description ?: "unknown error"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: android.webkit.RenderProcessGoneDetail?
+                ): Boolean {
+                    pageReady = false
+                    loadedKey = ""
+                    streamGen.incrementAndGet()
+                    streamJob?.cancel()
+                    streamJob = null
+                    streamKey = ""
+                    try {
+                        (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                        view?.destroy()
+                    } catch (_: Exception) {}
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@MainActivity, "Chart renderer restarted — reopening…", Toast.LENGTH_SHORT).show()
+                        recreate()
+                    }
+                    return true
                 }
             }
         }
@@ -1483,9 +2884,43 @@ class MainActivity : AppCompatActivity() {
             )
         }
         syncBarContainer.addView(syncBar)
+        syncBarContainer.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            val newW = right - left
+            val oldW = oldRight - oldLeft
+            if (newW > 0 && newW != oldW && newW != syncBarLastWidth) {
+                val wasRunning = syncBarAnimator?.isRunning == true
+                syncBarAnimator?.cancel()
+                syncBarAnimator = null
+                syncBarLastWidth = 0
+                if (wasRunning) syncBarContainer.post { setSyncingIndicator(true) }
+            }
+        }
 
-        root.addView(topBar)
-        root.addView(topDivider)
+        headerContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(topBar)
+            addView(topDivider)
+        }
+        headerContent.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.height > 0 && headerAnimator == null && !isFullscreen) {
+                headerMeasuredHeight = v.height
+            }
+        }
+        headerContainer = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(headerContent)
+        }
+
+        root.addView(headerContainer)
         root.addView(syncBarContainer)
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -1494,11 +2929,12 @@ class MainActivity : AppCompatActivity() {
 
         webView.loadUrl("file:///android_asset/chart.html")
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(alertReceiver, IntentFilter(PriceAlertService.ACTION_REFRESH), Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(alertReceiver, IntentFilter(PriceAlertService.ACTION_REFRESH))
-        }
+        ContextCompat.registerReceiver(
+            this,
+            alertReceiver,
+            IntentFilter(PriceAlertService.ACTION_REFRESH),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         ensureAlertServiceRunning()
     }
 
@@ -1578,7 +3014,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshVpSourceOnly(lookbackBars: Int) {
-        if (!pageReady || markets.isEmpty()) return
+        if (!pageReady || markets.isEmpty() || loadedKey.isEmpty()) return
         val market = markets[currentMarketIdx]
         val instrument = market.symbol
         val token = getToken()
@@ -1594,21 +3030,27 @@ class MainActivity : AppCompatActivity() {
         val activeKey = loadedKey
 
         vpJob?.cancel()
+        vpSyncPending = true
         vpJob = lifecycleScope.launch {
-            val res = oanda.fetchVpOnly(token, isLive, instrument, tf, vpSourceTf, safeVpLookback)
-            if (!isActive || loadedKey != activeKey) return@launch
-            res.onSuccess { patch ->
-                webView.evaluateJavascript(
-                    "window.patchVpSource && window.patchVpSource(${patch.json}, ${JSONObject.quote(patch.vpAutoTf)});",
-                    null
-                )
+            var completedOk = false
+            try {
+                val res = oanda.fetchVpOnly(token, isLive, instrument, tf, vpSourceTf, safeVpLookback)
+                if (!isActive || loadedKey != activeKey) return@launch
+                res.onSuccess { patch ->
+                    completedOk = true
+                    webView.evaluateJavascript(
+                        "window.patchVpSource && window.patchVpSource(${patch.json}, ${JSONObject.quote(patch.vpAutoTf)});",
+                        null
+                    )
+                }
+            } finally {
+                if (completedOk && loadedKey == activeKey) vpSyncPending = false
             }
         }
     }
 
     private fun reloadFeed(force: Boolean, historyCount: Int = currentHistoryCount) {
         if (!pageReady || markets.isEmpty()) return
-        if (force) oanda.clearCache()
         val market = markets[currentMarketIdx]
         val instrument = market.symbol
 
@@ -1626,23 +3068,25 @@ class MainActivity : AppCompatActivity() {
             mtfJob?.cancel()
             vpJob?.cancel()
             prefetchJob?.cancel()
+            mtfSyncPending = false
+            vpSyncPending = false
             streamJob?.cancel()
             streamKey = ""
             loadedKey = ""
+            streamGen.incrementAndGet()
             setSyncingIndicator(false)
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D39B58"))
-                statusDot.contentDescription = "OANDA API token required"
+                updateConnectionUi("offline", "#D39B58", "OANDA API token required")
             }
             val missingKey = "$instrument|$tf|$isLive"
             dataJob = lifecycleScope.launch {
                 val warm = oanda.loadWarmBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
                 if (!isActive) return@launch
                 if (warm != null) {
-                    if (warm.lastClose.isFinite() && warm.lastClose > 0.0) {
+                    if (latestTickAtMs == 0L && warm.lastClose.isFinite() && warm.lastClose > 0.0) {
                         latestKnownPrice = warm.lastClose
                     }
+                    lastConnectionState = "offline"
                     val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, 'OANDA', true, true, ${JSONObject.quote(market.name)}); window.setConnectionState && window.setConnectionState('offline');"
                     webView.evaluateJavascript(warmCall, null)
                     syncAlertsToChart()
@@ -1660,9 +3104,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val key = "$instrument|$tf|$isLive|$token|$safeHistoryCount"
+        if (force) {
+            lastStreamAuthWarnKey = ""
+            oanda.invalidateSeries(isLive, instrument, tf)
+            if (vpSourceTf != tf) oanda.invalidateSeries(isLive, instrument, vpSourceTf)
+        }
+
+        val key = "$instrument|$tf|$isLive|${tokenKey(token)}|$safeHistoryCount"
         val recentlySynced = (System.currentTimeMillis() - lastFeedSyncAtMs) < 10_000L
-        if (!force && key == loadedKey && recentlySynced) return
+        if (!force && key == loadedKey && recentlySynced && !mtfSyncPending && !vpSyncPending) return
         loadedKey = key
         lastPromptedMarketKey = ""
 
@@ -1673,6 +3123,8 @@ class MainActivity : AppCompatActivity() {
         mtfJob?.cancel()
         vpJob?.cancel()
         prefetchJob?.cancel()
+        mtfSyncPending = false
+        vpSyncPending = false
 
         dataJob = lifecycleScope.launch {
             var hasWarmBundle = false
@@ -1681,7 +3133,8 @@ class MainActivity : AppCompatActivity() {
             val warm = oanda.loadWarmBundle(isLive, instrument, tf, safeHistoryCount, vpSourceTf, safeVpLookback)
             if (warm != null && isActive && loadedKey == key) {
                 hasWarmBundle = true
-                if (warm.lastClose.isFinite() && warm.lastClose > 0.0) {
+                val warmFresh = (System.currentTimeMillis() - latestTickAtMs) < 60_000L
+                if (!warmFresh && warm.lastClose.isFinite() && warm.lastClose > 0.0) {
                     latestKnownPrice = warm.lastClose
                 }
                 setSyncingIndicator(true)
@@ -1689,6 +3142,7 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript(warmCall, null)
                 syncAlertsToChart()
             } else if (isActive && loadedKey == key) {
+                setSyncingIndicator(false)
                 // Show the blocking frosted loading card only on a true cold start.
                 val coldStartCall = "window.beginLoading(${JSONObject.quote("Loading $label candles…")}); window.updateLoadingProgress && window.updateLoadingProgress(0, 2, 'Connecting to market feed…');"
                 webView.evaluateJavascript(coldStartCall, null)
@@ -1713,19 +3167,35 @@ class MainActivity : AppCompatActivity() {
             if (!isActive || loadedKey != key) return@launch
 
             primaryRes.onSuccess { primary ->
-                if (primary.lastClose.isFinite() && primary.lastClose > 0.0) {
+                val liveTickFresh = (System.currentTimeMillis() - latestTickAtMs) < 60_000L
+                if (!liveTickFresh && primary.lastClose.isFinite() && primary.lastClose > 0.0) {
                     latestKnownPrice = primary.lastClose
                 }
                 lastFeedSyncAtMs = System.currentTimeMillis()
-                val prefix = if (!hasWarmBundle) {
-                    "window.prepareChartLoading && window.prepareChartLoading('Computing candles, VWAPs and Volume Profile…');"
-                } else ""
-                val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
-                webView.evaluateJavascript(call, null)
-                syncAlertsToChart()
+                if (!hasWarmBundle || primary.changed) {
+                    val prefix = if (!hasWarmBundle) {
+                        "window.prepareChartLoading && window.prepareChartLoading('Computing candles, VWAPs and Volume Profile…');"
+                    } else ""
+                    val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
+                    webView.evaluateJavascript(call, null)
+                    syncAlertsToChart()
+                } else {
+                    // Always dismiss any leftover loading overlay and sync VP requirement on unchanged warm hits.
+                    webView.evaluateJavascript(
+                        "window.completeChartLoading && window.completeChartLoading(); window.syncVolumeProfileSourceRequirement && window.syncVolumeProfileSourceRequirement();",
+                        null
+                    )
+                }
 
                 // Step 3 (Stage B): Refresh secondary MTF series in the background without blocking candles.
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    mtfSyncPending = true
+                    setSyncingIndicator(false)
+                    return@launch
+                }
+                mtfSyncPending = true
                 mtfJob = lifecycleScope.launch {
+                    var mtfDone = false
                     try {
                         val mtfRes = oanda.fetchMtfStage(
                             token, isLive, instrument, tf,
@@ -1734,6 +3204,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         if (!isActive || loadedKey != key) return@launch
                         mtfRes.onSuccess { patch ->
+                            mtfDone = true
                             if (patch.updatedCount > 0) {
                                 webView.evaluateJavascript(
                                     "window.patchMtfBundle && window.patchMtfBundle(${patch.json});",
@@ -1743,8 +3214,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     } finally {
                         if (loadedKey == key) {
+                            if (mtfDone) mtfSyncPending = false
                             setSyncingIndicator(false)
-                            scheduleIdlePrefetch(key, instrument, tf, token, isLive, safeHistoryCount, vpSourceTf, safeVpLookback)
+                            if (isActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                scheduleIdlePrefetch(key, instrument, tf, token, isLive, safeHistoryCount, vpSourceTf, safeVpLookback)
+                            }
                         }
                     }
                 }
@@ -1752,15 +3226,19 @@ class MainActivity : AppCompatActivity() {
                 setSyncingIndicator(false)
                 if (!hasWarmBundle) {
                     if (loadedKey == key) loadedKey = ""
+                    streamJob?.cancel()
+                    streamJob = null
+                    streamKey = ""
+                    streamGen.incrementAndGet()
                     runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D65B5B"))
-                        statusDot.contentDescription = "Market data offline"
+                        updateConnectionUi("offline", "#D65B5B", "Market data offline")
                     }
                     webView.evaluateJavascript("window.feedError && window.feedError(${JSONObject.quote(err.message ?: "Unable to load market data")});", null)
                     Toast.makeText(this@MainActivity, "Chart data could not be loaded. Check connection or API settings.", Toast.LENGTH_LONG).show()
                 } else {
-                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('offline');", null)
+                    runOnUiThread {
+                        updateConnectionUi("offline", "#D39B58", "Market data offline (showing cached data)")
+                    }
                 }
             }
         }
@@ -1772,79 +3250,158 @@ class MainActivity : AppCompatActivity() {
         if (!oanda.isCryptoSymbol(instrument) && token.isBlank()) {
             streamJob?.cancel()
             streamKey = ""
-            streamGen += 1
+            streamGen.incrementAndGet()
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                (statusDot.background as GradientDrawable).setColor(Color.parseColor("#D39B58"))
-                statusDot.contentDescription = "OANDA API token required"
-                if (pageReady) {
-                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('offline');", null)
-                }
+                updateConnectionUi("offline", "#D39B58", "OANDA API token required")
             }
             return
         }
-        val key = "$instrument|$isLive|$token"
+        if (!oanda.isCryptoSymbol(instrument) && token.isNotBlank() && lastStreamAuthWarnKey == "$token|$isLive") {
+            streamJob?.cancel()
+            streamKey = ""
+            streamGen.incrementAndGet()
+            runOnUiThread {
+                updateConnectionUi("offline", "#D65B5B", "OANDA API token rejected")
+            }
+            return
+        }
+        val key = "$instrument|$isLive|${tokenKey(token)}"
         val running = streamJob?.isActive == true
         if (running && key == streamKey) return
         streamKey = key
-        streamGen += 1
-        val gen = streamGen
-        tkHas = false
-        tkVolume = 0.0
+        val gen = streamGen.incrementAndGet()
         streamJob?.cancel()
         streamJob = lifecycleScope.launch {
-            while (isActive) {
-                oanda.streamPrices(
-                    token = token,
-                    isLive = isLive,
-                    instrument = instrument,
-                    onStatus = { connected ->
-                        if (gen == streamGen) {
-                            runOnUiThread {
-                                if (isFinishing || isDestroyed) return@runOnUiThread
-                                (statusDot.background as GradientDrawable).setColor(
-                                    Color.parseColor(if (connected) "#4F9B75" else "#D39B58")
-                                )
-                                statusDot.contentDescription = if (connected) "Market data live" else "Market data connecting or retrying"
-                                if (pageReady) {
-                                    val st = if (connected) "live" else "connecting"
-                                    webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('$st');", null)
-                                }
-                            }
+            val tickLock = Any()
+            var lastFlush = 0L
+            var tkHi = 0.0
+            var tkLo = 0.0
+            var tkVolume = 0.0
+            var tkHas = false
+            var tkLastPrice = 0.0
+            var tkLastEpoch = 0L
+            var tkLastSpread = 0.0
+            var flushJob: Job? = null
+
+            fun dispatchPending() {
+                val p: Double
+                val ep: Long
+                val hi: Double
+                val lo: Double
+                val vol: Double
+                val sp: Double
+                synchronized(tickLock) {
+                    if (!tkHas) return
+                    p = tkLastPrice
+                    ep = tkLastEpoch
+                    hi = tkHi
+                    lo = tkLo
+                    vol = tkVolume
+                    sp = tkLastSpread
+                    tkHas = false
+                    tkVolume = 0.0
+                    lastFlush = System.currentTimeMillis()
+                }
+                if (gen == streamGen.get()) {
+                    runOnUiThread {
+                        if (gen == streamGen.get() && !isFinishing && !isDestroyed && pageReady) {
+                            webView.evaluateJavascript(
+                                "if (typeof window.onLiveTick === 'function') { window.onLiveTick($p, $ep, $hi, $lo, $vol, $sp); } else { console.error('DCC live-tick handler unavailable'); }",
+                                null
+                            )
                         }
-                    },
-                    onTick = { price, epochSec, volumeDelta, spread ->
-                        if (gen == streamGen) {
-                            latestKnownPrice = price
-                            tkVolume += volumeDelta
-                            if (!tkHas) {
-                                tkHi = price
-                                tkLo = price
-                                tkHas = true
-                            } else {
-                                if (price > tkHi) tkHi = price
-                                if (price < tkLo) tkLo = price
-                            }
-                            val now = System.currentTimeMillis()
-                            if (now - lastFlush >= 120) {
-                                lastFlush = now
-                                val hi = tkHi
-                                val lo = tkLo
-                                val volume = tkVolume
-                                tkHas = false
-                                tkVolume = 0.0
+                    }
+                }
+            }
+
+            try {
+                val authRejected = java.util.concurrent.atomic.AtomicBoolean(false)
+                while (isActive && !authRejected.get()) {
+                    val retryDelayMs = oanda.streamPrices(
+                        token = token,
+                        isLive = isLive,
+                        instrument = instrument,
+                        onStatus = { connected ->
+                            if (gen == streamGen.get() && !authRejected.get()) {
                                 runOnUiThread {
-                                    if (gen == streamGen) {
-                                        webView.evaluateJavascript(
-                                            "if (typeof window.onLiveTick === 'function') { window.onLiveTick($price, $epochSec, $hi, $lo, $volume, $spread); } else { console.error('DCC live-tick handler unavailable'); }", null
-                                        )
+                                    if (gen == streamGen.get() && !authRejected.get()) {
+                                        val st = if (connected) "live" else "connecting"
+                                        val col = if (connected) "#4F9B75" else "#D39B58"
+                                        val desc = if (connected) "Market data live" else "Market data connecting or retrying"
+                                        updateConnectionUi(st, col, desc)
                                     }
                                 }
                             }
+                        },
+                        onAuthError = { code ->
+                            authRejected.set(true)
+                            val warnKey = "$token|$isLive"
+                            if (gen == streamGen.get()) {
+                                runOnUiThread {
+                                    if (gen == streamGen.get() && !isFinishing && !isDestroyed) {
+                                        updateConnectionUi("offline", "#D65B5B", "OANDA API token rejected (HTTP $code)")
+                                        if (lastStreamAuthWarnKey != warnKey) {
+                                            lastStreamAuthWarnKey = warnKey
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "OANDA API token rejected (HTTP $code). Open API Settings to update it.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        onTick = { price, epochSec, volumeDelta, spread ->
+                            if (gen == streamGen.get() && price.isFinite() && price > 0.0) {
+                                latestKnownPrice = price
+                                if (spread.isFinite() && spread >= 0.0) latestSpread = spread
+                                val tickNowMs = System.currentTimeMillis()
+                                latestTickAtMs = tickNowMs
+                                if (activeAlertPriceRefresh != null && (tickNowMs - lastAlertPriceUiPushMs) >= 500L) {
+                                    lastAlertPriceUiPushMs = tickNowMs
+                                    runOnUiThread { activeAlertPriceRefresh?.invoke() }
+                                }
+                                val safeVol = if (volumeDelta.isFinite() && volumeDelta >= 0.0) volumeDelta else 0.0
+                                val safeSpread = if (spread.isFinite() && spread >= 0.0) spread else -1.0
+                                var shouldFlushNow = false
+                                synchronized(tickLock) {
+                                    tkLastPrice = price
+                                    tkLastEpoch = epochSec
+                                    tkLastSpread = safeSpread
+                                    tkVolume += safeVol
+                                    if (!tkHas) {
+                                        tkHi = price
+                                        tkLo = price
+                                        tkHas = true
+                                    } else {
+                                        if (price > tkHi) tkHi = price
+                                        if (price < tkLo) tkLo = price
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    if ((now - lastFlush) >= 120L) {
+                                        shouldFlushNow = true
+                                    } else if (flushJob?.isActive != true) {
+                                        flushJob = launch {
+                                            delay(125L)
+                                            if (gen == streamGen.get()) dispatchPending()
+                                        }
+                                    }
+                                }
+                                if (shouldFlushNow) {
+                                    dispatchPending()
+                                }
+                            }
                         }
-                    }
-                )
-                delay(3000)
+                    )
+                    if (authRejected.get()) break
+                    delay(retryDelayMs.coerceAtLeast(2_000L))
+                }
+            } finally {
+                synchronized(tickLock) {
+                    flushJob?.cancel()
+                    flushJob = null
+                }
             }
         }
     }
@@ -1868,6 +3425,10 @@ class MainActivity : AppCompatActivity() {
         }
         val tokenInput = EditText(this).apply {
             hint = "OANDA API Token (optional for Crypto)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            // Intentionally keep token visible in plain text so the user can inspect/copy it.
             setText(prefillToken ?: getToken())
         }
         val liveCheck = CheckBox(this).apply {
@@ -1882,12 +3443,20 @@ class MainActivity : AppCompatActivity() {
             .setView(layout)
             .setPositiveButton("Save & Connect") { _, _ ->
                 val newToken = tokenInput.text.toString().trim()
+                val oldToken = getToken()
+                val oldLive = isLiveAccount()
+                OandaTokenStore.saveToken(this@MainActivity, newToken)
                 p.edit()
-                    .putString("token", newToken)
                     .putBoolean("is_live", liveCheck.isChecked)
                     .apply()
+                if (newToken != oldToken || liveCheck.isChecked != oldLive) {
+                    tokenEpoch++
+                    oanda.clearCache()
+                }
                 if (newToken.isNotBlank()) {
                     lastPromptedMarketKey = ""
+                    lastStreamAuthWarnKey = ""
+                    ensureAlertServiceRunning(resetAuthBackoff = true)
                 } else if (markets.isNotEmpty() && !oanda.isCryptoSymbol(markets[currentMarketIdx].symbol)) {
                     lastPromptedMarketKey = "${markets[currentMarketIdx].symbol}|$currentTf|${liveCheck.isChecked}"
                 }
@@ -1898,43 +3467,98 @@ class MainActivity : AppCompatActivity() {
             .create()
         dialog.setOnDismissListener {
             apiDialogShowing = false
+            if (activeApiDialog === dialog) activeApiDialog = null
         }
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val saved = getToken()
-                if (saved.isBlank()) {
-                    Toast.makeText(this, "No API key saved", Toast.LENGTH_SHORT).show()
+            val copyBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            fun syncCopyEnabled() {
+                copyBtn.isEnabled = tokenInput.text.toString().trim().isNotBlank() || getToken().isNotBlank()
+            }
+            syncCopyEnabled()
+            tokenInput.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { syncCopyEnabled() }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            copyBtn.setOnClickListener {
+                val visible = tokenInput.text.toString().trim()
+                val toCopy = visible.ifBlank { getToken() }
+                if (toCopy.isBlank()) {
+                    Toast.makeText(this, "No API key to copy", Toast.LENGTH_SHORT).show()
                 } else {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("OANDA API Key", saved))
+                    val clip = ClipData.newPlainText("OANDA API Key", toCopy)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        clip.description.extras = PersistableBundle().apply {
+                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                    }
+                    clipboard.setPrimaryClip(clip)
                     Toast.makeText(this, "API key copied", Toast.LENGTH_SHORT).show()
                 }
             }
         }
+        activeApiDialog = dialog
         apiDialogShowing = true
         dialog.show()
     }
 
-    private fun getToken(): String = prefs().getString("token", "")?.trim() ?: ""
+    private fun getToken(): String = OandaTokenStore.getToken(this)
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isFullscreen) {
+            applySystemStatusBarFullscreen(true)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (isFullscreen) applySystemStatusBarFullscreen(true)
         if (::webView.isInitialized) webView.onResume()
+        if (lastConnectionState == "connecting") {
+            statusPulseAnimator?.let { anim ->
+                if (anim.isPaused) anim.resume() else if (!anim.isStarted) anim.start()
+            }
+        } else {
+            statusPulseAnimator?.pause()
+            if (::statusDot.isInitialized) statusDot.alpha = 1f
+        }
+        if (activeWatchlistDialog?.isShowing == true) {
+            activeWatchlistPollingStarter?.invoke()
+        }
+        activeAlertNotifRefresh?.invoke()
         if (hasResumedOnce && pageReady) {
             js("window.refreshChartLayout && window.refreshChartLayout();")
             if (markets.isNotEmpty()) {
-                ensureStream(markets[currentMarketIdx].symbol, getToken(), isLiveAccount())
+                val curSym = markets[currentMarketIdx].symbol
+                val tok = getToken()
+                val live = isLiveAccount()
+                ensureStream(curSym, tok, live)
+                val key = "$curSym|$currentTf|$live|${tokenKey(tok)}|${currentHistoryCount.coerceIn(1, 100000)}"
+                val recentlySynced = (System.currentTimeMillis() - lastFeedSyncAtMs) < 10_000L
+                if (key != loadedKey || !recentlySynced || mtfSyncPending || vpSyncPending) {
+                    reloadFeed(false)
+                }
             }
-            reloadFeed(false)
         }
         hasResumedOnce = true
     }
 
     override fun onPause() {
+        statusPulseAnimator?.pause()
+        if (dataJob?.isActive == true) {
+            lastFeedSyncAtMs = 0L
+        }
+        dataJob?.cancel()
+        setSyncingIndicator(false)
         prefetchJob?.cancel()
         watchlistQuoteJob?.cancel()
+        mtfJob?.cancel()
+        vpJob?.cancel()
+        streamGen.incrementAndGet()
         streamJob?.cancel()
         streamJob = null
         streamKey = ""
@@ -1942,46 +3566,52 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK || data?.data == null) { pendingBackupJson = null; return }
-        try {
-            when (requestCode) {
-                backupExportRequest -> {
-                    val payload = pendingBackupJson ?: throw IllegalStateException("No backup data prepared")
-                    contentResolver.openOutputStream(data.data!!)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
-                        ?: throw IllegalStateException("Unable to write backup file")
-                    Toast.makeText(this, "Chart backup exported", Toast.LENGTH_LONG).show()
-                }
-                backupImportRequest -> {
-                    val payload = contentResolver.openInputStream(data.data!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                        ?: throw IllegalStateException("Unable to read backup file")
-                    val parsed = JSONObject(payload)
-                    if (parsed.optString("app") != "DCC-Lite-Chart" || parsed.optInt("formatVersion", 0) != 1) throw IllegalArgumentException("This is not a supported DCC Lite Chart backup")
-                    js("window.importChartBackup && window.importChartBackup(" + JSONObject.quote(payload) + ");")
-                }
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Backup failed: " + (e.message ?: "Invalid file"), Toast.LENGTH_LONG).show()
-        } finally { pendingBackupJson = null }
-    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         val sym = intent.getStringExtra("open_symbol") ?: return
-        val idx = markets.indexOfFirst { it.symbol == sym }
+        intent.removeExtra("open_symbol")
+        val idx = markets.indexOfFirst { it.symbol.equals(sym, ignoreCase = true) }
         if (idx >= 0 && idx != currentMarketIdx) {
+            listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
+                try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}
+            }
             selectMarket(idx)
         }
     }
 
     override fun onDestroy() {
+        backTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        backTimeoutRunnable = null
+        drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+        drawSingleTapRunnable = null
+        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+        drawDoubleHoldRunnable = null
+        activeAlertListRefresh = null
+        activeAlertPriceRefresh = null
+        activeAlertNotifRefresh = null
+        activeWatchlistPollingStarter = null
+        if (::syncBar.isInitialized) syncBar.animate().cancel()
+        if (::symbolBtn.isInitialized) symbolBtn.animate().cancel()
+        if (::timeframeBtn.isInitialized) timeframeBtn.animate().cancel()
+        if (::reloadBtn.isInitialized) reloadBtn.animate().cancel()
+        listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
+            try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}
+        }
+        activeWatchlistDialog = null
+        activeAiNewsDialog = null
+        activeAlertDialog = null
+        activeTimeframeDialog = null
+        activeApiDialog = null
+        activePopupDialog = null
         statusPulseAnimator?.cancel()
         statusPulseAnimator = null
+        headerAnimator?.cancel()
+        headerAnimator = null
         syncBarAnimator?.cancel()
         syncBarAnimator = null
         try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
+        streamGen.incrementAndGet()
         streamJob?.cancel()
         dataJob?.cancel()
         mtfJob?.cancel()

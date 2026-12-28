@@ -11,8 +11,12 @@ android {
         applicationId = "com.oanda.litechart"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.currentTimeMillis() / 1000).toInt()
-        versionName = "1.0"
+        val ciRun = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+            ?: (project.findProperty("versionBuild")?.toString()?.toIntOrNull())
+            ?: 568).coerceAtLeast(1)
+        // Stay strictly above previous timestamp-based versionCodes (~1.798B) so in-place upgrades succeed.
+        versionCode = 1_800_000_000 + ciRun
+        versionName = "1.0.$ciRun"
     }
 
     signingConfigs {
@@ -52,4 +56,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
