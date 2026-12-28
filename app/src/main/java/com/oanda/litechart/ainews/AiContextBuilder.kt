@@ -89,7 +89,10 @@ Sources: (exact story ID)
         }
         val sb = StringBuilder()
         sb.appendLine("<chart_data>")
-        sb.appendLine("Instrument: ${sanitizeEvidenceText(snapshot.displayName)} (${sanitizeEvidenceText(snapshot.symbol)}) | Timeframe: ${sanitizeEvidenceText(snapshot.timeframe)}")
+        val indNote = snapshot.indicatorTimeframe?.takeIf {
+            it.isNotBlank() && !it.equals(snapshot.timeframe, ignoreCase = true)
+        }?.let { " | Live Dashboard/VP/AVWAPs from open ${sanitizeEvidenceText(it)} chart" }.orEmpty()
+        sb.appendLine("Instrument: ${sanitizeEvidenceText(snapshot.displayName)} (${sanitizeEvidenceText(snapshot.symbol)}) | Snapshot Timeframe: ${sanitizeEvidenceText(snapshot.timeframe)}$indNote")
         val metaParts = buildList {
             snapshot.lastPrice?.takeIf { it.isFinite() && it > 0.0 }?.let { add("Last Price: ${fmt(it)}") }
             snapshot.spread?.takeIf { it.isFinite() && it >= 0.0 }?.let { add("Spread: ${fmt(it)}") }
@@ -225,13 +228,31 @@ Sources: (exact story ID)
                 }
             }
 
-            // Raw recent bars for short-term candle-by-candle precision (last 60 bars = 5h on M5)
+            // Raw recent bars for short-term candle-by-candle precision (last 60 bars)
             val recentRaw = bars.takeLast(MAX_RAW_BARS_IN_CONTEXT)
-            val tFmt = java.time.format.DateTimeFormatter.ofPattern("dd HH:mm", Locale.US)
-            sb.appendLine("Recent ${recentRaw.size} ${snapshot.timeframe} OHLCV Bars (DD HH:mm IST,O,H,L,C,V):")
+            val tFmt = if (tfUp in setOf("D", "W")) {
+                java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+            } else {
+                java.time.format.DateTimeFormatter.ofPattern("dd HH:mm", Locale.US)
+            }
+            sb.appendLine("Recent ${recentRaw.size} ${snapshot.timeframe} OHLCV Bars (${if (tfUp in setOf("D", "W")) "Date" else "DD HH:mm IST"},O,H,L,C,V):")
             for (b in recentRaw) {
                 val ts = java.time.Instant.ofEpochSecond(b.timeSec).atZone(MarketTextUtils.IST_ZONE).format(tFmt)
                 sb.appendLine("$ts,${fmt(b.open)},${fmt(b.high)},${fmt(b.low)},${fmt(b.close)},${fmtVol(b.volume)}")
+            }
+            // Optional Smart MTF higher-timeframe summary block
+            if (snapshot.htfBars.isNotEmpty() && !snapshot.htfTimeframe.isNullOrBlank()) {
+                val htfUp = snapshot.htfTimeframe.uppercase(Locale.US)
+                val htfFmt = if (htfUp in setOf("D", "W")) {
+                    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+                } else {
+                    java.time.format.DateTimeFormatter.ofPattern("dd MMM HH:mm", Locale.US)
+                }
+                sb.appendLine("Higher-Timeframe Context (${snapshot.htfBars.size} ${snapshot.htfTimeframe} bars):")
+                for (hb in snapshot.htfBars.takeLast(24)) {
+                    val ts = java.time.Instant.ofEpochSecond(hb.timeSec).atZone(MarketTextUtils.IST_ZONE).format(htfFmt)
+                    sb.appendLine("$ts,${fmt(hb.open)},${fmt(hb.high)},${fmt(hb.low)},${fmt(hb.close)},${fmtVol(hb.volume)}")
+                }
             }
         }
         sb.append("</chart_data>")

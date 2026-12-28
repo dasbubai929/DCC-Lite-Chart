@@ -135,20 +135,34 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun buildActiveChartSnapshot(): com.oanda.litechart.ainews.ChartSnapshot? {
         val market = markets.getOrNull(currentMarketIdx) ?: return null
-        val tf = currentTf
         val isLive = isLiveAccount()
-        val targetBars = when (tf.uppercase(java.util.Locale.US)) {
-            "M1" -> 240
-            "M5" -> 300
-            "M15" -> 120
-            "M30" -> 60
-            "H1" -> 48
-            "H4" -> 48
-            else -> 40
+        val activeTf = currentTf
+        val prefSnapTf = com.oanda.litechart.ainews.ChartSnapshotConfig.normalize(aiNewsRepo.chartSnapshotTimeframe)
+        val isMtf = prefSnapTf == "MTF"
+        var snapTf = if (prefSnapTf == "AUTO" || isMtf) activeTf else prefSnapTf
+        val targetBars = if (isMtf) 40 else com.oanda.litechart.ainews.ChartSnapshotConfig.smartBarCount(snapTf)
+        val token = getToken()
+
+        suspend fun loadBarsOrFetch(gran: String, count: Int): List<com.oanda.litechart.ainews.ChartOhlcvBar> {
+            var raw = oanda.getRecentCachedCandles(isLive, market.symbol, gran, count)
+            if (raw.isEmpty() && (oanda.isCryptoSymbol(market.symbol) || token.isNotBlank())) {
+                oanda.prefetchMarketSeries(token, isLive, market.symbol, gran, count, gran, count)
+                raw = oanda.getRecentCachedCandles(isLive, market.symbol, gran, count)
+            }
+            return raw.map {
+                com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+            }
         }
-        val cachedBars = oanda.getRecentCachedCandles(isLive, market.symbol, tf, targetBars).map {
-            com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+
+        var cachedBars = loadBarsOrFetch(snapTf, targetBars)
+        if (cachedBars.isEmpty() && snapTf != activeTf) {
+            // Fall back cleanly to open chart TF if offline or selected TF unavailable.
+            snapTf = activeTf
+            cachedBars = loadBarsOrFetch(activeTf, com.oanda.litechart.ainews.ChartSnapshotConfig.smartBarCount(activeTf))
         }
+        val tf = snapTf
+        val htfSpec = if (isMtf) com.oanda.litechart.ainews.ChartSnapshotConfig.higherTimeframeFor(activeTf) else null
+        val htfBars = if (htfSpec != null) loadBarsOrFetch(htfSpec.first, htfSpec.second) else emptyList()
         val cachedHourlyBars = if (tf.equals("M1", ignoreCase = true)) {
             oanda.getRecentCachedCandles(isLive, market.symbol, "H1", 24).map {
                 com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
@@ -206,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         }
         val jsMatchesChart = jsObj != null &&
             jsObj.optString("symbol").equals(market.symbol, ignoreCase = true) &&
-            jsObj.optString("timeframe").equals(tf, ignoreCase = true)
+            jsObj.optString("timeframe").equals(activeTf, ignoreCase = true)
 
         val maList = ArrayList<com.oanda.litechart.ainews.ChartMaValue>()
         if (jsMatchesChart) {
@@ -279,7 +293,10 @@ class MainActivity : AppCompatActivity() {
             mas = maList,
             hourlyBars = cachedHourlyBars,
             vpLevels = vpLevels,
-            keyLevels = keyLevelsMap
+            keyLevels = keyLevelsMap,
+            indicatorTimeframe = if (!tf.equals(activeTf, ignoreCase = true)) activeTf else null,
+            htfTimeframe = if (htfBars.isNotEmpty()) htfSpec?.first else null,
+            htfBars = htfBars
         )
     }
 

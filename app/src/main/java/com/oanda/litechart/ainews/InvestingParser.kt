@@ -2,7 +2,6 @@ package com.oanda.litechart.ainews
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
 import java.util.Locale
 
 /**

@@ -268,8 +268,63 @@ data class ChartSnapshot(
     val mas: List<ChartMaValue>,
     val hourlyBars: List<ChartOhlcvBar> = emptyList(),
     val vpLevels: ChartVpLevels? = null,
-    val keyLevels: Map<String, Double> = emptyMap()
+    val keyLevels: Map<String, Double> = emptyMap(),
+    val indicatorTimeframe: String? = null,
+    val htfTimeframe: String? = null,
+    val htfBars: List<ChartOhlcvBar> = emptyList()
 )
+
+object ChartSnapshotConfig {
+    val ALLOWED_OPTIONS = listOf("AUTO", "MTF", "M5", "M15", "M30", "H1", "H4", "D", "W")
+
+    fun normalize(raw: String?): String {
+        val up = raw?.trim()?.uppercase(Locale.US).orEmpty()
+        return if (up in ALLOWED_OPTIONS) up else "AUTO"
+    }
+
+    fun smartBarCount(tf: String): Int = when (tf.trim().uppercase(Locale.US)) {
+        "M1" -> 240
+        "M5" -> 120
+        "M15" -> 96
+        "M30" -> 96
+        "H1" -> 72
+        "H4" -> 60
+        "D" -> 60
+        "W" -> 52
+        else -> 60
+    }
+
+    fun higherTimeframeFor(activeTf: String): Pair<String, Int>? = when (activeTf.trim().uppercase(Locale.US)) {
+        "M1", "M5", "M15", "M30", "H1" -> "H4" to 24
+        "H4" -> "D" to 20
+        "D" -> "W" to 20
+        else -> null
+    }
+
+    fun displayLabel(option: String): String = when (normalize(option)) {
+        "AUTO" -> "Auto"
+        "MTF" -> "MTF"
+        else -> normalize(option)
+    }
+
+    fun describe(option: String, activeTf: String? = null): String = when (normalize(option)) {
+        "AUTO" -> "Matches open chart (${activeTf?.uppercase(Locale.US)?.ifBlank { "M5" } ?: "active TF"}) with adaptive candle depth"
+        "MTF" -> {
+            val base = activeTf?.uppercase(Locale.US)?.ifBlank { "M5" } ?: "M5"
+            val htf = higherTimeframeFor(base)
+            if (htf != null) "Open $base (last 40 bars) + ${htf.first} (${htf.second} bars) macro trend"
+            else "Open $base (last ${smartBarCount(base)} bars)"
+        }
+        "M5" -> "M5 · Last 120 bars (~10 hours)"
+        "M15" -> "M15 · Last 96 bars (~24 hours)"
+        "M30" -> "M30 · Last 96 bars (~48 hours)"
+        "H1" -> "H1 · Last 72 bars (~3 days)"
+        "H4" -> "H4 · Last 60 bars (~10 trading days)"
+        "D" -> "Daily · Last 60 bars (~2.5 months)"
+        "W" -> "Weekly · Last 52 bars (~1 year)"
+        else -> "Matches open chart"
+    }
+}
 
 enum class ProviderErrorKind {
     MISSING_KEY,

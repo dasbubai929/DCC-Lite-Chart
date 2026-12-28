@@ -1171,6 +1171,58 @@ object AiProviderSettingsDialog {
             )
         }
 
+        // Chart Snapshot Timeframe selector (under Gemini card)
+        val snapTfHeader = TextView(activity).apply {
+            text = "Chart Snapshot Timeframe"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(TEXT_SECONDARY))
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        val snapTfRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(3))
+        }
+        val snapTfDescTv = TextView(activity).apply {
+            textSize = 10f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(dp(2), 0, 0, dp(6))
+        }
+        val snapTfButtons = LinkedHashMap<String, TextView>()
+        fun syncSnapTfUi() {
+            val selected = repo.chartSnapshotTimeframe
+            for ((opt, tv) in snapTfButtons) {
+                val active = opt == selected
+                tv.background = rounded(if (active) ACCENT else BG_SUBCARD, 8, if (active) ACCENT else STROKE)
+                tv.setTextColor(Color.parseColor(if (active) ACCENT_DARK else TEXT_MUTED))
+                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            snapTfDescTv.text = ChartSnapshotConfig.describe(selected)
+        }
+        for (opt in ChartSnapshotConfig.ALLOWED_OPTIONS) {
+            val tv = TextView(activity).apply {
+                text = ChartSnapshotConfig.displayLabel(opt)
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)
+                ).apply { rightMargin = dp(5) }
+                setOnClickListener {
+                    repo.chartSnapshotTimeframe = opt
+                    syncSnapTfUi()
+                    onChanged?.invoke()
+                }
+            }
+            snapTfButtons[opt] = tv
+            snapTfRow.addView(tv)
+        }
+        val snapTfScroll = android.widget.HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(snapTfRow)
+        }
+        syncSnapTfUi()
+
         gmCard.addView(gmMetaTv)
         gmCard.addView(gmProgress)
         gmCard.addView(gmCooldownTv)
@@ -1178,6 +1230,9 @@ object AiProviderSettingsDialog {
         gmCard.addView(modelsHeader)
         gmCard.addView(modelsListCol)
         gmCard.addView(diagBox)
+        gmCard.addView(snapTfHeader)
+        gmCard.addView(snapTfScroll)
+        gmCard.addView(snapTfDescTv)
         gmCard.addView(autoCapRow)
         gmCard.addView(capHeader)
         gmCard.addView(limitSeek)

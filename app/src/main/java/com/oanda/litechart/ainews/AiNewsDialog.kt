@@ -1587,37 +1587,95 @@ object AiNewsDialog {
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
+                ).apply { bottomMargin = dp(6) }
             }
-            val todayBtn = makeBtn(
-                "Today",
-                if (calDateStr == today) ACCENT_DARK else TEXT_MUTED,
-                if (calDateStr == today) ACCENT else BG_CARD,
-                if (calDateStr == today) ACCENT else STROKE,
-                bold = calDateStr == today,
-                heightDp = 34
-            ).apply {
-                textSize = 10.5f
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { rightMargin = dp(4) }
+            val jumpTodayBtn = makeBtn("↩ Today", ACCENT, "#221F17", "#52462A", bold = true, heightDp = 30).apply {
+                textSize = 10f
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(6) }
+                visibility = if (calDateStr == today) View.GONE else View.VISIBLE
             }
             val dateLabelTv = TextView(activity).apply {
-                text = "$calDateStr\nAsia/Kolkata (IST)"
-                textSize = 10.5f
+                textSize = 11f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val refreshBtn = makeBtn("Refresh", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34)
-
-            fun syncDateHeader() {
-                dateLabelTv.text = "$calDateStr\nAsia/Kolkata (IST)"
-                val isToday = calDateStr == today
-                todayBtn.setTextColor(Color.parseColor(if (isToday) ACCENT_DARK else TEXT_MUTED))
-                todayBtn.background = rippleRounded(if (isToday) ACCENT else BG_CARD, 8, if (isToday) ACCENT else STROKE)
-                todayBtn.setTypeface(null, if (isToday) Typeface.BOLD else Typeface.NORMAL)
+            val refreshBtn = makeBtn("Refresh", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 32)
+            val weekStripRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
             }
 
-            fun navigateToDate(targetDate: String) {
+            lateinit var navigateToDate: (String) -> Unit
+            val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM", Locale.US)
+            val shortDayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE", Locale.US)
+
+            fun syncDateHeader() {
+                val selectedLd = try { LocalDate.parse(calDateStr) } catch (_: Exception) { LocalDate.parse(today) }
+                val isToday = calDateStr == today
+                dateLabelTv.text = if (isToday) {
+                    "${selectedLd.format(dayFmt)} (Today)\nAsia/Kolkata (IST)"
+                } else {
+                    "${selectedLd.format(dayFmt)}\nAsia/Kolkata (IST)"
+                }
+                jumpTodayBtn.visibility = if (isToday) View.GONE else View.VISIBLE
+
+                // Option B: 7-day horizontal Monday..Sunday IST strip
+                weekStripRow.removeAllViews()
+                val (weekStartStr, _) = MarketTextUtils.weekRangeIst(calDateStr)
+                val monday = try { LocalDate.parse(weekStartStr) } catch (_: Exception) { selectedLd }
+                for (offset in 0L..6L) {
+                    val d = monday.plusDays(offset)
+                    val dStr = d.toString()
+                    val isSel = dStr == calDateStr
+                    val isDtoday = dStr == today
+                    val cell = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        background = rippleRounded(
+                            if (isSel) ACCENT else BG_CARD,
+                            9,
+                            when {
+                                isSel -> ACCENT
+                                isDtoday -> "#8C7644"
+                                else -> STROKE
+                            }
+                        )
+                        setPadding(dp(2), dp(6), dp(2), dp(5))
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (offset < 6L) rightMargin = dp(4)
+                        }
+                        setOnClickListener { navigateToDate(dStr) }
+                    }
+                    cell.addView(TextView(activity).apply {
+                        text = d.format(shortDayFmt)
+                        textSize = 9.5f
+                        setTypeface(null, if (isSel || isDtoday) Typeface.BOLD else Typeface.NORMAL)
+                        setTextColor(Color.parseColor(when {
+                            isSel -> ACCENT_DARK
+                            isDtoday -> ACCENT
+                            else -> TEXT_MUTED
+                        }))
+                        gravity = Gravity.CENTER
+                    })
+                    cell.addView(TextView(activity).apply {
+                        text = d.dayOfMonth.toString() + if (isDtoday && !isSel) " •" else ""
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(when {
+                            isSel -> ACCENT_DARK
+                            isDtoday -> ACCENT
+                            else -> TEXT_PRIMARY
+                        }))
+                        gravity = Gravity.CENTER
+                    })
+                    weekStripRow.addView(cell)
+                }
+            }
+
+            navigateToDate = { targetDate ->
                 calDateStr = targetDate
                 syncDateHeader()
                 scope.launch {
@@ -1658,19 +1716,23 @@ object AiNewsDialog {
                 navigateToDate(base.plusDays(deltaDays).toString())
             }
 
-            topRow.addView(makeBtn("◀", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(4) }
-                setOnClickListener { shiftDate(-1) }
-            })
-            todayBtn.setOnClickListener { navigateToDate(today) }
-            topRow.addView(todayBtn)
-            topRow.addView(makeBtn("▶", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(8) }
-                setOnClickListener { shiftDate(1) }
+            topRow.addView(makeBtn("◀", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 32).apply {
+                contentDescription = "Previous week"
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(6) }
+                setOnClickListener { shiftDate(-7) }
             })
             topRow.addView(dateLabelTv)
+            jumpTodayBtn.setOnClickListener { navigateToDate(today) }
+            topRow.addView(jumpTodayBtn)
+            topRow.addView(makeBtn("▶", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 32).apply {
+                contentDescription = "Next week"
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(6) }
+                setOnClickListener { shiftDate(7) }
+            })
             topRow.addView(refreshBtn)
             wrap.addView(topRow)
+            wrap.addView(weekStripRow)
+            syncDateHeader()
 
             val searchRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1959,6 +2021,9 @@ object AiNewsDialog {
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
+            topBar.addView(pill("Snap: ${ChartSnapshotConfig.displayLabel(repo.chartSnapshotTimeframe)}", ACCENT, "#221F17", "#52462A").apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
+            })
             val clearInsightsBtn = makeBtn("Clear", BEAR_RED, "#241920", "#4A2A31", heightDp = 34).apply {
                 textSize = 10.5f
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { rightMargin = dp(6) }
@@ -2080,7 +2145,8 @@ object AiNewsDialog {
             }
             topBar.addView(newChatBtn); topBar.addView(histBtn); topBar.addView(clearBtn)
             topBar.addView(TextView(activity).apply {
-                text = repo.getActiveModelIdDisplay(); textSize = 10f; setTextColor(Color.parseColor(TEXT_MUTED))
+                text = "Snap: ${ChartSnapshotConfig.displayLabel(repo.chartSnapshotTimeframe)} · ${repo.getActiveModelIdDisplay()}"
+                textSize = 10f; setTextColor(Color.parseColor(TEXT_MUTED))
                 gravity = Gravity.END; maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) }
             })

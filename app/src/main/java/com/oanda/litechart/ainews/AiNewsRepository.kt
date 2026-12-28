@@ -114,6 +114,10 @@ class AiNewsRepository(
         get() = settingsPrefs.getBoolean(KEY_AUTO_CHART_CONTEXT, true)
         set(value) { settingsPrefs.edit().putBoolean(KEY_AUTO_CHART_CONTEXT, value).apply() }
 
+    var chartSnapshotTimeframe: String
+        get() = ChartSnapshotConfig.normalize(settingsPrefs.getString(KEY_SNAPSHOT_TF, "AUTO"))
+        set(value) { settingsPrefs.edit().putString(KEY_SNAPSHOT_TF, ChartSnapshotConfig.normalize(value)).apply() }
+
     var modelSelectionMode: GeminiModelMode
         get() = when (settingsPrefs.getString(KEY_MODEL_MODE, GeminiModelMode.AUTOMATIC.name)) {
             GeminiModelMode.INDIVIDUAL.name -> GeminiModelMode.INDIVIDUAL
@@ -673,7 +677,7 @@ class AiNewsRepository(
             val maKey = snap.mas.joinToString(",") { "${it.slot}:${it.type}${it.length}@${it.timeframe}" }
             val vpKey = snap.vpLevels?.let { "${it.mode}:${it.poc}:${it.vah}:${it.valueAreaLow}" }.orEmpty()
             val lvlKey = snap.keyLevels.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
-            "${snap.symbol}:${snap.timeframe}:${snap.bars.lastOrNull()?.timeSec ?: 0L}:${snap.adx.orEmpty()}:${snap.maBias.orEmpty()}:${snap.vwapBias.orEmpty()}:${snap.tsm.orEmpty()}:${snap.sqz.orEmpty()}:$maKey:$vpKey:$lvlKey"
+            "${snap.symbol}:${snap.timeframe}:${snap.htfTimeframe.orEmpty()}:${snap.bars.lastOrNull()?.timeSec ?: 0L}:${snap.adx.orEmpty()}:${snap.maBias.orEmpty()}:${snap.vwapBias.orEmpty()}:${snap.tsm.orEmpty()}:${snap.sqz.orEmpty()}:$maKey:$vpKey:$lvlKey"
         }.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
             stories.map {
@@ -854,6 +858,7 @@ class AiNewsRepository(
     companion object {
         private const val SETTINGS_PREFS = "dcc_ai_news_settings"
         private const val KEY_AUTO_CHART_CONTEXT = "auto_chart_context"
+        private const val KEY_SNAPSHOT_TF = "chart_snapshot_tf"
         private const val KEY_MODEL_MODE = "gemini_model_mode"
         private const val KEY_SELECTED_MODEL_ID = "gemini_selected_model_id"
         private const val META_INV_NEWS = "inv:news"
