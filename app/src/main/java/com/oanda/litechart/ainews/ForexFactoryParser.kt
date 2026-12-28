@@ -40,6 +40,7 @@ object ForexFactoryParser {
             val errVal = obj.opt("error")
             if (errVal != null && errVal != JSONObject.NULL) {
                 val msg = when (errVal) {
+                    is Boolean -> if (errVal) "APIHub reported an error." else null
                     is JSONObject -> optNonBlank(errVal, "message", "detail", "error")
                     is String -> errVal.trim().takeIf { it.isNotEmpty() }
                     else -> errVal.toString().trim().takeIf { it.isNotEmpty() }

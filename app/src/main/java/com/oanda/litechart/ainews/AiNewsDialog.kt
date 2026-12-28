@@ -37,15 +37,17 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
+import java.util.UUID
 
 /**
- * Full 5-section AI News Free Edition module integrated as a polished dark-theme BottomSheetDialog.
- * Tabs: News | Calendar | Insights | Assistant | Briefing
+ * Full 4-tab AI News Free Edition module integrated as a polished dark-theme BottomSheetDialog.
+ * Tabs: News | Calendar | Insights | Assistant
  *
  * Opening this sheet renders cached SQLite data immediately (ZERO automatic outbound calls).
  * No false empty-cache flash thanks to initialLoadDone state tracking.
@@ -336,8 +338,23 @@ object AiNewsDialog {
         var activeMessages: List<AiChatMessage> = emptyList()
         var activeChatScroll: ScrollView? = null
         var assistantInFlight = false
+        var assistantJob: Job? = null
         var inFlightConvId: String? = null
         var pendingAssistantQuestion: String? = null
+        var insightsInFlight = false
+        var briefingInFlight = false
+        val majorCurrencies = listOf("USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD")
+        fun orderedCurrencyChips(available: List<String>, activeFilter: String): List<String> {
+            val availSorted = available.distinct().sortedWith(
+                compareBy<String>(
+                    { c -> val idx = majorCurrencies.indexOf(c.uppercase(Locale.US)); if (idx >= 0) idx else Int.MAX_VALUE },
+                    { it }
+                )
+            )
+            return (listOf("ALL") + listOfNotNull(activeFilter.takeIf { it != "ALL" }) + availSorted)
+                .distinct()
+                .take(12)
+        }
         val childDialogs = ArrayList<AlertDialog>()
 
         fun showSafeAlert(builder: AlertDialog.Builder): AlertDialog? {
@@ -637,7 +654,7 @@ object AiNewsDialog {
                 if (newsCurrencyFilter != "ALL" && avail.isNotEmpty() && avail.none { it.equals(newsCurrencyFilter, ignoreCase = true) }) {
                     newsCurrencyFilter = "ALL"
                 }
-                val desired = (listOf("ALL") + avail + listOfNotNull(newsCurrencyFilter.takeIf { it != "ALL" })).distinct().take(12)
+                val desired = orderedCurrencyChips(avail, newsCurrencyFilter)
                 if (newsCcyButtons.keys.toList() != desired) {
                     newsCcyButtons.values.forEach { filterRow.removeView(it) }
                     newsCcyButtons.clear()
@@ -933,9 +950,12 @@ object AiNewsDialog {
             val today = ForexFactoryParser.todayIstDateString()
             fun shiftDate(deltaDays: Long) {
                 val base = try { LocalDate.parse(calDateStr) } catch (_: Exception) { LocalDate.parse(today) }
-                calDateStr = base.plusDays(deltaDays).toString()
+                val targetDate = base.plusDays(deltaDays).toString()
+                calDateStr = targetDate
                 scope.launch {
-                    cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
+                    val events = repo.getCachedCalendarForDate(targetDate)
+                    if (calDateStr != targetDate) return@launch
+                    cachedCalendar = events
                     renderActiveTab()
                 }
             }
@@ -962,9 +982,12 @@ object AiNewsDialog {
                 textSize = 10.5f
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { rightMargin = dp(4) }
                 setOnClickListener {
-                    calDateStr = today
+                    val targetDate = today
+                    calDateStr = targetDate
                     scope.launch {
-                        cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
+                        val events = repo.getCachedCalendarForDate(targetDate)
+                        if (calDateStr != targetDate) return@launch
+                        cachedCalendar = events
                         renderActiveTab()
                     }
                 }
@@ -1041,7 +1064,7 @@ object AiNewsDialog {
                 if (calCurrencyFilter != "ALL" && avail.isNotEmpty() && avail.none { it.equals(calCurrencyFilter, ignoreCase = true) }) {
                     calCurrencyFilter = "ALL"
                 }
-                val desired = (listOf("ALL") + avail + listOfNotNull(calCurrencyFilter.takeIf { it != "ALL" })).distinct().take(12)
+                val desired = orderedCurrencyChips(avail, calCurrencyFilter)
                 if (calCcyBtns.keys.toList() != desired) {
                     calCcyBtns.values.forEach { ccyRow.removeView(it) }
                     calCcyBtns.clear()
@@ -1384,18 +1407,26 @@ object AiNewsDialog {
                 }
             }
 
+            fun syncInsightButtons() {
+                val busy = insightsInFlight || briefingInFlight
+                analyzeBtn.isEnabled = !busy
+                briefingBtn.isEnabled = !busy
+                analyzeBtn.text = if (insightsInFlight) "Analyzing…" else "Analyze Chart"
+                briefingBtn.text = if (briefingInFlight) "Generating…" else briefingBtnLabel()
+            }
+            syncInsightButtons()
+
             analyzeBtn.setOnClickListener {
-                analyzeBtn.isEnabled = false
-                briefingBtn.isEnabled = false
-                analyzeBtn.text = "Analyzing…"
+                if (insightsInFlight || briefingInFlight) return@setOnClickListener
+                insightsInFlight = true
+                syncInsightButtons()
                 statusTv.text = "Analyzing active chart (24h Smart Hybrid) via ${repo.getActiveModelIdDisplay()}…"
                 statusTv.setTextColor(Color.parseColor(ACCENT))
                 statusTv.background = rounded("#221F17", 9, "#52462A")
                 scope.launch {
                     val res = repo.analyzeLatestOverview(currentChartContext(), currentChartSnapshot())
-                    analyzeBtn.isEnabled = true
-                    briefingBtn.isEnabled = true
-                    analyzeBtn.text = "Analyze Chart"
+                    insightsInFlight = false
+                    syncInsightButtons()
                     updateHeaderChips()
                     when (res) {
                         is AiNewsResult.Success -> {
@@ -1407,7 +1438,7 @@ object AiNewsDialog {
                             }
                             statusTv.setTextColor(Color.parseColor(BULL_GREEN))
                             statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
-                            renderInsights()
+                            if (activeTab == Tab.INSIGHTS) renderInsights()
                         }
                         is AiNewsResult.Failure -> {
                             statusTv.text = res.message
@@ -1418,25 +1449,24 @@ object AiNewsDialog {
                 }
             }
             briefingBtn.setOnClickListener {
+                if (insightsInFlight || briefingInFlight) return@setOnClickListener
                 val todayNow = ForexFactoryParser.todayIstDateString()
                 val alreadyHasToday = cachedBriefing?.targetId == todayNow
-                analyzeBtn.isEnabled = false
-                briefingBtn.isEnabled = false
-                briefingBtn.text = "Generating…"
+                briefingInFlight = true
+                syncInsightButtons()
                 statusTv.text = "Generating Daily Macro Briefing ($todayNow) via ${repo.getActiveModelIdDisplay()}…"
                 statusTv.setTextColor(Color.parseColor(ACCENT))
                 statusTv.background = rounded("#221F17", 9, "#52462A")
                 scope.launch {
                     val res = repo.generateDailyBriefing(null, null, forceRefresh = alreadyHasToday)
-                    analyzeBtn.isEnabled = true
-                    briefingBtn.isEnabled = true
-                    briefingBtn.text = briefingBtnLabel()
+                    briefingInFlight = false
+                    syncInsightButtons()
                     updateHeaderChips()
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedBriefing = res.data
                             cachedAnalyses = repo.getRecentAnalyses()
-                            briefingBtn.text = briefingBtnLabel()
+                            syncInsightButtons()
                             statusTv.text = if (res.fromCache) {
                                 "Showing cached today's macro briefing."
                             } else {
@@ -1444,7 +1474,7 @@ object AiNewsDialog {
                             }
                             statusTv.setTextColor(Color.parseColor(BULL_GREEN))
                             statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
-                            renderInsights()
+                            if (activeTab == Tab.INSIGHTS) renderInsights()
                         }
                         is AiNewsResult.Failure -> {
                             statusTv.text = res.message
@@ -1695,15 +1725,17 @@ object AiNewsDialog {
                         .setTitle("Clear chat history?")
                         .setMessage("Deletes local assistant conversations. Cached news, calendar, bookmarks, and API keys are preserved.")
                         .setPositiveButton("Clear") { _, _ ->
+                            assistantJob?.cancel()
+                            assistantJob = null
+                            assistantInFlight = false
+                            inFlightConvId = null
+                            pendingAssistantQuestion = null
                             scope.launch {
                                 repo.clearAllConversations()
                                 conversations = emptyList()
                                 activeConv = null
                                 activeMessages = emptyList()
-                                if (assistantInFlight) {
-                                    inFlightConvId = null
-                                    pendingAssistantQuestion = null
-                                }
+                                syncSendBtnState()
                                 renderMessages("Chat history cleared.")
                             }
                         }
@@ -1719,14 +1751,31 @@ object AiNewsDialog {
                 syncSendBtnState()
                 inputEt.setText("")
                 renderMessages("Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…", ACCENT, "#221F17", "#52462A")
-                scope.launch {
-                    val conv = activeConv ?: repo.createConversation(currentChartContext()).also {
+                assistantJob = scope.launch {
+                    val existingConv = activeConv
+                    val nowTs = System.currentTimeMillis()
+                    val ctx = currentChartContext()
+                    val conv = existingConv ?: AiChatConversation(
+                        conversationId = UUID.randomUUID().toString(),
+                        title = "New Chat",
+                        createdAtMs = nowTs,
+                        updatedAtMs = nowTs,
+                        chartSymbol = ctx?.symbol,
+                        chartTimeframe = ctx?.timeframe
+                    ).also {
                         activeConv = it
-                        conversations = repo.getConversations()
                     }
+                    val isNewUnsaved = existingConv == null
                     val targetConvId = conv.conversationId
                     inFlightConvId = targetConvId
-                    val res = repo.sendAssistantMessage(conv, q, currentChartContext(), currentChartSnapshot())
+                    val res = repo.sendAssistantMessage(
+                        conversation = conv,
+                        userQuestion = q,
+                        chartContext = ctx,
+                        chartSnapshot = currentChartSnapshot(),
+                        persistConversationIfMissing = isNewUnsaved
+                    )
+                    assistantJob = null
                     assistantInFlight = false
                     pendingAssistantQuestion = null
                     inFlightConvId = null
@@ -1739,9 +1788,13 @@ object AiNewsDialog {
                     }
                     when (res) {
                         is AiNewsResult.Success -> {
+                            conversations = repo.getConversations()
                             if (stillSameConv && activeTab == Tab.ASSISTANT) renderMessages()
                         }
                         is AiNewsResult.Failure -> {
+                            if (isNewUnsaved && stillSameConv && activeMessages.isEmpty()) {
+                                activeConv = null
+                            }
                             if (stillSameConv && activeTab == Tab.ASSISTANT) {
                                 if (inputEt.text.isNullOrBlank()) {
                                     inputEt.setText(q)
@@ -1807,19 +1860,25 @@ object AiNewsDialog {
         }
 
         settingsBtn.setOnClickListener {
-            val sd = AiProviderSettingsDialog.show(activity, repo) {
-                updateHeaderChips()
-                scope.launch {
-                    cachedStories = repo.getCachedNewsStories()
-                    cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
-                    cachedAnalyses = repo.getRecentAnalyses()
-                    cachedBriefing = repo.getCachedTodayBriefing()
-                    renderActiveTab()
+            var ref: AlertDialog? = null
+            val sd = AiProviderSettingsDialog.show(
+                activity = activity,
+                repo = repo,
+                onDismissed = { ref?.let { childDialogs.remove(it) } },
+                onChanged = {
+                    updateHeaderChips()
+                    scope.launch {
+                        cachedStories = repo.getCachedNewsStories()
+                        cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
+                        cachedAnalyses = repo.getRecentAnalyses()
+                        cachedBriefing = repo.getCachedTodayBriefing()
+                        renderActiveTab()
+                    }
                 }
-            }
+            )
             if (sd != null) {
+                ref = sd
                 childDialogs.add(sd)
-                sd.setOnDismissListener { childDialogs.remove(sd) }
             }
         }
 
@@ -1853,8 +1912,9 @@ object AiNewsDialog {
                     val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
                     val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
                     val sysTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-                    val hostH = (container?.height ?: 0).takeIf { it > 0 }
-                        ?: activity.resources.displayMetrics.heightPixels
+                    val screenH = activity.resources.displayMetrics.heightPixels
+                    val containerH = container?.height ?: 0
+                    val hostH = if (containerH > 0) minOf(containerH, screenH) else screenH
                     val padBottom = if (imeBottom > 0) imeBottom else navBottom
                     val availH = (hostH - sysTop - padBottom).coerceAtLeast(dp(220))
                     val targetH = if (imeBottom > 0) {

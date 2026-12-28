@@ -356,7 +356,8 @@ class AiNewsRepository(
                 event.forecast.orEmpty(),
                 event.previous.orEmpty(),
                 event.revisedPrevious.orEmpty(),
-                effectiveCtx?.symbol.orEmpty()
+                effectiveCtx?.symbol.orEmpty(),
+                getActiveModelIdDisplay()
             )
         )
         if (!forceRefresh) {
@@ -393,9 +394,10 @@ class AiNewsRepository(
             )
         }
         val today = ForexFactoryParser.todayIstDateString()
-        // Key Insights cache by bar/indicator state (not tick-level lastPrice) so live ticks don't bust cache every second.
-        val snapKey = effectiveSnapshot?.let {
-            "${it.symbol}:${it.timeframe}:${it.bars.lastOrNull()?.timeSec ?: 0L}:${it.adx.orEmpty()}:${it.maBias.orEmpty()}:${it.vwapBias.orEmpty()}:${it.tsm.orEmpty()}:${it.sqz.orEmpty()}"
+        // Key Insights cache by bar/indicator/MA state (not tick-level lastPrice) so live ticks don't bust cache every second.
+        val snapKey = effectiveSnapshot?.let { snap ->
+            val maKey = snap.mas.joinToString(",") { "${it.slot}:${it.type}${it.length}@${it.timeframe}" }
+            "${snap.symbol}:${snap.timeframe}:${snap.bars.lastOrNull()?.timeSec ?: 0L}:${snap.adx.orEmpty()}:${snap.maBias.orEmpty()}:${snap.vwapBias.orEmpty()}:${snap.tsm.orEmpty()}:${snap.sqz.orEmpty()}:$maKey"
         }.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
             stories.map { "${it.storyId}:${it.headline.hashCode()}" } +
@@ -553,7 +555,8 @@ class AiNewsRepository(
         conversation: AiChatConversation,
         userQuestion: String,
         chartContext: ChartContext?,
-        chartSnapshot: ChartSnapshot? = null
+        chartSnapshot: ChartSnapshot? = null,
+        persistConversationIfMissing: Boolean = false
     ): AiNewsResult<AiChatMessage> {
         val question = userQuestion.trim()
         if (question.isEmpty()) {
@@ -596,7 +599,7 @@ class AiNewsRepository(
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {
                     val replyText = ForexFactoryParser.sanitizeText(res.data.text)
-                    val matchedIds = sourceIds.filter { replyText.contains(it) }
+                    val matchedIds = AiContextBuilder.matchCitedSourceIds(replyText, sourceIds)
                     val replyTs = System.currentTimeMillis()
                     val userMsg = AiChatMessage(
                         conversationId = conversation.conversationId,
@@ -616,11 +619,20 @@ class AiNewsRepository(
                         modelId = res.data.modelId,
                         sourceIds = matchedIds
                     )
-                    // Persist user + assistant turns only if conversation still exists (e.g. user didn't tap Clear while in flight).
+                    // Persist only on success. Create new conversation lazily on first successful reply
+                    // so failed sends never leave empty "New Chat" rows behind.
                     withContext(Dispatchers.IO) {
-                        if (db.conversationExists(conversation.conversationId)) {
-                            db.appendChatMessage(userMsg)
-                            if (priorMessages.isEmpty() && conversation.title == "New Chat") {
+                        val exists = db.conversationExists(conversation.conversationId)
+                        if (exists || persistConversationIfMissing) {
+                            if (!exists) {
+                                db.upsertConversation(
+                                    conversation.copy(
+                                        title = question.take(48).trim(),
+                                        createdAtMs = now,
+                                        updatedAtMs = replyTs
+                                    )
+                                )
+                            } else if (priorMessages.isEmpty() && conversation.title == "New Chat") {
                                 db.upsertConversation(
                                     conversation.copy(
                                         title = question.take(48).trim(),
@@ -628,6 +640,7 @@ class AiNewsRepository(
                                     )
                                 )
                             }
+                            db.appendChatMessage(userMsg)
                             db.appendChatMessage(assistantMsg)
                         }
                     }

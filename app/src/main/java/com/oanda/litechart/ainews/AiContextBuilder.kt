@@ -155,7 +155,7 @@ Sources: (exact story/event IDs from evidence)
                 val sessions = listOfNotNull(
                     sessionStats("Asia (05:30-13:30 IST)") { mins -> mins in 0 until 480 },
                     sessionStats("London (13:30-19:00 IST)") { mins -> mins in 480 until 810 },
-                    sessionStats("NY (19:00-02:30 IST)") { mins -> mins >= 810 || mins < 150 }
+                    sessionStats("NY (19:00-02:30 IST)") { mins -> mins in 810 until 1260 }
                 )
                 if (sessions.isNotEmpty()) {
                     sb.appendLine("Last 24h Sessions: ${sessions.joinToString(" | ")}")
@@ -332,6 +332,15 @@ Sources: (exact story/event IDs from evidence)
             chartSnapshot = chartSnapshot
         )
         return "$evidence\n\nUser question:\n${question.trim()}" to ids
+    }
+
+    fun matchCitedSourceIds(text: String, allowedIds: Set<String>): List<String> {
+        if (text.isBlank() || allowedIds.isEmpty()) return emptyList()
+        return allowedIds.filter { id ->
+            val clean = id.trim()
+            if (clean.isEmpty()) false
+            else Regex("(?<![A-Za-z0-9])${Regex.escape(clean)}(?![A-Za-z0-9])").containsMatchIn(text)
+        }.distinct()
     }
 
     fun computeContextVersion(parts: Collection<String>): String {

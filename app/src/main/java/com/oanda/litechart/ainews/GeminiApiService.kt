@@ -398,12 +398,14 @@ object GeminiPolicy {
             Regex("(?im)^\\s*(?:\\*\\*)?sentiment(?:\\*\\*)?\\s*[:\\-]\\s*([a-z /]+)")
                 .find(plain)?.groupValues?.getOrNull(1)?.let { NewsSentiment.fromRaw(it) } ?: NewsSentiment.UNCLEAR
         }
-        val sentimentBasis = sentimentRaw
-            .substringAfter("—", "")
-            .ifBlank { sentimentRaw.substringAfter("-", "") }
-            .trim()
-            .takeIf { it.isNotBlank() && it != sentimentRaw }
-            ?: "AI interpretation grounded in supplied evidence (not a trading signal)."
+        val sentimentBasis = when {
+            sentimentRaw.contains("—") -> sentimentRaw.substringAfter("—").trim()
+            sentimentRaw.contains(" – ") -> sentimentRaw.substringAfter(" – ").trim()
+            sentimentRaw.contains(" - ") -> sentimentRaw.substringAfter(" - ").trim()
+            Regex("\\(([^)]+)\\)").containsMatchIn(sentimentRaw) ->
+                Regex("\\(([^)]+)\\)").find(sentimentRaw)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            else -> ""
+        }.ifBlank { "AI interpretation grounded in supplied evidence (not a trading signal)." }
         val evidenceRaw = sections["evidence level"]?.joinToString(" ").orEmpty()
         val evidenceLabel = if (evidenceRaw.isNotBlank()) {
             normalizeEvidenceLabel(evidenceRaw)
@@ -421,7 +423,7 @@ object GeminiPolicy {
         val conflicts = parseBulletItems(sections["conflicts"])
             .filterNot { it.equals("none noted", ignoreCase = true) || it.equals("none", ignoreCase = true) }
         val uncertainties = parseBulletItems(sections["uncertainties"])
-        val matchedSources = allowedSourceIds.filter { plain.contains(it) }.distinct()
+        val matchedSources = AiContextBuilder.matchCitedSourceIds(plain, allowedSourceIds)
         val hasStructuredHeadings = sections.keys.any {
             it in setOf("summary", "key facts", "sentiment", "evidence level", "market implications")
         }
@@ -463,7 +465,7 @@ object GeminiPolicy {
         )
         val out = LinkedHashMap<String, MutableList<String>>()
         var currentKey: String? = null
-        val headingRegex = Regex("^\\s*(?:[#*]+\\s*)?([A-Za-z ]+?)(?:\\*\\*)?\\s*:\\s*(.*)$")
+        val headingRegex = Regex("^\\s*(?:[#*]+\\s*)?([A-Za-z ]+?)(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?\\s*(.*)$")
         for (rawLine in text.lineSequence()) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue

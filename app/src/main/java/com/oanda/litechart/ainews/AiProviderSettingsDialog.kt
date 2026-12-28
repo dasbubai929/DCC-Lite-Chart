@@ -63,7 +63,12 @@ object AiProviderSettingsDialog {
     private const val ERR_RED = "#F87171"
     private const val ERR_BG = "#2C1619"
 
-    fun show(activity: Activity, repo: AiNewsRepository, onChanged: (() -> Unit)? = null): AlertDialog? {
+    fun show(
+        activity: Activity,
+        repo: AiNewsRepository,
+        onDismissed: (() -> Unit)? = null,
+        onChanged: (() -> Unit)? = null
+    ): AlertDialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val nestedDialogs = ArrayList<AlertDialog>()
@@ -1039,6 +1044,7 @@ object AiProviderSettingsDialog {
                 try { if (d.isShowing) d.dismiss() } catch (_: Exception) {}
             }
             nestedDialogs.clear()
+            onDismissed?.invoke()
         }
         dialog.show()
         return dialog
