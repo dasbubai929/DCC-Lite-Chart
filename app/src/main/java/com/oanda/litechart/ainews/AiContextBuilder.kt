@@ -49,17 +49,6 @@ Uncertainties: (what is missing or unconfirmed)
 Sources: (exact story/event IDs from evidence)
 """.trimIndent()
 
-    private val SHORT_SUMMARY_CONTRACT = """
-Write an ultra-concise plain-text TL;DR (no JSON, no code fences, no long bullet lists) using ONLY these exact headings:
-Summary: (strictly 2-3 short factual sentences capturing the main development and why it matters)
-Sentiment: (one of: Bullish | Bearish | Neutral | Mixed | Unclear — plus 1 short phrase)
-Evidence Level: (one of: Strong supporting evidence | Moderate supporting evidence | Limited evidence | Conflicting information)
-Relevant Instruments: (comma-separated, only those supported by evidence)
-Sources: (exact story ID)
-""".trimIndent()
-
-    fun systemPromptForShortSummary(): String = "$SYSTEM_BASE\n\n$SHORT_SUMMARY_CONTRACT"
-
     fun systemPromptForStructured(): String = "$SYSTEM_BASE\n\n$PLAIN_TEXT_ANALYSIS_CONTRACT"
 
     fun systemPromptForAssistant(): String =
@@ -278,17 +267,12 @@ Sources: (exact story ID)
 
     fun buildStoryAnalysisPrompt(
         story: NewsStory,
-        chartContext: ChartContext?,
-        detailed: Boolean = false
+        chartContext: ChartContext?
     ): Pair<String, Set<String>> {
         val combinedText = fullStoryText(story)
-        val clippedBody = sanitizeEvidenceText(combinedText).take(if (detailed) 4500 else 1800)
+        val clippedBody = sanitizeEvidenceText(combinedText).take(4500)
         val sb = StringBuilder()
-        if (detailed) {
-            sb.appendLine("Task: Provide a thorough, detailed analysis of this news story. Cover every heading in depth: what happened, confirmed facts vs unconfirmed/missing details, potential market relevance, balanced bullish/bearish implications, and any conflicting claims.")
-        } else {
-            sb.appendLine("Task: Give a fast 2-3 sentence TL;DR of this news story and its immediate currency/market relevance.")
-        }
+        sb.appendLine("Task: Provide a thorough, detailed analysis of this news story. Cover every heading in depth: what happened, confirmed facts vs unconfirmed/missing details, potential market relevance, balanced bullish/bearish implications, and any conflicting claims.")
         if (chartContext != null) {
             sb.appendLine("Active chart context (relevance hint only, NOT news): ${sanitizeEvidenceText(chartContext.displayName)} (${sanitizeEvidenceText(chartContext.symbol)}) · ${sanitizeEvidenceText(chartContext.timeframe)}")
         }

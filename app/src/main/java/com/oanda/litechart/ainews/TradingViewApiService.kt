@@ -28,7 +28,7 @@ class TradingViewApiService(
         page: Int = 1,
         pageSize: Int = 20
     ): AiNewsResult<Pair<List<NewsStory>, Int?>> = withContext(Dispatchers.IO) {
-        val cleanTv = tvSymbol.trim().uppercase()
+        val cleanTv = tvSymbol.trim().uppercase(java.util.Locale.US)
         if (!TradingViewSymbolMapper.isValidTradingViewSymbol(cleanTv)) {
             return@withContext AiNewsResult.Failure(
                 ProviderErrorKind.PARSE_ERROR,
@@ -65,7 +65,7 @@ class TradingViewApiService(
         type: String = "all",
         page: Int = 1
     ): AiNewsResult<Pair<List<TradingViewIdea>, Int?>> = withContext(Dispatchers.IO) {
-        val cleanTv = tvSymbol.trim().uppercase()
+        val cleanTv = tvSymbol.trim().uppercase(java.util.Locale.US)
         if (!TradingViewSymbolMapper.isValidTradingViewSymbol(cleanTv)) {
             return@withContext AiNewsResult.Failure(
                 ProviderErrorKind.PARSE_ERROR,
@@ -132,7 +132,7 @@ class TradingViewApiService(
         tvSymbol: String,
         dccSymbol: String?
     ): AiNewsResult<List<NewsStory>> = withContext(Dispatchers.IO) {
-        val cleanTv = tvSymbol.trim().uppercase()
+        val cleanTv = tvSymbol.trim().uppercase(java.util.Locale.US)
         if (!TradingViewSymbolMapper.isValidTradingViewSymbol(cleanTv)) {
             return@withContext AiNewsResult.Failure(ProviderErrorKind.PARSE_ERROR, "Unsupported TradingView symbol format.")
         }

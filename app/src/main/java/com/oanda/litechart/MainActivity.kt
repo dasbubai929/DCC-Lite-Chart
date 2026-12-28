@@ -1108,18 +1108,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun validateSymbol(sym: String): String? {
-        if (sym.isEmpty()) return "Enter a symbol"
-        if (sym.contains("_")) {
-            val parts = sym.split("_")
-            if (parts.size != 2 || parts[0].length < 2 || parts[1].length < 2) {
-                return "OANDA format is BASE_QUOTE, e.g. EUR_USD"
-            }
-            return null
-        }
-        if (sym.length > 4 && (sym.endsWith("USDT") || sym.endsWith("USDC"))) return null
-        return "Use OANDA format (EUR_USD) or Binance format (SOLUSDT)"
-    }
+    private fun validateSymbol(sym: String): String? = NetworkUtils.validateSymbolFormat(sym)
 
     private fun showMarketOptions(idx: Int) {
         if (activePopupDialog?.isShowing == true) return
@@ -1898,13 +1887,15 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val modeToSave = if (isCurrentCrypto) "MID" else selectedTriggerMode
-            val refPrice = if (latestKnownPrice > 0.0 && latestSpread >= 0.0) {
+            val snapPrice = latestKnownPrice
+            val snapSpread = latestSpread
+            val refPrice = if (snapPrice > 0.0 && snapSpread >= 0.0) {
                 when (modeToSave) {
-                    "BID" -> (latestKnownPrice - latestSpread / 2.0).coerceAtLeast(1e-9)
-                    "ASK" -> latestKnownPrice + latestSpread / 2.0
-                    else -> latestKnownPrice
+                    "BID" -> (snapPrice - snapSpread / 2.0).coerceAtLeast(1e-9)
+                    "ASK" -> snapPrice + snapSpread / 2.0
+                    else -> snapPrice
                 }
-            } else latestKnownPrice
+            } else snapPrice
             if (refPrice > 0.0 && kotlin.math.abs(target - refPrice) < 1e-9) {
                 Toast.makeText(this, "Choose a price above or below the current $modeToSave price", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -2710,6 +2701,7 @@ class MainActivity : AppCompatActivity() {
                             val aArr = obj.optJSONArray("priceAlerts")
                             if (aArr != null) {
                                 val cleaned = JSONArray()
+                                val seenAlertIds = mutableSetOf<Long>()
                                 for (i in 0 until aArr.length().coerceAtMost(200)) {
                                     val item = aArr.optJSONObject(i) ?: continue
                                     val sym = item.optString("symbol", "").trim().uppercase(java.util.Locale.US)
@@ -2717,8 +2709,13 @@ class MainActivity : AppCompatActivity() {
                                     val dir = item.optString("dir", "")
                                     if (sym.isEmpty() || validateSymbol(sym) != null || !target.isFinite() || target <= 0.0 || (dir != "ABOVE" && dir != "BELOW")) continue
                                     val mode = item.optString("triggerMode", "MID").uppercase(java.util.Locale.US).takeIf { it == "BID" || it == "ASK" } ?: "MID"
+                                    val safeId = NetworkUtils.sanitizeAlertId(
+                                        item.optLong("id", -1L),
+                                        System.currentTimeMillis() + i,
+                                        seenAlertIds
+                                    )
                                     cleaned.put(JSONObject().apply {
-                                        put("id", item.optLong("id", System.currentTimeMillis() + i))
+                                        put("id", safeId)
                                         put("symbol", sym)
                                         put("target", target)
                                         put("dir", dir)
@@ -3468,7 +3465,11 @@ class MainActivity : AppCompatActivity() {
                 val newToken = tokenInput.text.toString().trim()
                 val oldToken = getToken()
                 val oldLive = isLiveAccount()
-                OandaTokenStore.saveToken(this@MainActivity, newToken)
+                val saved = OandaTokenStore.saveToken(this@MainActivity, newToken)
+                if (!saved && newToken.isNotBlank()) {
+                    Toast.makeText(this@MainActivity, "Android Keystore error: could not encrypt OANDA token safely.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 p.edit()
                     .putBoolean("is_live", liveCheck.isChecked)
                     .apply()

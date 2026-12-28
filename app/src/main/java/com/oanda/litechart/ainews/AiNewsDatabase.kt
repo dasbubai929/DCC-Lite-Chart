@@ -820,7 +820,7 @@ class AiNewsDatabase(context: Context) :
         val out = ArrayList<TradingViewIdea>()
         readableDatabase.rawQuery(
             "SELECT * FROM tradingview_ideas WHERE tv_symbol = ? ORDER BY COALESCE(created_at_ms, retrieved_at_ms) DESC LIMIT ?",
-            arrayOf(tvSymbol.uppercase(), limit.toString())
+            arrayOf(tvSymbol.uppercase(java.util.Locale.US), limit.toString())
         ).use { c ->
             while (c.moveToNext()) out.add(readIdeaCursor(c))
         }

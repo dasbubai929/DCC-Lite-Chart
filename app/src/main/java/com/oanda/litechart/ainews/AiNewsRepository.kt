@@ -7,6 +7,11 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
+data class PagedFeedResult<T>(
+    val items: List<T>,
+    val nextPage: Int?
+)
+
 data class GeminiDiagnostic(
     val modelId: String,
     val ok: Boolean,
@@ -304,12 +309,27 @@ class AiNewsRepository(
         db.getFetchMeta(META_INV_ANALYSIS)
     }
 
+    var lastActiveTabName: String
+        get() = settingsPrefs.getString(KEY_LAST_TAB, "NEWS") ?: "NEWS"
+        set(value) { settingsPrefs.edit().putString(KEY_LAST_TAB, value).apply() }
+
+    var lastNewsSectionName: String
+        get() = settingsPrefs.getString(KEY_LAST_NEWS_SECTION, "INVESTING") ?: "INVESTING"
+        set(value) { settingsPrefs.edit().putString(KEY_LAST_NEWS_SECTION, value).apply() }
+
+    var lastCalDateStr: String?
+        get() = settingsPrefs.getString(KEY_LAST_CAL_DATE, null)?.takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }
+        set(value) {
+            if (value.isNullOrBlank()) settingsPrefs.edit().remove(KEY_LAST_CAL_DATE).apply()
+            else settingsPrefs.edit().putString(KEY_LAST_CAL_DATE, value).apply()
+        }
+
     suspend fun getLastTvNewsFetchMs(tvSymbol: String): Long = withContext(Dispatchers.IO) {
-        db.getFetchMeta("tv_news:${tvSymbol.uppercase()}")
+        db.getFetchMeta("tv_news:${tvSymbol.uppercase(java.util.Locale.US)}")
     }
 
     suspend fun getLastTvIdeasFetchMs(tvSymbol: String): Long = withContext(Dispatchers.IO) {
-        db.getFetchMeta("tv_ideas:${tvSymbol.uppercase()}")
+        db.getFetchMeta("tv_ideas:${tvSymbol.uppercase(java.util.Locale.US)}")
     }
 
     suspend fun getRecentAnalyses(): List<AiAnalysis> = withContext(Dispatchers.IO) {
@@ -375,9 +395,12 @@ class AiNewsRepository(
             when (val res = investingApi.fetchEconomicEventHistory(cleanId, limit = 20, cursor = cursor)) {
                 is AiNewsResult.Success -> {
                     val saved = if (cursor != null && cached != null) {
+                        val merged = (cached.occurrences + res.data.occurrences).distinctBy { o ->
+                            "${o.epochMs ?: o.timeIso.orEmpty()}|${o.referencePeriod.orEmpty()}"
+                        }
                         CalendarEventHistoryPage(
                             eventId = cleanId,
-                            occurrences = cached.occurrences + res.data.occurrences,
+                            occurrences = merged,
                             nextCursor = res.data.nextCursor,
                             fetchedAtMs = res.data.fetchedAtMs
                         )
@@ -389,41 +412,58 @@ class AiNewsRepository(
             }
         }
 
-    suspend fun refreshInvestingNews(force: Boolean = false): AiNewsResult<List<NewsStory>> =
-        withNonReentrantLock("inv:news", "Investing.com news refresh already in progress.") {
-            val cached = withContext(Dispatchers.IO) { db.getNewsStories(200, provider = "investing") }
+    suspend fun getStoryById(storyId: String): NewsStory? = withContext(Dispatchers.IO) {
+        db.getStoryById(storyId)
+    }
+
+    suspend fun getCachedCalendarEventsForIds(ids: Set<String>): List<CalendarEvent> = withContext(Dispatchers.IO) {
+        val today = java.time.LocalDate.now(MarketTextUtils.IST_ZONE)
+        db.getCalendarForDateRange(today.minusDays(14).toString(), today.plusDays(14).toString())
+            .filter { ids.contains(it.eventId) }
+    }
+
+    suspend fun getHighImpactDatesForWeek(weekStart: String, weekEnd: String): Set<String> = withContext(Dispatchers.IO) {
+        db.getCalendarForDateRange(weekStart, weekEnd)
+            .filter { it.impact == CalendarImpact.HIGH }
+            .map { it.date }
+            .toSet()
+    }
+
+    suspend fun refreshInvestingNews(force: Boolean = false, page: Int = 1): AiNewsResult<PagedFeedResult<NewsStory>> =
+        withNonReentrantLock("inv:news:$page", "Investing.com news refresh already in progress.") {
+            val cached = withContext(Dispatchers.IO) { db.getNewsStories(300, provider = "investing") }
             val lastMs = withContext(Dispatchers.IO) { db.getFetchMeta(META_INV_NEWS) }
-            if (!force && cached.isNotEmpty() && lastMs > 0L && (System.currentTimeMillis() - lastMs) < NEWS_TTL_MS) {
-                return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
+            if (page == 1 && !force && cached.isNotEmpty() && lastMs > 0L && (System.currentTimeMillis() - lastMs) < NEWS_TTL_MS) {
+                return@withNonReentrantLock AiNewsResult.Success(PagedFeedResult(cached, nextPage = 2), fromCache = true)
             }
-            when (val res = investingApi.fetchLatestNews()) {
+            when (val res = investingApi.fetchLatestNews(page = page)) {
                 is AiNewsResult.Success -> {
                     val merged = withContext(Dispatchers.IO) {
                         db.upsertStories(res.data.first)
-                        db.setFetchMeta(META_INV_NEWS)
-                        db.getNewsStories(200, provider = "investing")
+                        if (page == 1) db.setFetchMeta(META_INV_NEWS)
+                        db.getNewsStories(300, provider = "investing")
                     }
-                    AiNewsResult.Success(merged)
+                    AiNewsResult.Success(PagedFeedResult(merged, res.data.second))
                 }
                 is AiNewsResult.Failure -> res
             }
         }
 
-    suspend fun refreshInvestingAnalysis(force: Boolean = false): AiNewsResult<List<NewsStory>> =
-        withNonReentrantLock("inv:analysis", "Investing.com analysis refresh already in progress.") {
-            val cached = withContext(Dispatchers.IO) { db.getNewsStories(200, provider = "investing_analysis") }
+    suspend fun refreshInvestingAnalysis(force: Boolean = false, page: Int = 1): AiNewsResult<PagedFeedResult<NewsStory>> =
+        withNonReentrantLock("inv:analysis:$page", "Investing.com analysis refresh already in progress.") {
+            val cached = withContext(Dispatchers.IO) { db.getNewsStories(300, provider = "investing_analysis") }
             val lastMs = withContext(Dispatchers.IO) { db.getFetchMeta(META_INV_ANALYSIS) }
-            if (!force && cached.isNotEmpty() && lastMs > 0L && (System.currentTimeMillis() - lastMs) < ANALYSIS_TTL_MS) {
-                return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
+            if (page == 1 && !force && cached.isNotEmpty() && lastMs > 0L && (System.currentTimeMillis() - lastMs) < ANALYSIS_TTL_MS) {
+                return@withNonReentrantLock AiNewsResult.Success(PagedFeedResult(cached, nextPage = 2), fromCache = true)
             }
-            when (val res = investingApi.fetchAnalysisList()) {
+            when (val res = investingApi.fetchAnalysisList(page = page)) {
                 is AiNewsResult.Success -> {
                     val merged = withContext(Dispatchers.IO) {
                         db.upsertStories(res.data.first)
-                        db.setFetchMeta(META_INV_ANALYSIS)
-                        db.getNewsStories(200, provider = "investing_analysis")
+                        if (page == 1) db.setFetchMeta(META_INV_ANALYSIS)
+                        db.getNewsStories(300, provider = "investing_analysis")
                     }
-                    AiNewsResult.Success(merged)
+                    AiNewsResult.Success(PagedFeedResult(merged, res.data.second))
                 }
                 is AiNewsResult.Failure -> res
             }
@@ -484,33 +524,34 @@ class AiNewsRepository(
 
     suspend fun loadOrFetchTradingViewNews(
         dccSymbol: String?,
-        force: Boolean = false
-    ): AiNewsResult<List<NewsStory>> {
+        force: Boolean = false,
+        page: Int = 1
+    ): AiNewsResult<PagedFeedResult<NewsStory>> {
         val tvSymbol = TradingViewSymbolMapper.mapToTradingViewSymbol(dccSymbol)
             ?: return AiNewsResult.Failure(
                 ProviderErrorKind.ENDPOINT_UNAVAILABLE,
                 "No verified TradingView symbol mapping for ${dccSymbol ?: "this instrument"}."
             )
-        return withNonReentrantLock("tv:news:$tvSymbol", "TradingView news refresh already in progress.") {
-            val cached = withContext(Dispatchers.IO) { db.getTradingViewNewsForSymbol(tvSymbol, 100) }
+        return withNonReentrantLock("tv:news:$tvSymbol:$page", "TradingView news refresh already in progress.") {
+            val cached = withContext(Dispatchers.IO) { db.getTradingViewNewsForSymbol(tvSymbol, 200) }
             val metaKey = "tv_news:$tvSymbol"
             val lastMs = withContext(Dispatchers.IO) { db.getFetchMeta(metaKey) }
             val fresh = lastMs > 0L && (System.currentTimeMillis() - lastMs) < TV_NEWS_TTL_MS
-            if (!force && fresh) {
-                return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
+            if (page == 1 && !force && fresh) {
+                return@withNonReentrantLock AiNewsResult.Success(PagedFeedResult(cached, nextPage = 2), fromCache = true)
             }
-            when (val res = tradingViewApi.fetchSymbolNews(tvSymbol, dccSymbol)) {
+            when (val res = tradingViewApi.fetchSymbolNews(tvSymbol, dccSymbol, page = page)) {
                 is AiNewsResult.Success -> {
                     val saved = withContext(Dispatchers.IO) {
                         db.upsertStories(res.data.first)
-                        db.setFetchMeta(metaKey)
-                        db.getTradingViewNewsForSymbol(tvSymbol, 100)
+                        if (page == 1) db.setFetchMeta(metaKey)
+                        db.getTradingViewNewsForSymbol(tvSymbol, 200)
                     }
-                    AiNewsResult.Success(saved)
+                    AiNewsResult.Success(PagedFeedResult(saved, res.data.second))
                 }
                 is AiNewsResult.Failure -> {
-                    if (cached.isNotEmpty() && (res.kind == ProviderErrorKind.QUOTA_EXHAUSTED || res.kind == ProviderErrorKind.COOLDOWN_ACTIVE || res.kind == ProviderErrorKind.NETWORK_ERROR)) {
-                        AiNewsResult.Success(cached, fromCache = true)
+                    if (page == 1 && cached.isNotEmpty() && (res.kind == ProviderErrorKind.QUOTA_EXHAUSTED || res.kind == ProviderErrorKind.COOLDOWN_ACTIVE || res.kind == ProviderErrorKind.NETWORK_ERROR)) {
+                        AiNewsResult.Success(PagedFeedResult(cached, null), fromCache = true)
                     } else res
                 }
             }
@@ -519,33 +560,34 @@ class AiNewsRepository(
 
     suspend fun loadOrFetchTradingViewIdeas(
         dccSymbol: String?,
-        force: Boolean = false
-    ): AiNewsResult<List<TradingViewIdea>> {
+        force: Boolean = false,
+        page: Int = 1
+    ): AiNewsResult<PagedFeedResult<TradingViewIdea>> {
         val tvSymbol = TradingViewSymbolMapper.mapToTradingViewSymbol(dccSymbol)
             ?: return AiNewsResult.Failure(
                 ProviderErrorKind.ENDPOINT_UNAVAILABLE,
                 "No verified TradingView symbol mapping for ${dccSymbol ?: "this instrument"}."
             )
-        return withNonReentrantLock("tv:ideas:$tvSymbol", "TradingView ideas refresh already in progress.") {
-            val cached = withContext(Dispatchers.IO) { db.getTradingViewIdeasForSymbol(tvSymbol, 80) }
+        return withNonReentrantLock("tv:ideas:$tvSymbol:$page", "TradingView ideas refresh already in progress.") {
+            val cached = withContext(Dispatchers.IO) { db.getTradingViewIdeasForSymbol(tvSymbol, 200) }
             val metaKey = "tv_ideas:$tvSymbol"
             val lastMs = withContext(Dispatchers.IO) { db.getFetchMeta(metaKey) }
             val fresh = lastMs > 0L && (System.currentTimeMillis() - lastMs) < TV_IDEAS_TTL_MS
-            if (!force && fresh) {
-                return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
+            if (page == 1 && !force && fresh) {
+                return@withNonReentrantLock AiNewsResult.Success(PagedFeedResult(cached, nextPage = 2), fromCache = true)
             }
-            when (val res = tradingViewApi.fetchSymbolIdeas(tvSymbol, dccSymbol)) {
+            when (val res = tradingViewApi.fetchSymbolIdeas(tvSymbol, dccSymbol, page = page)) {
                 is AiNewsResult.Success -> {
                     val saved = withContext(Dispatchers.IO) {
                         db.upsertTradingViewIdeas(res.data.first)
-                        db.setFetchMeta(metaKey)
-                        db.getTradingViewIdeasForSymbol(tvSymbol, 80)
+                        if (page == 1) db.setFetchMeta(metaKey)
+                        db.getTradingViewIdeasForSymbol(tvSymbol, 200)
                     }
-                    AiNewsResult.Success(saved)
+                    AiNewsResult.Success(PagedFeedResult(saved, res.data.second))
                 }
                 is AiNewsResult.Failure -> {
-                    if (cached.isNotEmpty() && (res.kind == ProviderErrorKind.QUOTA_EXHAUSTED || res.kind == ProviderErrorKind.COOLDOWN_ACTIVE || res.kind == ProviderErrorKind.NETWORK_ERROR)) {
-                        AiNewsResult.Success(cached, fromCache = true)
+                    if (page == 1 && cached.isNotEmpty() && (res.kind == ProviderErrorKind.QUOTA_EXHAUSTED || res.kind == ProviderErrorKind.COOLDOWN_ACTIVE || res.kind == ProviderErrorKind.NETWORK_ERROR)) {
+                        AiNewsResult.Success(PagedFeedResult(cached, null), fromCache = true)
                     } else res
                 }
             }
@@ -585,11 +627,10 @@ class AiNewsRepository(
     suspend fun analyzeStory(
         story: NewsStory,
         chartContext: ChartContext?,
-        detailed: Boolean = false,
         forceRefresh: Boolean = false
     ): AiNewsResult<AiAnalysis> {
         val effectiveCtx = if (autoChartContextEnabled) chartContext else null
-        val analysisType = if (detailed) "story_detailed" else "story_summary"
+        val analysisType = "story_summary"
         val bodyText = story.body.orEmpty()
         val summaryText = story.summary.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
@@ -597,7 +638,7 @@ class AiNewsRepository(
                 story.storyId,
                 story.headline,
                 analysisType,
-                "v3",
+                "v4_detailed",
                 "${bodyText.length}:${bodyText.hashCode()}",
                 "${summaryText.length}:${summaryText.hashCode()}",
                 effectiveCtx?.symbol.orEmpty()
@@ -609,7 +650,7 @@ class AiNewsRepository(
             }
             if (cached != null) return AiNewsResult.Success(cached, fromCache = true, modelId = cached.modelId)
         }
-        val (prompt, ids) = AiContextBuilder.buildStoryAnalysisPrompt(story, effectiveCtx, detailed = detailed)
+        val (prompt, ids) = AiContextBuilder.buildStoryAnalysisPrompt(story, effectiveCtx)
         return runStructuredAnalysis(
             prompt = prompt,
             targetId = story.storyId,
@@ -617,9 +658,9 @@ class AiNewsRepository(
             analysisType = analysisType,
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = if (detailed) 4096 else 1024,
-            thinkingMode = if (detailed) GeminiThinkingMode.LOW else GeminiThinkingMode.MINIMAL,
-            systemPromptOverride = if (detailed) AiContextBuilder.systemPromptForStructured() else AiContextBuilder.systemPromptForShortSummary()
+            maxTokens = 4096,
+            thinkingMode = GeminiThinkingMode.LOW,
+            systemPromptOverride = AiContextBuilder.systemPromptForStructured()
         )
     }
 
@@ -859,6 +900,9 @@ class AiNewsRepository(
         private const val SETTINGS_PREFS = "dcc_ai_news_settings"
         private const val KEY_AUTO_CHART_CONTEXT = "auto_chart_context"
         private const val KEY_SNAPSHOT_TF = "chart_snapshot_tf"
+        private const val KEY_LAST_TAB = "last_active_tab"
+        private const val KEY_LAST_NEWS_SECTION = "last_news_section"
+        private const val KEY_LAST_CAL_DATE = "last_cal_date"
         private const val KEY_MODEL_MODE = "gemini_model_mode"
         private const val KEY_SELECTED_MODEL_ID = "gemini_selected_model_id"
         private const val META_INV_NEWS = "inv:news"

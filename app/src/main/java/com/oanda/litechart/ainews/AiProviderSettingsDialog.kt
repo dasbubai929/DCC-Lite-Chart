@@ -1,8 +1,5 @@
 package com.oanda.litechart.ainews
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.ClipboardManager
@@ -20,12 +17,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -36,11 +28,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
-import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -618,8 +606,16 @@ object AiProviderSettingsDialog {
                         stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28))
                         setOnClickListener {
-                            repo.keyStore.removeKeyAt(keyType, i)
-                            refreshUi(); onChanged?.invoke()
+                            showNested(
+                                AlertDialog.Builder(activity)
+                                    .setTitle("Remove ${provider.displayName} Key ${i + 1}?")
+                                    .setMessage("This removes the saved key (${repo.keyStore.maskKey(rawKey)}). Monthly usage history for this key fingerprint is preserved.")
+                                    .setPositiveButton("Remove") { _, _ ->
+                                        repo.keyStore.removeKeyAt(keyType, i)
+                                        refreshUi(); onChanged?.invoke()
+                                    }
+                                    .setNegativeButton("Cancel", null)
+                            )
                         }
                     })
                     slotCard.addView(rowBtns)
@@ -704,10 +700,22 @@ object AiProviderSettingsDialog {
             provider = ApiHubProvider.TRADINGVIEW,
             hint = "Paste key or key1, key2, key3"
         ) { rawKey, isFirst, done ->
+            val activeSym = activeSymbolProvider?.invoke()
+            val mappedSym = TradingViewSymbolMapper.mapToTradingViewSymbol(activeSym)
+            val usedFallback = mappedSym == null
             scope.launch {
-                val res = repo.testTradingViewKey(rawKey, isFirst, activeSymbolProvider?.invoke())
+                val res = repo.testTradingViewKey(rawKey, isFirst, activeSym)
                 when (res) {
-                    is AiNewsResult.Success -> Toast.makeText(activity, "TradingView OK · ${res.data.second} items cached for ${res.data.first} (1 credit).", Toast.LENGTH_LONG).show()
+                    is AiNewsResult.Success -> {
+                        val fallbackNote = if (usedFallback) {
+                            " (${activeSym?.takeIf { it.isNotBlank() } ?: "active symbol"} unmapped — tested ${TradingViewSymbolMapper.DEFAULT_TEST_SYMBOL})"
+                        } else ""
+                        Toast.makeText(
+                            activity,
+                            "TradingView OK · ${res.data.second} items cached for ${res.data.first}$fallbackNote (1 credit).",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
                 done()
@@ -1343,126 +1351,16 @@ object AiProviderSettingsDialog {
 
         // ---------- BottomSheetDialog Window, FLAG_SECURE, Insets & Drag ----------
         dialog.setContentView(root)
-        dialog.window?.let { win ->
-            win.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            WindowCompat.setDecorFitsSystemWindows(win, false)
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            WindowCompat.getInsetsController(win, win.decorView).apply {
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
-            }
-        }
+        BottomSheetChromeHelper.configureWindow(dialog, secure = true)
         dialog.setOnShowListener {
-            val container = dialog.findViewById<View>(com.google.android.material.R.id.container)
-            val coordinator = dialog.findViewById<View>(com.google.android.material.R.id.coordinator)
-            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            container?.apply { fitsSystemWindows = false; setPadding(0, 0, 0, 0) }
-            coordinator?.apply { fitsSystemWindows = false; setPadding(0, 0, 0, 0) }
-            if (sheet != null) {
-                sheet.fitsSystemWindows = false
-                sheet.setBackgroundColor(Color.parseColor(BG_SHEET))
-                val behavior = BottomSheetBehavior.from(sheet).apply {
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                    skipCollapsed = true
-                    isDraggable = false
-                }
-                sheet.translationY = 0f
-
-                val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
-                fun attachHeaderDrag(target: View) {
-                    var downX = 0f
-                    var downY = 0f
-                    var startY = 0f
-                    var dragging = false
-                    var vt: VelocityTracker? = null
-                    target.setOnTouchListener { view, event ->
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                (sheet.tag as? ValueAnimator)?.cancel()
-                                sheet.tag = null
-                                downX = event.rawX; downY = event.rawY
-                                startY = sheet.translationY; dragging = false
-                                vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(event) }
-                                true
-                            }
-                            MotionEvent.ACTION_MOVE -> {
-                                vt?.addMovement(event)
-                                val dx = event.rawX - downX
-                                val dy = event.rawY - downY
-                                if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
-                                    dragging = true
-                                    view.parent?.requestDisallowInterceptTouchEvent(true)
-                                }
-                                if (dragging) sheet.translationY = (startY + dy).coerceAtLeast(0f)
-                                true
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                vt?.addMovement(event)
-                                vt?.computeCurrentVelocity(1000)
-                                val vy = vt?.yVelocity ?: 0f
-                                vt?.recycle(); vt = null
-                                if (dragging) {
-                                    val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
-                                        (sheet.translationY >= dp(96) || vy >= dp(900))
-                                    val endY = if (dismiss) sheet.height.toFloat() else 0f
-                                    (sheet.tag as? ValueAnimator)?.cancel()
-                                    sheet.tag = ValueAnimator.ofFloat(sheet.translationY, endY).apply {
-                                        duration = if (dismiss) 190L else 230L
-                                        interpolator = DecelerateInterpolator(1.8f)
-                                        addUpdateListener { sheet.translationY = it.animatedValue as Float }
-                                        if (dismiss) {
-                                            addListener(object : AnimatorListenerAdapter() {
-                                                override fun onAnimationEnd(animation: Animator) {
-                                                    if (dialog.isShowing && !activity.isFinishing && !activity.isDestroyed) {
-                                                        dialog.dismiss()
-                                                    }
-                                                }
-                                            })
-                                        }
-                                        start()
-                                    }
-                                } else if (event.actionMasked == MotionEvent.ACTION_UP && view.isClickable) {
-                                    view.performClick()
-                                }
-                                dragging = false
-                                view.parent?.requestDisallowInterceptTouchEvent(false)
-                                true
-                            }
-                            else -> true
-                        }
-                    }
-                }
-                attachHeaderDrag(handleWrap)
-                attachHeaderDrag(header)
-                attachHeaderDrag(titleCol)
-
-                val insetTarget = container ?: sheet
-                ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { _, insets ->
-                    val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-                    val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-                    val sysTop = maxOf(
-                        insets.getInsets(WindowInsetsCompat.Type.statusBars()).top,
-                        insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
-                    )
-                    val screenH = activity.resources.displayMetrics.heightPixels
-                    val containerH = container?.height ?: 0
-                    val hostH = if (containerH > 0) minOf(containerH, screenH) else screenH
-                    val padBottom = if (imeBottom > 0) imeBottom else navBottom
-                    val availH = (hostH - sysTop - padBottom).coerceAtLeast(dp(220))
-                    val targetH = if (imeBottom > 0) availH else ((hostH - sysTop) * 0.90f).toInt().coerceAtLeast(dp(320))
-                    behavior.maxHeight = hostH
-                    val lp = root.layoutParams
-                    if (lp != null && lp.height != targetH) {
-                        lp.height = targetH
-                        root.layoutParams = lp
-                    }
-                    if (sheet.paddingBottom != padBottom) {
-                        sheet.setPadding(sheet.paddingLeft, sheet.paddingTop, sheet.paddingRight, padBottom)
-                    }
-                    WindowInsetsCompat.CONSUMED
-                }
-                ViewCompat.requestApplyInsets(insetTarget)
-            }
+            BottomSheetChromeHelper.attachBehaviorAndInsets(
+                activity = activity,
+                dialog = dialog,
+                root = root,
+                bgSheetHex = BG_SHEET,
+                heightRatio = 0.90f,
+                dragTargets = listOf(handleWrap, header, titleCol)
+            )
         }
         dialog.setOnDismissListener {
             scope.cancel()

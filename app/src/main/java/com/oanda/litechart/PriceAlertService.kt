@@ -149,18 +149,8 @@ class PriceAlertService : Service() {
     private val maxQuoteAgeMs = 2L * 60L * 1000L
     private val repeatRearmCooldownMs = 30L * 1000L
 
-    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? {
-        val raw = header?.trim() ?: return null
-        val sec = raw.toLongOrNull()
-        if (sec != null && sec > 0L) return (sec * 1000L).coerceIn(minMs, maxMs)
-        return try {
-            val dt = ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
-            val diff = dt.toInstant().toEpochMilli() - System.currentTimeMillis()
-            if (diff > 0L) diff.coerceIn(minMs, maxMs) else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? =
+        NetworkUtils.parseRetryAfterMs(header, minMs, maxMs)
 
     private fun isQuoteFresh(timeStr: String): Boolean {
         if (timeStr.isBlank()) return false
@@ -325,21 +315,8 @@ class PriceAlertService : Service() {
 
     private fun toBinanceSym(sym: String): String = MarketSymbolUtils.toBinanceSymbol(sym)
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun executeCallCancellable(request: Request): Response =
-        suspendCancellableCoroutine { cont ->
-            val call = client.newCall(request)
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    cont.resume(response) { response.close() }
-                }
-            })
-        }
+        with(NetworkUtils) { client.executeCancellable(request) }
 
     private fun handleOandaAuthError(token: String, host: String, code: Int, reqGen: Int) {
         if (reqGen != tokenResetGen) return

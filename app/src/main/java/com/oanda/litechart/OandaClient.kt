@@ -154,18 +154,8 @@ class OandaClient private constructor(context: Context) {
     private val hostCooldownUntilMs = ConcurrentHashMap<String, Long>()
     private val oandaStreamFailCount = AtomicInteger(0)
 
-    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? {
-        val raw = header?.trim() ?: return null
-        val sec = raw.toLongOrNull()
-        if (sec != null && sec > 0L) return (sec * 1000L).coerceIn(minMs, maxMs)
-        return try {
-            val dt = ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
-            val diff = dt.toInstant().toEpochMilli() - System.currentTimeMillis()
-            if (diff > 0L) diff.coerceIn(minMs, maxMs) else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? =
+        NetworkUtils.parseRetryAfterMs(header, minMs, maxMs)
     private val accountMutex = Mutex()
     private val binanceWsFailCount = AtomicInteger(0)
     private val nyZoneId = ZoneId.of("America/New_York")
@@ -769,7 +759,8 @@ class OandaClient private constructor(context: Context) {
                                     val askObj = asks.optJSONObject(0) ?: continue
                                     val bid = bidObj.optString("price", "").toDoubleOrNull() ?: continue
                                     val ask = askObj.optString("price", "").toDoubleOrNull() ?: continue
-                                    if (!bid.isFinite() || !ask.isFinite() || bid <= 0.0 || ask <= 0.0) continue
+                                    val tradeable = !item.has("tradeable") || item.isNull("tradeable") || item.optBoolean("tradeable", true)
+                                    if (!NetworkUtils.isValidOandaBidAsk(bid, ask, tradeable)) continue
                                     val mid = (bid + ask) / 2.0
                                     if (mid.isFinite() && mid > 0.0) {
                                         synchronized(livePrices) { livePrices[sym] = mid }
@@ -999,20 +990,8 @@ class OandaClient private constructor(context: Context) {
         return payload.toString()
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun executeCallCancellable(request: Request): Response =
-        suspendCancellableCoroutine { cont ->
-            val call = restClient.newCall(request)
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resumeWithException(e)
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    cont.resume(response) { response.close() }
-                }
-            })
-        }
+        with(NetworkUtils) { restClient.executeCancellable(request) }
 
     // Retry transient gateway/server/network failures without asking the user to reconnect.
     private suspend fun executeWithRetry(request: Request): Response {

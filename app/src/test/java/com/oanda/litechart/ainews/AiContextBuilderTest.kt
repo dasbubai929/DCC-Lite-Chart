@@ -125,10 +125,11 @@ class AiContextBuilderTest {
         assertTrue(prompt.contains("2026-12-30 07:00 PM IST"))
         assertTrue(ids.containsAll(listOf("1447393", "999", "e1")))
 
-        // Short summary prompt must be distinct from detailed structured analysis prompt
-        assertFalse(AiContextBuilder.systemPromptForShortSummary() == AiContextBuilder.systemPromptForStructured())
-        assertTrue(AiContextBuilder.systemPromptForShortSummary().contains("2-3 short factual sentences"))
+        // Single Summary button uses the full detailed structured analysis prompt
         assertTrue(AiContextBuilder.systemPromptForStructured().contains("Market Implications:"))
+        val (storyPrompt, storyIds) = AiContextBuilder.buildStoryAnalysisPrompt(story, null)
+        assertTrue(storyIds.contains("1447393"))
+        assertTrue(storyPrompt.contains("Fed signals patience"))
     }
 
     @Test
