@@ -181,9 +181,6 @@ class AiNewsRepository(
         db.getCalendarForDate(dateStr)
     }
 
-    suspend fun getCachedTodayCalendar(): List<CalendarEvent> =
-        getCachedCalendarForDate(ForexFactoryParser.todayIstDateString())
-
     suspend fun getCachedCalendarFetchMs(dateStr: String): Long = withContext(Dispatchers.IO) {
         db.getLastCalendarFetchMs(dateStr)
     }
@@ -226,9 +223,6 @@ class AiNewsRepository(
                 is AiNewsResult.Failure -> res
             }
         }
-
-    suspend fun refreshTodayCalendar(force: Boolean = false): AiNewsResult<List<CalendarEvent>> =
-        refreshCalendarForDate(ForexFactoryParser.todayIstDateString(), force)
 
     suspend fun refreshNewsStories(force: Boolean = false): AiNewsResult<List<NewsStory>> =
         withNonReentrantLock("news:stories", "News refresh already in progress.") {
@@ -395,7 +389,7 @@ class AiNewsRepository(
         } else {
             "Synthesize the most important market developments across available chart data, news stories, and today's economic calendar. Highlight any conflicting claims and missing data."
         }
-        val (prompt, ids) = AiContextBuilder.buildBatchOrBriefingPrompt(task, stories, events, effectiveCtx, effectiveSnapshot)
+        val (prompt, ids) = AiContextBuilder.buildContextPrompt(task, stories, events, effectiveCtx, effectiveSnapshot)
         return runStructuredAnalysis(
             prompt = prompt,
             targetId = targetId,
@@ -471,10 +465,6 @@ class AiNewsRepository(
             db.upsertConversation(conv)
             conv
         }
-
-    suspend fun deleteConversation(conversationId: String) = withContext(Dispatchers.IO) {
-        db.deleteConversation(conversationId)
-    }
 
     suspend fun clearAllConversations() = withContext(Dispatchers.IO) {
         db.clearAllConversations()

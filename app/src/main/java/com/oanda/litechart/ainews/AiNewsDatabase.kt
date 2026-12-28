@@ -586,10 +586,6 @@ class AiNewsDatabase(context: Context) :
         return out
     }
 
-    fun deleteConversation(conversationId: String) {
-        writableDatabase.delete("chat_conversations", "conversation_id = ?", arrayOf(conversationId))
-    }
-
     fun conversationExists(conversationId: String): Boolean {
         readableDatabase.rawQuery(
             "SELECT 1 FROM chat_conversations WHERE conversation_id = ? LIMIT 1",

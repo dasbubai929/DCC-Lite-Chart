@@ -408,7 +408,7 @@ class QuotaManager(
         val now = clockMs()
         store.update {
             putString(KEY_GM_LAST_ERR, message.take(240))
-            if (kind == ProviderErrorKind.RATE_LIMITED_429 || kind == ProviderErrorKind.FREE_ROUTER_UNAVAILABLE) {
+            if (kind == ProviderErrorKind.RATE_LIMITED_429) {
                 val cooldown = (retryAfterMs ?: DEFAULT_AI_COOLDOWN_MS)
                     .coerceIn(10_000L, MAX_COOLDOWN_MS)
                 putLong(KEY_GM_COOLDOWN_UNTIL, now + cooldown)

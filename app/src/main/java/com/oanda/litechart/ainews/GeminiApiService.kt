@@ -31,16 +31,7 @@ data class GeminiCompletion(
     val totalTokens: Int? = null,
     val thoughtTokens: Int? = null,
     val elapsedMs: Long = 0L
-) {
-    fun metaSummary(): String {
-        val parts = ArrayList<String>()
-        parts.add(modelId)
-        if (elapsedMs > 0L) parts.add(String.format(Locale.US, "%.1fs", elapsedMs / 1000.0))
-        totalTokens?.let { parts.add("$it tok") }
-        finishReason?.takeIf { it.isNotBlank() && it != "STOP" }?.let { parts.add("finish:$it") }
-        return parts.joinToString(" · ")
-    }
-}
+)
 
 sealed class GeminiParseResult {
     data class Ok(val completion: GeminiCompletion) : GeminiParseResult()

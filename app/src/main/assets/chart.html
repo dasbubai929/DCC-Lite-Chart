@@ -1853,9 +1853,6 @@ function loadFibTemplate() {
     return { ...defaults, ...saved, reverse: false, levels: Array.isArray(saved.levels) && saved.levels.length ? cloneFibLevels(saved.levels) : cloneFibLevels(FIB_DEFAULT_LEVELS) };
   } catch(e) { return defaults; }
 }
-function saveFibTemplate(d) {
-  saveDrawingTemplate(d);
-}
 function fibLevels(d) {
   return Array.isArray(d.levels) && d.levels.length ? d.levels : cloneFibLevels(FIB_DEFAULT_LEVELS);
 }
@@ -3244,12 +3241,6 @@ let currentLivePrice = null;
 
 applyCanvasSettings();
 
-function hexToRgb(hex) {
-  if (!hex) return "236, 225, 205";
-  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  return result ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}` : "236, 225, 205";
-}
-
 const tfMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D: 86400 };
 const pineTfSec = { '': 0, '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600, '240': 14400, 'D': 86400 };
 
@@ -3839,12 +3830,6 @@ function localDateEpoch(y, m, d, hour, zone) {
 function shiftLocalDate(y, m, d, delta) {
   const x = new Date(Date.UTC(y, m - 1, d + delta));
   return { year: x.getUTCFullYear(), month: x.getUTCMonth() + 1, day: x.getUTCDate() };
-}
-function marketDayStart(epochSec, spec) {
-  const p = zonedParts(epochSec, spec.zone);
-  let start = localDateEpoch(p.year, p.month, p.day, spec.hour, spec.zone);
-  if (epochSec < start) { const prev = shiftLocalDate(p.year, p.month, p.day, -1); start = localDateEpoch(prev.year, prev.month, prev.day, spec.hour, spec.zone); }
-  return start;
 }
 function buildMarketDailyLevels(bars, symbol, sourceTag) {
   if (!bars || !bars.length) return { today: null, previous: null };
@@ -6575,7 +6560,6 @@ function ensureLegendNodes() {
   legendNodes = { o, h, l, c, spr, dayRow, dayVal, tmRow };
   return legendNodes;
 }
-function escHtml(t) { return String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 let cachedLegendDayBounds = { key: '', start: 0 };
 function updateLegend(bar, showTime) {
   const b = bar || candles[candles.length - 1];

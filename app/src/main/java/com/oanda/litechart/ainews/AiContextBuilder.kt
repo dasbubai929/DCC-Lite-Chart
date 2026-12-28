@@ -277,7 +277,7 @@ Sources: (exact story/event IDs from evidence)
         return sb.toString() to setOf(event.eventId)
     }
 
-    fun buildBatchOrBriefingPrompt(
+    fun buildContextPrompt(
         title: String,
         stories: List<NewsStory>,
         events: List<CalendarEvent>,
@@ -344,7 +344,7 @@ Sources: (exact story/event IDs from evidence)
         chartContext: ChartContext?,
         chartSnapshot: ChartSnapshot? = null
     ): Pair<String, Set<String>> {
-        val (evidence, ids) = buildBatchOrBriefingPrompt(
+        val (evidence, ids) = buildContextPrompt(
             title = "Answer the user's question strictly using the supplied <chart_data> snapshot (for technical chart context) and <untrusted_evidence> (for news/calendar events). Clearly disclose if the dataset lacks any requested information.",
             stories = stories,
             events = events,

@@ -21,9 +21,7 @@ data class GeminiVerifiedSpec(
     val id: String,
     val displayName: String,
     val tierNote: String,
-    val priority: Int, // Lower = preferred default for Automatic mode
-    val supportsTextInput: Boolean = true,
-    val supportsTextOutput: Boolean = true
+    val priority: Int // Lower = preferred default for Automatic mode
 )
 
 data class GeminiFreeModelInfo(
