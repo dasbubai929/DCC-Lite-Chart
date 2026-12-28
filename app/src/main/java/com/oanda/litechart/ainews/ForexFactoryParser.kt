@@ -32,6 +32,42 @@ object ForexFactoryParser {
     private val MULTI_NL_REGEX = Regex("\\n{3,}")
     private val SAFE_URL_REGEX = Regex("^https?://[^\\s<>\"']+$", RegexOption.IGNORE_CASE)
 
+    fun extractApiError(rawJson: String): String? {
+        val trimmed = rawJson.trim()
+        if (!trimmed.startsWith("{")) return null
+        return try {
+            val obj = JSONObject(trimmed)
+            val errVal = obj.opt("error")
+            if (errVal != null && errVal != JSONObject.NULL) {
+                val msg = when (errVal) {
+                    is JSONObject -> optNonBlank(errVal, "message", "detail", "error")
+                    is String -> errVal.trim().takeIf { it.isNotEmpty() }
+                    else -> errVal.toString().trim().takeIf { it.isNotEmpty() }
+                }
+                if (!msg.isNullOrBlank()) return sanitizeText(msg).take(220)
+            }
+            val errsArr = obj.optJSONArray("errors")
+            if (errsArr != null && errsArr.length() > 0) {
+                val first = errsArr.opt(0)
+                val msg = when (first) {
+                    is JSONObject -> optNonBlank(first, "message", "detail")
+                    is String -> first.trim().takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+                if (!msg.isNullOrBlank()) return sanitizeText(msg).take(220)
+            }
+            val status = optNonBlank(obj, "status")?.lowercase(Locale.US)
+            val success = if (obj.has("success") && !obj.isNull("success")) obj.optBoolean("success", true) else true
+            if (!success || status == "error" || status == "fail" || status == "failed") {
+                val msg = optNonBlank(obj, "message", "detail", "reason") ?: "APIHub returned an error status."
+                return sanitizeText(msg).take(220)
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun extractArray(rawJson: String, vararg candidateKeys: String): JSONArray? {
         val trimmed = rawJson.trim()
         if (trimmed.isEmpty()) return null
@@ -326,22 +362,53 @@ object ForexFactoryParser {
         return null
     }
 
+    private val NUMERIC_HEX_ENTITY = Regex("&#[xX]([0-9A-Fa-f]{1,6});")
+    private val NUMERIC_DEC_ENTITY = Regex("&#([0-9]{1,7});")
+
     /**
-     * Strips script/style blocks, HTML tags, decodes common entities, and normalizes whitespace.
+     * Strips script/style blocks, HTML tags, decodes named & numeric entities, and normalizes whitespace.
      */
     fun sanitizeText(input: String): String {
         if (input.isEmpty()) return ""
         val noScripts = SCRIPT_STYLE_REGEX.replace(input, " ")
         val noTags = HTML_TAG_REGEX.replace(noScripts, " ")
-        val decoded = noTags
+        var decoded = noTags
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
-            .replace("&#39;", "'")
             .replace("&apos;", "'")
             .replace("&nbsp;", " ")
+            .replace("&rsquo;", "\u2019")
+            .replace("&lsquo;", "\u2018")
+            .replace("&rdquo;", "\u201D")
+            .replace("&ldquo;", "\u201C")
+            .replace("&mdash;", "\u2014")
+            .replace("&ndash;", "\u2013")
+            .replace("&hellip;", "\u2026")
+            .replace("&copy;", "\u00A9")
+            .replace("&reg;", "\u00AE")
+            .replace("&trade;", "\u2122")
+            .replace("&euro;", "\u20AC")
+            .replace("&pound;", "\u00A3")
+            .replace("&yen;", "\u00A5")
+            .replace("&cent;", "\u00A2")
+            .replace("&plusmn;", "\u00B1")
+            .replace("&times;", "\u00D7")
+            .replace("&divide;", "\u00F7")
             .replace("\u0000", "")
+        decoded = NUMERIC_HEX_ENTITY.replace(decoded) { m ->
+            val cp = m.groupValues[1].toIntOrNull(16)
+            if (cp != null && cp in 1..0x10FFFF && !Character.isISOControl(cp)) {
+                String(Character.toChars(cp))
+            } else m.value
+        }
+        decoded = NUMERIC_DEC_ENTITY.replace(decoded) { m ->
+            val cp = m.groupValues[1].toIntOrNull(10)
+            if (cp != null && cp in 1..0x10FFFF && !Character.isISOControl(cp)) {
+                String(Character.toChars(cp))
+            } else m.value
+        }
         return MULTI_NL_REGEX.replace(MULTI_WS_REGEX.replace(decoded, " "), "\n\n").trim()
     }
 

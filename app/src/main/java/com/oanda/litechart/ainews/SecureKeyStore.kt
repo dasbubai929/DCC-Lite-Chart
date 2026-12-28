@@ -129,7 +129,7 @@ class SecureKeyStore(
     }
 
     @Synchronized
-    fun hasKey(type: ProviderKeyType): Boolean = getKey(type) != null
+    fun hasKey(type: ProviderKeyType): Boolean = !store.getString(type.prefKey).isNullOrBlank()
 
     @Synchronized
     fun removeKey(type: ProviderKeyType) {

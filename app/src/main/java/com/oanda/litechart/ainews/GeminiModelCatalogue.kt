@@ -263,6 +263,12 @@ class GeminiModelCatalogue(
         return state.lastRefreshedMs <= 0L || (nowMs - state.lastRefreshedMs) > CACHE_TTL_MS
     }
 
+    fun clearCache() {
+        try {
+            if (cacheFile.exists()) cacheFile.delete()
+        } catch (_: Exception) {}
+    }
+
     suspend fun refreshFromNetwork(apiKey: String?): AiNewsResult<GeminiCatalogueState> =
         withContext(Dispatchers.IO) {
             val cleanKey = apiKey?.trim().orEmpty()

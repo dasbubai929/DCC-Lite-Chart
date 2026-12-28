@@ -153,12 +153,22 @@ class AiNewsRepository(
     fun setGeminiDailyLimit(limit: Int): Int = quotaManager.setGeminiDailyLimit(limit)
 
     fun saveApiKey(type: ProviderKeyType, rawKey: String): Boolean {
+        val cleaned = rawKey.trim()
+        val previous = if (type == ProviderKeyType.GEMINI) keyStore.getKey(type) else null
         // Explicitly does NOT reset quota counters, does NOT wipe cache, does NOT auto-fetch.
-        return keyStore.saveKey(type, rawKey)
+        val ok = keyStore.saveKey(type, cleaned)
+        // If Gemini key changed to a different project/key, clear cached project model list.
+        if (ok && type == ProviderKeyType.GEMINI && previous != cleaned) {
+            modelCatalogue.clearCache()
+        }
+        return ok
     }
 
     fun removeApiKey(type: ProviderKeyType) {
         keyStore.removeKey(type)
+        if (type == ProviderKeyType.GEMINI) {
+            modelCatalogue.clearCache()
+        }
     }
 
     fun clearCachedContent(includeBookmarks: Boolean = false) {
@@ -261,14 +271,19 @@ class AiNewsRepository(
         }
         return try {
             val existing = withContext(Dispatchers.IO) { db.getStoryById(storyId) }
-            if (existing != null && !existing.body.isNullOrBlank() && existing.body.length > 220) {
+            if (existing != null && (
+                    (existing.detailFetchedAtMs != null && existing.detailFetchedAtMs > 0L) ||
+                        (!existing.body.isNullOrBlank() && existing.body.length > 220)
+                    )
+            ) {
                 return AiNewsResult.Success(existing, fromCache = true)
             }
             when (val res = forexApi.fetchStoryDetail(storyId)) {
                 is AiNewsResult.Success -> {
+                    val stamped = res.data.copy(detailFetchedAtMs = System.currentTimeMillis())
                     val saved = withContext(Dispatchers.IO) {
-                        db.upsertStories(listOf(res.data))
-                        db.getStoryById(storyId) ?: res.data
+                        db.upsertStories(listOf(stamped))
+                        db.getStoryById(storyId) ?: stamped
                     }
                     AiNewsResult.Success(saved)
                 }
@@ -378,13 +393,14 @@ class AiNewsRepository(
             )
         }
         val today = ForexFactoryParser.todayIstDateString()
+        // Key Insights cache by bar/indicator state (not tick-level lastPrice) so live ticks don't bust cache every second.
         val snapKey = effectiveSnapshot?.let {
-            "${it.symbol}:${it.timeframe}:${it.bars.lastOrNull()?.timeSec ?: 0L}:${it.lastPrice ?: 0.0}:${it.adx.orEmpty()}:${it.maBias.orEmpty()}:${it.vwapBias.orEmpty()}"
+            "${it.symbol}:${it.timeframe}:${it.bars.lastOrNull()?.timeSec ?: 0L}:${it.adx.orEmpty()}:${it.maBias.orEmpty()}:${it.vwapBias.orEmpty()}:${it.tsm.orEmpty()}:${it.sqz.orEmpty()}"
         }.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
             stories.map { "${it.storyId}:${it.headline.hashCode()}" } +
                 events.map { "${it.eventId}:${it.actual.orEmpty()}" } +
-                listOf(effectiveCtx?.symbol.orEmpty(), snapKey)
+                listOf(effectiveCtx?.symbol.orEmpty(), snapKey, getActiveModelIdDisplay())
         )
         val targetId = "overview_${today}_${effectiveCtx?.symbol ?: "ALL"}"
         if (!forceRefresh) {
@@ -394,7 +410,7 @@ class AiNewsRepository(
             if (cached != null) return AiNewsResult.Success(cached, fromCache = true, modelId = cached.modelId)
         }
         val task = if (effectiveCtx != null) {
-            "Synthesize the most important technical chart conditions (from <chart_data>) and macro/news developments (from <untrusted_evidence>) relevant to ${effectiveCtx.displayName} (${effectiveCtx.symbol}). Highlight conflicts or divergences if any, and note what information is missing."
+            "Analyze the active chart (${effectiveCtx.displayName} / ${effectiveCtx.symbol} · ${effectiveCtx.timeframe}) using the supplied 24h <chart_data> snapshot (window stats, sessions, hourly structure, recent candles, indicators, and MAs) alongside relevant macro/news developments in <untrusted_evidence>. Highlight confluence, conflicts/divergences, key levels, and missing information."
         } else {
             "Synthesize the most important market developments across available chart data, news stories, and today's economic calendar. Highlight any conflicting claims and missing data."
         }
@@ -406,7 +422,7 @@ class AiNewsRepository(
             analysisType = "batch",
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = 1400
+            maxTokens = 1600
         )
     }
 
@@ -420,30 +436,27 @@ class AiNewsRepository(
             val existing = withContext(Dispatchers.IO) { db.getLatestBriefing(today) }
             if (existing != null) return AiNewsResult.Success(existing, fromCache = true, modelId = existing.modelId)
         }
-        val effectiveCtx = if (autoChartContextEnabled) chartContext else null
-        val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
         val stories = withContext(Dispatchers.IO) { db.getNewsStories(25) }
         val events = withContext(Dispatchers.IO) { db.getCalendarForDate(today) }
-        if (stories.isEmpty() && events.isEmpty() && effectiveSnapshot == null) {
+        if (stories.isEmpty() && events.isEmpty()) {
             return AiNewsResult.Failure(
                 ProviderErrorKind.UNKNOWN,
-                "No cached news, calendar events, or chart snapshot for today ($today). Refresh News/Calendar or load a chart first to generate a grounded briefing."
+                "No cached news or calendar events for today ($today). Refresh News or Calendar first to generate a Daily Macro Briefing."
             )
         }
-        val snapKey = effectiveSnapshot?.let {
-            "${it.symbol}:${it.timeframe}:${it.bars.lastOrNull()?.timeSec ?: 0L}:${it.lastPrice ?: 0.0}"
-        }.orEmpty()
         val version = AiContextBuilder.computeContextVersion(
-            listOf("briefing", today, snapKey) +
+            listOf("briefing", today, getActiveModelIdDisplay()) +
                 stories.map { it.storyId } +
                 events.map { "${it.eventId}:${it.actual.orEmpty()}" }
         )
+        // Daily Macro Briefing is deliberately broad macro/calendar (no single-chart M5 candle dump)
+        // so it stays clearly distinct from active-chart Insights.
         val (prompt, ids) = AiContextBuilder.buildBatchOrBriefingPrompt(
-            title = "Produce a Daily Market Briefing for $today (Asia/Kolkata). Cover ONLY themes supported by the supplied <chart_data> snapshot and <untrusted_evidence>: active chart technical state/levels, important stories, major currency developments, high-impact upcoming/released events, and any divergence between price action and news.",
+            title = "Produce a Daily Macro Briefing for $today (Asia/Kolkata). Cover ONLY themes supported by <untrusted_evidence>: top news stories, major currency drivers, high-impact upcoming/released calendar events (with IST times and A/F/P values), cross-market themes, and any conflicting reports.",
             stories = stories,
             events = events,
-            chartContext = effectiveCtx,
-            chartSnapshot = effectiveSnapshot
+            chartContext = null,
+            chartSnapshot = null
         )
         return runStructuredAnalysis(
             prompt = prompt,
@@ -555,27 +568,6 @@ class AiNewsRepository(
             val effectiveCtx = if (autoChartContextEnabled) chartContext else null
             val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
             val priorMessages = withContext(Dispatchers.IO) { db.getMessagesForConversation(conversation.conversationId) }
-            val userMsg = AiChatMessage(
-                conversationId = conversation.conversationId,
-                messageId = UUID.randomUUID().toString(),
-                role = "user",
-                content = question,
-                timestampMs = now,
-                modelId = null,
-                sourceIds = emptyList()
-            )
-            withContext(Dispatchers.IO) {
-                db.appendChatMessage(userMsg)
-                if (priorMessages.isEmpty() && conversation.title == "New Chat") {
-                    db.upsertConversation(
-                        conversation.copy(
-                            title = question.take(48).trim(),
-                            updatedAtMs = now
-                        )
-                    )
-                }
-            }
-
             val stories = withContext(Dispatchers.IO) { db.getNewsStories(16) }
             val events = withContext(Dispatchers.IO) { db.getCalendarForDate(ForexFactoryParser.todayIstDateString()) }
             val (groundedTurn, sourceIds) = AiContextBuilder.buildAssistantTurnPrompt(
@@ -605,16 +597,40 @@ class AiNewsRepository(
                 is AiNewsResult.Success -> {
                     val replyText = ForexFactoryParser.sanitizeText(res.data.text)
                     val matchedIds = sourceIds.filter { replyText.contains(it) }
+                    val replyTs = System.currentTimeMillis()
+                    val userMsg = AiChatMessage(
+                        conversationId = conversation.conversationId,
+                        messageId = UUID.randomUUID().toString(),
+                        role = "user",
+                        content = question,
+                        timestampMs = now,
+                        modelId = null,
+                        sourceIds = emptyList()
+                    )
                     val assistantMsg = AiChatMessage(
                         conversationId = conversation.conversationId,
                         messageId = UUID.randomUUID().toString(),
                         role = "assistant",
                         content = replyText,
-                        timestampMs = System.currentTimeMillis(),
+                        timestampMs = replyTs,
                         modelId = res.data.modelId,
                         sourceIds = matchedIds
                     )
-                    withContext(Dispatchers.IO) { db.appendChatMessage(assistantMsg) }
+                    // Persist user + assistant turns only if conversation still exists (e.g. user didn't tap Clear while in flight).
+                    withContext(Dispatchers.IO) {
+                        if (db.conversationExists(conversation.conversationId)) {
+                            db.appendChatMessage(userMsg)
+                            if (priorMessages.isEmpty() && conversation.title == "New Chat") {
+                                db.upsertConversation(
+                                    conversation.copy(
+                                        title = question.take(48).trim(),
+                                        updatedAtMs = replyTs
+                                    )
+                                )
+                            }
+                            db.appendChatMessage(assistantMsg)
+                        }
+                    }
                     AiNewsResult.Success(assistantMsg, fromCache = false, modelId = res.data.modelId)
                 }
             }

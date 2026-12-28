@@ -42,11 +42,17 @@ class ForexFactoryApiService(
         when (val raw = executeGet(url.toString())) {
             is AiNewsResult.Failure -> raw
             is AiNewsResult.Success -> {
-                val events = ForexFactoryParser.parseCalendarEvents(raw.data, cacheDate = fromDate)
-                if (raw.data.trim().startsWith("{") || raw.data.trim().startsWith("[")) {
-                    AiNewsResult.Success(events)
-                } else {
+                val trimmed = raw.data.trim()
+                if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
                     AiNewsResult.Failure(ProviderErrorKind.PARSE_ERROR, "APIHub returned an unexpected calendar format.")
+                } else {
+                    val apiErr = ForexFactoryParser.extractApiError(trimmed)
+                    if (apiErr != null) {
+                        AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, "APIHub error: $apiErr")
+                    } else {
+                        val events = ForexFactoryParser.parseCalendarEvents(trimmed, cacheDate = fromDate)
+                        AiNewsResult.Success(events)
+                    }
                 }
             }
         }
@@ -73,7 +79,14 @@ class ForexFactoryApiService(
                             "APIHub returned an unexpected news format."
                         )
                     }
-                    AiNewsResult.Success(ForexFactoryParser.parseNewsStories(raw.data))
+                    val apiErr = ForexFactoryParser.extractApiError(trimmed)
+                    if (apiErr != null) {
+                        return@withContext AiNewsResult.Failure(
+                            ProviderErrorKind.NETWORK_ERROR,
+                            "APIHub error: $apiErr"
+                        )
+                    }
+                    AiNewsResult.Success(ForexFactoryParser.parseNewsStories(trimmed))
                 }
             }
         }

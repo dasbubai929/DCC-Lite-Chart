@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -78,8 +79,7 @@ object AiNewsDialog {
         NEWS("News"),
         CALENDAR("Calendar"),
         INSIGHTS("Insights"),
-        ASSISTANT("Assistant"),
-        BRIEFING("Briefing")
+        ASSISTANT("Assistant")
     }
 
     private fun impactSymbol(imp: CalendarImpact): String = when (imp) {
@@ -335,6 +335,27 @@ object AiNewsDialog {
         var activeConv: AiChatConversation? = null
         var activeMessages: List<AiChatMessage> = emptyList()
         var activeChatScroll: ScrollView? = null
+        var assistantInFlight = false
+        var inFlightConvId: String? = null
+        var pendingAssistantQuestion: String? = null
+        val childDialogs = ArrayList<AlertDialog>()
+
+        fun showSafeAlert(builder: AlertDialog.Builder): AlertDialog? {
+            if (activity.isFinishing || activity.isDestroyed || !dialog.isShowing) return null
+            val d = builder.create()
+            childDialogs.add(d)
+            d.setOnDismissListener { childDialogs.remove(d) }
+            d.show()
+            return d
+        }
+
+        fun hideKeyboard() {
+            try {
+                val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                val token = dialog.currentFocus?.windowToken ?: dialog.window?.decorView?.windowToken
+                if (token != null) imm?.hideSoftInputFromWindow(token, 0)
+            } catch (_: Exception) {}
+        }
 
         fun statusBanner(text: String, textColor: String = TEXT_MUTED, bg: String = BG_SUBCARD, stroke: String = STROKE): TextView =
             TextView(activity).apply {
@@ -537,11 +558,12 @@ object AiNewsDialog {
                 setPadding(dp(12), dp(10), dp(12), dp(6))
                 addView(analysisCard(a))
             }
-            AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setView(sv)
-                .setPositiveButton("Close", null)
-                .show()
+            showSafeAlert(
+                AlertDialog.Builder(activity)
+                    .setTitle(title)
+                    .setView(sv)
+                    .setPositiveButton("Close", null)
+            )
         }
 
         lateinit var renderActiveTab: () -> Unit
@@ -602,27 +624,42 @@ object AiNewsDialog {
                 }
             }
             filterRow.addView(bmBtn)
-            val currencies = (listOf("ALL") + cachedStories.mapNotNull { it.currency }.distinct().sorted()).distinct()
-            for (ccy in currencies.take(12)) {
-                val sel = newsCurrencyFilter == ccy
-                filterRow.addView(makeBtn(
-                    ccy,
-                    if (sel) ACCENT_DARK else TEXT_MUTED,
-                    if (sel) ACCENT else BG_CARD,
-                    if (sel) ACCENT else STROKE,
-                    bold = sel,
-                    heightDp = 30
-                ).apply {
-                    textSize = 10.5f
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply {
-                        rightMargin = dp(4)
-                    }
-                    setOnClickListener {
-                        newsCurrencyFilter = ccy
-                        renderActiveTab()
-                    }
-                })
+            val newsCcyButtons = LinkedHashMap<String, Button>()
+            fun styleFilterBtn(btn: Button, selected: Boolean) {
+                btn.setTextColor(Color.parseColor(if (selected) ACCENT_DARK else TEXT_MUTED))
+                btn.background = rippleRounded(if (selected) ACCENT else BG_CARD, 8, if (selected) ACCENT else STROKE)
+                btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
             }
+            fun syncNewsFilterChips() {
+                bmBtn.text = if (newsBookmarksOnly) "★ Saved" else "☆ Saved"
+                styleFilterBtn(bmBtn, newsBookmarksOnly)
+                val avail = cachedStories.mapNotNull { it.currency }.distinct().sorted()
+                if (newsCurrencyFilter != "ALL" && avail.isNotEmpty() && avail.none { it.equals(newsCurrencyFilter, ignoreCase = true) }) {
+                    newsCurrencyFilter = "ALL"
+                }
+                val desired = (listOf("ALL") + avail + listOfNotNull(newsCurrencyFilter.takeIf { it != "ALL" })).distinct().take(12)
+                if (newsCcyButtons.keys.toList() != desired) {
+                    newsCcyButtons.values.forEach { filterRow.removeView(it) }
+                    newsCcyButtons.clear()
+                    for (ccy in desired) {
+                        val b = makeBtn(ccy, TEXT_MUTED, BG_CARD, STROKE, heightDp = 30).apply {
+                            textSize = 10.5f
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply {
+                                rightMargin = dp(4)
+                            }
+                            setOnClickListener {
+                                newsCurrencyFilter = ccy
+                                syncNewsFilterChips()
+                                renderStoryList(null, TEXT_MUTED, BG_SUBCARD, STROKE)
+                            }
+                        }
+                        newsCcyButtons[ccy] = b
+                        filterRow.addView(b)
+                    }
+                }
+                for ((ccy, b) in newsCcyButtons) styleFilterBtn(b, newsCurrencyFilter.equals(ccy, ignoreCase = true))
+            }
+            syncNewsFilterChips()
             wrap.addView(HorizontalScrollView(activity).apply {
                 isHorizontalScrollBarEnabled = false
                 addView(filterRow)
@@ -766,8 +803,15 @@ object AiNewsDialog {
                         textSize = 10.5f
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(5) }
                         setOnClickListener {
-                            if (!s.body.isNullOrBlank() && s.body.length > 220) {
-                                AlertDialog.Builder(activity).setTitle(s.headline).setMessage(s.body).setPositiveButton("Close", null).show()
+                            val hasCachedDetail = (s.detailFetchedAtMs != null && s.detailFetchedAtMs > 0L) ||
+                                (!s.body.isNullOrBlank() && s.body.length > 220)
+                            if (hasCachedDetail) {
+                                showSafeAlert(
+                                    AlertDialog.Builder(activity)
+                                        .setTitle(s.headline)
+                                        .setMessage(s.body ?: s.summary ?: "No additional body returned by APIHub.")
+                                        .setPositiveButton("Close", null)
+                                )
                             } else {
                                 scope.launch {
                                     statusTv.text = "Loading story details from APIHub…"
@@ -776,11 +820,12 @@ object AiNewsDialog {
                                             cachedStories = repo.getCachedNewsStories()
                                             updateHeaderChips()
                                             renderStoryList(null, TEXT_MUTED, BG_SUBCARD, STROKE)
-                                            AlertDialog.Builder(activity)
-                                                .setTitle(res.data.headline)
-                                                .setMessage(res.data.body ?: res.data.summary ?: "No additional body returned by APIHub.")
-                                                .setPositiveButton("Close", null)
-                                                .show()
+                                            showSafeAlert(
+                                                AlertDialog.Builder(activity)
+                                                    .setTitle(res.data.headline)
+                                                    .setMessage(res.data.body ?: res.data.summary ?: "No additional body returned by APIHub.")
+                                                    .setPositiveButton("Close", null)
+                                            )
                                         }
                                         is AiNewsResult.Failure -> {
                                             updateHeaderChips()
@@ -850,7 +895,8 @@ object AiNewsDialog {
 
             bmBtn.setOnClickListener {
                 newsBookmarksOnly = !newsBookmarksOnly
-                renderActiveTab()
+                syncNewsFilterChips()
+                renderStoryList(null, TEXT_MUTED, BG_SUBCARD, STROKE)
             }
             refreshBtn.setOnClickListener {
                 refreshBtn.isEnabled = false
@@ -864,6 +910,7 @@ object AiNewsDialog {
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedStories = res.data
+                            syncNewsFilterChips()
                             renderStoryList(
                                 if (res.fromCache) "Using recent cached news." else "Updated ${res.data.size} stories from APIHub.",
                                 BULL_GREEN, OK_BG, "#1D4A3C"
@@ -953,17 +1000,19 @@ object AiNewsDialog {
 
             // Impact chips with symbol + text + color (accessible!)
             val impactRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            val impactBtns = LinkedHashMap<CalendarImpact, Button>()
+            fun syncCalImpactChips() {
+                for ((imp, b) in impactBtns) {
+                    val enabled = calEnabledImpacts.contains(imp)
+                    val col = impactColor(imp)
+                    b.setTextColor(Color.parseColor(if (enabled) ACCENT_DARK else TEXT_MUTED))
+                    b.background = rippleRounded(if (enabled) col else BG_CARD, 8, col)
+                    b.setTypeface(null, if (enabled) Typeface.BOLD else Typeface.NORMAL)
+                }
+            }
             for (imp in CalendarImpact.values()) {
-                val enabled = calEnabledImpacts.contains(imp)
                 val col = impactColor(imp)
-                impactRow.addView(makeBtn(
-                    "${impactSymbol(imp)} ${imp.displayLabel}",
-                    if (enabled) ACCENT_DARK else TEXT_MUTED,
-                    if (enabled) col else BG_CARD,
-                    col,
-                    bold = enabled,
-                    heightDp = 29
-                ).apply {
+                val b = makeBtn("${impactSymbol(imp)} ${imp.displayLabel}", TEXT_MUTED, BG_CARD, col, heightDp = 29).apply {
                     textSize = 10f
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(29)).apply {
                         rightMargin = dp(4)
@@ -971,10 +1020,14 @@ object AiNewsDialog {
                     setOnClickListener {
                         if (calEnabledImpacts.contains(imp)) calEnabledImpacts.remove(imp)
                         else calEnabledImpacts.add(imp)
-                        renderActiveTab()
+                        syncCalImpactChips()
+                        renderCalendar(null, TEXT_MUTED, BG_SUBCARD, STROKE)
                     }
-                })
+                }
+                impactBtns[imp] = b
+                impactRow.addView(b)
             }
+            syncCalImpactChips()
             wrap.addView(HorizontalScrollView(activity).apply {
                 isHorizontalScrollBarEnabled = false
                 setPadding(0, 0, 0, dp(6))
@@ -982,27 +1035,40 @@ object AiNewsDialog {
             })
 
             val ccyRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-            val ccys = (listOf("ALL") + cachedCalendar.map { it.currency }.distinct().sorted()).distinct()
-            for (ccy in ccys.take(12)) {
-                val sel = calCurrencyFilter == ccy
-                ccyRow.addView(makeBtn(
-                    ccy,
-                    if (sel) ACCENT_DARK else TEXT_MUTED,
-                    if (sel) ACCENT else BG_CARD,
-                    if (sel) ACCENT else STROKE,
-                    bold = sel,
-                    heightDp = 27
-                ).apply {
-                    textSize = 10f
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(27)).apply {
-                        rightMargin = dp(4)
+            val calCcyBtns = LinkedHashMap<String, Button>()
+            fun syncCalCcyChips() {
+                val avail = cachedCalendar.map { it.currency }.distinct().sorted()
+                if (calCurrencyFilter != "ALL" && avail.isNotEmpty() && avail.none { it.equals(calCurrencyFilter, ignoreCase = true) }) {
+                    calCurrencyFilter = "ALL"
+                }
+                val desired = (listOf("ALL") + avail + listOfNotNull(calCurrencyFilter.takeIf { it != "ALL" })).distinct().take(12)
+                if (calCcyBtns.keys.toList() != desired) {
+                    calCcyBtns.values.forEach { ccyRow.removeView(it) }
+                    calCcyBtns.clear()
+                    for (ccy in desired) {
+                        val b = makeBtn(ccy, TEXT_MUTED, BG_CARD, STROKE, heightDp = 27).apply {
+                            textSize = 10f
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(27)).apply {
+                                rightMargin = dp(4)
+                            }
+                            setOnClickListener {
+                                calCurrencyFilter = ccy
+                                syncCalCcyChips()
+                                renderCalendar(null, TEXT_MUTED, BG_SUBCARD, STROKE)
+                            }
+                        }
+                        calCcyBtns[ccy] = b
+                        ccyRow.addView(b)
                     }
-                    setOnClickListener {
-                        calCurrencyFilter = ccy
-                        renderActiveTab()
-                    }
-                })
+                }
+                for ((ccy, b) in calCcyBtns) {
+                    val sel = calCurrencyFilter.equals(ccy, ignoreCase = true)
+                    b.setTextColor(Color.parseColor(if (sel) ACCENT_DARK else TEXT_MUTED))
+                    b.background = rippleRounded(if (sel) ACCENT else BG_CARD, 8, if (sel) ACCENT else STROKE)
+                    b.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL)
+                }
             }
+            syncCalCcyChips()
             wrap.addView(HorizontalScrollView(activity).apply {
                 isHorizontalScrollBarEnabled = false
                 setPadding(0, 0, 0, dp(8))
@@ -1053,7 +1119,7 @@ object AiNewsDialog {
                     ).apply { bottomMargin = dp(7) }
                     setOnClickListener {
                         if (expanded) calExpandedIds.remove(e.eventId) else calExpandedIds.add(e.eventId)
-                        renderActiveTab()
+                        renderCalendar(null, TEXT_MUTED, BG_SUBCARD, STROKE)
                     }
                 }
                 // Left colored impact stripe
@@ -1208,19 +1274,22 @@ object AiNewsDialog {
             }
 
             refreshBtn.setOnClickListener {
+                val requestedDate = calDateStr
                 refreshBtn.isEnabled = false
                 refreshBtn.text = "…"
-                statusTv.text = "Refreshing $calDateStr calendar from APIHub…"
+                statusTv.text = "Refreshing $requestedDate calendar from APIHub…"
                 scope.launch {
-                    val res = repo.refreshCalendarForDate(calDateStr, force = true)
+                    val res = repo.refreshCalendarForDate(requestedDate, force = true)
                     refreshBtn.isEnabled = true
                     refreshBtn.text = "Refresh"
                     updateHeaderChips()
+                    if (calDateStr != requestedDate) return@launch
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedCalendar = res.data
+                            syncCalCcyChips()
                             renderCalendar(
-                                if (res.fromCache) "Using recent cached calendar." else "Loaded ${res.data.size} events for $calDateStr.",
+                                if (res.fromCache) "Using recent cached calendar." else "Loaded ${res.data.size} events for $requestedDate.",
                                 BULL_GREEN, OK_BG, "#1D4A3C"
                             )
                         }
@@ -1233,41 +1302,52 @@ object AiNewsDialog {
             return wrap
         }
 
-        // ---------- TAB 3: AI INSIGHTS ----------
+        // ---------- TAB 3: INSIGHTS & DAILY BRIEFING (MERGED) ----------
         fun buildInsightsTab(): View {
             val wrap = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
-            val topBar = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            val titleBox = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
-            }
-            val titleBox = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+                ).apply { bottomMargin = dp(6) }
             }
             titleBox.addView(TextView(activity).apply {
-                text = "AI Insights"
+                text = "Insights & Daily Briefing"
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
             })
             titleBox.addView(TextView(activity).apply {
-                text = "Active model: ${repo.getActiveModelIdDisplay()}"
-                textSize = 10f
+                text = "Model: ${repo.getActiveModelIdDisplay()} · Chart Insight = 24h Smart Hybrid · Briefing = macro/calendar"
+                textSize = 9.5f
                 setTextColor(Color.parseColor(ACCENT))
             })
-            val analyzeBtn = makeBtn("Analyze Latest", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34)
-            topBar.addView(titleBox)
-            topBar.addView(analyzeBtn)
-            wrap.addView(topBar)
+            wrap.addView(titleBox)
 
-            val statusTv = statusBanner("Sentiment is an AI interpretation, never a trading signal. Cached results use 0 quota.")
+            val btnRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            val analyzeBtn = makeBtn("Analyze Chart", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(6) }
+            }
+            fun briefingBtnLabel(): String =
+                if (cachedBriefing?.targetId == ForexFactoryParser.todayIstDateString()) "Refresh Briefing" else "Daily Briefing"
+            val briefingBtn = makeBtn(briefingBtnLabel(), ACCENT, "#1F2A3C", "#3D4C63", bold = true, heightDp = 34).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+            }
+            btnRow.addView(analyzeBtn)
+            btnRow.addView(briefingBtn)
+            wrap.addView(btnRow)
+
+            val statusTv = statusBanner("Sentiment is an AI interpretation, never a trading signal. Manual triggers only; cached results use 0 quota.")
             wrap.addView(statusTv)
 
             val listContainer = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -1278,20 +1358,27 @@ object AiNewsDialog {
 
             fun renderInsights() {
                 listContainer.removeAllViews()
+                briefingBtn.text = briefingBtnLabel()
                 if (!initialLoadDone) {
                     listContainer.addView(statusBanner("Loading saved analyses…"))
                     return
                 }
-                if (cachedAnalyses.isEmpty()) {
-                    listContainer.addView(statusBanner("No saved analyses yet. Tap 'Analyze Latest', or tap Summary / Detailed AI on any news story or event."))
+                val todayNow = ForexFactoryParser.todayIstDateString()
+                val todayBriefing = cachedBriefing?.takeIf { it.targetId == todayNow }
+                if (todayBriefing != null) {
+                    listContainer.addView(analysisCard(todayBriefing, "Today's Daily Macro Briefing · $todayNow"))
+                }
+                val history = cachedAnalyses.filterNot { todayBriefing != null && it.analysisId == todayBriefing.analysisId }
+                if (todayBriefing == null && history.isEmpty()) {
+                    listContainer.addView(statusBanner("No saved analyses yet. Tap 'Analyze Chart' (active 24h chart + relevant news), 'Daily Briefing' (broad macro/calendar), or Summary / Detailed AI on any story or event."))
                     return
                 }
-                for (a in cachedAnalyses) {
+                for (a in history) {
                     val label = when (a.targetType) {
-                        "briefing" -> "Daily Briefing · ${a.targetId}"
+                        "briefing" -> "Daily Macro Briefing · ${a.targetId}"
                         "event" -> "Calendar Event Explanation"
                         "story" -> "News Story Analysis"
-                        else -> "Market Intelligence Synthesis"
+                        else -> "Active Chart Insight"
                     }
                     listContainer.addView(analysisCard(a, label))
                 }
@@ -1299,20 +1386,61 @@ object AiNewsDialog {
 
             analyzeBtn.setOnClickListener {
                 analyzeBtn.isEnabled = false
+                briefingBtn.isEnabled = false
                 analyzeBtn.text = "Analyzing…"
-                statusTv.text = "Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…"
+                statusTv.text = "Analyzing active chart (24h Smart Hybrid) via ${repo.getActiveModelIdDisplay()}…"
+                statusTv.setTextColor(Color.parseColor(ACCENT))
+                statusTv.background = rounded("#221F17", 9, "#52462A")
                 scope.launch {
                     val res = repo.analyzeLatestOverview(currentChartContext(), currentChartSnapshot())
                     analyzeBtn.isEnabled = true
-                    analyzeBtn.text = "Analyze Latest"
+                    briefingBtn.isEnabled = true
+                    analyzeBtn.text = "Analyze Chart"
                     updateHeaderChips()
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedAnalyses = repo.getRecentAnalyses()
                             statusTv.text = if (res.fromCache) {
-                                "Loaded identical analysis from cache (0 quota used)."
+                                "Loaded identical chart insight from cache (0 quota used)."
                             } else {
-                                "Analysis complete via ${res.data.displayModel()}."
+                                "Chart insight complete via ${res.data.displayModel()}."
+                            }
+                            statusTv.setTextColor(Color.parseColor(BULL_GREEN))
+                            statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
+                            renderInsights()
+                        }
+                        is AiNewsResult.Failure -> {
+                            statusTv.text = res.message
+                            statusTv.setTextColor(Color.parseColor(BEAR_RED))
+                            statusTv.background = rounded(ERR_BG, 9, "#5E2A30")
+                        }
+                    }
+                }
+            }
+            briefingBtn.setOnClickListener {
+                val todayNow = ForexFactoryParser.todayIstDateString()
+                val alreadyHasToday = cachedBriefing?.targetId == todayNow
+                analyzeBtn.isEnabled = false
+                briefingBtn.isEnabled = false
+                briefingBtn.text = "Generating…"
+                statusTv.text = "Generating Daily Macro Briefing ($todayNow) via ${repo.getActiveModelIdDisplay()}…"
+                statusTv.setTextColor(Color.parseColor(ACCENT))
+                statusTv.background = rounded("#221F17", 9, "#52462A")
+                scope.launch {
+                    val res = repo.generateDailyBriefing(null, null, forceRefresh = alreadyHasToday)
+                    analyzeBtn.isEnabled = true
+                    briefingBtn.isEnabled = true
+                    briefingBtn.text = briefingBtnLabel()
+                    updateHeaderChips()
+                    when (res) {
+                        is AiNewsResult.Success -> {
+                            cachedBriefing = res.data
+                            cachedAnalyses = repo.getRecentAnalyses()
+                            briefingBtn.text = briefingBtnLabel()
+                            statusTv.text = if (res.fromCache) {
+                                "Showing cached today's macro briefing."
+                            } else {
+                                "Daily Macro Briefing ready via ${res.data.displayModel()}."
                             }
                             statusTv.setTextColor(Color.parseColor(BULL_GREEN))
                             statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
@@ -1432,9 +1560,11 @@ object AiNewsDialog {
             fun renderMessages(banner: String? = null, bannerColor: String = TEXT_MUTED, bannerBg: String = BG_SUBCARD, bannerStroke: String = STROKE) {
                 msgList.removeAllViews()
                 if (banner != null) msgList.addView(statusBanner(banner, bannerColor, bannerBg, bannerStroke))
-                if (activeMessages.isEmpty()) {
+                val showPending = assistantInFlight && pendingAssistantQuestion != null &&
+                    (inFlightConvId == null || activeConv?.conversationId == inFlightConvId)
+                if (activeMessages.isEmpty() && !showPending) {
                     msgList.addView(statusBanner(
-                        "Grounded in your active chart snapshot (last 40 cached bars & live indicators) plus cached APIHub news & calendar data. Zero automatic requests on open. Missing data is disclosed explicitly."
+                        "Grounded in your Smart Hybrid 24h chart snapshot (window stats, sessions, hourly structure, last 60 bars & live indicators) plus cached APIHub news & calendar data. Zero automatic requests on open. Missing data is disclosed explicitly."
                     ))
                     return
                 }
@@ -1489,7 +1619,41 @@ object AiNewsDialog {
                     }
                     msgList.addView(bubble)
                 }
+                if (showPending) {
+                    val pendingBubble = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded("#1E2C42", 12, "#3A5070")
+                        alpha = 0.85f
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            bottomMargin = dp(8)
+                            leftMargin = dp(32)
+                        }
+                    }
+                    pendingBubble.addView(TextView(activity).apply {
+                        text = "You · Sending…"
+                        textSize = 10f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(ACCENT))
+                    })
+                    pendingBubble.addView(TextView(activity).apply {
+                        text = pendingAssistantQuestion
+                        textSize = 12.5f
+                        setTextColor(Color.parseColor(TEXT_PRIMARY))
+                        setLineSpacing(dp(2).toFloat(), 1f)
+                        setPadding(0, dp(3), 0, 0)
+                    })
+                    msgList.addView(pendingBubble)
+                }
                 scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+            }
+
+            fun syncSendBtnState() {
+                sendBtn.isEnabled = !assistantInFlight
+                sendBtn.text = if (assistantInFlight) "…" else "Send"
             }
 
             newChatBtn.setOnClickListener {
@@ -1510,49 +1674,49 @@ object AiNewsDialog {
                     val labels = conversations.map {
                         "${it.title} · ${ForexFactoryParser.formatIstDateTime(it.updatedAtMs)}"
                     }.toTypedArray()
-                    AlertDialog.Builder(activity)
-                        .setTitle("Conversation History")
-                        .setItems(labels) { _, which ->
-                            val picked = conversations[which]
-                            scope.launch {
-                                activeConv = picked
-                                activeMessages = repo.getMessages(picked.conversationId)
-                                inputEt.setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) {
-                    sendBtn.performClick()
-                    true
-                } else {
-                    false
-                }
-            }
-            renderMessages()
+                    showSafeAlert(
+                        AlertDialog.Builder(activity)
+                            .setTitle("Conversation History")
+                            .setItems(labels) { _, which ->
+                                val picked = conversations[which]
+                                scope.launch {
+                                    activeConv = picked
+                                    activeMessages = repo.getMessages(picked.conversationId)
+                                    renderMessages()
+                                }
                             }
-                        }
-                        .setNegativeButton("Close", null)
-                        .show()
+                            .setNegativeButton("Close", null)
+                    )
                 }
             }
             clearBtn.setOnClickListener {
-                AlertDialog.Builder(activity)
-                    .setTitle("Clear chat history?")
-                    .setMessage("Deletes local assistant conversations. Cached news, calendar, bookmarks, and API keys are preserved.")
-                    .setPositiveButton("Clear") { _, _ ->
-                        scope.launch {
-                            repo.clearAllConversations()
-                            conversations = emptyList()
-                            activeConv = null
-                            activeMessages = emptyList()
-                            renderMessages("Chat history cleared.")
+                showSafeAlert(
+                    AlertDialog.Builder(activity)
+                        .setTitle("Clear chat history?")
+                        .setMessage("Deletes local assistant conversations. Cached news, calendar, bookmarks, and API keys are preserved.")
+                        .setPositiveButton("Clear") { _, _ ->
+                            scope.launch {
+                                repo.clearAllConversations()
+                                conversations = emptyList()
+                                activeConv = null
+                                activeMessages = emptyList()
+                                if (assistantInFlight) {
+                                    inFlightConvId = null
+                                    pendingAssistantQuestion = null
+                                }
+                                renderMessages("Chat history cleared.")
+                            }
                         }
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+                        .setNegativeButton("Cancel", null)
+                )
             }
             sendBtn.setOnClickListener {
+                if (assistantInFlight) return@setOnClickListener
                 val q = inputEt.text.toString().trim()
                 if (q.isEmpty()) return@setOnClickListener
-                sendBtn.isEnabled = false
-                sendBtn.text = "…"
+                assistantInFlight = true
+                pendingAssistantQuestion = q
+                syncSendBtnState()
                 inputEt.setText("")
                 renderMessages("Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…", ACCENT, "#221F17", "#52462A")
                 scope.launch {
@@ -1560,17 +1724,36 @@ object AiNewsDialog {
                         activeConv = it
                         conversations = repo.getConversations()
                     }
+                    val targetConvId = conv.conversationId
+                    inFlightConvId = targetConvId
                     val res = repo.sendAssistantMessage(conv, q, currentChartContext(), currentChartSnapshot())
-                    activeMessages = repo.getMessages(conv.conversationId)
-                    sendBtn.isEnabled = true
-                    sendBtn.text = "Send"
+                    assistantInFlight = false
+                    pendingAssistantQuestion = null
+                    inFlightConvId = null
+                    syncSendBtnState()
                     updateHeaderChips()
+                    // Avoid overwriting another conversation if user switched/cleared while waiting.
+                    val stillSameConv = activeConv?.conversationId == targetConvId
+                    if (stillSameConv) {
+                        activeMessages = repo.getMessages(targetConvId)
+                    }
                     when (res) {
-                        is AiNewsResult.Success -> renderMessages()
-                        is AiNewsResult.Failure -> renderMessages(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                        is AiNewsResult.Success -> {
+                            if (stillSameConv && activeTab == Tab.ASSISTANT) renderMessages()
+                        }
+                        is AiNewsResult.Failure -> {
+                            if (stillSameConv && activeTab == Tab.ASSISTANT) {
+                                if (inputEt.text.isNullOrBlank()) {
+                                    inputEt.setText(q)
+                                    inputEt.setSelection(q.length)
+                                }
+                                renderMessages(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                            }
+                        }
                     }
                 }
             }
+            syncSendBtnState()
             inputEt.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEND) {
                     sendBtn.performClick()
@@ -1579,104 +1762,16 @@ object AiNewsDialog {
                     false
                 }
             }
-            renderMessages()
-            return wrap
-        }
-
-        // ---------- TAB 5: DAILY BRIEFING ----------
-        fun buildBriefingTab(): View {
-            val wrap = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+            if (assistantInFlight && pendingAssistantQuestion != null) {
+                renderMessages("Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…", ACCENT, "#221F17", "#52462A")
+            } else {
+                renderMessages()
             }
-            val today = ForexFactoryParser.todayIstDateString()
-            val topBar = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
-            }
-            val titleBox = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
-            }
-            titleBox.addView(TextView(activity).apply {
-                text = "Daily Market Briefing"
-                textSize = 13f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(TEXT_PRIMARY))
-            })
-            titleBox.addView(TextView(activity).apply {
-                text = "$today (Asia/Kolkata) · Manual trigger only"
-                textSize = 10f
-                setTextColor(Color.parseColor(TEXT_MUTED))
-            })
-            val genBtn = makeBtn(
-                if (cachedBriefing != null) "Refresh" else "Generate",
-                ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34
-            )
-            topBar.addView(titleBox)
-            topBar.addView(genBtn)
-            wrap.addView(topBar)
-
-            val statusTv = statusBanner("Generated only when requested — never runs automatically on open or date change.")
-            wrap.addView(statusTv)
-
-            val container = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            wrap.addView(ScrollView(activity).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-                addView(container)
-            })
-
-            fun renderBriefing() {
-                container.removeAllViews()
-                if (!initialLoadDone) {
-                    container.addView(statusBanner("Loading cached briefing…"))
-                    return
-                }
-                val b = cachedBriefing
-                if (b == null) {
-                    container.addView(statusBanner(
-                        "No briefing generated for today yet. Refresh News or Calendar first, then tap 'Generate'."
-                    ))
-                } else {
-                    container.addView(analysisCard(b, "Daily Market Briefing · $today"))
-                }
-            }
-
-            genBtn.setOnClickListener {
-                genBtn.isEnabled = false
-                genBtn.text = "…"
-                statusTv.text = "Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…"
-                scope.launch {
-                    val res = repo.generateDailyBriefing(currentChartContext(), currentChartSnapshot(), forceRefresh = cachedBriefing != null)
-                    genBtn.isEnabled = true
-                    genBtn.text = "Refresh"
-                    updateHeaderChips()
-                    when (res) {
-                        is AiNewsResult.Success -> {
-                            cachedBriefing = res.data
-                            cachedAnalyses = repo.getRecentAnalyses()
-                            statusTv.text = if (res.fromCache) "Showing cached today briefing." else "Briefing ready via ${res.data.displayModel()}."
-                            statusTv.setTextColor(Color.parseColor(BULL_GREEN))
-                            statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
-                            renderBriefing()
-                        }
-                        is AiNewsResult.Failure -> {
-                            statusTv.text = res.message
-                            statusTv.setTextColor(Color.parseColor(BEAR_RED))
-                            statusTv.background = rounded(ERR_BG, 9, "#5E2A30")
-                        }
-                    }
-                }
-            }
-            renderBriefing()
             return wrap
         }
 
         renderActiveTab = {
+            if (activeTab != Tab.ASSISTANT) hideKeyboard()
             updateTabStyles()
             updateHeaderChips()
             activeChatScroll = null
@@ -1686,7 +1781,6 @@ object AiNewsDialog {
                 Tab.CALENDAR -> buildCalendarTab()
                 Tab.INSIGHTS -> buildInsightsTab()
                 Tab.ASSISTANT -> buildAssistantTab()
-                Tab.BRIEFING -> buildBriefingTab()
             }
             contentHost.addView(
                 view,
@@ -1713,7 +1807,7 @@ object AiNewsDialog {
         }
 
         settingsBtn.setOnClickListener {
-            AiProviderSettingsDialog.show(activity, repo) {
+            val sd = AiProviderSettingsDialog.show(activity, repo) {
                 updateHeaderChips()
                 scope.launch {
                     cachedStories = repo.getCachedNewsStories()
@@ -1722,6 +1816,10 @@ object AiNewsDialog {
                     cachedBriefing = repo.getCachedTodayBriefing()
                     renderActiveTab()
                 }
+            }
+            if (sd != null) {
+                childDialogs.add(sd)
+                sd.setOnDismissListener { childDialogs.remove(sd) }
             }
         }
 
@@ -1789,6 +1887,10 @@ object AiNewsDialog {
         }
         dialog.setOnDismissListener {
             scope.cancel()
+            childDialogs.toList().forEach { d ->
+                try { if (d.isShowing) d.dismiss() } catch (_: Exception) {}
+            }
+            childDialogs.clear()
             onDismissed?.invoke()
         }
 

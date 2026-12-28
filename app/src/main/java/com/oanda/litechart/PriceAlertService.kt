@@ -76,15 +76,18 @@ internal object AlertStore {
         return sym.isNotEmpty() && target.isFinite() && target > 0.0 && (dir == "ABOVE" || dir == "BELOW")
     }
 
-    fun hasActiveAlerts(context: Context): Boolean {
+    fun activeAlertCount(context: Context): Int {
         val arr = load(context)
+        var count = 0
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             if (!isValidAlert(o)) continue
-            if (o.optBoolean("armed", true) || o.optBoolean("repeat", false)) return true
+            if (o.optBoolean("armed", true) || o.optBoolean("repeat", false)) count++
         }
-        return false
+        return count
     }
+
+    fun hasActiveAlerts(context: Context): Boolean = activeAlertCount(context) > 0
 
     fun <T> mutate(context: Context, commitSync: Boolean = false, block: (JSONArray) -> Pair<JSONArray, T>): T {
         val result: T
@@ -156,13 +159,13 @@ class PriceAlertService : Service() {
     }
 
     private fun isQuoteFresh(timeStr: String): Boolean {
-        if (timeStr.isBlank()) return true
+        if (timeStr.isBlank()) return false
         return try {
             val quoteMs = Instant.parse(timeStr).toEpochMilli()
             val ageMs = System.currentTimeMillis() - quoteMs
             ageMs <= maxQuoteAgeMs
         } catch (_: Exception) {
-            true
+            false
         }
     }
 
@@ -179,7 +182,7 @@ class PriceAlertService : Service() {
         val savedSeq = prefs().getInt("alert_notif_seq", 2000)
         notifSeq.set(if (savedSeq in 2000..999_999_999) savedSeq else 2000)
         createChannels()
-        val initialCount = AlertStore.load(this).length()
+        val initialCount = AlertStore.activeAlertCount(this)
         startForeground(NOTIF_BG_ID, buildBgNotification(initialCount))
     }
 
@@ -194,13 +197,13 @@ class PriceAlertService : Service() {
             badSymbolUntilMs.clear()
             cachedAccount = null
         }
-        val alerts = AlertStore.load(this)
-        if (alerts.length() == 0) {
+        val activeCount = AlertStore.activeAlertCount(this)
+        if (activeCount == 0) {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_BG_ID, buildBgNotification(alerts.length()))
+        nm.notify(NOTIF_BG_ID, buildBgNotification(activeCount))
         ensureMonitoringLoop()
         wakeChannel.trySend(Unit)
         return START_STICKY

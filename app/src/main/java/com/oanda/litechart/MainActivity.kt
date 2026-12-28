@@ -137,8 +137,24 @@ class MainActivity : AppCompatActivity() {
         val market = markets.getOrNull(currentMarketIdx) ?: return null
         val tf = currentTf
         val isLive = isLiveAccount()
-        val cachedBars = oanda.getRecentCachedCandles(isLive, market.symbol, tf, 40).map {
+        val targetBars = when (tf.uppercase(java.util.Locale.US)) {
+            "M1" -> 240
+            "M5" -> 300
+            "M15" -> 120
+            "M30" -> 60
+            "H1" -> 48
+            "H4" -> 48
+            else -> 40
+        }
+        val cachedBars = oanda.getRecentCachedCandles(isLive, market.symbol, tf, targetBars).map {
             com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+        }
+        val cachedHourlyBars = if (tf.equals("M1", ignoreCase = true)) {
+            oanda.getRecentCachedCandles(isLive, market.symbol, "H1", 24).map {
+                com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+            }
+        } else {
+            emptyList()
         }
         val livePrice = latestKnownPrice.takeIf { it.isFinite() && it > 0.0 }
             ?: cachedBars.lastOrNull()?.close?.takeIf { it.isFinite() && it > 0.0 }
@@ -223,7 +239,8 @@ class MainActivity : AppCompatActivity() {
             vwapBias = if (jsMatchesChart) jsObj!!.optString("vwapBias").takeIf { it.isNotBlank() } else null,
             tsm = if (jsMatchesChart) jsObj!!.optString("tsm").takeIf { it.isNotBlank() } else null,
             sqz = if (jsMatchesChart) jsObj!!.optString("sqz").takeIf { it.isNotBlank() } else null,
-            mas = maList
+            mas = maList,
+            hourlyBars = cachedHourlyBars
         )
     }
 
@@ -3467,9 +3484,9 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         val sym = intent.getStringExtra("open_symbol") ?: return
         intent.removeExtra("open_symbol")
-        val idx = markets.indexOfFirst { it.symbol == sym }
+        val idx = markets.indexOfFirst { it.symbol.equals(sym, ignoreCase = true) }
         if (idx >= 0 && idx != currentMarketIdx) {
-            listOf(activeWatchlistDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
+            listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
                 try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}
             }
             selectMarket(idx)

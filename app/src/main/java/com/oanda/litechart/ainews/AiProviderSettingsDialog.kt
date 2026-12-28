@@ -63,9 +63,18 @@ object AiProviderSettingsDialog {
     private const val ERR_RED = "#F87171"
     private const val ERR_BG = "#2C1619"
 
-    fun show(activity: Activity, repo: AiNewsRepository, onChanged: (() -> Unit)? = null) {
-        if (activity.isFinishing || activity.isDestroyed) return
+    fun show(activity: Activity, repo: AiNewsRepository, onChanged: (() -> Unit)? = null): AlertDialog? {
+        if (activity.isFinishing || activity.isDestroyed) return null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val nestedDialogs = ArrayList<AlertDialog>()
+        fun showNested(builder: AlertDialog.Builder): AlertDialog? {
+            if (activity.isFinishing || activity.isDestroyed) return null
+            val d = builder.create()
+            nestedDialogs.add(d)
+            d.setOnDismissListener { nestedDialogs.remove(d) }
+            d.show()
+            return d
+        }
 
         fun dp(v: Int): Int = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), activity.resources.displayMetrics
@@ -426,7 +435,7 @@ object AiProviderSettingsDialog {
             }
         }
         ahRemoveBtn.setOnClickListener {
-            AlertDialog.Builder(activity)
+            showNested(AlertDialog.Builder(activity)
                 .setTitle("Remove APIHub key?")
                 .setMessage("Cached news, calendar events, bookmarks, and monthly quota count will be preserved.")
                 .setPositiveButton("Remove") { _, _ ->
@@ -435,19 +444,17 @@ object AiProviderSettingsDialog {
                     refreshAhUi()
                     onChanged?.invoke()
                 }
-                .setNegativeButton("Cancel", null)
-                .show()
+                .setNegativeButton("Cancel", null))
         }
         ahAck402Btn.setOnClickListener {
-            AlertDialog.Builder(activity)
+            showNested(AlertDialog.Builder(activity)
                 .setTitle("Clear HTTP 402 block?")
                 .setMessage("Only clear after confirming your APIHub account is on a free quota with no charges. The monthly counter will NOT reset.")
                 .setPositiveButton("Clear Block") { _, _ ->
                     repo.quotaManager.acknowledgeApiHub402Block()
                     refreshAhUi()
                 }
-                .setNegativeButton("Cancel", null)
-                .show()
+                .setNegativeButton("Cancel", null))
         }
 
         ahCard.addView(ahMetaTv)
@@ -757,6 +764,8 @@ object AiProviderSettingsDialog {
                 .setView(pickerWrap)
                 .setNegativeButton("Close", null)
                 .create()
+            nestedDialogs.add(pickerDialog)
+            pickerDialog.setOnDismissListener { nestedDialogs.remove(pickerDialog) }
 
             fun populate(query: String) {
                 listCol.removeAllViews()
@@ -831,7 +840,7 @@ object AiProviderSettingsDialog {
                 override fun afterTextChanged(s: Editable?) {}
             })
             populate("")
-            pickerDialog.show()
+            if (!activity.isFinishing && !activity.isDestroyed) pickerDialog.show()
         }
 
         autoModeTv.setOnClickListener {
@@ -929,7 +938,7 @@ object AiProviderSettingsDialog {
             }
         }
         gmRemoveBtn.setOnClickListener {
-            AlertDialog.Builder(activity)
+            showNested(AlertDialog.Builder(activity)
                 .setTitle("Remove Google Gemini key?")
                 .setMessage("Cached analyses, chat history, and daily usage count will be preserved. Gemini requests will stop until a key is added.")
                 .setPositiveButton("Remove") { _, _ ->
@@ -938,8 +947,7 @@ object AiProviderSettingsDialog {
                     refreshGmUi()
                     onChanged?.invoke()
                 }
-                .setNegativeButton("Cancel", null)
-                .show()
+                .setNegativeButton("Cancel", null))
         }
 
         gmCard.addView(gmMetaTv)
@@ -991,7 +999,7 @@ object AiProviderSettingsDialog {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
             ).apply { topMargin = dp(8) }
             setOnClickListener {
-                AlertDialog.Builder(activity)
+                showNested(AlertDialog.Builder(activity)
                     .setTitle("Clear cached AI News data?")
                     .setMessage("Removes cached news stories, calendar events, and AI analyses. Your API keys, bookmarks, chat history, and quota counters are NOT affected.")
                     .setPositiveButton("Clear Cache") { _, _ ->
@@ -1001,8 +1009,7 @@ object AiProviderSettingsDialog {
                             onChanged?.invoke()
                         }
                     }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+                    .setNegativeButton("Cancel", null))
             }
         }
         prefCard.addView(clearCacheBtn)
@@ -1026,7 +1033,14 @@ object AiProviderSettingsDialog {
             .setView(scroll)
             .setPositiveButton("Done", null)
             .create()
-        dialog.setOnDismissListener { scope.cancel() }
+        dialog.setOnDismissListener {
+            scope.cancel()
+            nestedDialogs.toList().forEach { d ->
+                try { if (d.isShowing) d.dismiss() } catch (_: Exception) {}
+            }
+            nestedDialogs.clear()
+        }
         dialog.show()
+        return dialog
     }
 }

@@ -56,6 +56,15 @@ class AiNewsDatabase(context: Context) :
 
         db.execSQL(
             """
+            CREATE TABLE calendar_fetch_meta (
+                cache_date TEXT PRIMARY KEY,
+                fetched_at_ms INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
             CREATE TABLE news_stories (
                 story_id TEXT PRIMARY KEY,
                 headline TEXT NOT NULL,
@@ -69,7 +78,8 @@ class AiNewsDatabase(context: Context) :
                 categories_json TEXT NOT NULL,
                 impact TEXT,
                 comment_count INTEGER,
-                retrieved_at_ms INTEGER NOT NULL
+                retrieved_at_ms INTEGER NOT NULL,
+                detail_fetched_at_ms INTEGER
             )
             """.trimIndent()
         )
@@ -144,12 +154,26 @@ class AiNewsDatabase(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1 — future migrations belong here without dropping user data.
+        if (oldVersion < 2) {
+            try {
+                db.execSQL("ALTER TABLE news_stories ADD COLUMN detail_fetched_at_ms INTEGER")
+            } catch (_: Exception) {
+                // Column may already exist on partially upgraded DBs.
+            }
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS calendar_fetch_meta (
+                    cache_date TEXT PRIMARY KEY,
+                    fetched_at_ms INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+        }
     }
 
     // ---------------- Calendar ----------------
 
-    fun replaceCalendarForDate(cacheDate: String, events: List<CalendarEvent>) {
+    fun replaceCalendarForDate(cacheDate: String, events: List<CalendarEvent>, fetchedAtMs: Long = System.currentTimeMillis()) {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -182,6 +206,21 @@ class AiNewsDatabase(context: Context) :
                     put("retrieved_at_ms", e.retrievedAtMs)
                 }
                 db.insertWithOnConflict("calendar_events", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            val metaCv = ContentValues().apply {
+                put("cache_date", cacheDate)
+                put("fetched_at_ms", fetchedAtMs)
+            }
+            db.insertWithOnConflict("calendar_fetch_meta", null, metaCv, SQLiteDatabase.CONFLICT_REPLACE)
+            // Keep at most 60 days of old calendar cache.
+            val cutoffDate = try {
+                java.time.LocalDate.now(ForexFactoryParser.IST_ZONE).minusDays(60).toString()
+            } catch (_: Exception) {
+                null
+            }
+            if (cutoffDate != null) {
+                db.delete("calendar_events", "cache_date < ?", arrayOf(cutoffDate))
+                db.delete("calendar_fetch_meta", "cache_date < ?", arrayOf(cutoffDate))
             }
             db.setTransactionSuccessful()
         } finally {
@@ -231,12 +270,19 @@ class AiNewsDatabase(context: Context) :
     }
 
     fun getLastCalendarFetchMs(cacheDate: String): Long {
-        readableDatabase.rawQuery(
+        val metaTs = readableDatabase.rawQuery(
+            "SELECT fetched_at_ms FROM calendar_fetch_meta WHERE cache_date = ?",
+            arrayOf(cacheDate)
+        ).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+        }
+        val evTs = readableDatabase.rawQuery(
             "SELECT MAX(retrieved_at_ms) FROM calendar_events WHERE cache_date = ?",
             arrayOf(cacheDate)
         ).use { c ->
-            return if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
         }
+        return maxOf(metaTs, evTs)
     }
 
     // ---------------- News Stories & Bookmarks ----------------
@@ -247,12 +293,12 @@ class AiNewsDatabase(context: Context) :
         db.beginTransaction()
         try {
             for (s in stories) {
-                val existingBody = getStoryBodyLocked(db, s.storyId)
+                val (existingBody, existingDetailMs) = getStoryDetailMetaLocked(db, s.storyId)
                 val cv = ContentValues().apply {
                     put("story_id", s.storyId)
                     put("headline", s.headline)
                     put("summary", s.summary)
-                    // Preserve detailed body if a list refresh omits full text.
+                    // Preserve detailed body & fetch timestamp if a list refresh omits full text.
                     put("body", s.body ?: existingBody)
                     put("source", s.source)
                     put("published_at_iso", s.publishedAtIso)
@@ -263,6 +309,8 @@ class AiNewsDatabase(context: Context) :
                     put("impact", s.impact)
                     if (s.commentCount != null) put("comment_count", s.commentCount) else putNull("comment_count")
                     put("retrieved_at_ms", s.retrievedAtMs)
+                    val mergedDetailMs = s.detailFetchedAtMs ?: existingDetailMs
+                    if (mergedDetailMs != null) put("detail_fetched_at_ms", mergedDetailMs) else putNull("detail_fetched_at_ms")
                 }
                 db.insertWithOnConflict("news_stories", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -284,9 +332,13 @@ class AiNewsDatabase(context: Context) :
         }
     }
 
-    private fun getStoryBodyLocked(db: SQLiteDatabase, storyId: String): String? {
-        db.rawQuery("SELECT body FROM news_stories WHERE story_id = ?", arrayOf(storyId)).use { c ->
-            return if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+    private fun getStoryDetailMetaLocked(db: SQLiteDatabase, storyId: String): Pair<String?, Long?> {
+        db.rawQuery("SELECT body, detail_fetched_at_ms FROM news_stories WHERE story_id = ?", arrayOf(storyId)).use { c ->
+            return if (c.moveToFirst()) {
+                val b = if (!c.isNull(0)) c.getString(0) else null
+                val ms = if (!c.isNull(1)) c.getLong(1) else null
+                b to ms
+            } else null to null
         }
     }
 
@@ -327,7 +379,8 @@ class AiNewsDatabase(context: Context) :
             impact = c.getNullableString("impact"),
             commentCount = c.getNullableInt("comment_count"),
             retrievedAtMs = c.getLong(c.getColumnIndexOrThrow("retrieved_at_ms")),
-            isBookmarked = isBookmarked
+            isBookmarked = isBookmarked,
+            detailFetchedAtMs = c.getNullableLong("detail_fetched_at_ms")
         )
     }
 
@@ -381,7 +434,28 @@ class AiNewsDatabase(context: Context) :
             put("context_version", a.contextVersion)
             put("is_structured", if (a.isStructured) 1 else 0)
         }
-        writableDatabase.insertWithOnConflict("ai_analyses", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict("ai_analyses", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            // Keep at most 100 recent analyses while preserving today's briefing.
+            val todayKey = ForexFactoryParser.todayIstDateString()
+            db.execSQL(
+                """
+                DELETE FROM ai_analyses
+                WHERE NOT (target_type = 'briefing' AND target_id = ?)
+                  AND analysis_id NOT IN (
+                      SELECT analysis_id FROM ai_analyses
+                      ORDER BY created_at_ms DESC
+                      LIMIT 100
+                  )
+                """.trimIndent(),
+                arrayOf(todayKey)
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun findCachedAnalysis(targetId: String, analysisType: String, contextVersion: String): AiAnalysis? {
@@ -532,6 +606,13 @@ class AiNewsDatabase(context: Context) :
         writableDatabase.delete("chat_conversations", "conversation_id = ?", arrayOf(conversationId))
     }
 
+    fun conversationExists(conversationId: String): Boolean {
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM chat_conversations WHERE conversation_id = ? LIMIT 1",
+            arrayOf(conversationId)
+        ).use { c -> return c.moveToFirst() }
+    }
+
     fun clearAllConversations() {
         writableDatabase.delete("chat_conversations", null, null)
     }
@@ -545,6 +626,7 @@ class AiNewsDatabase(context: Context) :
         db.beginTransaction()
         try {
             db.delete("calendar_events", null, null)
+            db.delete("calendar_fetch_meta", null, null)
             db.delete("news_stories", null, null)
             db.delete("ai_analyses", null, null)
             if (includeBookmarks) {
@@ -599,7 +681,7 @@ class AiNewsDatabase(context: Context) :
 
     companion object {
         private const val DB_NAME = "dcc_ai_news.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         @Volatile
         private var instance: AiNewsDatabase? = null

@@ -388,31 +388,108 @@ object GeminiPolicy {
             }
         }
         val plain = ForexFactoryParser.sanitizeText(cleaned).ifBlank { "No analysis returned." }
-        val detectedSentiment = Regex("(?im)^\\s*(?:\\*\\*)?sentiment(?:\\*\\*)?\\s*[:\\-]\\s*([a-z /]+)")
-            .find(plain)?.groupValues?.getOrNull(1)?.let { NewsSentiment.fromRaw(it) } ?: NewsSentiment.UNCLEAR
-        val matchedSources = allowedSourceIds.filter { plain.contains(it) }
+        val sections = parsePlainTextSections(plain)
+        val summaryText = sections["summary"]?.firstOrNull()?.takeIf { it.isNotBlank() }
+        val facts = parseBulletItems(sections["key facts"] ?: sections["facts"])
+        val sentimentRaw = sections["sentiment"]?.joinToString(" ").orEmpty()
+        val detectedSentiment = if (sentimentRaw.isNotBlank()) {
+            NewsSentiment.fromRaw(sentimentRaw)
+        } else {
+            Regex("(?im)^\\s*(?:\\*\\*)?sentiment(?:\\*\\*)?\\s*[:\\-]\\s*([a-z /]+)")
+                .find(plain)?.groupValues?.getOrNull(1)?.let { NewsSentiment.fromRaw(it) } ?: NewsSentiment.UNCLEAR
+        }
+        val sentimentBasis = sentimentRaw
+            .substringAfter("—", "")
+            .ifBlank { sentimentRaw.substringAfter("-", "") }
+            .trim()
+            .takeIf { it.isNotBlank() && it != sentimentRaw }
+            ?: "AI interpretation grounded in supplied evidence (not a trading signal)."
+        val evidenceRaw = sections["evidence level"]?.joinToString(" ").orEmpty()
+        val evidenceLabel = if (evidenceRaw.isNotBlank()) {
+            normalizeEvidenceLabel(evidenceRaw)
+        } else {
+            "Limited evidence"
+        }
+        val instruments = sections["relevant instruments"]
+            ?.joinToString(",")
+            ?.split(",")
+            ?.map { it.trim().trim('•', '-', '*') }
+            ?.filter { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            ?.distinct()
+            .orEmpty()
+        val implications = parseBulletItems(sections["market implications"] ?: sections["implications"])
+        val conflicts = parseBulletItems(sections["conflicts"])
+            .filterNot { it.equals("none noted", ignoreCase = true) || it.equals("none", ignoreCase = true) }
+        val uncertainties = parseBulletItems(sections["uncertainties"])
+        val matchedSources = allowedSourceIds.filter { plain.contains(it) }.distinct()
+        val hasStructuredHeadings = sections.keys.any {
+            it in setOf("summary", "key facts", "sentiment", "evidence level", "market implications")
+        }
         val firstBlock = plain.lineSequence().firstOrNull { it.isNotBlank() }?.take(420) ?: plain.take(420)
         return AiAnalysis(
             analysisId = UUID.randomUUID().toString(),
             targetId = targetId,
             targetType = targetType,
             analysisType = analysisType,
-            summary = if (plain.length <= 500) plain else firstBlock,
-            detailedSummary = if (plain.length > 500) plain else null,
-            facts = emptyList(),
+            summary = if (summaryText != null) summaryText else if (plain.length <= 500) plain else firstBlock,
+            detailedSummary = when {
+                sections["summary"] != null && (sections["summary"]?.size ?: 0) > 1 ->
+                    sections["summary"]!!.drop(1).joinToString("\n")
+                summaryText != null -> null
+                plain.length > 500 -> plain
+                else -> null
+            },
+            facts = facts,
             sentiment = detectedSentiment,
-            sentimentBasis = "AI interpretation grounded in supplied evidence (not a trading signal).",
-            evidenceLabel = "Moderate supporting evidence",
-            relevantInstruments = emptyList(),
-            marketImplications = emptyList(),
-            uncertainties = emptyList(),
-            conflicts = emptyList(),
-            sourceIds = matchedSources.ifEmpty { allowedSourceIds.toList().take(8) },
+            sentimentBasis = sentimentBasis,
+            evidenceLabel = evidenceLabel,
+            relevantInstruments = instruments,
+            marketImplications = implications,
+            uncertainties = uncertainties,
+            conflicts = conflicts,
+            sourceIds = matchedSources,
             modelId = modelId,
             createdAtMs = createdAtMs,
             contextVersion = contextVersion,
-            isStructured = false
+            isStructured = hasStructuredHeadings
         )
+    }
+
+    private fun parsePlainTextSections(text: String): Map<String, List<String>> {
+        val knownHeadings = setOf(
+            "summary", "key facts", "facts", "sentiment", "evidence level",
+            "relevant instruments", "market implications", "implications",
+            "conflicts", "uncertainties", "sources"
+        )
+        val out = LinkedHashMap<String, MutableList<String>>()
+        var currentKey: String? = null
+        val headingRegex = Regex("^\\s*(?:[#*]+\\s*)?([A-Za-z ]+?)(?:\\*\\*)?\\s*:\\s*(.*)$")
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val m = headingRegex.matchEntire(line)
+            val candidate = m?.groupValues?.getOrNull(1)?.trim()?.lowercase(Locale.US)
+            if (m != null && candidate != null && candidate in knownHeadings) {
+                currentKey = candidate
+                val list = out.getOrPut(candidate) { ArrayList() }
+                val rest = m.groupValues[2].trim().trimEnd('*')
+                if (rest.isNotEmpty()) list.add(rest)
+            } else if (currentKey != null) {
+                out.getOrPut(currentKey) { ArrayList() }.add(line)
+            }
+        }
+        return out
+    }
+
+    private fun parseBulletItems(lines: List<String>?): List<String> {
+        if (lines.isNullOrEmpty()) return emptyList()
+        return lines.map { line ->
+            line.trim()
+                .removePrefix("•")
+                .removePrefix("-")
+                .removePrefix("*")
+                .trim()
+        }.filter { it.isNotBlank() }
     }
 
     private fun extractJsonObject(text: String): String? {

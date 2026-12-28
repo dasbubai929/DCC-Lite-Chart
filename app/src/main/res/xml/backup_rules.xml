@@ -3,5 +3,8 @@
     <exclude domain="sharedpref" path="oanda_prefs.xml" />
     <exclude domain="sharedpref" path="dcc_ai_secure_prefs.xml" />
     <exclude domain="sharedpref" path="dcc_ai_quota_prefs.xml" />
+    <exclude domain="database" path="dcc_ai_news.db" />
+    <exclude domain="database" path="dcc_ai_news.db-wal" />
+    <exclude domain="database" path="dcc_ai_news.db-shm" />
     <exclude domain="file" path="dcc_candle_history" />
 </full-backup-content>

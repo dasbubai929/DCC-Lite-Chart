@@ -980,7 +980,7 @@ assert(mainKt.includes('activeAlertPriceRefresh'), 'open alert sheet refreshes c
 assert(mainKt.includes('fun getWatchlistAndAlertsJson()') && mainKt.includes('fun restoreWatchlistAndAlertsJson(') && inlineChartScript.includes('getWatchlistAndAlertsJson') && inlineChartScript.includes('restoreWatchlistAndAlertsJson'), 'JSON backup includes watchlist and price alerts');
 assert(mainKt.includes('"All Alerts"') && mainKt.includes('showEditAlertPopup') && mainKt.includes('triggerMode'), 'alert sheet supports All Alerts view, edit popup, repeat, and Bid/Ask/Mid trigger mode');
 assert(alertKt.includes('badSymbolUntilMs') && alertKt.includes('data class AlertQuote') && alertKt.includes('rearmIds'), 'PriceAlertService supports bad-symbol quarantine, Bid/Ask/Mid quotes, and repeat auto-rearm');
-assert(mainKt.includes('listOf(activeWatchlistDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach'), 'onNewIntent dismisses all open dialogs before switching symbols');
+assert(mainKt.includes('listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach'), 'onNewIntent dismisses all open dialogs before switching symbols');
 
 // 16. Pre-stable audit fixes & drawing management UX
 assert(inlineChartScript.includes('function safeSetItem(') && inlineChartScript.includes('FORBIDDEN_KEYS'), 'chart.html wraps legacy localStorage writes and blocks prototype-pollution keys on backup import');

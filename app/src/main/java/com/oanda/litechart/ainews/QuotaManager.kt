@@ -138,7 +138,13 @@ class QuotaManager(
                 stateCorrupted = true
             )
         }
-        val monthRolled = storedMonth.isEmpty() || storedMonth != nowMonth
+        val monthRolled = if (storedMonth.isEmpty()) {
+            true
+        } else {
+            val storedYm = YearMonth.parse(storedMonth)
+            val nowYm = YearMonth.parse(nowMonth)
+            nowYm.isAfter(storedYm)
+        }
         if (monthRolled) {
             // Only reset monthly counter on calendar month rollover — NEVER on key replacement.
             val keep402 = store.getBoolean(KEY_AH_402_BLOCKED, false)
@@ -203,7 +209,13 @@ class QuotaManager(
                 stateCorrupted = true
             )
         }
-        val dayRolled = storedDay.isEmpty() || storedDay != nowDay
+        val dayRolled = if (storedDay.isEmpty()) {
+            true
+        } else {
+            val storedLd = LocalDate.parse(storedDay)
+            val nowLd = LocalDate.parse(nowDay)
+            nowLd.isAfter(storedLd)
+        }
         if (dayRolled) {
             store.update {
                 putString(KEY_GM_DAY, nowDay)

@@ -478,7 +478,7 @@ class OandaClient private constructor(context: Context) {
         val cleanTf = granularity.trim().uppercase(Locale.US)
         if (cleanSym.isEmpty() || cleanTf.isEmpty()) return emptyList()
         val key = seriesKey(isCryptoSymbol(cleanSym), hostFor(isLive), cleanSym, cleanTf)
-        val limit = maxBars.coerceIn(1, 100)
+        val limit = maxBars.coerceIn(1, 400)
         synchronized(seriesCache) {
             val entry = seriesCache[key] ?: return emptyList()
             val arr = entry.tuples

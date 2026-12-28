@@ -72,7 +72,8 @@ data class NewsStory(
     val impact: String?,
     val commentCount: Int?,
     val retrievedAtMs: Long,
-    val isBookmarked: Boolean = false
+    val isBookmarked: Boolean = false,
+    val detailFetchedAtMs: Long? = null
 )
 
 enum class NewsSentiment(val label: String) {
@@ -181,7 +182,8 @@ data class ChartSnapshot(
     val vwapBias: String?,
     val tsm: String?,
     val sqz: String?,
-    val mas: List<ChartMaValue>
+    val mas: List<ChartMaValue>,
+    val hourlyBars: List<ChartOhlcvBar> = emptyList()
 )
 
 enum class ProviderErrorKind {

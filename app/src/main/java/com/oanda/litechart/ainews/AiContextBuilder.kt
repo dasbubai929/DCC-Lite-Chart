@@ -18,7 +18,8 @@ object AiContextBuilder {
     private const val MAX_EVENTS_IN_CONTEXT = 20
     private const val MAX_BODY_CHARS_PER_STORY = 1400
     private const val MAX_TOTAL_EVIDENCE_CHARS = 10_000
-    private const val MAX_CHART_BARS_IN_CONTEXT = 40
+    private const val MAX_RAW_BARS_IN_CONTEXT = 60
+    private const val MAX_HOURLY_BARS_IN_CONTEXT = 24
 
     private val SYSTEM_BASE = """
 You are DCC Lite Chart's trading chart, financial news, and economic calendar intelligence assistant.
@@ -32,23 +33,6 @@ STRICT SAFETY AND ACCURACY RULES:
 6. Communicate uncertainty using qualitative labels ONLY: "Strong supporting evidence", "Moderate supporting evidence", "Limited evidence", or "Conflicting information".
 7. If two sources conflict (or chart price action diverges from macro news), explicitly state the conflict and preserve source IDs.
 8. Only discuss instruments supported by the retrieved evidence or the active <chart_data> snapshot.
-""".trimIndent()
-
-    private val STRUCTURED_JSON_CONTRACT = """
-Respond ONLY with a valid JSON object matching this exact schema (no markdown commentary outside JSON):
-{
-  "summary": "Short factual summary (1-3 sentences)",
-  "detailed_summary": "Detailed factual synthesis grounded in evidence",
-  "facts": ["Key fact with source ID if available"],
-  "sentiment": "bullish | bearish | neutral | mixed",
-  "sentiment_basis": "Why this interpretation follows from the evidence",
-  "evidence_level": "Strong supporting evidence | Moderate supporting evidence | Limited evidence | Conflicting information",
-  "relevant_instruments": ["USD", "Gold"],
-  "market_implications": ["Cautious possible implication tied to evidence"],
-  "uncertainties": ["What is missing or unclear"],
-  "conflicts": ["Any disagreements across sources, or empty array"],
-  "source_ids": ["exact source/story/event IDs from evidence"]
-}
 """.trimIndent()
 
     private val PLAIN_TEXT_ANALYSIS_CONTRACT = """
@@ -127,27 +111,94 @@ Sources: (exact story/event IDs from evidence)
             sb.appendLine("Active Moving Averages: $maLine")
         }
 
-        val bars = snapshot.bars.takeLast(MAX_CHART_BARS_IN_CONTEXT)
+        val bars = snapshot.bars
         if (bars.isEmpty()) {
             sb.appendLine("Cached ${snapshot.timeframe} OHLCV Bars: Unavailable (chart series not loaded in memory yet).")
         } else {
             val first = bars.first()
             val last = bars.last()
-            val periodHigh = bars.maxOf { it.high }
-            val periodLow = bars.minOf { it.low }
+            val highBar = bars.maxByOrNull { it.high } ?: last
+            val lowBar = bars.minByOrNull { it.low } ?: last
+            val periodHigh = highBar.high
+            val periodLow = lowBar.low
             val net = last.close - first.open
             val netPct = if (first.open > 0.0) (net / first.open) * 100.0 else Double.NaN
             val range = periodHigh - periodLow
             val avgVol = bars.map { it.volume }.average()
             val pctStr = if (netPct.isFinite()) String.format(Locale.US, " (%+.2f%%)", netPct) else ""
+            val spanHours = ((last.timeSec - first.timeSec).coerceAtLeast(0L)) / 3600.0
+            val highTs = ForexFactoryParser.formatIstDateTime(highBar.timeSec * 1000L)
+            val lowTs = ForexFactoryParser.formatIstDateTime(lowBar.timeSec * 1000L)
             sb.appendLine(
-                "Window Summary (${bars.size} ${snapshot.timeframe} bars): " +
-                    "Open=${fmt(first.open)} High=${fmt(periodHigh)} Low=${fmt(periodLow)} Close=${fmt(last.close)} " +
-                    "Net=${if (net >= 0) "+" else ""}${fmt(net)}$pctStr Range=${fmt(range)} AvgVol=${fmtVol(avgVol)}"
+                "Window Summary (${bars.size} ${snapshot.timeframe} bars, ~${String.format(Locale.US, "%.1fh", spanHours)}): " +
+                    "Open=${fmt(first.open)} High=${fmt(periodHigh)} ($highTs) Low=${fmt(periodLow)} ($lowTs) " +
+                    "Close=${fmt(last.close)} Net=${if (net >= 0) "+" else ""}${fmt(net)}$pctStr Range=${fmt(range)} AvgVol=${fmtVol(avgVol)}"
             )
-            sb.appendLine("Recent ${bars.size} ${snapshot.timeframe} OHLCV Bars (time_ist,O,H,L,C,V):")
-            for (b in bars) {
-                val ts = ForexFactoryParser.formatIstDateTime(b.timeSec * 1000L)
+
+            // Session breakdown over the most recent 24h window (UTC-aligned: Asia/London/NY)
+            val cutoff24h = last.timeSec - 86_400L
+            val last24 = bars.filter { it.timeSec >= cutoff24h }
+            if (last24.isNotEmpty() && snapshot.timeframe.uppercase(Locale.US) !in setOf("D", "W")) {
+                val utcZone = java.time.ZoneOffset.UTC
+                fun sessionStats(label: String, pred: (Int) -> Boolean): String? {
+                    val sbBars = last24.filter { bar ->
+                        val z = java.time.Instant.ofEpochSecond(bar.timeSec).atZone(utcZone)
+                        pred(z.hour * 60 + z.minute)
+                    }
+                    if (sbBars.isEmpty()) return null
+                    val o = sbBars.first().open
+                    val h = sbBars.maxOf { it.high }
+                    val l = sbBars.minOf { it.low }
+                    val c = sbBars.last().close
+                    return "$label: O=${fmt(o)} H=${fmt(h)} L=${fmt(l)} C=${fmt(c)} R=${fmt(h - l)}"
+                }
+                val sessions = listOfNotNull(
+                    sessionStats("Asia (05:30-13:30 IST)") { mins -> mins in 0 until 480 },
+                    sessionStats("London (13:30-19:00 IST)") { mins -> mins in 480 until 810 },
+                    sessionStats("NY (19:00-02:30 IST)") { mins -> mins >= 810 || mins < 150 }
+                )
+                if (sessions.isNotEmpty()) {
+                    sb.appendLine("Last 24h Sessions: ${sessions.joinToString(" | ")}")
+                }
+            }
+
+            // Hourly rollup for intraday sub-H1 charts (24 hourly OHLCV bars for full 24h structure)
+            val tfUp = snapshot.timeframe.uppercase(Locale.US)
+            val hourlySource: List<ChartOhlcvBar> = when {
+                snapshot.hourlyBars.isNotEmpty() -> snapshot.hourlyBars.takeLast(MAX_HOURLY_BARS_IN_CONTEXT)
+                tfUp in setOf("M1", "M5", "M15", "M30") -> {
+                    bars.groupBy { (it.timeSec / 3600L) * 3600L }
+                        .toSortedMap()
+                        .entries
+                        .map { (hourSec, group) ->
+                            ChartOhlcvBar(
+                                timeSec = hourSec,
+                                open = group.first().open,
+                                high = group.maxOf { it.high },
+                                low = group.minOf { it.low },
+                                close = group.last().close,
+                                volume = group.sumOf { it.volume }
+                            )
+                        }
+                        .takeLast(MAX_HOURLY_BARS_IN_CONTEXT)
+                }
+                else -> emptyList()
+            }
+            if (hourlySource.isNotEmpty()) {
+                val hFmt = java.time.format.DateTimeFormatter.ofPattern("dd HH:mm", Locale.US)
+                sb.appendLine("Hourly Structure (${hourlySource.size} H1 bars, DD HH:mm IST,O,H,L,C,V):")
+                for (hb in hourlySource) {
+                    val ts = java.time.Instant.ofEpochSecond(hb.timeSec).atZone(ForexFactoryParser.IST_ZONE).format(hFmt)
+                    sb.appendLine("$ts,${fmt(hb.open)},${fmt(hb.high)},${fmt(hb.low)},${fmt(hb.close)},${fmtVol(hb.volume)}")
+                }
+            }
+
+            // Raw recent bars for short-term candle-by-candle precision (last 60 bars = 5h on M5)
+            val recentRaw = bars.takeLast(MAX_RAW_BARS_IN_CONTEXT)
+            val tFmt = java.time.format.DateTimeFormatter.ofPattern("dd HH:mm", Locale.US)
+            sb.appendLine("Recent ${recentRaw.size} ${snapshot.timeframe} OHLCV Bars (DD HH:mm IST,O,H,L,C,V):")
+            for (b in recentRaw) {
+                val ts = java.time.Instant.ofEpochSecond(b.timeSec).atZone(ForexFactoryParser.IST_ZONE).format(tFmt)
                 sb.appendLine("$ts,${fmt(b.open)},${fmt(b.high)},${fmt(b.low)},${fmt(b.close)},${fmtVol(b.volume)}")
             }
         }
