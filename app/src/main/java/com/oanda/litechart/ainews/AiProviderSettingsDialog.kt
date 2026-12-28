@@ -418,7 +418,7 @@ object AiProviderSettingsDialog {
                 setTextColor(Color.parseColor(TEXT_SECONDARY))
                 setPadding(0, dp(8), 0, 0)
             }
-            val progress = styledProgress(QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX)
+            val usageBar = styledProgress(QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX)
             val capHeader = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -519,7 +519,7 @@ object AiProviderSettingsDialog {
                 val lastOk = if (st.lastSuccessMs > 0L) MarketTextUtils.formatIstDateTime(st.lastSuccessMs) else "Never"
                 val masked = repo.keyStore.maskKey(savedKey)
                 metaTv.text = "Monthly (${st.monthKey} IST): ${st.usedCount} / ${st.hardLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
-                tintProgress(progress, st.usedCount, st.hardLimit)
+                tintProgress(usageBar, st.usedCount, st.hardLimit)
                 capPill.text = "${st.hardLimit} / mo"
                 if (cd != null) {
                     cooldownTv.text = cd
@@ -610,7 +610,7 @@ object AiProviderSettingsDialog {
             }
 
             card.addView(metaTv)
-            card.addView(progress)
+            card.addView(usageBar)
             card.addView(capHeader)
             card.addView(seek)
             card.addView(cooldownTv)
