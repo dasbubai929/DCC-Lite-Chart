@@ -159,7 +159,7 @@ object GeminiPolicy {
         if (trimmed.isEmpty()) return null
         return try {
             val errObj = JSONObject(trimmed).optJSONObject("error") ?: return null
-            val msg = ForexFactoryParser.sanitizeText(optClean(errObj, "message").orEmpty()).take(220)
+            val msg = MarketTextUtils.sanitizeText(optClean(errObj, "message").orEmpty()).take(220)
             msg.ifBlank { null }
         } catch (_: Exception) {
             null
@@ -213,7 +213,7 @@ object GeminiPolicy {
         if (errObj != null) {
             val code = errObj.optInt("code", 0)
             val status = optClean(errObj, "status").orEmpty()
-            val msg = ForexFactoryParser.sanitizeText(optClean(errObj, "message").orEmpty()).take(200)
+            val msg = MarketTextUtils.sanitizeText(optClean(errObj, "message").orEmpty()).take(200)
             val lower = "$status $msg".lowercase(Locale.US)
             val kind = when {
                 code == 401 || lower.contains("api_key_invalid") || lower.contains("api key not valid") -> ProviderErrorKind.INVALID_KEY
@@ -373,16 +373,16 @@ object GeminiPolicy {
                         targetId = targetId,
                         targetType = targetType,
                         analysisType = analysisType,
-                        summary = ForexFactoryParser.sanitizeText(summary),
-                        detailedSummary = detailed?.let { ForexFactoryParser.sanitizeText(it) },
-                        facts = facts.map { ForexFactoryParser.sanitizeText(it) },
+                        summary = MarketTextUtils.sanitizeText(summary),
+                        detailedSummary = detailed?.let { MarketTextUtils.sanitizeText(it) },
+                        facts = facts.map { MarketTextUtils.sanitizeText(it) },
                         sentiment = sentiment,
-                        sentimentBasis = sentimentBasis?.let { ForexFactoryParser.sanitizeText(it) },
+                        sentimentBasis = sentimentBasis?.let { MarketTextUtils.sanitizeText(it) },
                         evidenceLabel = evidence,
-                        relevantInstruments = instruments.map { ForexFactoryParser.sanitizeText(it) },
-                        marketImplications = implications.map { ForexFactoryParser.sanitizeText(it) },
-                        uncertainties = uncertainties.map { ForexFactoryParser.sanitizeText(it) },
-                        conflicts = conflicts.map { ForexFactoryParser.sanitizeText(it) },
+                        relevantInstruments = instruments.map { MarketTextUtils.sanitizeText(it) },
+                        marketImplications = implications.map { MarketTextUtils.sanitizeText(it) },
+                        uncertainties = uncertainties.map { MarketTextUtils.sanitizeText(it) },
+                        conflicts = conflicts.map { MarketTextUtils.sanitizeText(it) },
                         sourceIds = verifiedSources.distinct(),
                         modelId = modelId,
                         createdAtMs = createdAtMs,
@@ -394,7 +394,7 @@ object GeminiPolicy {
                 // Fall through to plain-text parsing below.
             }
         }
-        val plain = ForexFactoryParser.sanitizeText(cleaned).ifBlank { "No analysis returned." }
+        val plain = MarketTextUtils.sanitizeText(cleaned).ifBlank { "No analysis returned." }
         val sections = parsePlainTextSections(plain)
         val summaryText = sections["summary"]?.firstOrNull()?.takeIf { it.isNotBlank() }
         val facts = parseBulletItems(sections["key facts"] ?: sections["facts"])

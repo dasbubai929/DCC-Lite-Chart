@@ -136,6 +136,7 @@ class PriceAlertService : Service() {
     @Volatile private var cachedAccount: Pair<String, String>? = null
     @Volatile private var lastAuthWarnToken: String = ""
     @Volatile private var lastSeenHost: String = ""
+    @Volatile private var foregroundStarted: Boolean = false
     @Volatile private var authBackoffUntilMs: Long = 0L
     @Volatile private var tokenResetGen: Int = 0
     @Volatile private var oandaErrors: Int = 0
@@ -193,14 +194,20 @@ class PriceAlertService : Service() {
         }
         try {
             ServiceCompat.startForeground(this, NOTIF_BG_ID, buildBgNotification(initialCount), fgsType)
+            foregroundStarted = true
         } catch (_: Exception) {
             // Guard against Android 14-16 foreground start restrictions on strict OEM states.
+            foregroundStarted = false
             stopSelf()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        if (!foregroundStarted) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.getBooleanExtra(EXTRA_RESET_AUTH_BACKOFF, false) == true) {
             tokenResetGen++
             lastAuthWarnToken = ""
@@ -478,6 +485,7 @@ class PriceAlertService : Service() {
         if (batchBadRequest) {
             for (sym in activeSymbols) {
                 if (System.currentTimeMillis() < authBackoffUntilMs) break
+                if (System.currentTimeMillis() < (hostCooldownUntilMs[host] ?: 0L)) break
                 val (quote, err) = fetchOandaSinglePrice(sym, token, host, warnKey, reqGen)
                 if (quote != null) {
                     badSymbolUntilMs.remove("O|$host|$sym")

@@ -51,12 +51,56 @@ data class CalendarEvent(
     val notice: String?,
     val historyAvailable: Boolean?,
     val cacheDate: String,
-    val retrievedAtMs: Long
+    val retrievedAtMs: Long,
+    val countryId: Int? = null,
+    val country: String? = null,
+    val category: String? = null,
+    val source: String? = null,
+    val sourceUrl: String? = null,
+    val eventUrl: String? = null,
+    val referencePeriod: String? = null,
+    val cycle: String? = null,
+    val description: String? = null,
+    val provider: String = "investing"
 ) {
     fun displayActual(): String = actual?.takeIf { it.isNotBlank() } ?: "Pending"
     fun displayForecast(): String = forecast?.takeIf { it.isNotBlank() } ?: "Not provided"
     fun displayPrevious(): String = previous?.takeIf { it.isNotBlank() } ?: "Not provided"
 }
+
+data class CalendarEventDetail(
+    val eventId: String,
+    val name: String,
+    val longName: String?,
+    val cycle: String?,
+    val countryId: Int?,
+    val currency: String?,
+    val importance: String?,
+    val category: String?,
+    val type: String?,
+    val source: String?,
+    val sourceUrl: String?,
+    val url: String?,
+    val description: String?,
+    val fetchedAtMs: Long
+)
+
+data class CalendarEventOccurrence(
+    val timeIso: String?,
+    val epochMs: Long?,
+    val referencePeriod: String?,
+    val actual: String?,
+    val forecast: String?,
+    val previous: String?,
+    val revisedPrevious: String?
+)
+
+data class CalendarEventHistoryPage(
+    val eventId: String,
+    val occurrences: List<CalendarEventOccurrence>,
+    val nextCursor: String?,
+    val fetchedAtMs: Long
+)
 
 data class NewsStory(
     val storyId: String,
@@ -73,6 +117,38 @@ data class NewsStory(
     val commentCount: Int?,
     val retrievedAtMs: Long,
     val isBookmarked: Boolean = false,
+    val detailFetchedAtMs: Long? = null,
+    val provider: String = "investing",
+    val imageUrl: String? = null,
+    val relatedSymbols: List<String> = emptyList(),
+    val author: String? = null,
+    val isAnalysis: Boolean = false,
+    val isVideo: Boolean = false
+)
+
+data class TradingViewIdea(
+    val ideaId: String,
+    val dccSymbol: String,
+    val tvSymbol: String,
+    val title: String,
+    val description: String?,
+    val fullText: String?,
+    val imageUrl: String?,
+    val url: String?,
+    val timeframe: String?,
+    val direction: String?, // "long", "short", or null
+    val author: String?,
+    val likes: Int?,
+    val comments: Int?,
+    val views: Int?,
+    val createdAtIso: String?,
+    val createdAtMs: Long?,
+    val isVideo: Boolean = false,
+    val isEducation: Boolean = false,
+    val isEditorsPick: Boolean = false,
+    val isHot: Boolean = false,
+    val tags: List<String> = emptyList(),
+    val retrievedAtMs: Long,
     val detailFetchedAtMs: Long? = null
 )
 

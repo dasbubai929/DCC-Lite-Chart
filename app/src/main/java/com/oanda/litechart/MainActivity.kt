@@ -1166,6 +1166,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 saveMarkets()
                 if (deletedActive) {
+                    latestKnownPrice = 0.0
+                    latestSpread = -1.0
+                    latestTickAtMs = 0L
                     selectMarket(currentMarketIdx, false)
                 } else {
                     symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
@@ -1235,12 +1238,11 @@ class MainActivity : AppCompatActivity() {
     private fun loadAlerts(): JSONArray = AlertStore.load(this)
 
     private fun ensureAlertServiceRunning(resetAuthBackoff: Boolean = false) {
-        val arr = AlertStore.load(this)
         val intent = Intent(this, PriceAlertService::class.java).apply {
             if (resetAuthBackoff) putExtra(PriceAlertService.EXTRA_RESET_AUTH_BACKOFF, true)
         }
         try {
-            if (arr.length() > 0) {
+            if (AlertStore.hasActiveAlerts(this)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     startForegroundService(intent)
                 } else {
@@ -1477,13 +1479,14 @@ class MainActivity : AppCompatActivity() {
             if (!prefillPrice.isNullOrBlank()) {
                 setText(prefillPrice)
                 setSelection(prefillPrice.length)
+            } else if (latestKnownPrice > 0) {
+                setText(formatPriceForSymbol(m.symbol, latestKnownPrice))
             }
             setSelectAllOnFocus(true)
             setTextColor(Color.parseColor("#F3F4F6"))
             setHintTextColor(Color.parseColor("#6B7280"))
             background = pill("#222631", 8, "#3B4252")
             setPadding(dp(12), dp(9), dp(12), dp(9))
-            if (latestKnownPrice > 0) setText(formatPriceForSymbol(m.symbol, latestKnownPrice))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(8)
             }
@@ -2680,6 +2683,9 @@ class MainActivity : AppCompatActivity() {
                                         symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
                                     } else {
                                         currentMarketIdx = 0
+                                        latestKnownPrice = 0.0
+                                        latestSpread = -1.0
+                                        latestTickAtMs = 0L
                                         selectMarket(0)
                                     }
                                 }

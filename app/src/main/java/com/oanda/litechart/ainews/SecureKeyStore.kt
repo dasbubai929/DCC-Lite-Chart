@@ -11,7 +11,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 enum class ProviderKeyType(val prefKey: String, val label: String) {
-    APIHUB_FOREX_FACTORY("apihub_ff_key_enc", "APIHub Forex Factory"),
+    APIHUB_INVESTING("apihub_investing_key_enc", "Investing.com (APIHub)"),
+    APIHUB_TRADINGVIEW("apihub_tradingview_key_enc", "TradingView (APIHub)"),
     GEMINI("gemini_key_enc", "Google Gemini API")
 }
 
@@ -95,10 +96,12 @@ class SharedPrefsKeyValueStore(context: Context, prefsName: String) : KeyValueSt
 }
 
 /**
- * Manages encrypted storage of the exactly TWO provider API keys:
- * 1. APIHub Forex Factory
- * 2. Google Gemini API (Free Tier)
+ * Manages encrypted storage of the THREE independent provider API keys:
+ * 1. Investing.com (APIHub)
+ * 2. TradingView (APIHub)
+ * 3. Google Gemini API (Free Tier)
  *
+ * Old Forex Factory keys are intentionally never copied into either new provider.
  * Keys are never logged, never exposed in exception messages, and excluded from Android backups.
  */
 class SecureKeyStore(
@@ -129,7 +132,7 @@ class SecureKeyStore(
     }
 
     @Synchronized
-    fun hasKey(type: ProviderKeyType): Boolean = !store.getString(type.prefKey).isNullOrBlank()
+    fun hasKey(type: ProviderKeyType): Boolean = getKey(type) != null
 
     @Synchronized
     fun removeKey(type: ProviderKeyType) {
@@ -143,6 +146,7 @@ class SecureKeyStore(
         val k = raw?.trim().orEmpty()
         if (k.isEmpty()) return "Not configured"
         if (k.length <= 8) return "•".repeat(k.length.coerceAtLeast(4))
+        if (k.length <= 12) return "${k.take(2)}••••••${k.takeLast(2)}"
         val prefix = k.take(4)
         val suffix = k.takeLast(4)
         return "$prefix••••••$suffix"

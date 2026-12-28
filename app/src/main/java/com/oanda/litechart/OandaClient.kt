@@ -1039,6 +1039,7 @@ class OandaClient private constructor(context: Context) {
                 if (response.code == 429) {
                     val waitMs = parseRetryAfterMs(response.header("Retry-After"), 2_000L, 60_000L) ?: delayMs.coerceAtLeast(5_000L)
                     hostCooldownUntilMs[host] = System.currentTimeMillis() + waitMs
+                    if (waitMs > 20_000L) return response
                     delayMs = waitMs
                 }
                 if (!retryable || attempt == 3) return response
