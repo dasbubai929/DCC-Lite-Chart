@@ -114,7 +114,7 @@ internal object AiFeedTheme {
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(fg))
             background = rounded(activity, bg, 20, stroke)
-            setPadding(dp(activity, 7), dp(2), dp(7), dp(2))
+            setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2))
             maxLines = 1
         }
 }
