@@ -1,6 +1,12 @@
 package com.oanda.litechart.ainews
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.Dialog
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,17 +20,28 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,28 +50,32 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Main Settings → AI & Data Providers dialog.
- * Strictly manages EXACTLY TWO providers:
- *   1. APIHub Forex Factory (80/month local hard cap)
- *   2. Google Gemini API — Free Tier ONLY (40/day IST hard max)
+ * Redesigned AI & Data Providers BottomSheetDialog matching DCC Lite Chart's obsidian + gold UI.
  *
- * Polished DCC Lite Chart obsidian + champagne-gold UI with:
- * - Status badge pills, styled quota progress bars, inline Show/Hide inside key inputs
- * - Unsaved-key detection before tapping Test
- * - Clean 3-button single-line action row (Save | Test | Remove) with 38dp touch targets
- * - Segmented model mode selector (Auto Free | Individual AI) & searchable Free-Tier picker
+ * Manages strictly TWO zero-cost providers:
+ *   1. APIHub Forex Factory (80/month local cap)
+ *   2. Google Gemini API — Free Tier ONLY (40/day IST cap)
+ *
+ * Features:
+ * - Full Android 16 edge-to-edge WindowInsetsCompat (ime, navigationBars, displayCutout)
+ * - Header-only drag-to-dismiss + NestedScrollView (no accidental sheet dismissal)
+ * - Inline selectable model cards showing ONLY available & working verified Free-Tier models
+ * - Live cooldown countdowns, Paste + Show/Hide key controls, and request diagnostics strip
+ * - Accurate chart-context toggle description & live cached storage counts
  */
 object AiProviderSettingsDialog {
 
     private const val BG_SHEET = "#101620"
-    private const val BG_CARD = "#171F2D"
-    private const val BG_SUBCARD = "#111824"
+    private const val BG_SURFACE = "#151C28"
+    private const val BG_CARD = "#1A2332"
+    private const val BG_SUBCARD = "#121926"
     private const val BG_INPUT = "#0D131D"
     private const val STROKE = "#2B384C"
+    private const val DIVIDER = "#222E40"
     private const val ACCENT = "#E6D4AC"
     private const val ACCENT_DARK = "#141A24"
     private const val TEXT_PRIMARY = "#F3F4F6"
-    private const val TEXT_SECONDARY = "#C8D1DF"
+    private const val TEXT_SECONDARY = "#CBD5E1"
     private const val TEXT_MUTED = "#8E9BB0"
     private const val OK_GREEN = "#34D399"
     private const val OK_BG = "#112922"
@@ -68,7 +89,7 @@ object AiProviderSettingsDialog {
         repo: AiNewsRepository,
         onDismissed: (() -> Unit)? = null,
         onChanged: (() -> Unit)? = null
-    ): AlertDialog? {
+    ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val nestedDialogs = ArrayList<AlertDialog>()
@@ -100,12 +121,12 @@ object AiProviderSettingsDialog {
         fun badgePill(label: String, fgHex: String, bgHex: String, strokeHex: String = fgHex): TextView =
             TextView(activity).apply {
                 text = label
-                textSize = 9.5f
+                textSize = 9f
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.04f
                 setTextColor(Color.parseColor(fgHex))
                 background = rounded(bgHex, 20, strokeHex)
-                setPadding(dp(8), dp(3), dp(8), dp(3))
+                setPadding(dp(7), dp(2), dp(7), dp(2))
                 maxLines = 1
             }
 
@@ -154,7 +175,8 @@ object AiProviderSettingsDialog {
             textColor: String = TEXT_PRIMARY,
             fill: String = "#222E40",
             stroke: String = STROKE,
-            bold: Boolean = false
+            bold: Boolean = false,
+            heightDp: Int = 36
         ): Button = Button(activity).apply {
             text = label
             isAllCaps = false
@@ -164,13 +186,13 @@ object AiProviderSettingsDialog {
             if (bold) setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(textColor))
             background = ripple(fill, 8, stroke)
-            minimumHeight = dp(38)
-            minHeight = dp(38)
+            minimumHeight = dp(heightDp)
+            minHeight = dp(heightDp)
             minimumWidth = 0
             minWidth = 0
             setPadding(dp(10), 0, dp(10), 0)
             stateListAnimator = null
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(heightDp), 1f).apply {
                 leftMargin = dp(3)
                 rightMargin = dp(3)
             }
@@ -186,12 +208,12 @@ object AiProviderSettingsDialog {
             ).apply { bottomMargin = dp(12) }
         }
 
-        fun buildKeyField(hintText: String, initialValue: String): Triple<LinearLayout, EditText, TextView> {
+        fun buildKeyField(hintText: String, initialValue: String): Pair<LinearLayout, EditText> {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = rounded(BG_INPUT, 9, STROKE)
-                setPadding(dp(10), dp(2), dp(6), dp(2))
+                setPadding(dp(10), dp(2), dp(5), dp(2))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     dp(42)
@@ -201,24 +223,49 @@ object AiProviderSettingsDialog {
                 hint = hintText
                 setHintTextColor(Color.parseColor("#5C6A80"))
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
-                textSize = 12.5f
+                textSize = 12f
                 isSingleLine = true
                 background = null
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setText(initialValue)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             }
+            val pasteTv = TextView(activity).apply {
+                text = "PASTE"
+                contentDescription = "Paste API key from clipboard"
+                textSize = 9.5f
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.04f
+                setTextColor(Color.parseColor(TEXT_SECONDARY))
+                gravity = Gravity.CENTER
+                background = ripple("#1A2436", 6, "#2E3B4E")
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)
+                ).apply { rightMargin = dp(4) }
+                setOnClickListener {
+                    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(activity)?.toString()?.trim().orEmpty()
+                    if (clipText.isEmpty()) {
+                        Toast.makeText(activity, "Clipboard is empty.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        et.setText(clipText)
+                        et.setSelection(clipText.length)
+                    }
+                }
+            }
             var visible = false
             val toggleTv = TextView(activity).apply {
                 text = "SHOW"
                 contentDescription = "Show or hide API key"
-                textSize = 10f
+                textSize = 9.5f
                 setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.05f
+                letterSpacing = 0.04f
                 setTextColor(Color.parseColor(ACCENT))
                 gravity = Gravity.CENTER
                 background = ripple("#1A2436", 6, "#2E3B4E")
-                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setPadding(dp(8), dp(6), dp(8), dp(6))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)
                 )
@@ -234,50 +281,118 @@ object AiProviderSettingsDialog {
                 }
             }
             row.addView(et)
+            row.addView(pasteTv)
             row.addView(toggleTv)
-            return Triple(row, et, toggleTv)
+            return row to et
         }
 
+        fun roleBadgeLabel(modelId: String): Pair<String, String> = when (modelId) {
+            "gemini-3.5-flash-lite" -> "RECOMMENDED" to OK_GREEN
+            "gemini-3.8-flash" -> "REASONING" to "#60A5FA"
+            "gemini-3.1-flash-lite" -> "ULTRA-FAST" to ACCENT
+            "gemini-2.5-flash-lite" -> "LEGACY" to TEXT_MUTED
+            else -> "FREE TIER" to OK_GREEN
+        }
+
+        fun cooldownText(untilMs: Long): String? {
+            val remainMs = untilMs - System.currentTimeMillis()
+            if (remainMs <= 0L) return null
+            val secs = (remainMs + 999L) / 1000L
+            return if (secs >= 60L) {
+                "Cooldown active: ~${(secs + 59L) / 60L} min remaining (HTTP 429)."
+            } else {
+                "Cooldown active: ~${secs}s remaining (HTTP 429)."
+            }
+        }
+
+        val dialog = BottomSheetDialog(activity)
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor(BG_SHEET))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            val initH = (activity.resources.displayMetrics.heightPixels * 0.90f).toInt()
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, initH)
         }
 
-        // ---------- Header Summary Banner ----------
-        val banner = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded("#141C29", 10, "#2B384C")
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+        // ---------- Drag Handle + Sheet Header ----------
+        val handleWrap = FrameLayout(activity).apply {
+            setBackgroundColor(Color.parseColor(BG_SURFACE))
+            setPadding(0, dp(7), 0, dp(2))
         }
-        val bannerTop = LinearLayout(activity).apply {
+        handleWrap.addView(View(activity).apply {
+            background = rounded("#36455D", 3)
+            layoutParams = FrameLayout.LayoutParams(dp(38), dp(4), Gravity.CENTER)
+        })
+        root.addView(handleWrap)
+
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(6), dp(12), dp(10))
+            setBackgroundColor(Color.parseColor(BG_SURFACE))
+        }
+        val titleCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
+        }
+        val titleRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        bannerTop.addView(TextView(activity).apply {
-            text = "Strictly Zero-Cost Architecture"
-            textSize = 12f
+        titleRow.addView(TextView(activity).apply {
+            text = "AI & Data Providers"
+            textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(ACCENT))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = dp(7)
+            }
         })
-        bannerTop.addView(badgePill("2 PROVIDERS", OK_GREEN, OK_BG, "#1D4A3C"))
-        banner.addView(bannerTop)
-        banner.addView(TextView(activity).apply {
-            text = "Keys are encrypted with Android Keystore AES-256-GCM and excluded from Android cloud backups. Replacing a key keeps cached data, history, and quota counters."
+        titleRow.addView(badgePill("FREE TIER", OK_GREEN, OK_BG, "#1D4A3C"))
+        titleCol.addView(titleRow)
+        titleCol.addView(TextView(activity).apply {
+            text = "Keys are Keystore-encrypted & excluded from cloud backups"
+            textSize = 10f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(0, dp(2), 0, 0)
+        })
+        val closeBtn = Button(activity).apply {
+            text = "Close"
+            isAllCaps = false
             textSize = 11f
             setTextColor(Color.parseColor(TEXT_MUTED))
-            setLineSpacing(dp(1).toFloat(), 1f)
-            setPadding(0, dp(4), 0, 0)
+            background = ripple(BG_SUBCARD, 8, STROKE)
+            minimumHeight = dp(32)
+            minHeight = dp(32)
+            minimumWidth = 0
+            minWidth = 0
+            stateListAnimator = null
+            setPadding(dp(11), 0, dp(11), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32))
+            setOnClickListener { dialog.dismiss() }
+        }
+        header.addView(titleCol)
+        header.addView(closeBtn)
+        root.addView(header)
+        root.addView(View(activity).apply {
+            setBackgroundColor(Color.parseColor(DIVIDER))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         })
-        root.addView(banner)
+
+        // ---------- Scrollable Body ----------
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(16))
+        }
+        root.addView(NestedScrollView(activity).apply {
+            isNestedScrollingEnabled = true
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(body)
+        })
 
         // ============================================================
-        // CARD 1: APIHub Forex Factory
+        // CARD 1: APIHub Forex Factory (News & Calendar)
         // ============================================================
         val ahCard = makeCard()
         val ahHead = LinearLayout(activity).apply {
@@ -297,11 +412,11 @@ object AiProviderSettingsDialog {
             setTextColor(Color.parseColor(TEXT_PRIMARY))
         })
         ahTitleCol.addView(TextView(activity).apply {
-            text = "Economic calendar & market news · Shared monthly cap"
+            text = "Economic calendar & market news · Monthly cap"
             textSize = 10.5f
             setTextColor(Color.parseColor(TEXT_MUTED))
         })
-        val ahBadge = badgePill("NOT SET", WARN_AMBER, WARN_BG, "#59451F")
+        val ahBadge = badgePill("NOT SET", TEXT_MUTED, "#1C2432", STROKE)
         ahHead.addView(ahTitleCol)
         ahHead.addView(ahBadge)
         ahCard.addView(ahHead)
@@ -312,34 +427,41 @@ object AiProviderSettingsDialog {
             setPadding(0, dp(8), 0, 0)
         }
         val ahProgress = styledProgress(QuotaManager.APIHUB_MONTHLY_LIMIT)
+        val ahCooldownTv = TextView(activity).apply {
+            textSize = 10.5f
+            setTextColor(Color.parseColor(WARN_AMBER))
+            background = rounded(WARN_BG, 7, "#59451F")
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(5) }
+        }
         val ahErrorTv = TextView(activity).apply {
-            textSize = 11f
+            textSize = 10.5f
             setTextColor(Color.parseColor(ERR_RED))
             background = rounded(ERR_BG, 7, "#5E2A30")
             setPadding(dp(9), dp(6), dp(9), dp(6))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(4) }
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(5) }
         }
-        val (ahInputRow, ahInput, _) = buildKeyField(
+        val (ahInputRow, ahInput) = buildKeyField(
             "Paste APIHub Bearer key",
             repo.keyStore.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY).orEmpty()
         )
         val ahUnsavedTv = TextView(activity).apply {
             text = "Unsaved changes — tap Save before testing."
-            textSize = 10.5f
+            textSize = 10f
             setTextColor(Color.parseColor(WARN_AMBER))
             visibility = View.GONE
             setPadding(dp(2), dp(4), 0, 0)
         }
-
         val ahBtnRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
         val ahSaveBtn = actionBtn("Save", ACCENT_DARK, ACCENT, ACCENT, bold = true)
@@ -357,42 +479,50 @@ object AiProviderSettingsDialog {
             background = ripple(WARN_BG, 8, "#5C4726")
             visibility = View.GONE
             minimumHeight = dp(36)
+            stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
 
         fun syncAhUnsaved() {
             val saved = repo.keyStore.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY).orEmpty()
-            val typed = ahInput.text.toString().trim()
-            ahUnsavedTv.visibility = if (typed != saved) View.VISIBLE else View.GONE
+            val dirty = ahInput.text.toString().trim() != saved
+            ahUnsavedTv.visibility = if (dirty) View.VISIBLE else View.GONE
         }
 
         fun refreshAhUi() {
             val savedKey = repo.keyStore.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
-            val ahHasKey = !savedKey.isNullOrBlank()
-            val ahState = repo.quotaManager.getApiHubState()
+            val hasKey = !savedKey.isNullOrBlank()
+            val st = repo.quotaManager.getApiHubState()
+            val cd = cooldownText(st.cooldownUntilMs)
             when {
-                ahState.paymentBlocked402 -> applyBadge(ahBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
-                ahState.stateCorrupted -> applyBadge(ahBadge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
-                !ahHasKey -> applyBadge(ahBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
-                ahState.limitReached -> applyBadge(ahBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
-                ahState.lastSuccessMs > 0L -> applyBadge(ahBadge, "CONNECTED", OK_GREEN, OK_BG, "#1D4A3C")
+                st.paymentBlocked402 -> applyBadge(ahBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
+                st.stateCorrupted -> applyBadge(ahBadge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
+                !hasKey -> applyBadge(ahBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
+                cd != null -> applyBadge(ahBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
+                st.limitReached -> applyBadge(ahBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
+                st.lastSuccessMs > 0L -> applyBadge(ahBadge, "CONNECTED", OK_GREEN, OK_BG, "#1D4A3C")
                 else -> applyBadge(ahBadge, "KEY SAVED", ACCENT, "#242118", "#5B4D2B")
             }
-            val lastOk = if (ahState.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(ahState.lastSuccessMs) else "Never"
+            val lastOk = if (st.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(st.lastSuccessMs) else "Never"
             val masked = repo.keyStore.maskKey(savedKey)
-            ahMetaTv.text = "Monthly (${ahState.monthKey} IST): ${ahState.usedCount} / ${ahState.hardLimit} used · ${ahState.remaining} left (20 buffer)\nKey: $masked · Last OK: $lastOk"
-            tintProgress(ahProgress, ahState.usedCount, ahState.hardLimit)
-            val ahErr = ahState.lastQuotaError ?: ahState.lastError
+            ahMetaTv.text = "Monthly (${st.monthKey} IST): ${st.usedCount} / ${st.hardLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
+            tintProgress(ahProgress, st.usedCount, st.hardLimit)
+            if (cd != null) {
+                ahCooldownTv.text = cd
+                ahCooldownTv.visibility = View.VISIBLE
+            } else {
+                ahCooldownTv.visibility = View.GONE
+            }
+            val ahErr = st.lastQuotaError ?: st.lastError
             if (!ahErr.isNullOrBlank()) {
                 ahErrorTv.text = ahErr
                 ahErrorTv.visibility = View.VISIBLE
             } else {
                 ahErrorTv.visibility = View.GONE
             }
-            ahAck402Btn.visibility = if (ahState.paymentBlocked402) View.VISIBLE else View.GONE
+            ahAck402Btn.visibility = if (st.paymentBlocked402) View.VISIBLE else View.GONE
             syncAhUnsaved()
         }
 
@@ -408,11 +538,7 @@ object AiProviderSettingsDialog {
                 return@setOnClickListener
             }
             val ok = repo.saveApiKey(ProviderKeyType.APIHUB_FOREX_FACTORY, raw)
-            Toast.makeText(
-                activity,
-                if (ok) "APIHub key encrypted & saved (no auto-fetch)." else "Failed to encrypt APIHub key.",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(activity, if (ok) "APIHub key saved (no auto-fetch)." else "Failed to encrypt APIHub key.", Toast.LENGTH_SHORT).show()
             refreshAhUi()
             onChanged?.invoke()
         }
@@ -429,11 +555,7 @@ object AiProviderSettingsDialog {
                 ahTestBtn.isEnabled = true
                 ahTestBtn.text = "Test"
                 when (res) {
-                    is AiNewsResult.Success -> Toast.makeText(
-                        activity,
-                        "APIHub OK · ${res.data} calendar events today (1 of 80/mo used).",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    is AiNewsResult.Success -> Toast.makeText(activity, "APIHub OK · ${res.data} calendar events today (1 of 80/mo used).", Toast.LENGTH_LONG).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
                 refreshAhUi()
@@ -441,39 +563,44 @@ object AiProviderSettingsDialog {
             }
         }
         ahRemoveBtn.setOnClickListener {
-            showNested(AlertDialog.Builder(activity)
-                .setTitle("Remove APIHub key?")
-                .setMessage("Cached news, calendar events, bookmarks, and monthly quota count will be preserved.")
-                .setPositiveButton("Remove") { _, _ ->
-                    repo.removeApiKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
-                    ahInput.setText("")
-                    refreshAhUi()
-                    onChanged?.invoke()
-                }
-                .setNegativeButton("Cancel", null))
+            showNested(
+                AlertDialog.Builder(activity)
+                    .setTitle("Remove APIHub key?")
+                    .setMessage("Cached news, calendar events, bookmarks, and monthly quota count will be preserved.")
+                    .setPositiveButton("Remove") { _, _ ->
+                        repo.removeApiKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
+                        ahInput.setText("")
+                        refreshAhUi()
+                        onChanged?.invoke()
+                    }
+                    .setNegativeButton("Cancel", null)
+            )
         }
         ahAck402Btn.setOnClickListener {
-            showNested(AlertDialog.Builder(activity)
-                .setTitle("Clear HTTP 402 block?")
-                .setMessage("Only clear after confirming your APIHub account is on a free quota with no charges. The monthly counter will NOT reset.")
-                .setPositiveButton("Clear Block") { _, _ ->
-                    repo.quotaManager.acknowledgeApiHub402Block()
-                    refreshAhUi()
-                }
-                .setNegativeButton("Cancel", null))
+            showNested(
+                AlertDialog.Builder(activity)
+                    .setTitle("Clear HTTP 402 block?")
+                    .setMessage("Only clear after confirming your APIHub account is on a free quota with no charges. The monthly counter will NOT reset.")
+                    .setPositiveButton("Clear Block") { _, _ ->
+                        repo.quotaManager.acknowledgeApiHub402Block()
+                        refreshAhUi()
+                    }
+                    .setNegativeButton("Cancel", null)
+            )
         }
 
         ahCard.addView(ahMetaTv)
         ahCard.addView(ahProgress)
+        ahCard.addView(ahCooldownTv)
         ahCard.addView(ahErrorTv)
         ahCard.addView(ahInputRow)
         ahCard.addView(ahUnsavedTv)
         ahCard.addView(ahBtnRow)
         ahCard.addView(ahAck402Btn)
-        root.addView(ahCard)
+        body.addView(ahCard)
 
         // ============================================================
-        // CARD 2: Google Gemini API (Free Tier ONLY)
+        // CARD 2: Google Gemini API (Free Tier Only)
         // ============================================================
         val gmCard = makeCard()
         val gmHead = LinearLayout(activity).apply {
@@ -493,7 +620,7 @@ object AiProviderSettingsDialog {
             setTextColor(Color.parseColor(TEXT_PRIMARY))
         })
         gmTitleCol.addView(TextView(activity).apply {
-            text = "Free Tier Flash / Flash-Lite only · No billing"
+            text = "Verified Free-Tier Flash & Flash-Lite models only"
             textSize = 10.5f
             setTextColor(Color.parseColor(TEXT_MUTED))
         })
@@ -508,6 +635,16 @@ object AiProviderSettingsDialog {
             setPadding(0, dp(8), 0, 0)
         }
         val gmProgress = styledProgress(QuotaManager.GEMINI_DAILY_HARD_MAX)
+        val gmCooldownTv = TextView(activity).apply {
+            textSize = 10.5f
+            setTextColor(Color.parseColor(WARN_AMBER))
+            background = rounded(WARN_BG, 7, "#59451F")
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
 
         // Segmented model mode selector
         val modeRow = LinearLayout(activity).apply {
@@ -515,125 +652,147 @@ object AiProviderSettingsDialog {
             background = rounded(BG_SUBCARD, 9, STROKE)
             setPadding(dp(3), dp(3), dp(3), dp(3))
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(36)
             ).apply {
-                topMargin = dp(4)
+                topMargin = dp(2)
                 bottomMargin = dp(8)
             }
         }
         val autoModeTv = TextView(activity).apply {
-            text = "Auto Recommended Free"
+            text = "Auto Free"
             textSize = 11f
             gravity = Gravity.CENTER
             maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
         val indivModeTv = TextView(activity).apply {
-            text = "Individual Free Model"
+            text = "Manual Model"
             textSize = 11f
             gravity = Gravity.CENTER
             maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
         modeRow.addView(autoModeTv)
         modeRow.addView(indivModeTv)
 
-        // Active model detail card
-        val modelBox = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(BG_SUBCARD, 9, STROKE)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
-        }
-        val modelBoxTop = LinearLayout(activity).apply {
+        // Inline Model Picker Header
+        val modelsHeader = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-        }
-        val modelNameTv = TextView(activity).apply {
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(TEXT_PRIMARY))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(6)
-            }
-        }
-        val modelTierBadge = badgePill("FREE TIER", OK_GREEN, OK_BG, "#1D4A3C")
-        modelBoxTop.addView(modelNameTv)
-        modelBoxTop.addView(modelTierBadge)
-        val modelDetailTv = TextView(activity).apply {
-            textSize = 10.5f
-            setTextColor(Color.parseColor(TEXT_MUTED))
-            setPadding(0, dp(3), 0, 0)
-            setLineSpacing(dp(1).toFloat(), 1f)
-        }
-        modelBox.addView(modelBoxTop)
-        modelBox.addView(modelDetailTv)
-
-        val modelActionsRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        val modelsHeaderTv = TextView(activity).apply {
+            text = "Available Working Models"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(TEXT_SECONDARY))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val refreshModelsBtn = Button(activity).apply {
+            text = "Refresh (0 quota)"
+            isAllCaps = false
+            textSize = 10f
+            setTextColor(Color.parseColor(ACCENT))
+            background = ripple("#1F2A3C", 7, "#3D4C63")
+            minimumHeight = dp(29)
+            minHeight = dp(29)
+            minimumWidth = 0
+            minWidth = 0
+            stateListAnimator = null
+            setPadding(dp(9), 0, dp(9), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(29))
+        }
+        modelsHeader.addView(modelsHeaderTv)
+        modelsHeader.addView(refreshModelsBtn)
+
+        // Inline working-model cards container (replaces buried popup picker!)
+        val modelsListCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+
+        // Last request diagnostics strip
+        val diagBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(BG_SUBCARD, 8, DIVIDER)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8) }
         }
-        val pickModelBtn = actionBtn("Pick Free AI", ACCENT, "#1F2A3C", "#3D4C63")
-        val refreshModelsBtn = actionBtn("Refresh (0 quota)")
-        modelActionsRow.addView(pickModelBtn)
-        modelActionsRow.addView(refreshModelsBtn)
-
-        // Daily cap slider
-        val limitLabelTv = TextView(activity).apply {
-            textSize = 11f
+        val diagTitleTv = TextView(activity).apply {
+            textSize = 9.5f
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.04f
             setTextColor(Color.parseColor(TEXT_MUTED))
         }
+        val diagBodyTv = TextView(activity).apply {
+            textSize = 10.5f
+            setTextColor(Color.parseColor(TEXT_SECONDARY))
+            setPadding(0, dp(2), 0, 0)
+            setLineSpacing(dp(1).toFloat(), 1f)
+        }
+        diagBox.addView(diagTitleTv)
+        diagBox.addView(diagBodyTv)
+
+        // Daily safety cap row
+        val capHeader = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, 0)
+        }
+        capHeader.addView(TextView(activity).apply {
+            text = "Daily safety cap (resets midnight IST)"
+            textSize = 11f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val capValuePill = badgePill("40 / day", ACCENT, "#221F17", "#52462A")
+        capHeader.addView(capValuePill)
         val limitSeek = SeekBar(activity).apply {
             max = QuotaManager.GEMINI_DAILY_HARD_MAX - 1
             progress = (repo.getGeminiDailyLimit() - 1).coerceIn(0, QuotaManager.GEMINI_DAILY_HARD_MAX - 1)
             progressTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
             thumbTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(4) }
         }
 
         val gmErrorTv = TextView(activity).apply {
-            textSize = 11f
+            textSize = 10.5f
             setTextColor(Color.parseColor(ERR_RED))
             background = rounded(ERR_BG, 7, "#5E2A30")
             setPadding(dp(9), dp(6), dp(9), dp(6))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(4)
                 bottomMargin = dp(2)
             }
         }
 
-        val (gmInputRow, gmInput, _) = buildKeyField(
+        val (gmInputRow, gmInput) = buildKeyField(
             "Paste Google AI Studio API key",
             repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty()
         )
         val gmUnsavedTv = TextView(activity).apply {
             text = "Unsaved changes — tap Save before testing or refreshing models."
-            textSize = 10.5f
+            textSize = 10f
             setTextColor(Color.parseColor(WARN_AMBER))
             visibility = View.GONE
             setPadding(dp(2), dp(4), 0, 0)
         }
-
         val gmBtnRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
         val gmSaveBtn = actionBtn("Save", ACCENT_DARK, ACCENT, ACCENT, bold = true)
@@ -645,27 +804,34 @@ object AiProviderSettingsDialog {
 
         fun syncGmUnsaved() {
             val saved = repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty()
-            val typed = gmInput.text.toString().trim()
-            gmUnsavedTv.visibility = if (typed != saved) View.VISIBLE else View.GONE
+            gmUnsavedTv.visibility = if (gmInput.text.toString().trim() != saved) View.VISIBLE else View.GONE
         }
 
         fun refreshGmUi() {
             val savedKey = repo.keyStore.getKey(ProviderKeyType.GEMINI)
-            val gmHasKey = !savedKey.isNullOrBlank()
-            val gmState = repo.quotaManager.getGeminiState()
+            val hasKey = !savedKey.isNullOrBlank()
+            val st = repo.quotaManager.getGeminiState()
+            val cd = cooldownText(st.cooldownUntilMs)
             when {
-                gmState.stateCorrupted -> applyBadge(gmBadge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
-                !gmHasKey -> applyBadge(gmBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
-                gmState.usedCount >= gmState.configuredLimit -> applyBadge(gmBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
-                gmState.lastSuccessMs > 0L -> applyBadge(gmBadge, "CONNECTED", OK_GREEN, OK_BG, "#1D4A3C")
+                st.stateCorrupted -> applyBadge(gmBadge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
+                !hasKey -> applyBadge(gmBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
+                cd != null -> applyBadge(gmBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
+                st.usedCount >= st.configuredLimit -> applyBadge(gmBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
+                st.lastSuccessMs > 0L -> applyBadge(gmBadge, "CONNECTED", OK_GREEN, OK_BG, "#1D4A3C")
                 else -> applyBadge(gmBadge, "KEY SAVED", ACCENT, "#242118", "#5B4D2B")
             }
-            val lastOk = if (gmState.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(gmState.lastSuccessMs) else "Never"
+            val lastOk = if (st.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(st.lastSuccessMs) else "Never"
             val masked = repo.keyStore.maskKey(savedKey)
-            gmMetaTv.text = "Daily (${gmState.dayKey} IST): ${gmState.usedCount} / ${gmState.configuredLimit} used · ${gmState.remaining} left\nKey: $masked · Last OK: $lastOk"
-            tintProgress(gmProgress, gmState.usedCount, gmState.configuredLimit)
+            gmMetaTv.text = "Daily (${st.dayKey} IST): ${st.usedCount} / ${st.configuredLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
+            tintProgress(gmProgress, st.usedCount, st.configuredLimit)
+            if (cd != null) {
+                gmCooldownTv.text = cd
+                gmCooldownTv.visibility = View.VISIBLE
+            } else {
+                gmCooldownTv.visibility = View.GONE
+            }
 
-            // Segmented control style
+            // Segmented mode toggle
             val isAuto = repo.modelSelectionMode == GeminiModelMode.AUTOMATIC
             autoModeTv.background = if (isAuto) rounded(ACCENT, 7) else null
             autoModeTv.setTextColor(Color.parseColor(if (isAuto) ACCENT_DARK else TEXT_MUTED))
@@ -675,140 +841,53 @@ object AiProviderSettingsDialog {
             indivModeTv.setTextColor(Color.parseColor(if (!isAuto) ACCENT_DARK else TEXT_MUTED))
             indivModeTv.setTypeface(null, if (!isAuto) Typeface.BOLD else Typeface.NORMAL)
 
-            // Active model box
+            // Inline working-models list (strictly available & working verified Free-Tier models ONLY)
+            modelsListCol.removeAllViews()
             val cat = repo.getCachedModelCatalogue()
-            val refText = if (cat.lastRefreshedMs > 0L) {
-                ForexFactoryParser.formatIstDateTime(cat.lastRefreshedMs)
+            val workingModels = repo.getWorkingProjectModels()
+            val hiddenCount = (cat.models.size - workingModels.size).coerceAtLeast(0)
+            val activeId = repo.getActiveModelIdDisplay()
+            val refLabel = if (cat.lastRefreshedMs > 0L) {
+                "Updated ${ForexFactoryParser.formatIstDateTime(cat.lastRefreshedMs)}"
             } else {
                 "Not refreshed yet"
             }
-            if (isAuto) {
-                val activeId = repo.getActiveModelIdDisplay()
-                val spec = GeminiModelEligibility.specFor(activeId)
-                modelNameTv.text = spec?.displayName ?: activeId
-                applyBadge(modelTierBadge, "FREE TIER", OK_GREEN, OK_BG, "#1D4A3C")
-                modelDetailTv.text = buildString {
-                    append("ID: $activeId")
-                    spec?.tierNote?.let { append("\n$it") }
-                    append("\nCatalogue: $refText")
-                    gmState.lastModelId?.let { append(" · Last reply: $it") }
-                }
-            } else {
-                val sel = repo.getSelectedModelInfo()
-                if (sel != null) {
-                    modelNameTv.text = sel.displayName
-                    applyBadge(modelTierBadge, "VERIFIED", OK_GREEN, OK_BG, "#1D4A3C")
-                    val limits = listOfNotNull(
-                        sel.inputTokenLimit?.let { "In ${it} tok" },
-                        sel.outputTokenLimit?.let { "Out ${it} tok" }
-                    ).joinToString(" · ")
-                    modelDetailTv.text = buildString {
-                        append("ID: ${sel.id}")
-                        if (limits.isNotEmpty()) append(" · $limits")
-                        append("\n${sel.tierNote}")
-                        append("\nCatalogue: $refText")
-                    }
-                } else {
-                    val rawSel = repo.selectedIndividualModelId
-                    modelNameTv.text = rawSel ?: "No model selected"
-                    applyBadge(modelTierBadge, "UNAVAILABLE", ERR_RED, ERR_BG, "#612B32")
-                    modelDetailTv.text = if (rawSel != null) {
-                        "Not available on your project or catalogue needs refresh. No silent fallback will be used."
+            modelsHeaderTv.text = "Available Working Models (${workingModels.size})"
+
+            if (workingModels.isEmpty()) {
+                modelsListCol.addView(TextView(activity).apply {
+                    text = if (!hasKey) {
+                        "Save your Google AI Studio key, then tap 'Refresh (0 quota)' to load available working models."
+                    } else if (cat.lastRefreshedMs <= 0L) {
+                        "Tap 'Refresh (0 quota)' to verify which Free-Tier models are active on your project."
                     } else {
-                        "Tap 'Pick Free AI' to select a verified Free-Tier Flash/Flash-Lite model."
+                        "No working verified Free-Tier models found ($refLabel). Deprecated (e.g. gemini-2.5-flash) and paid models are excluded."
                     }
-                }
-            }
-
-            limitLabelTv.text = "Daily local safety cap (1–40, resets midnight IST): ${gmState.configuredLimit}"
-            if (!gmState.lastError.isNullOrBlank()) {
-                gmErrorTv.text = gmState.lastError
-                gmErrorTv.visibility = View.VISIBLE
+                    textSize = 10.5f
+                    setTextColor(Color.parseColor(TEXT_MUTED))
+                    background = rounded(BG_SUBCARD, 9, STROKE)
+                    setPadding(dp(10), dp(9), dp(10), dp(9))
+                })
             } else {
-                gmErrorTv.visibility = View.GONE
-            }
-            syncGmUnsaved()
-        }
-
-        fun showFreeModelPicker() {
-            val cat = repo.getCachedModelCatalogue()
-            if (cat.models.isEmpty()) {
-                Toast.makeText(
-                    activity,
-                    "Save your Google AI Studio key and tap 'Refresh (0 quota)' first.",
-                    Toast.LENGTH_LONG
-                ).show()
-                return
-            }
-            val pickerWrap = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor(BG_SHEET))
-                setPadding(dp(14), dp(12), dp(14), dp(8))
-            }
-            val searchEt = EditText(activity).apply {
-                hint = "Search verified Free-Tier Gemini models…"
-                setHintTextColor(Color.parseColor("#5C6A80"))
-                setTextColor(Color.parseColor(TEXT_PRIMARY))
-                textSize = 12.5f
-                isSingleLine = true
-                background = rounded(BG_INPUT, 9, STROKE)
-                setPadding(dp(12), dp(9), dp(12), dp(9))
-            }
-            val listCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            val pickerScroll = ScrollView(activity).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    (activity.resources.displayMetrics.heightPixels * 0.48f).toInt()
-                ).apply { topMargin = dp(10) }
-                addView(listCol)
-            }
-            pickerWrap.addView(searchEt)
-            pickerWrap.addView(pickerScroll)
-
-            val pickerDialog = AlertDialog.Builder(activity)
-                .setTitle("Free-Tier Gemini Models (${cat.models.size})")
-                .setView(pickerWrap)
-                .setNegativeButton("Close", null)
-                .create()
-            nestedDialogs.add(pickerDialog)
-            pickerDialog.setOnDismissListener { nestedDialogs.remove(pickerDialog) }
-
-            fun populate(query: String) {
-                listCol.removeAllViews()
-                val q = query.trim().lowercase(Locale.US)
-                val matches = cat.models.filter {
-                    q.isEmpty() ||
-                        it.displayName.lowercase(Locale.US).contains(q) ||
-                        it.id.lowercase(Locale.US).contains(q)
-                }
-                if (matches.isEmpty()) {
-                    listCol.addView(TextView(activity).apply {
-                        text = "No verified Free-Tier Gemini models match your search."
-                        textSize = 12f
-                        setTextColor(Color.parseColor(TEXT_MUTED))
-                        gravity = Gravity.CENTER
-                        setPadding(dp(8), dp(20), dp(8), dp(20))
-                    })
-                    return
-                }
-                for (m in matches) {
-                    val isSelected = repo.modelSelectionMode == GeminiModelMode.INDIVIDUAL &&
-                        repo.selectedIndividualModelId == m.id
+                for (m in workingModels) {
+                    val isSelected = if (isAuto) m.id == activeId else repo.selectedIndividualModelId == m.id
+                    val (roleLabel, roleColor) = roleBadgeLabel(m.id)
                     val card = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
-                        background = ripple(if (isSelected) "#223047" else BG_CARD, 10, if (isSelected) ACCENT else STROKE)
-                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        background = ripple(
+                            if (isSelected) "#1F2D42" else BG_SUBCARD,
+                            9,
+                            if (isSelected) ACCENT else STROKE
+                        )
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
                         layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = dp(8) }
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(6) }
                         setOnClickListener {
                             repo.selectedIndividualModelId = m.id
                             repo.modelSelectionMode = GeminiModelMode.INDIVIDUAL
                             refreshGmUi()
                             onChanged?.invoke()
-                            Toast.makeText(activity, "Selected ${m.displayName}", Toast.LENGTH_SHORT).show()
-                            pickerDialog.dismiss()
                         }
                     }
                     val topLine = LinearLayout(activity).apply {
@@ -816,37 +895,71 @@ object AiProviderSettingsDialog {
                         gravity = Gravity.CENTER_VERTICAL
                     }
                     topLine.addView(TextView(activity).apply {
-                        text = (if (isSelected) "✓ " else "") + m.displayName
-                        textSize = 12.5f
+                        text = (if (isSelected) "● " else "○ ") + m.displayName
+                        textSize = 12f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isSelected) ACCENT else TEXT_PRIMARY))
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            rightMargin = dp(6)
+                        }
                     })
-                    topLine.addView(badgePill("FREE TIER", OK_GREEN, OK_BG, "#1D4A3C"))
+                    topLine.addView(badgePill(roleLabel, roleColor, "#151D2B", roleColor))
                     card.addView(topLine)
                     val limits = listOfNotNull(
-                        m.inputTokenLimit?.let { "In: $it tok" },
-                        m.outputTokenLimit?.let { "Out: $it tok" }
+                        m.inputTokenLimit?.let { "In ${it / 1024}k" },
+                        m.outputTokenLimit?.let { "Out ${it / 1024}k" }
                     ).joinToString(" · ")
                     card.addView(TextView(activity).apply {
-                        text = "${m.id}\n${m.tierNote}" + (if (limits.isNotEmpty()) "\n$limits · generateContent" else "\ngenerateContent")
-                        textSize = 10.5f
+                        text = "${m.id}" + (if (limits.isNotEmpty()) " · $limits" else "") + "\n${m.tierNote}"
+                        textSize = 10f
                         setTextColor(Color.parseColor(TEXT_MUTED))
-                        setPadding(0, dp(3), 0, 0)
+                        setPadding(dp(13), dp(2), 0, 0)
                     })
-                    listCol.addView(card)
+                    modelsListCol.addView(card)
                 }
+                val footNote = buildString {
+                    append(refLabel)
+                    if (hiddenCount > 0) append(" · $hiddenCount unavailable hidden")
+                    append(" · Deprecated/paid models excluded")
+                }
+                modelsListCol.addView(TextView(activity).apply {
+                    text = footNote
+                    textSize = 9.5f
+                    setTextColor(Color.parseColor("#7D8A9E"))
+                    setPadding(dp(2), 0, dp(2), dp(2))
+                })
             }
 
-            searchEt.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    populate(s?.toString().orEmpty())
+            // Diagnostics strip
+            val diag = repo.lastGeminiDiagnostic
+            if (diag != null) {
+                diagBox.visibility = View.VISIBLE
+                diagTitleTv.text = if (diag.ok) "LAST REQUEST · OK" else "LAST REQUEST · FAILED"
+                diagTitleTv.setTextColor(Color.parseColor(if (diag.ok) OK_GREEN else ERR_RED))
+                val parts = ArrayList<String>()
+                parts.add(diag.modelId)
+                if (diag.elapsedMs > 0L) parts.add(String.format(Locale.US, "%.1fs", diag.elapsedMs / 1000.0))
+                if (diag.httpCode != null) parts.add("HTTP ${diag.httpCode}")
+                if (diag.candidateTokens != null || diag.thoughtTokens != null) {
+                    val c = diag.candidateTokens ?: 0
+                    val t = diag.thoughtTokens ?: 0
+                    parts.add("tok out:$c think:$t")
                 }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-            populate("")
-            if (!activity.isFinishing && !activity.isDestroyed) pickerDialog.show()
+                diag.finishReason?.takeIf { it.isNotBlank() && it != "STOP" }?.let { parts.add("finish:$it") }
+                val summary = parts.joinToString(" · ")
+                diagBodyTv.text = if (diag.ok) summary else "$summary\n${diag.message}"
+            } else {
+                diagBox.visibility = View.GONE
+            }
+
+            capValuePill.text = "${st.configuredLimit} / day"
+            if (!st.lastError.isNullOrBlank()) {
+                gmErrorTv.text = st.lastError
+                gmErrorTv.visibility = View.VISIBLE
+            } else {
+                gmErrorTv.visibility = View.GONE
+            }
+            syncGmUnsaved()
         }
 
         autoModeTv.setOnClickListener {
@@ -856,11 +969,13 @@ object AiProviderSettingsDialog {
         }
         indivModeTv.setOnClickListener {
             repo.modelSelectionMode = GeminiModelMode.INDIVIDUAL
+            val working = repo.getWorkingProjectModels()
+            if (repo.selectedIndividualModelId == null && working.isNotEmpty()) {
+                repo.selectedIndividualModelId = working.first().id
+            }
             refreshGmUi()
-            if (repo.selectedIndividualModelId == null) showFreeModelPicker()
             onChanged?.invoke()
         }
-        pickModelBtn.setOnClickListener { showFreeModelPicker() }
         refreshModelsBtn.setOnClickListener {
             val saved = repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty()
             if (gmInput.text.toString().trim() != saved) {
@@ -876,7 +991,7 @@ object AiProviderSettingsDialog {
                 when (res) {
                     is AiNewsResult.Success -> Toast.makeText(
                         activity,
-                        "Found ${res.data.models.size} verified Free-Tier model(s) on your project (0 AI quota used).",
+                        "Found ${res.data.models.size} working verified Free-Tier model(s) (0 quota used).",
                         Toast.LENGTH_LONG
                     ).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
@@ -889,7 +1004,7 @@ object AiProviderSettingsDialog {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
                     val saved = repo.setGeminiDailyLimit(progress + 1)
-                    limitLabelTv.text = "Daily local safety cap (1–40, resets midnight IST): $saved"
+                    capValuePill.text = "$saved / day"
                     refreshGmUi()
                 }
             }
@@ -908,11 +1023,7 @@ object AiProviderSettingsDialog {
                 return@setOnClickListener
             }
             val ok = repo.saveApiKey(ProviderKeyType.GEMINI, raw)
-            Toast.makeText(
-                activity,
-                if (ok) "Gemini key encrypted & saved (cache & quota preserved)." else "Failed to encrypt Gemini key.",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(activity, if (ok) "Gemini key saved (cache & quota preserved)." else "Failed to encrypt Gemini key.", Toast.LENGTH_SHORT).show()
             refreshGmUi()
             onChanged?.invoke()
         }
@@ -931,11 +1042,7 @@ object AiProviderSettingsDialog {
                 when (res) {
                     is AiNewsResult.Success -> {
                         val secs = String.format(Locale.US, "%.1fs", res.data.elapsedMs / 1000.0)
-                        Toast.makeText(
-                            activity,
-                            "Gemini OK via ${res.data.modelId} in $secs (1 request counted).",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        Toast.makeText(activity, "Gemini OK via ${res.data.modelId} in $secs (1 request counted).", Toast.LENGTH_LONG).show()
                     }
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
@@ -944,101 +1051,261 @@ object AiProviderSettingsDialog {
             }
         }
         gmRemoveBtn.setOnClickListener {
-            showNested(AlertDialog.Builder(activity)
-                .setTitle("Remove Google Gemini key?")
-                .setMessage("Cached analyses, chat history, and daily usage count will be preserved. Gemini requests will stop until a key is added.")
-                .setPositiveButton("Remove") { _, _ ->
-                    repo.removeApiKey(ProviderKeyType.GEMINI)
-                    gmInput.setText("")
-                    refreshGmUi()
-                    onChanged?.invoke()
-                }
-                .setNegativeButton("Cancel", null))
+            showNested(
+                AlertDialog.Builder(activity)
+                    .setTitle("Remove Google Gemini key?")
+                    .setMessage("Cached analyses, chat history, and daily usage count will be preserved. Gemini requests will stop until a key is added.")
+                    .setPositiveButton("Remove") { _, _ ->
+                        repo.removeApiKey(ProviderKeyType.GEMINI)
+                        gmInput.setText("")
+                        refreshGmUi()
+                        onChanged?.invoke()
+                    }
+                    .setNegativeButton("Cancel", null)
+            )
         }
 
         gmCard.addView(gmMetaTv)
         gmCard.addView(gmProgress)
+        gmCard.addView(gmCooldownTv)
         gmCard.addView(modeRow)
-        gmCard.addView(modelBox)
-        gmCard.addView(modelActionsRow)
-        gmCard.addView(limitLabelTv)
+        gmCard.addView(modelsHeader)
+        gmCard.addView(modelsListCol)
+        gmCard.addView(diagBox)
+        gmCard.addView(capHeader)
         gmCard.addView(limitSeek)
         gmCard.addView(gmErrorTv)
         gmCard.addView(gmInputRow)
         gmCard.addView(gmUnsavedTv)
         gmCard.addView(gmBtnRow)
-        root.addView(gmCard)
+        body.addView(gmCard)
 
         // ============================================================
-        // CARD 3: Context & Local Cache
+        // CARD 3: Context & Local Storage
         // ============================================================
         val prefCard = makeCard()
         prefCard.addView(TextView(activity).apply {
             text = "Context & Local Storage"
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(TEXT_PRIMARY))
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(8))
         })
-        val ctxCheck = CheckBox(activity).apply {
-            text = "Automatic chart context (use active symbol & timeframe as relevance hint)"
-            textSize = 11.5f
-            setTextColor(Color.parseColor(TEXT_SECONDARY))
-            buttonTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
+
+        val switchRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(BG_SUBCARD, 9, STROKE)
+            setPadding(dp(11), dp(9), dp(10), dp(9))
+        }
+        val switchTextCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
+        }
+        switchTextCol.addView(TextView(activity).apply {
+            text = "Attach active chart data"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(TEXT_PRIMARY))
+        })
+        switchTextCol.addView(TextView(activity).apply {
+            text = "Includes 24h Smart Hybrid candles, indicators, VP & DWM levels in AI Insights & Assistant."
+            textSize = 10.5f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(0, dp(2), 0, 0)
+        })
+        val ctxSwitch = SwitchCompat(activity).apply {
             isChecked = repo.autoChartContextEnabled
+            thumbTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
+            trackTintList = ColorStateList.valueOf(Color.parseColor("#3B4B63"))
+            contentDescription = "Attach active chart data to AI requests"
             setOnCheckedChangeListener { _, checked ->
                 repo.autoChartContextEnabled = checked
                 onChanged?.invoke()
             }
         }
-        prefCard.addView(ctxCheck)
+        switchRow.addView(switchTextCol)
+        switchRow.addView(ctxSwitch)
+        prefCard.addView(switchRow)
+
+        val cacheCountsTv = TextView(activity).apply {
+            text = "Checking local cache…"
+            textSize = 10.5f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(dp(2), dp(10), 0, dp(5))
+        }
+        prefCard.addView(cacheCountsTv)
+
+        fun refreshCacheCounts() {
+            scope.launch {
+                val (stories, events, analyses) = repo.getCacheCounts()
+                cacheCountsTv.text = "Cached: $stories news · $events calendar events · $analyses AI analyses"
+            }
+        }
 
         val clearCacheBtn = Button(activity).apply {
-            text = "Clear Cached News, Calendar & AI Analyses"
+            text = "Clear Cached News, Calendar & Analyses"
             isAllCaps = false
             textSize = 11.5f
             setTextColor(Color.parseColor(TEXT_SECONDARY))
             background = ripple(BG_SUBCARD, 8, STROKE)
             minimumHeight = dp(38)
+            minHeight = dp(38)
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
-            ).apply { topMargin = dp(8) }
+            )
             setOnClickListener {
-                showNested(AlertDialog.Builder(activity)
-                    .setTitle("Clear cached AI News data?")
-                    .setMessage("Removes cached news stories, calendar events, and AI analyses. Your API keys, bookmarks, chat history, and quota counters are NOT affected.")
-                    .setPositiveButton("Clear Cache") { _, _ ->
-                        scope.launch {
-                            repo.clearCachedContent(includeBookmarks = false)
-                            Toast.makeText(activity, "Cache cleared. Keys, bookmarks & quotas preserved.", Toast.LENGTH_SHORT).show()
-                            onChanged?.invoke()
-                        }
-                    }
-                    .setNegativeButton("Cancel", null))
+                scope.launch {
+                    val (stories, events, analyses) = repo.getCacheCounts()
+                    showNested(
+                        AlertDialog.Builder(activity)
+                            .setTitle("Clear cached AI News data?")
+                            .setMessage("Removes $stories stories, $events calendar events, and $analyses AI analyses.\n\nAPI keys, bookmarks, chat history, and quota counters are preserved.")
+                            .setPositiveButton("Clear Cache") { _, _ ->
+                                scope.launch {
+                                    repo.clearCachedContent(includeBookmarks = false)
+                                    Toast.makeText(activity, "Cache cleared. Keys, bookmarks & quotas preserved.", Toast.LENGTH_SHORT).show()
+                                    refreshCacheCounts()
+                                    onChanged?.invoke()
+                                }
+                            }
+                            .setNegativeButton("Cancel", null)
+                    )
+                }
             }
         }
         prefCard.addView(clearCacheBtn)
-        prefCard.addView(TextView(activity).apply {
-            text = "Keys, bookmarks, chat history, and quota counters are preserved."
-            textSize = 10f
-            setTextColor(Color.parseColor(TEXT_MUTED))
-            setPadding(dp(2), dp(4), 0, 0)
-        })
-        root.addView(prefCard)
+        body.addView(prefCard)
 
         refreshAhUi()
         refreshGmUi()
+        refreshCacheCounts()
 
-        val scroll = ScrollView(activity).apply {
-            setBackgroundColor(Color.parseColor(BG_SHEET))
-            addView(root)
+        // ---------- BottomSheetDialog Window, Android 16 Insets & Header Drag ----------
+        dialog.setContentView(root)
+        dialog.window?.let { win ->
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            WindowCompat.getInsetsController(win, win.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
         }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle("AI & Data Providers")
-            .setView(scroll)
-            .setPositiveButton("Done", null)
-            .create()
+        dialog.setOnShowListener {
+            val container = dialog.findViewById<View>(com.google.android.material.R.id.container)
+            val coordinator = dialog.findViewById<View>(com.google.android.material.R.id.coordinator)
+            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            container?.apply { fitsSystemWindows = false; setPadding(0, 0, 0, 0) }
+            coordinator?.apply { fitsSystemWindows = false; setPadding(0, 0, 0, 0) }
+            if (sheet != null) {
+                sheet.fitsSystemWindows = false
+                sheet.setBackgroundColor(Color.parseColor(BG_SHEET))
+                val behavior = BottomSheetBehavior.from(sheet).apply {
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                    skipCollapsed = true
+                    isDraggable = false
+                }
+                sheet.translationY = 0f
+
+                val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+                fun attachHeaderDrag(target: View) {
+                    var downX = 0f
+                    var downY = 0f
+                    var startY = 0f
+                    var dragging = false
+                    var vt: VelocityTracker? = null
+                    target.setOnTouchListener { view, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                (sheet.tag as? ValueAnimator)?.cancel()
+                                sheet.tag = null
+                                downX = event.rawX; downY = event.rawY
+                                startY = sheet.translationY; dragging = false
+                                vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(event) }
+                                true
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                vt?.addMovement(event)
+                                val dx = event.rawX - downX
+                                val dy = event.rawY - downY
+                                if (!dragging && dy > touchSlop && dy > kotlin.math.abs(dx) * 1.15f) {
+                                    dragging = true
+                                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                                }
+                                if (dragging) sheet.translationY = (startY + dy).coerceAtLeast(0f)
+                                true
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                vt?.addMovement(event)
+                                vt?.computeCurrentVelocity(1000)
+                                val vy = vt?.yVelocity ?: 0f
+                                vt?.recycle(); vt = null
+                                if (dragging) {
+                                    val dismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                                        (sheet.translationY >= dp(96) || vy >= dp(900))
+                                    val endY = if (dismiss) sheet.height.toFloat() else 0f
+                                    (sheet.tag as? ValueAnimator)?.cancel()
+                                    sheet.tag = ValueAnimator.ofFloat(sheet.translationY, endY).apply {
+                                        duration = if (dismiss) 190L else 230L
+                                        interpolator = DecelerateInterpolator(1.8f)
+                                        addUpdateListener { sheet.translationY = it.animatedValue as Float }
+                                        if (dismiss) {
+                                            addListener(object : AnimatorListenerAdapter() {
+                                                override fun onAnimationEnd(animation: Animator) {
+                                                    if (dialog.isShowing && !activity.isFinishing && !activity.isDestroyed) {
+                                                        dialog.dismiss()
+                                                    }
+                                                }
+                                            })
+                                        }
+                                        start()
+                                    }
+                                } else if (event.actionMasked == MotionEvent.ACTION_UP && view.isClickable) {
+                                    view.performClick()
+                                }
+                                dragging = false
+                                view.parent?.requestDisallowInterceptTouchEvent(false)
+                                true
+                            }
+                            else -> true
+                        }
+                    }
+                }
+                attachHeaderDrag(handleWrap)
+                attachHeaderDrag(header)
+                attachHeaderDrag(titleCol)
+
+                val insetTarget = container ?: sheet
+                ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { _, insets ->
+                    val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                    val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    val sysTop = maxOf(
+                        insets.getInsets(WindowInsetsCompat.Type.statusBars()).top,
+                        insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
+                    )
+                    val screenH = activity.resources.displayMetrics.heightPixels
+                    val containerH = container?.height ?: 0
+                    val hostH = if (containerH > 0) minOf(containerH, screenH) else screenH
+                    val padBottom = if (imeBottom > 0) imeBottom else navBottom
+                    val availH = (hostH - sysTop - padBottom).coerceAtLeast(dp(220))
+                    val targetH = if (imeBottom > 0) availH else ((hostH - sysTop) * 0.90f).toInt().coerceAtLeast(dp(320))
+                    behavior.maxHeight = hostH
+                    val lp = root.layoutParams
+                    if (lp != null && lp.height != targetH) {
+                        lp.height = targetH
+                        root.layoutParams = lp
+                    }
+                    if (sheet.paddingBottom != padBottom) {
+                        sheet.setPadding(sheet.paddingLeft, sheet.paddingTop, sheet.paddingRight, padBottom)
+                    }
+                    WindowInsetsCompat.CONSUMED
+                }
+                ViewCompat.requestApplyInsets(insetTarget)
+            }
+        }
         dialog.setOnDismissListener {
             scope.cancel()
             nestedDialogs.toList().forEach { d ->
@@ -1047,6 +1314,7 @@ object AiProviderSettingsDialog {
             nestedDialogs.clear()
             onDismissed?.invoke()
         }
+
         dialog.show()
         return dialog
     }

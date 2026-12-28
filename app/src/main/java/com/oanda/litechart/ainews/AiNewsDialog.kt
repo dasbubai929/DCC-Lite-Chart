@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -403,7 +404,7 @@ object AiNewsDialog {
                 .distinct()
                 .take(12)
         }
-        val childDialogs = ArrayList<AlertDialog>()
+        val childDialogs = ArrayList<Dialog>()
 
         fun showSafeAlert(builder: AlertDialog.Builder): AlertDialog? {
             if (activity.isFinishing || activity.isDestroyed || !dialog.isShowing) return null
@@ -1905,7 +1906,7 @@ object AiNewsDialog {
         }
 
         openKeysSettings = {
-            var ref: AlertDialog? = null
+            var ref: Dialog? = null
             val sd = AiProviderSettingsDialog.show(
                 activity = activity,
                 repo = repo,

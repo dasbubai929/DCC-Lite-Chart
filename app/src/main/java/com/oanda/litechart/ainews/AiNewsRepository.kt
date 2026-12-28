@@ -6,6 +6,21 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+data class GeminiDiagnostic(
+    val modelId: String,
+    val ok: Boolean,
+    val elapsedMs: Long,
+    val promptTokens: Int? = null,
+    val candidateTokens: Int? = null,
+    val thoughtTokens: Int? = null,
+    val totalTokens: Int? = null,
+    val finishReason: String? = null,
+    val httpCode: Int? = null,
+    val errorKind: ProviderErrorKind? = null,
+    val message: String,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
 /**
  * Unified repository coordinating:
  * - Provider 1: APIHub Forex Factory (calendar + news + story details)
@@ -33,6 +48,56 @@ class AiNewsRepository(
 ) {
     private val settingsPrefs = context.applicationContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
     private val inFlightKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val unavailableModelIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    @Volatile var lastGeminiDiagnostic: GeminiDiagnostic? = null
+        private set
+
+    private fun recordDiagnostic(requestedModel: String, res: AiNewsResult<GeminiCompletion>) {
+        when (res) {
+            is AiNewsResult.Success -> {
+                val c = res.data
+                unavailableModelIds.remove(GeminiModelEligibility.normalizeModelId(c.modelId))
+                unavailableModelIds.remove(GeminiModelEligibility.normalizeModelId(requestedModel))
+                lastGeminiDiagnostic = GeminiDiagnostic(
+                    modelId = c.modelId,
+                    ok = true,
+                    elapsedMs = c.elapsedMs,
+                    promptTokens = c.promptTokens,
+                    candidateTokens = c.candidateTokens,
+                    thoughtTokens = c.thoughtTokens,
+                    totalTokens = c.totalTokens,
+                    finishReason = c.finishReason,
+                    message = "OK"
+                )
+            }
+            is AiNewsResult.Failure -> {
+                if (res.kind == ProviderErrorKind.MODEL_UNAVAILABLE || res.httpCode == 404 || res.kind == ProviderErrorKind.BLOCKED_POLICY) {
+                    unavailableModelIds.add(GeminiModelEligibility.normalizeModelId(requestedModel))
+                }
+                lastGeminiDiagnostic = GeminiDiagnostic(
+                    modelId = requestedModel,
+                    ok = false,
+                    elapsedMs = 0L,
+                    httpCode = res.httpCode,
+                    errorKind = res.kind,
+                    message = res.message
+                )
+            }
+        }
+    }
+
+    fun getWorkingProjectModels(): List<GeminiFreeModelInfo> {
+        return modelCatalogue.loadCached().models.filter {
+            it.eligibilityConfirmedFree && it.availableInProject && !unavailableModelIds.contains(it.id)
+        }
+    }
+
+    fun isModelMarkedUnavailable(modelId: String): Boolean =
+        unavailableModelIds.contains(GeminiModelEligibility.normalizeModelId(modelId))
+
+    fun clearUnavailableModels() {
+        unavailableModelIds.clear()
+    }
 
     private inline fun <T> withNonReentrantLock(key: String, busyMessage: String, block: () -> AiNewsResult<T>): AiNewsResult<T> {
         if (!inFlightKeys.add(key)) {
@@ -83,7 +148,9 @@ class AiNewsRepository(
      */
     fun getActiveModelIdDisplay(): String = when (modelSelectionMode) {
         GeminiModelMode.AUTOMATIC -> {
-            val rec = GeminiModelEligibility.pickRecommendedFreeModel(modelCatalogue.loadCached().models)
+            val working = getWorkingProjectModels()
+            val rec = GeminiModelEligibility.pickRecommendedFreeModel(working)
+                ?: GeminiModelEligibility.pickRecommendedFreeModel(modelCatalogue.loadCached().models)
             rec?.id ?: GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID
         }
         GeminiModelMode.INDIVIDUAL -> selectedIndividualModelId ?: "None selected"
@@ -96,7 +163,11 @@ class AiNewsRepository(
     suspend fun refreshModelCatalogue(): AiNewsResult<GeminiCatalogueState> =
         withNonReentrantLock("models:gemini_catalogue", "Model catalogue refresh already in progress.") {
             val key = keyStore.getKey(ProviderKeyType.GEMINI)
-            modelCatalogue.refreshFromNetwork(key)
+            val res = modelCatalogue.refreshFromNetwork(key)
+            if (res is AiNewsResult.Success) {
+                unavailableModelIds.clear()
+            }
+            res
         }
 
     /**
@@ -114,7 +185,9 @@ class AiNewsRepository(
         val projectFreeIds = cat.models.map { it.id }.toSet()
 
         if (modelSelectionMode == GeminiModelMode.AUTOMATIC) {
-            val picked = GeminiModelEligibility.pickRecommendedFreeModel(cat.models)
+            val working = cat.models.filter { !unavailableModelIds.contains(it.id) }
+            val picked = GeminiModelEligibility.pickRecommendedFreeModel(working)
+                ?: GeminiModelEligibility.pickRecommendedFreeModel(cat.models)
             if (picked != null) {
                 return AiNewsResult.Success(picked.id to projectFreeIds)
             }
@@ -160,6 +233,8 @@ class AiNewsRepository(
         // If Gemini key changed to a different project/key, clear cached project model list.
         if (ok && type == ProviderKeyType.GEMINI && previous != cleaned) {
             modelCatalogue.clearCache()
+            unavailableModelIds.clear()
+            lastGeminiDiagnostic = null
         }
         return ok
     }
@@ -168,7 +243,13 @@ class AiNewsRepository(
         keyStore.removeKey(type)
         if (type == ProviderKeyType.GEMINI) {
             modelCatalogue.clearCache()
+            unavailableModelIds.clear()
+            lastGeminiDiagnostic = null
         }
+    }
+
+    suspend fun getCacheCounts(): Triple<Int, Int, Int> = withContext(Dispatchers.IO) {
+        db.getCacheCounts()
     }
 
     fun clearCachedContent(includeBookmarks: Boolean = false) {
@@ -273,7 +354,9 @@ class AiNewsRepository(
         val resolved = resolveValidatedModelForRequest()
         if (resolved is AiNewsResult.Failure) return resolved
         val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
-        return geminiApi.testConnection(modelId = modelId, projectAvailableIds = availableSet)
+        val res = geminiApi.testConnection(modelId = modelId, projectAvailableIds = availableSet)
+        recordDiagnostic(modelId, res)
+        return res
     }
 
     // ---------------- AI Intelligence (Strictly free-only, cached) ----------------
@@ -311,7 +394,7 @@ class AiNewsRepository(
             analysisType = analysisType,
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = if (detailed) 2000 else 1200,
+            maxTokens = if (detailed) 4096 else 2400,
             thinkingMode = if (detailed) GeminiThinkingMode.LOW else GeminiThinkingMode.MINIMAL
         )
     }
@@ -347,7 +430,7 @@ class AiNewsRepository(
             analysisType = "event_explain",
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = 900
+            maxTokens = 2400
         )
     }
 
@@ -397,7 +480,7 @@ class AiNewsRepository(
             analysisType = "batch",
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = 1600
+            maxTokens = 4096
         )
     }
 
@@ -415,15 +498,17 @@ class AiNewsRepository(
             val resolved = resolveValidatedModelForRequest()
             if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
-            when (val res = geminiApi.generate(
+            val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForStructured(),
                 messages = listOf("user" to prompt),
                 modelId = modelId,
                 projectAvailableIds = availableSet,
-                maxOutputTokens = maxTokens.coerceAtLeast(1200),
+                maxOutputTokens = maxTokens.coerceAtLeast(2048),
                 temperature = 0.2,
                 thinkingMode = thinkingMode
-            )) {
+            )
+            recordDiagnostic(modelId, res)
+            when (res) {
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {
                     val analysis = GeminiPolicy.parseAnalysis(
@@ -502,15 +587,17 @@ class AiNewsRepository(
             val resolved = resolveValidatedModelForRequest()
             if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
-            when (val res = geminiApi.generate(
+            val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForAssistant(),
                 messages = normalizedHistory,
                 modelId = modelId,
                 projectAvailableIds = availableSet,
-                maxOutputTokens = 1600,
+                maxOutputTokens = 4096,
                 temperature = 0.25,
                 thinkingMode = GeminiThinkingMode.LOW
-            )) {
+            )
+            recordDiagnostic(modelId, res)
+            when (res) {
                 is AiNewsResult.Failure -> res
                 is AiNewsResult.Success -> {
                     val replyText = ForexFactoryParser.sanitizeText(res.data.text)

@@ -598,6 +598,17 @@ class AiNewsDatabase(context: Context) :
     }
 
     /**
+     * Returns lightweight counts of cached (stories, calendarEvents, aiAnalyses).
+     */
+    fun getCacheCounts(): Triple<Int, Int, Int> {
+        fun countOf(table: String): Int =
+            readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) else 0
+            }
+        return Triple(countOf("news_stories"), countOf("calendar_events"), countOf("ai_analyses"))
+    }
+
+    /**
      * Clears cached news, calendar events, and AI analyses WITHOUT deleting API keys,
      * quota counters, or chat history (bookmarks preserved unless requested).
      */
