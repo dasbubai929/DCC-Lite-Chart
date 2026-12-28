@@ -118,13 +118,14 @@ class GeminiApiServiceTest {
         assertTrue(quota is GeminiParseResult.Err)
         assertEquals(ProviderErrorKind.RATE_LIMITED_429, (quota as GeminiParseResult.Err).kind)
 
-        // Top-level billing error never tries to enable billing
+        // Top-level billing error reports billing/tier rejection cleanly
         val billing = GeminiPolicy.parseGenerateResponseDetailed(
             """{"error":{"code":403,"status":"PERMISSION_DENIED","message":"Billing account required"}}""",
             "gemini-3.5-flash-lite"
         )
         assertTrue(billing is GeminiParseResult.Err)
-        assertTrue((billing as GeminiParseResult.Err).message.contains("never enables billing"))
+        assertTrue((billing as GeminiParseResult.Err).message.contains("billing/tier rules"))
+        assertTrue(billing.message.contains("Google AI Studio project settings"))
     }
 
     @Test
