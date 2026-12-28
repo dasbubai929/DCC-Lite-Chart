@@ -365,6 +365,300 @@ object AiProviderSettingsDialog {
             addView(body)
         })
 
+        // ============================================================
+        // CARD 0: Smart AI Gateway (3-Model Selector, Fallback & Usage)
+        // ============================================================
+        val gwCard = makeCard()
+        val gwHead = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val gwTitleCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
+        }
+        gwTitleCol.addView(TextView(activity).apply {
+            text = "Smart AI Gateway"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(ACCENT))
+        })
+        gwTitleCol.addView(TextView(activity).apply {
+            text = "Zero-cost free-tier routing · Auto fallback · Per-model usage"
+            textSize = 10f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+        })
+        val gwModeBadge = badgePill("AUTO", ACCENT, "#221F17", "#52462A")
+        gwHead.addView(gwTitleCol)
+        gwHead.addView(gwModeBadge)
+        gwCard.addView(gwHead)
+
+        // Strictly 4 choices (Option A): Auto, Gemini 3.5 Flash-Lite, GPT-OSS 120B, Qwen 3.8 27B
+        val gwSelectorGrid1 = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)
+            ).apply { topMargin = dp(9); bottomMargin = dp(5) }
+        }
+        val gwSelectorGrid2 = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)
+            ).apply { bottomMargin = dp(8) }
+        }
+        val gwModeButtons = LinkedHashMap<GatewaySelectionMode, TextView>()
+        val modeChoices = listOf(
+            GatewaySelectionMode.AUTO to gwSelectorGrid1,
+            GatewaySelectionMode.GEMINI to gwSelectorGrid1,
+            GatewaySelectionMode.GPT_OSS_120B to gwSelectorGrid2,
+            GatewaySelectionMode.QWEN_3_8_27B to gwSelectorGrid2
+        )
+
+        val gwFallbackRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(BG_SUBCARD, 9, DIVIDER)
+            setPadding(dp(10), dp(7), dp(8), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val gwFbTextCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
+        }
+        gwFbTextCol.addView(TextView(activity).apply {
+            text = "Automatic fallback"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(TEXT_PRIMARY))
+        })
+        gwFbTextCol.addView(TextView(activity).apply {
+            text = "Priority: Gemini 3.5 Flash-Lite → GPT-OSS 120B → Qwen 3.8 27B"
+            textSize = 9.5f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+        })
+        val gwFallbackSwitch = SwitchCompat(activity).apply {
+            isChecked = repo.autoFallbackEnabled
+            thumbTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
+            trackTintList = ColorStateList.valueOf(Color.parseColor("#3B4B63"))
+        }
+        gwFallbackRow.addView(gwFbTextCol)
+        gwFallbackRow.addView(gwFallbackSwitch)
+
+        val gwStatusRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        val gwLastUsedTv = TextView(activity).apply {
+            textSize = 10.5f
+            setTextColor(Color.parseColor(TEXT_SECONDARY))
+            setPadding(dp(2), 0, 0, dp(6))
+        }
+        var usageExpanded = false
+        val gwUsageToggleBtn = Button(activity).apply {
+            text = "▾ Show Per-Model Usage & Limits"
+            isAllCaps = false
+            textSize = 10.5f
+            setTextColor(Color.parseColor(ACCENT))
+            background = ripple(BG_SUBCARD, 8, STROKE)
+            minimumHeight = dp(32)
+            minHeight = dp(32)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32))
+        }
+        val gwUsageCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+
+        fun modelStatusTriple(modelId: String): Triple<String, String, String> {
+            val isGroq = AiGatewayModels.isGroqModel(modelId)
+            val keyType = if (isGroq) ProviderKeyType.GROQ else ProviderKeyType.GEMINI
+            val provider = if (isGroq) GatewayProvider.GROQ else GatewayProvider.GEMINI
+            val keys = repo.keyStore.getKeyList(keyType)
+            if (keys.isEmpty()) return Triple("NO KEY", TEXT_MUTED, "#1C2432")
+            val nowMs = System.currentTimeMillis()
+            val states = keys.map { repo.quotaManager.getGatewayKeyState(provider, it) }
+            if (states.all { it.paymentBlocked402 }) return Triple("402 STOP", ERR_RED, ERR_BG)
+            if (states.all { it.authInvalid }) return Triple("AUTH ERR", ERR_RED, ERR_BG)
+            val cd = repo.quotaManager.getModelCooldownUntilMs(modelId)
+            if (cd > nowMs) return Triple("COOLDOWN", WARN_AMBER, WARN_BG)
+            if (isGroq) {
+                val u = repo.quotaManager.getModelUsage(modelId)
+                val lim = repo.quotaManager.getGroqLimits(modelId)
+                if (u.requestsToday >= lim.rpd || u.totalTokensToday >= lim.tpd) {
+                    return Triple("CAP HIT", WARN_AMBER, WARN_BG)
+                }
+            }
+            return Triple("READY", OK_GREEN, OK_BG)
+        }
+
+        fun refreshGwUi() {
+            val mode = repo.gatewaySelectionMode
+            applyBadge(
+                gwModeBadge,
+                when (mode) {
+                    GatewaySelectionMode.AUTO -> "AUTO"
+                    GatewaySelectionMode.GEMINI -> "GEMINI"
+                    GatewaySelectionMode.GPT_OSS_120B -> "GPT-OSS"
+                    GatewaySelectionMode.QWEN_3_8_27B -> "QWEN"
+                },
+                ACCENT, "#221F17", "#52462A"
+            )
+            for ((m, tv) in gwModeButtons) {
+                val active = m == mode
+                tv.background = ripple(if (active) ACCENT else BG_SUBCARD, 8, if (active) ACCENT else STROKE)
+                tv.setTextColor(Color.parseColor(if (active) ACCENT_DARK else TEXT_SECONDARY))
+                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            gwFallbackSwitch.isChecked = repo.autoFallbackEnabled
+
+            gwStatusRow.removeAllViews()
+            val trackedModels = listOf(
+                AiGatewayModels.GEMINI_DEFAULT_ID to "Gemini 3.5",
+                AiGatewayModels.GROQ_GPT_OSS_120B_ID to "GPT-OSS",
+                AiGatewayModels.GROQ_QWEN_3_8_27B_ID to "Qwen 3.8"
+            )
+            for ((id, shortName) in trackedModels) {
+                val (lbl, fg, bg) = modelStatusTriple(id)
+                val chip = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = rounded(bg, 8, fg)
+                    setPadding(dp(4), dp(5), dp(4), dp(5))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        leftMargin = dp(2)
+                        rightMargin = dp(2)
+                    }
+                }
+                chip.addView(TextView(activity).apply {
+                    text = shortName
+                    textSize = 9.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(TEXT_PRIMARY))
+                    maxLines = 1
+                })
+                chip.addView(TextView(activity).apply {
+                    text = lbl
+                    textSize = 8.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(fg))
+                    maxLines = 1
+                })
+                gwStatusRow.addView(chip)
+            }
+
+            val lastModel = repo.lastUsedGatewayModelId?.let { AiGatewayModels.displayNameFor(it) } ?: "None yet"
+            val fbState = if (repo.autoFallbackEnabled) "Fallback ON" else "Fallback OFF"
+            gwLastUsedTv.text = "Last model: $lastModel · $fbState · Free-tier only"
+
+            gwUsageCol.removeAllViews()
+            if (usageExpanded) {
+                for (id in AiGatewayModels.ALL_PRIMARY_MODEL_IDS) {
+                    val u = repo.quotaManager.getModelUsage(id)
+                    val lastOk = if (u.lastSuccessMs > 0L) MarketTextUtils.formatIstDateTime(u.lastSuccessMs) else "Never"
+                    val isGroq = AiGatewayModels.isGroqModel(id)
+                    val box = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded(BG_SUBCARD, 8, DIVIDER)
+                        setPadding(dp(9), dp(7), dp(9), dp(7))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(5) }
+                    }
+                    box.addView(TextView(activity).apply {
+                        text = AiGatewayModels.displayNameFor(id)
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(ACCENT))
+                    })
+                    box.addView(TextView(activity).apply {
+                        text = "Local today (${u.dayKey}): ${u.requestsToday} req (${u.successToday} OK · ${u.failedToday} fail · ${u.rateLimitErrorsToday}×429)\n" +
+                            "Tokens today: ${u.totalTokensToday} (in ${u.inputTokensToday} / out ${u.outputTokensToday})\n" +
+                            "All-time: ${u.totalRequests} req · ${u.totalTokensAllTime} tok · Last OK: $lastOk"
+                        textSize = 9.5f
+                        setTextColor(Color.parseColor(TEXT_SECONDARY))
+                        setLineSpacing(dp(1).toFloat(), 1f)
+                    })
+                    if (isGroq) {
+                        val lim = repo.quotaManager.getGroqLimits(id)
+                        val snap = repo.quotaManager.getGroqHeaderSnapshot(id)
+                        val snapText = if (snap != null) {
+                            val rq = snap.remainingRequests?.let { "$it/${snap.limitRequests ?: "?"}" } ?: "?"
+                            val tk = snap.remainingTokens?.let { "$it/${snap.limitTokens ?: "?"}" } ?: "?"
+                            "Groq remaining: $rq req · $tk tok"
+                        } else {
+                            "Groq remaining: awaiting first response header"
+                        }
+                        box.addView(TextView(activity).apply {
+                            text = "Configured cap: ${lim.rpm} RPM · ${lim.rpd} RPD · ${lim.tpm} TPM · ${lim.tpd} TPD\n$snapText"
+                            textSize = 9.5f
+                            setTextColor(Color.parseColor(TEXT_MUTED))
+                            setPadding(0, dp(2), 0, 0)
+                        })
+                    }
+                    gwUsageCol.addView(box)
+                }
+                gwUsageCol.addView(TextView(activity).apply {
+                    text = "Local counters are tracked per model ID and never reset when API keys change."
+                    textSize = 9f
+                    setTextColor(Color.parseColor(TEXT_MUTED))
+                    setPadding(dp(2), dp(2), dp(2), 0)
+                })
+            }
+        }
+
+        for ((m, row) in modeChoices) {
+            val tv = TextView(activity).apply {
+                text = m.shortLabel
+                textSize = 11f
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    leftMargin = dp(2)
+                    rightMargin = dp(2)
+                }
+                setOnClickListener {
+                    repo.gatewaySelectionMode = m
+                    refreshGwUi()
+                    onChanged?.invoke()
+                }
+            }
+            gwModeButtons[m] = tv
+            row.addView(tv)
+        }
+        gwFallbackSwitch.setOnCheckedChangeListener { _, checked ->
+            repo.autoFallbackEnabled = checked
+            refreshGwUi()
+            onChanged?.invoke()
+        }
+        gwUsageToggleBtn.setOnClickListener {
+            usageExpanded = !usageExpanded
+            gwUsageCol.visibility = if (usageExpanded) View.VISIBLE else View.GONE
+            gwUsageToggleBtn.text = if (usageExpanded) "▴ Hide Per-Model Usage & Limits" else "▾ Show Per-Model Usage & Limits"
+            refreshGwUi()
+        }
+
+        gwCard.addView(gwSelectorGrid1)
+        gwCard.addView(gwSelectorGrid2)
+        gwCard.addView(gwFallbackRow)
+        gwCard.addView(gwStatusRow)
+        gwCard.addView(gwLastUsedTv)
+        gwCard.addView(gwUsageToggleBtn)
+        gwCard.addView(gwUsageCol)
+        body.addView(gwCard)
+
         // Reusable builder for priority-ordered multi-key APIHub provider cards (Option A)
         fun buildApiHubProviderCard(
             heading: String,
@@ -724,7 +1018,7 @@ object AiProviderSettingsDialog {
         body.addView(tvCard)
 
         // ============================================================
-        // CARD 3: Google Gemini API (Free Tier Only)
+        // CARD 3: Google Gemini API (Multi-Key Pool + Optional Advanced Models)
         // ============================================================
         val gmCard = makeCard()
         val gmHead = LinearLayout(activity).apply {
@@ -744,7 +1038,7 @@ object AiProviderSettingsDialog {
             setTextColor(Color.parseColor(TEXT_PRIMARY))
         })
         gmTitleCol.addView(TextView(activity).apply {
-            text = "Gemini Flash & Flash-Lite models"
+            text = "Gemini 3.5 Flash-Lite · Priority key pool (comma-separated)"
             textSize = 10.5f
             setTextColor(Color.parseColor(TEXT_MUTED))
         })
@@ -770,13 +1064,57 @@ object AiProviderSettingsDialog {
             ).apply { bottomMargin = dp(6) }
         }
 
+        // Priority-ordered multi-key slots for Gemini
+        val gmSlotsCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4); bottomMargin = dp(4) }
+        }
+        val (gmInputRow, gmInput) = buildKeyField("Paste Gemini key or key1, key2, key3", "")
+        val gmBtnRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7); bottomMargin = dp(8) }
+        }
+        val gmAddKeysBtn = actionBtn("+ Add Key(s)", ACCENT_DARK, ACCENT, ACCENT, bold = true)
+        val gmClearAllBtn = actionBtn("Clear All", ERR_RED, "#241920", "#4A2A31")
+        gmBtnRow.addView(gmAddKeysBtn)
+        gmBtnRow.addView(gmClearAllBtn)
+
+        // Collapsible Advanced Gemini Models section (Option A)
+        var advGeminiExpanded = repo.advancedGeminiCatalogueExpanded
+        val advGeminiToggleBtn = Button(activity).apply {
+            text = if (advGeminiExpanded) "▴ Hide Advanced Gemini Models" else "▾ Advanced Gemini Models (Optional)"
+            isAllCaps = false
+            textSize = 10.5f
+            setTextColor(Color.parseColor(TEXT_SECONDARY))
+            background = ripple(BG_SUBCARD, 8, STROKE)
+            minimumHeight = dp(32)
+            minHeight = dp(32)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(32)
+            ).apply { bottomMargin = dp(6) }
+        }
+        val advGeminiBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (advGeminiExpanded) View.VISIBLE else View.GONE
+            background = rounded(BG_SUBCARD, 9, DIVIDER)
+            setPadding(dp(9), dp(8), dp(9), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+
         val modeRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(BG_SUBCARD, 9, STROKE)
+            background = rounded(BG_CARD, 9, STROKE)
             setPadding(dp(3), dp(3), dp(3), dp(3))
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(36)
-            ).apply { topMargin = dp(2); bottomMargin = dp(8) }
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)
+            ).apply { bottomMargin = dp(8) }
         }
         val autoModeTv = TextView(activity).apply {
             text = "Auto"
@@ -828,8 +1166,11 @@ object AiProviderSettingsDialog {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
+            ).apply { bottomMargin = dp(4) }
         }
+        advGeminiBox.addView(modeRow)
+        advGeminiBox.addView(modelsHeader)
+        advGeminiBox.addView(modelsListCol)
 
         val diagBox = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -921,66 +1262,173 @@ object AiProviderSettingsDialog {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(4); bottomMargin = dp(2) }
         }
-        val (gmInputRow, gmInput) = buildKeyField(
-            "Paste Google AI Studio API key",
-            repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty()
-        )
-        val gmUnsavedTv = TextView(activity).apply {
-            text = "Unsaved changes — tap Save before testing or refreshing models."
-            textSize = 10f
-            setTextColor(Color.parseColor(WARN_AMBER))
-            visibility = View.GONE
-            setPadding(dp(2), dp(4), 0, 0)
-        }
-        val gmBtnRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
-        }
-        val gmSaveBtn = actionBtn("Save", ACCENT_DARK, ACCENT, ACCENT, bold = true)
-        val gmTestBtn = actionBtn("Test")
-        val gmRemoveBtn = actionBtn("Remove", ERR_RED, "#241920", "#4A2A31")
-        gmBtnRow.addView(gmSaveBtn)
-        gmBtnRow.addView(gmTestBtn)
-        gmBtnRow.addView(gmRemoveBtn)
 
-        fun syncGmUnsaved() {
-            val saved = repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty()
-            gmUnsavedTv.visibility = if (gmInput.text.toString().trim() != saved) View.VISIBLE else View.GONE
-        }
+        val gmTestingFps = HashSet<String>()
 
         fun refreshGmUi() {
-            val savedKey = repo.keyStore.getKey(ProviderKeyType.GEMINI)
-            val hasKey = !savedKey.isNullOrBlank()
+            val keys = repo.keyStore.getKeyList(ProviderKeyType.GEMINI)
+            val hasKey = keys.isNotEmpty()
             val st = repo.quotaManager.getGeminiState()
             val activeId = repo.getActiveModelIdDisplay()
             val cd = cooldownText(repo.quotaManager.getGeminiModelCooldownUntilMs(activeId))
+            val nowMs = System.currentTimeMillis()
+            val keyStates = keys.map { repo.quotaManager.getGatewayKeyState(GatewayProvider.GEMINI, it) }
+            val eligibleCount = keyStates.count { it.isEligible(nowMs) }
             when {
                 st.stateCorrupted -> applyBadge(gmBadge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
                 !hasKey -> applyBadge(gmBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
+                eligibleCount == 0 && keyStates.all { it.paymentBlocked402 } -> applyBadge(gmBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 && keyStates.all { it.authInvalid } -> applyBadge(gmBadge, "AUTH FAILED", ERR_RED, ERR_BG, "#612B32")
                 cd != null -> applyBadge(gmBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
                 !st.providerEnforced && st.usedCount >= st.configuredLimit -> applyBadge(gmBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
-                st.lastSuccessMs > 0L -> applyBadge(gmBadge, "CONNECTED", OK_GREEN, OK_BG, "#1D4A3C")
-                else -> applyBadge(gmBadge, "KEY SAVED", ACCENT, "#242118", "#5B4D2B")
+                st.lastSuccessMs > 0L -> applyBadge(gmBadge, "ACTIVE · $eligibleCount/${keys.size}", OK_GREEN, OK_BG, "#1D4A3C")
+                else -> applyBadge(gmBadge, "SAVED · ${keys.size}", ACCENT, "#242118", "#5B4D2B")
             }
             val lastOk = if (st.lastSuccessMs > 0L) MarketTextUtils.formatIstDateTime(st.lastSuccessMs) else "Never"
-            val masked = repo.keyStore.maskKey(savedKey)
             gmMetaTv.text = if (st.providerEnforced) {
-                "Daily (${st.dayKey} IST): ${st.usedCount} used · Google-enforced\nKey: $masked · Last OK: $lastOk"
+                "Daily (${st.dayKey} IST): ${st.usedCount} used · Google-enforced · Last OK: $lastOk"
             } else {
-                "Daily (${st.dayKey} IST): ${st.usedCount} / ${st.configuredLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
+                "Daily (${st.dayKey} IST): ${st.usedCount} / ${st.configuredLimit} used · ${st.remaining} left · Last OK: $lastOk"
             }
             gmProgress.visibility = if (st.providerEnforced) View.GONE else View.VISIBLE
             if (!st.providerEnforced) tintProgress(gmProgress, st.usedCount, st.configuredLimit)
             capHeader.visibility = if (st.providerEnforced) View.GONE else View.VISIBLE
             limitSeek.visibility = if (st.providerEnforced) View.GONE else View.VISIBLE
             autoCapSwitch.isChecked = st.providerEnforced
+            gmClearAllBtn.visibility = if (keys.isNotEmpty()) View.VISIBLE else View.GONE
             if (cd != null) {
                 gmCooldownTv.text = "$activeId · $cd"
                 gmCooldownTv.visibility = View.VISIBLE
             } else {
                 gmCooldownTv.visibility = View.GONE
+            }
+
+            // Render Gemini priority key slots
+            gmSlotsCol.removeAllViews()
+            val activeIdx = keyStates.indexOfFirst { it.isEligible(nowMs) }
+            for (i in keys.indices) {
+                val rawKey = keys[i]
+                val ks = keyStates[i]
+                val isActive = i == activeIdx
+                val slotCard = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = rounded(if (isActive) "#172538" else BG_SUBCARD, 9, if (isActive) ACCENT else DIVIDER)
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(5) }
+                }
+                val top = LinearLayout(activity).apply { orientation = Gravity.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                top.addView(TextView(activity).apply {
+                    text = "Key ${i + 1} · ${repo.keyStore.maskKey(rawKey)}"
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (isActive) ACCENT else TEXT_PRIMARY))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                val (pTxt, pFg, pBg) = when {
+                    ks.paymentBlocked402 -> Triple("402 STOP", ERR_RED, ERR_BG)
+                    ks.authInvalid -> Triple("INVALID", ERR_RED, ERR_BG)
+                    ks.cooldownUntilMs > nowMs -> Triple("429 WAIT", WARN_AMBER, WARN_BG)
+                    isActive -> Triple("ACTIVE", OK_GREEN, OK_BG)
+                    else -> Triple("BACKUP", TEXT_SECONDARY, "#1C2432")
+                }
+                top.addView(badgePill(pTxt, pFg, pBg, pFg))
+                slotCard.addView(top)
+                if (!ks.lastError.isNullOrBlank()) {
+                    slotCard.addView(TextView(activity).apply {
+                        text = ks.lastError
+                        textSize = 9.5f
+                        setTextColor(Color.parseColor(WARN_AMBER))
+                        setPadding(0, dp(3), 0, dp(3))
+                    })
+                }
+                val rowBtns = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(5), 0, 0)
+                }
+                val testing = gmTestingFps.contains(ks.fingerprint)
+                rowBtns.addView(Button(activity).apply {
+                    text = if (testing) "…" else "Test"
+                    isAllCaps = false; textSize = 10f; isEnabled = !testing
+                    setTextColor(Color.parseColor(TEXT_PRIMARY))
+                    background = ripple("#222E40", 6, STROKE)
+                    minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                    stateListAnimator = null; setPadding(dp(9), 0, dp(9), 0)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                    setOnClickListener {
+                        gmTestingFps.add(ks.fingerprint); refreshGmUi()
+                        scope.launch {
+                            val res = repo.testGeminiConnection(explicitApiKey = rawKey)
+                            gmTestingFps.remove(ks.fingerprint)
+                            when (res) {
+                                is AiNewsResult.Success -> {
+                                    val secs = String.format(Locale.US, "%.1fs", res.data.elapsedMs / 1000.0)
+                                    Toast.makeText(activity, "Gemini Key ${i + 1} OK (${res.data.modelId}, $secs).", Toast.LENGTH_LONG).show()
+                                }
+                                is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                            }
+                            refreshGmUi(); refreshGwUi(); onChanged?.invoke()
+                        }
+                    }
+                })
+                if (keys.size > 1) {
+                    rowBtns.addView(Button(activity).apply {
+                        text = "▲"; textSize = 10f; isEnabled = i > 0
+                        setTextColor(Color.parseColor(if (i > 0) TEXT_SECONDARY else "#475569"))
+                        background = ripple(BG_CARD, 6, STROKE)
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener { repo.moveProviderKey(ProviderKeyType.GEMINI, i, i - 1); refreshGmUi(); onChanged?.invoke() }
+                    })
+                    rowBtns.addView(Button(activity).apply {
+                        text = "▼"; textSize = 10f; isEnabled = i < keys.lastIndex
+                        setTextColor(Color.parseColor(if (i < keys.lastIndex) TEXT_SECONDARY else "#475569"))
+                        background = ripple(BG_CARD, 6, STROKE)
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener { repo.moveProviderKey(ProviderKeyType.GEMINI, i, i + 1); refreshGmUi(); onChanged?.invoke() }
+                    })
+                }
+                if (ks.paymentBlocked402) {
+                    rowBtns.addView(Button(activity).apply {
+                        text = "Clear 402"; isAllCaps = false; textSize = 10f
+                        setTextColor(Color.parseColor(WARN_AMBER))
+                        background = ripple(WARN_BG, 6, "#5C4726")
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener {
+                            repo.quotaManager.acknowledgeGatewayKey402(GatewayProvider.GEMINI, rawKey)
+                            refreshGmUi(); refreshGwUi(); onChanged?.invoke()
+                        }
+                    })
+                }
+                rowBtns.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+                rowBtns.addView(Button(activity).apply {
+                    text = "Remove"; isAllCaps = false; textSize = 10f
+                    setTextColor(Color.parseColor(ERR_RED))
+                    background = ripple("#241920", 6, "#4A2A31")
+                    minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                    stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28))
+                    setOnClickListener {
+                        showNested(
+                            AlertDialog.Builder(activity)
+                                .setTitle("Remove Gemini Key ${i + 1}?")
+                                .setMessage("Usage history and cached analyses are preserved.")
+                                .setPositiveButton("Remove") { _, _ ->
+                                    repo.removeProviderKeyAt(ProviderKeyType.GEMINI, i)
+                                    refreshGmUi(); refreshGwUi(); onChanged?.invoke()
+                                }
+                                .setNegativeButton("Cancel", null)
+                        )
+                    }
+                })
+                slotCard.addView(rowBtns)
+                gmSlotsCol.addView(slotCard)
             }
 
             val isAuto = repo.modelSelectionMode == GeminiModelMode.AUTOMATIC
@@ -997,12 +1445,12 @@ object AiProviderSettingsDialog {
             modelsHeaderTv.text = "Available Working Models (${workingModels.size})"
             if (workingModels.isEmpty()) {
                 modelsListCol.addView(TextView(activity).apply {
-                    text = if (!hasKey) "Save your Google AI Studio key, then tap 'Refresh'."
-                    else if (cat.lastRefreshedMs <= 0L) "Tap 'Refresh' to verify active models."
+                    text = if (!hasKey) "Add a Google AI Studio key, then tap 'Refresh'."
+                    else if (cat.lastRefreshedMs <= 0L) "Tap 'Refresh' to verify active Gemini models."
                     else "No active models found."
                     textSize = 10.5f
                     setTextColor(Color.parseColor(TEXT_MUTED))
-                    background = rounded(BG_SUBCARD, 9, STROKE)
+                    background = rounded(BG_CARD, 9, STROKE)
                     setPadding(dp(10), dp(9), dp(10), dp(9))
                 })
             } else {
@@ -1011,7 +1459,7 @@ object AiProviderSettingsDialog {
                     val (roleLabel, roleColor) = roleBadgeLabel(m.id)
                     val card = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
-                        background = ripple(if (isSelected) "#1F2D42" else BG_SUBCARD, 9, if (isSelected) ACCENT else STROKE)
+                        background = ripple(if (isSelected) "#1F2D42" else BG_CARD, 9, if (isSelected) ACCENT else STROKE)
                         setPadding(dp(10), dp(8), dp(10), dp(8))
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1019,23 +1467,17 @@ object AiProviderSettingsDialog {
                         setOnClickListener {
                             repo.selectedIndividualModelId = m.id
                             repo.modelSelectionMode = GeminiModelMode.INDIVIDUAL
-                            refreshGmUi()
-                            onChanged?.invoke()
+                            refreshGmUi(); refreshGwUi(); onChanged?.invoke()
                         }
                     }
-                    val topLine = LinearLayout(activity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                    }
+                    val topLine = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                     val modelCd = cooldownText(repo.quotaManager.getGeminiModelCooldownUntilMs(m.id))
                     topLine.addView(TextView(activity).apply {
                         text = (if (isSelected) "● " else "○ ") + m.displayName
                         textSize = 12f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isSelected) ACCENT else TEXT_PRIMARY))
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            rightMargin = dp(6)
-                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
                     })
                     if (modelCd != null) topLine.addView(badgePill("429 WAIT", WARN_AMBER, WARN_BG, "#59451F"))
                     else topLine.addView(badgePill(roleLabel, roleColor, "#151D2B", roleColor))
@@ -1053,7 +1495,7 @@ object AiProviderSettingsDialog {
             val diag = repo.lastGeminiDiagnostic
             if (diag != null) {
                 diagBox.visibility = View.VISIBLE
-                diagTitleTv.text = if (diag.ok) "LAST REQUEST · OK" else "LAST REQUEST · FAILED"
+                diagTitleTv.text = if (diag.ok) "LAST GEMINI REQUEST · OK" else "LAST GEMINI REQUEST · FAILED"
                 diagTitleTv.setTextColor(Color.parseColor(if (diag.ok) OK_GREEN else ERR_RED))
                 val parts = ArrayList<String>()
                 parts.add(diag.modelId)
@@ -1070,13 +1512,17 @@ object AiProviderSettingsDialog {
             } else {
                 gmErrorTv.visibility = View.GONE
             }
-            syncGmUnsaved()
         }
 
+        advGeminiToggleBtn.setOnClickListener {
+            advGeminiExpanded = !advGeminiExpanded
+            repo.advancedGeminiCatalogueExpanded = advGeminiExpanded
+            advGeminiBox.visibility = if (advGeminiExpanded) View.VISIBLE else View.GONE
+            advGeminiToggleBtn.text = if (advGeminiExpanded) "▴ Hide Advanced Gemini Models" else "▾ Advanced Gemini Models (Optional)"
+        }
         autoModeTv.setOnClickListener {
             repo.modelSelectionMode = GeminiModelMode.AUTOMATIC
-            refreshGmUi()
-            onChanged?.invoke()
+            refreshGmUi(); refreshGwUi(); onChanged?.invoke()
         }
         indivModeTv.setOnClickListener {
             repo.modelSelectionMode = GeminiModelMode.INDIVIDUAL
@@ -1084,13 +1530,11 @@ object AiProviderSettingsDialog {
             if (repo.selectedIndividualModelId == null && working.isNotEmpty()) {
                 repo.selectedIndividualModelId = working.first().id
             }
-            refreshGmUi()
-            onChanged?.invoke()
+            refreshGmUi(); refreshGwUi(); onChanged?.invoke()
         }
         refreshModelsBtn.setOnClickListener {
-            val saved = repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty()
-            if (gmInput.text.toString().trim() != saved) {
-                Toast.makeText(activity, "Tap Save first so Refresh uses your updated key.", Toast.LENGTH_SHORT).show()
+            if (!repo.keyStore.hasKey(ProviderKeyType.GEMINI)) {
+                Toast.makeText(activity, "Add a Gemini API key first.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             refreshModelsBtn.isEnabled = false
@@ -1100,19 +1544,16 @@ object AiProviderSettingsDialog {
                 refreshModelsBtn.isEnabled = true
                 refreshModelsBtn.text = "Refresh"
                 when (res) {
-                    is AiNewsResult.Success -> Toast.makeText(activity, "Found ${res.data.models.size} active model(s).", Toast.LENGTH_LONG).show()
+                    is AiNewsResult.Success -> Toast.makeText(activity, "Found ${res.data.models.size} active Gemini model(s).", Toast.LENGTH_LONG).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
-                refreshGmUi()
-                onChanged?.invoke()
+                refreshGmUi(); refreshGwUi(); onChanged?.invoke()
             }
         }
         autoCapSwitch.setOnCheckedChangeListener { _, checked ->
             repo.setGeminiProviderEnforced(checked)
-            refreshGmUi()
-            onChanged?.invoke()
+            refreshGmUi(); onChanged?.invoke()
         }
-        // Debounced Gemini cap SeekBar
         limitSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) capValuePill.text = "${progress + 1} / day"
@@ -1121,59 +1562,32 @@ object AiProviderSettingsDialog {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 val v = (seekBar?.progress ?: 0) + 1
                 repo.setGeminiDailyLimit(v)
-                refreshGmUi()
-                onChanged?.invoke()
+                refreshGmUi(); onChanged?.invoke()
             }
         })
-        gmInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { syncGmUnsaved() }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-        gmSaveBtn.setOnClickListener {
+        gmAddKeysBtn.setOnClickListener {
             val raw = gmInput.text.toString().trim()
             if (raw.isEmpty()) {
-                Toast.makeText(activity, "Paste a Google AI Studio key first, or tap Remove.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, "Paste one Gemini key or comma-separated keys first.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val ok = repo.saveApiKey(ProviderKeyType.GEMINI, raw)
-            Toast.makeText(activity, if (ok) "Gemini key saved (cache & quota preserved)." else "Failed to encrypt key.", Toast.LENGTH_SHORT).show()
-            refreshGmUi()
-            onChanged?.invoke()
-        }
-        gmTestBtn.setOnClickListener {
-            val saved = repo.keyStore.getKey(ProviderKeyType.GEMINI).orEmpty()
-            if (gmInput.text.toString().trim() != saved) {
-                Toast.makeText(activity, "Tap Save first so Test uses your updated key.", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+            val added = repo.addProviderKeysBatch(ProviderKeyType.GEMINI, raw)
+            if (added > 0) {
+                gmInput.setText("")
+                Toast.makeText(activity, "Added $added Gemini key(s). Usage history preserved.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(activity, "No new unique keys found (duplicates ignored).", Toast.LENGTH_SHORT).show()
             }
-            gmTestBtn.isEnabled = false
-            gmTestBtn.text = "Testing…"
-            scope.launch {
-                val res = repo.testGeminiConnection()
-                gmTestBtn.isEnabled = true
-                gmTestBtn.text = "Test"
-                when (res) {
-                    is AiNewsResult.Success -> {
-                        val secs = String.format(Locale.US, "%.1fs", res.data.elapsedMs / 1000.0)
-                        Toast.makeText(activity, "Gemini OK via ${res.data.modelId} in $secs (1 request counted).", Toast.LENGTH_LONG).show()
-                    }
-                    is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
-                }
-                refreshGmUi()
-                onChanged?.invoke()
-            }
+            refreshGmUi(); refreshGwUi(); onChanged?.invoke()
         }
-        gmRemoveBtn.setOnClickListener {
+        gmClearAllBtn.setOnClickListener {
             showNested(
                 AlertDialog.Builder(activity)
-                    .setTitle("Remove Google Gemini key?")
-                    .setMessage("Cached analyses, chat history, and daily usage count will be preserved.")
-                    .setPositiveButton("Remove") { _, _ ->
+                    .setTitle("Remove all Google Gemini keys?")
+                    .setMessage("Cached analyses, chat history, and usage counters are preserved.")
+                    .setPositiveButton("Remove All") { _, _ ->
                         repo.removeApiKey(ProviderKeyType.GEMINI)
-                        gmInput.setText("")
-                        refreshGmUi()
-                        onChanged?.invoke()
+                        refreshGmUi(); refreshGwUi(); onChanged?.invoke()
                     }
                     .setNegativeButton("Cancel", null)
             )
@@ -1234,9 +1648,11 @@ object AiProviderSettingsDialog {
         gmCard.addView(gmMetaTv)
         gmCard.addView(gmProgress)
         gmCard.addView(gmCooldownTv)
-        gmCard.addView(modeRow)
-        gmCard.addView(modelsHeader)
-        gmCard.addView(modelsListCol)
+        gmCard.addView(gmSlotsCol)
+        gmCard.addView(gmInputRow)
+        gmCard.addView(gmBtnRow)
+        gmCard.addView(advGeminiToggleBtn)
+        gmCard.addView(advGeminiBox)
         gmCard.addView(diagBox)
         gmCard.addView(snapTfHeader)
         gmCard.addView(snapTfScroll)
@@ -1245,10 +1661,398 @@ object AiProviderSettingsDialog {
         gmCard.addView(capHeader)
         gmCard.addView(limitSeek)
         gmCard.addView(gmErrorTv)
-        gmCard.addView(gmInputRow)
-        gmCard.addView(gmUnsavedTv)
-        gmCard.addView(gmBtnRow)
         body.addView(gmCard)
+
+        // ============================================================
+        // CARD 4: Groq API (Shared Key Pool for GPT-OSS 120B & Qwen 3.8 27B)
+        // ============================================================
+        val groqCard = makeCard()
+        val groqHead = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val groqTitleCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
+        }
+        groqTitleCol.addView(TextView(activity).apply {
+            text = "4. Groq API (Shared Key Pool)"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(TEXT_PRIMARY))
+        })
+        groqTitleCol.addView(TextView(activity).apply {
+            text = "One shared key pool powers GPT-OSS 120B & Qwen 3.8 27B"
+            textSize = 10.5f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+        })
+        val groqBadge = badgePill("NOT SET", TEXT_MUTED, "#1C2432", STROKE)
+        groqHead.addView(groqTitleCol)
+        groqHead.addView(groqBadge)
+        groqCard.addView(groqHead)
+
+        val groqModelsRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8); bottomMargin = dp(6) }
+        }
+        val groqSlotsCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(4) }
+        }
+        val (groqInputRow, groqInput) = buildKeyField("Paste Groq key or key1, key2, key3", "")
+        val groqBtnRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7); bottomMargin = dp(8) }
+        }
+        val groqAddKeysBtn = actionBtn("+ Add Key(s)", ACCENT_DARK, ACCENT, ACCENT, bold = true)
+        val groqClearAllBtn = actionBtn("Clear All", ERR_RED, "#241920", "#4A2A31")
+        groqBtnRow.addView(groqAddKeysBtn)
+        groqBtnRow.addView(groqClearAllBtn)
+
+        var groqLimitsExpanded = false
+        val groqLimitsToggleBtn = Button(activity).apply {
+            text = "▾ Edit Groq Free-Tier Limits (RPM / RPD / TPM / TPD)"
+            isAllCaps = false
+            textSize = 10.5f
+            setTextColor(Color.parseColor(TEXT_SECONDARY))
+            background = ripple(BG_SUBCARD, 8, STROKE)
+            minimumHeight = dp(32)
+            minHeight = dp(32)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32))
+        }
+        val groqLimitsCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+
+        val groqTestingFps = HashSet<String>()
+
+        fun buildGroqLimitEditor(modelId: String): View {
+            val lim = repo.quotaManager.getGroqLimits(modelId)
+            val box = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(BG_SUBCARD, 8, DIVIDER)
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+            box.addView(TextView(activity).apply {
+                text = "${AiGatewayModels.displayNameFor(modelId)} ($modelId)"
+                textSize = 10.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(ACCENT))
+                setPadding(0, 0, 0, dp(4))
+            })
+            fun numField(label: String, value: String): Pair<LinearLayout, EditText> {
+                val col = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        leftMargin = dp(2); rightMargin = dp(2)
+                    }
+                }
+                col.addView(TextView(activity).apply {
+                    text = label; textSize = 9f; setTextColor(Color.parseColor(TEXT_MUTED))
+                })
+                val et = EditText(activity).apply {
+                    inputType = InputType.TYPE_CLASS_NUMBER
+                    setText(value)
+                    setTextColor(Color.parseColor(TEXT_PRIMARY))
+                    textSize = 11f
+                    background = rounded(BG_INPUT, 6, STROKE)
+                    setPadding(dp(7), dp(4), dp(7), dp(4))
+                    isSingleLine = true
+                }
+                col.addView(et)
+                return col to et
+            }
+            val row1 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            val (rpmV, rpmEt) = numField("RPM", lim.rpm.toString())
+            val (rpdV, rpdEt) = numField("RPD", lim.rpd.toString())
+            val (tpmV, tpmEt) = numField("TPM", lim.tpm.toString())
+            val (tpdV, tpdEt) = numField("TPD", lim.tpd.toString())
+            row1.addView(rpmV); row1.addView(rpdV); row1.addView(tpmV); row1.addView(tpdV)
+            box.addView(row1)
+            box.addView(Button(activity).apply {
+                text = "Save ${AiGatewayModels.displayNameFor(modelId)} Limits"
+                isAllCaps = false; textSize = 10f
+                setTextColor(Color.parseColor(ACCENT))
+                background = ripple("#1F2A3C", 6, "#3D4C63")
+                minimumHeight = dp(28); minHeight = dp(28); stateListAnimator = null
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
+                ).apply { topMargin = dp(6) }
+                setOnClickListener {
+                    val newLim = GroqRateLimits(
+                        rpm = rpmEt.text.toString().toIntOrNull() ?: lim.rpm,
+                        rpd = rpdEt.text.toString().toIntOrNull() ?: lim.rpd,
+                        tpm = tpmEt.text.toString().toLongOrNull() ?: lim.tpm,
+                        tpd = tpdEt.text.toString().toLongOrNull() ?: lim.tpd
+                    )
+                    repo.quotaManager.setGroqLimits(modelId, newLim)
+                    Toast.makeText(activity, "Saved limits for ${AiGatewayModels.displayNameFor(modelId)}.", Toast.LENGTH_SHORT).show()
+                    refreshGwUi()
+                }
+            })
+            return box
+        }
+
+        fun refreshGroqUi() {
+            val keys = repo.keyStore.getKeyList(ProviderKeyType.GROQ)
+            val nowMs = System.currentTimeMillis()
+            val keyStates = keys.map { repo.quotaManager.getGatewayKeyState(GatewayProvider.GROQ, it) }
+            val eligibleCount = keyStates.count { it.isEligible(nowMs) }
+            when {
+                keys.isEmpty() -> applyBadge(groqBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
+                eligibleCount == 0 && keyStates.all { it.paymentBlocked402 } -> applyBadge(groqBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 && keyStates.all { it.authInvalid } -> applyBadge(groqBadge, "AUTH FAILED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 -> applyBadge(groqBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
+                keyStates.any { it.lastSuccessMs > 0L } -> applyBadge(groqBadge, "ACTIVE · $eligibleCount/${keys.size}", OK_GREEN, OK_BG, "#1D4A3C")
+                else -> applyBadge(groqBadge, "SAVED · ${keys.size}", ACCENT, "#242118", "#5B4D2B")
+            }
+            groqClearAllBtn.visibility = if (keys.isNotEmpty()) View.VISIBLE else View.GONE
+
+            // Availability pills for both shared Groq models
+            groqModelsRow.removeAllViews()
+            val verified = repo.getGroqVerifiedAvailableModels()
+            for (mId in AiGatewayModels.GROQ_MODEL_IDS) {
+                val (sLbl, sFg, sBg) = when {
+                    keys.isEmpty() -> Triple("NO KEY", TEXT_MUTED, "#1C2432")
+                    verified.contains(mId) -> Triple("AVAILABLE", OK_GREEN, OK_BG)
+                    else -> Triple("UNCHECKED", TEXT_SECONDARY, "#1C2432")
+                }
+                val chip = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = rounded(BG_SUBCARD, 8, DIVIDER)
+                    setPadding(dp(9), dp(6), dp(9), dp(6))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        leftMargin = dp(2); rightMargin = dp(2)
+                    }
+                }
+                chip.addView(TextView(activity).apply {
+                    text = AiGatewayModels.displayNameFor(mId)
+                    textSize = 10.5f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor(TEXT_PRIMARY))
+                })
+                chip.addView(TextView(activity).apply {
+                    text = "$mId · $sLbl"
+                    textSize = 8.5f; setTextColor(Color.parseColor(sFg))
+                })
+                groqModelsRow.addView(chip)
+            }
+
+            // Priority-ordered shared Groq key slots
+            groqSlotsCol.removeAllViews()
+            val activeIdx = keyStates.indexOfFirst { it.isEligible(nowMs) }
+            for (i in keys.indices) {
+                val rawKey = keys[i]
+                val ks = keyStates[i]
+                val isActive = i == activeIdx
+                val slotCard = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = rounded(if (isActive) "#172538" else BG_SUBCARD, 9, if (isActive) ACCENT else DIVIDER)
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(5) }
+                }
+                val top = LinearLayout(activity).apply { orientation = Gravity.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                top.addView(TextView(activity).apply {
+                    text = "Key ${i + 1} · ${repo.keyStore.maskKey(rawKey)}"
+                    textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (isActive) ACCENT else TEXT_PRIMARY))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                val (pTxt, pFg, pBg) = when {
+                    ks.paymentBlocked402 -> Triple("402 STOP", ERR_RED, ERR_BG)
+                    ks.authInvalid -> Triple("INVALID", ERR_RED, ERR_BG)
+                    ks.cooldownUntilMs > nowMs -> Triple("429 WAIT", WARN_AMBER, WARN_BG)
+                    isActive -> Triple("ACTIVE", OK_GREEN, OK_BG)
+                    else -> Triple("BACKUP", TEXT_SECONDARY, "#1C2432")
+                }
+                top.addView(badgePill(pTxt, pFg, pBg, pFg))
+                slotCard.addView(top)
+                if (!ks.lastError.isNullOrBlank()) {
+                    slotCard.addView(TextView(activity).apply {
+                        text = ks.lastError; textSize = 9.5f
+                        setTextColor(Color.parseColor(WARN_AMBER))
+                        setPadding(0, dp(3), 0, dp(3))
+                    })
+                }
+                val rowBtns = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(5), 0, 0)
+                }
+                val testing = groqTestingFps.contains(ks.fingerprint)
+                rowBtns.addView(Button(activity).apply {
+                    text = if (testing) "…" else "Test Models"
+                    isAllCaps = false; textSize = 10f; isEnabled = !testing
+                    setTextColor(Color.parseColor(TEXT_PRIMARY))
+                    background = ripple("#222E40", 6, STROKE)
+                    minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                    stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                    setOnClickListener {
+                        groqTestingFps.add(ks.fingerprint); refreshGroqUi()
+                        scope.launch {
+                            val res = repo.testGroqModels(explicitApiKey = rawKey)
+                            groqTestingFps.remove(ks.fingerprint)
+                            when (res) {
+                                is AiNewsResult.Success -> {
+                                    val found = res.data.availableTargetModels
+                                    val msg = if (found.size == 2) "Groq OK · Both GPT-OSS 120B & Qwen 3.8 27B active (0 tokens)."
+                                    else "Groq OK · Active target models: ${found.joinToString { AiGatewayModels.displayNameFor(it) }.ifBlank { "none found" }} (0 tokens)."
+                                    Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+                                }
+                                is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                            }
+                            refreshGroqUi(); refreshGwUi(); onChanged?.invoke()
+                        }
+                    }
+                })
+                rowBtns.addView(Button(activity).apply {
+                    text = "Ping"
+                    isAllCaps = false; textSize = 10f; isEnabled = !testing
+                    setTextColor(Color.parseColor(ACCENT))
+                    background = ripple("#1F2A3C", 6, "#3D4C63")
+                    minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                    stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                    setOnClickListener {
+                        groqTestingFps.add(ks.fingerprint); refreshGroqUi()
+                        scope.launch {
+                            val res = repo.testGroqCompletion(explicitApiKey = rawKey)
+                            groqTestingFps.remove(ks.fingerprint)
+                            when (res) {
+                                is AiNewsResult.Success -> {
+                                    val secs = String.format(Locale.US, "%.1fs", res.data.elapsedMs / 1000.0)
+                                    Toast.makeText(activity, "Groq Ping OK · GPT-OSS 120B replied in $secs.", Toast.LENGTH_LONG).show()
+                                }
+                                is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                            }
+                            refreshGroqUi(); refreshGwUi(); onChanged?.invoke()
+                        }
+                    }
+                })
+                if (keys.size > 1) {
+                    rowBtns.addView(Button(activity).apply {
+                        text = "▲"; textSize = 10f; isEnabled = i > 0
+                        setTextColor(Color.parseColor(if (i > 0) TEXT_SECONDARY else "#475569"))
+                        background = ripple(BG_CARD, 6, STROKE)
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(7), 0, dp(7), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener { repo.moveProviderKey(ProviderKeyType.GROQ, i, i - 1); refreshGroqUi(); onChanged?.invoke() }
+                    })
+                    rowBtns.addView(Button(activity).apply {
+                        text = "▼"; textSize = 10f; isEnabled = i < keys.lastIndex
+                        setTextColor(Color.parseColor(if (i < keys.lastIndex) TEXT_SECONDARY else "#475569"))
+                        background = ripple(BG_CARD, 6, STROKE)
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(7), 0, dp(7), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener { repo.moveProviderKey(ProviderKeyType.GROQ, i, i + 1); refreshGroqUi(); onChanged?.invoke() }
+                    })
+                }
+                if (ks.paymentBlocked402) {
+                    rowBtns.addView(Button(activity).apply {
+                        text = "Clear 402"; isAllCaps = false; textSize = 10f
+                        setTextColor(Color.parseColor(WARN_AMBER))
+                        background = ripple(WARN_BG, 6, "#5C4726")
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(7), 0, dp(7), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener {
+                            repo.quotaManager.acknowledgeGatewayKey402(GatewayProvider.GROQ, rawKey)
+                            refreshGroqUi(); refreshGwUi(); onChanged?.invoke()
+                        }
+                    })
+                }
+                rowBtns.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+                rowBtns.addView(Button(activity).apply {
+                    text = "Remove"; isAllCaps = false; textSize = 10f
+                    setTextColor(Color.parseColor(ERR_RED))
+                    background = ripple("#241920", 6, "#4A2A31")
+                    minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                    stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28))
+                    setOnClickListener {
+                        showNested(
+                            AlertDialog.Builder(activity)
+                                .setTitle("Remove Groq Key ${i + 1}?")
+                                .setMessage("Usage history for GPT-OSS 120B and Qwen 3.8 27B is preserved.")
+                                .setPositiveButton("Remove") { _, _ ->
+                                    repo.removeProviderKeyAt(ProviderKeyType.GROQ, i)
+                                    refreshGroqUi(); refreshGwUi(); onChanged?.invoke()
+                                }
+                                .setNegativeButton("Cancel", null)
+                        )
+                    }
+                })
+                slotCard.addView(rowBtns)
+                groqSlotsCol.addView(slotCard)
+            }
+
+            groqLimitsCol.removeAllViews()
+            if (groqLimitsExpanded) {
+                for (mId in AiGatewayModels.GROQ_MODEL_IDS) {
+                    groqLimitsCol.addView(buildGroqLimitEditor(mId))
+                }
+            }
+        }
+
+        groqLimitsToggleBtn.setOnClickListener {
+            groqLimitsExpanded = !groqLimitsExpanded
+            groqLimitsCol.visibility = if (groqLimitsExpanded) View.VISIBLE else View.GONE
+            groqLimitsToggleBtn.text = if (groqLimitsExpanded) "▴ Hide Groq Free-Tier Limits" else "▾ Edit Groq Free-Tier Limits (RPM / RPD / TPM / TPD)"
+            refreshGroqUi()
+        }
+        groqAddKeysBtn.setOnClickListener {
+            val raw = groqInput.text.toString().trim()
+            if (raw.isEmpty()) {
+                Toast.makeText(activity, "Paste one Groq key or comma-separated keys first.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val added = repo.addProviderKeysBatch(ProviderKeyType.GROQ, raw)
+            if (added > 0) {
+                groqInput.setText("")
+                Toast.makeText(activity, "Added $added Groq key(s). Shared by GPT-OSS 120B & Qwen 3.8 27B.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(activity, "No new unique keys found (duplicates ignored).", Toast.LENGTH_SHORT).show()
+            }
+            refreshGroqUi(); refreshGwUi(); onChanged?.invoke()
+        }
+        groqClearAllBtn.setOnClickListener {
+            showNested(
+                AlertDialog.Builder(activity)
+                    .setTitle("Remove all Groq API keys?")
+                    .setMessage("Per-model usage history is preserved.")
+                    .setPositiveButton("Remove All") { _, _ ->
+                        repo.removeApiKey(ProviderKeyType.GROQ)
+                        refreshGroqUi(); refreshGwUi(); onChanged?.invoke()
+                    }
+                    .setNegativeButton("Cancel", null)
+            )
+        }
+
+        groqCard.addView(groqModelsRow)
+        groqCard.addView(groqSlotsCol)
+        groqCard.addView(groqInputRow)
+        groqCard.addView(groqBtnRow)
+        groqCard.addView(groqLimitsToggleBtn)
+        groqCard.addView(groqLimitsCol)
+        body.addView(groqCard)
 
         // ============================================================
         // CARD 4: Context & Local Storage
@@ -1346,7 +2150,9 @@ object AiProviderSettingsDialog {
         })
         body.addView(prefCard)
 
+        refreshGwUi()
         refreshGmUi()
+        refreshGroqUi()
         refreshCacheCounts()
 
         // ---------- BottomSheetDialog Window, FLAG_SECURE, Insets & Drag ----------

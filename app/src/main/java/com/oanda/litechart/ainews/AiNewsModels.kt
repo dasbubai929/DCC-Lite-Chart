@@ -192,9 +192,11 @@ data class AiAnalysis(
     val modelId: String?,
     val createdAtMs: Long,
     val contextVersion: String,
-    val isStructured: Boolean
+    val isStructured: Boolean,
+    val fallbackNotice: String? = null
 ) {
     fun displayModel(): String = modelId?.takeIf { it.isNotBlank() } ?: "Free model (unspecified)"
+    fun displayModelLabel(): String = AiGatewayModels.displayNameFor(modelId)
 }
 
 data class AiChatConversation(
@@ -213,7 +215,8 @@ data class AiChatMessage(
     val content: String,
     val timestampMs: Long,
     val modelId: String?,
-    val sourceIds: List<String>
+    val sourceIds: List<String>,
+    val fallbackNotice: String? = null
 )
 
 data class ChartContext(
@@ -353,4 +356,77 @@ sealed class AiNewsResult<out T> {
         val httpCode: Int? = null,
         val retryAfterMs: Long? = null
     ) : AiNewsResult<Nothing>()
+}
+
+enum class GatewayProvider(val displayName: String) {
+    GEMINI("Gemini"),
+    GROQ("Groq")
+}
+
+enum class GatewaySelectionMode(val label: String, val shortLabel: String) {
+    AUTO("Auto (Recommended)", "Auto"),
+    GEMINI("Gemini 3.5 Flash-Lite", "Gemini 3.5 Flash-Lite"),
+    GPT_OSS_120B("GPT-OSS 120B", "GPT-OSS 120B"),
+    QWEN_3_8_27B("Qwen 3.8 27B", "Qwen 3.8 27B");
+
+    companion object {
+        fun fromRaw(raw: String?): GatewaySelectionMode =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
+object AiGatewayModels {
+    const val GEMINI_DEFAULT_ID = "gemini-3.5-flash-lite"
+    const val GROQ_GPT_OSS_120B_ID = "openai/gpt-oss-120b"
+    const val GROQ_QWEN_3_8_27B_ID = "qwen/qwen3.8-27b"
+
+    val GROQ_MODEL_IDS: List<String> = listOf(GROQ_GPT_OSS_120B_ID, GROQ_QWEN_3_8_27B_ID)
+    val ALL_PRIMARY_MODEL_IDS: List<String> = listOf(GEMINI_DEFAULT_ID, GROQ_GPT_OSS_120B_ID, GROQ_QWEN_3_8_27B_ID)
+
+    fun normalizeModelId(raw: String): String =
+        raw.trim().removePrefix("models/").lowercase(Locale.US)
+
+    fun isGroqModel(modelId: String?): Boolean {
+        val id = normalizeModelId(modelId.orEmpty())
+        return id == GROQ_GPT_OSS_120B_ID || id == GROQ_QWEN_3_8_27B_ID
+    }
+
+    fun providerForModel(modelId: String?): GatewayProvider =
+        if (isGroqModel(modelId)) GatewayProvider.GROQ else GatewayProvider.GEMINI
+
+    fun displayNameFor(modelId: String?): String {
+        val raw = modelId?.trim().orEmpty()
+        if (raw.isEmpty()) return "AI Model"
+        return when (normalizeModelId(raw)) {
+            "gemini-3.5-flash-lite" -> "Gemini 3.5 Flash-Lite"
+            "gemini-3.8-flash" -> "Gemini 3.8 Flash"
+            "gemini-3.1-flash-lite" -> "Gemini 3.1 Flash-Lite"
+            "gemini-2.5-flash-lite" -> "Gemini 2.5 Flash-Lite"
+            GROQ_GPT_OSS_120B_ID -> "GPT-OSS 120B"
+            GROQ_QWEN_3_8_27B_ID -> "Qwen 3.8 27B"
+            else -> raw
+        }
+    }
+
+    fun shortBadgeFor(modelId: String?): String {
+        val raw = modelId?.trim().orEmpty()
+        if (raw.isEmpty()) return "AI"
+        return when (normalizeModelId(raw)) {
+            "gemini-3.5-flash-lite" -> "Gemini 3.5 Flash-Lite"
+            "gemini-3.8-flash" -> "Gemini 3.8 Flash"
+            "gemini-3.1-flash-lite" -> "Gemini 3.1 Flash-Lite"
+            "gemini-2.5-flash-lite" -> "Gemini 2.5 Flash-Lite"
+            GROQ_GPT_OSS_120B_ID -> "GPT-OSS 120B"
+            GROQ_QWEN_3_8_27B_ID -> "Qwen 3.8 27B"
+            else -> raw
+        }
+    }
+
+    fun formatFallbackNotice(failedModelId: String, actualModelId: String): String {
+        val failedLabel = if (failedModelId == GEMINI_DEFAULT_ID) "Gemini" else displayNameFor(failedModelId)
+        return "$failedLabel unavailable — response generated using ${displayNameFor(actualModelId)}."
+    }
+
+    fun estimateTokens(text: String): Int =
+        ((text.length + 3) / 4).coerceAtLeast(1)
 }

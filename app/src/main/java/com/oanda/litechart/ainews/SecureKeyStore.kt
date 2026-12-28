@@ -15,7 +15,8 @@ import javax.crypto.spec.GCMParameterSpec
 enum class ProviderKeyType(val prefKey: String, val label: String) {
     APIHUB_INVESTING("apihub_investing_key_enc", "Investing.com (APIHub)"),
     APIHUB_TRADINGVIEW("apihub_tradingview_key_enc", "TradingView (APIHub)"),
-    GEMINI("gemini_key_enc", "Google Gemini API");
+    GEMINI("gemini_key_enc", "Google Gemini API"),
+    GROQ("groq_key_enc", "Groq API");
 
     val poolPrefKey: String get() = "${prefKey}_pool"
 }
@@ -100,10 +101,11 @@ class SharedPrefsKeyValueStore(context: Context, prefsName: String) : KeyValueSt
 }
 
 /**
- * Manages encrypted storage of:
+ * Manages encrypted storage of priority-ordered API key pools:
  * 1. Investing.com (APIHub) — priority-ordered key pool
  * 2. TradingView (APIHub)   — priority-ordered key pool
- * 3. Google Gemini API      — single key
+ * 3. Google Gemini API      — priority-ordered key pool (backward-compatible with legacy single key)
+ * 4. Groq API               — priority-ordered key pool (shared by GPT-OSS 120B & Qwen 3.8 27B)
  *
  * Keys are never logged, never exposed in exception messages, and excluded from Android backups.
  */
@@ -111,7 +113,7 @@ class SecureKeyStore(
     private val store: KeyValueStore,
     private val cipher: KeyCipher
 ) {
-    // ---------------- Single-key API (Gemini & backward-compat) ----------------
+    // ---------------- Single-key API (backward-compat wrapper over key pools) ----------------
 
     @Synchronized
     fun saveKey(type: ProviderKeyType, rawKey: String): Boolean {
@@ -120,32 +122,14 @@ class SecureKeyStore(
             removeKey(type)
             return true
         }
-        if (type != ProviderKeyType.GEMINI) {
-            return saveKeyList(type, parseKeyBatch(cleaned))
-        }
-        return try {
-            val encrypted = cipher.encrypt(cleaned)
-            store.putString(type.prefKey, encrypted)
-            true
-        } catch (_: Exception) {
-            false
-        }
+        return saveKeyList(type, parseKeyBatch(cleaned))
     }
 
     @Synchronized
-    fun getKey(type: ProviderKeyType): String? {
-        if (type != ProviderKeyType.GEMINI) {
-            return getKeyList(type).firstOrNull()
-        }
-        val encoded = store.getString(type.prefKey) ?: return null
-        if (encoded.isBlank()) return null
-        return cipher.decrypt(encoded)?.trim()?.takeIf { it.isNotEmpty() }
-    }
+    fun getKey(type: ProviderKeyType): String? = getKeyList(type).firstOrNull()
 
     @Synchronized
-    fun hasKey(type: ProviderKeyType): Boolean =
-        if (type == ProviderKeyType.GEMINI) getKey(type) != null
-        else getKeyList(type).isNotEmpty()
+    fun hasKey(type: ProviderKeyType): Boolean = getKeyList(type).isNotEmpty()
 
     @Synchronized
     fun removeKey(type: ProviderKeyType) {

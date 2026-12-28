@@ -139,7 +139,8 @@ class AiNewsDatabase(context: Context) :
                 model_id TEXT,
                 created_at_ms INTEGER NOT NULL,
                 context_version TEXT NOT NULL,
-                is_structured INTEGER NOT NULL
+                is_structured INTEGER NOT NULL,
+                fallback_notice TEXT
             )
             """.trimIndent()
         )
@@ -170,6 +171,7 @@ class AiNewsDatabase(context: Context) :
                 timestamp_ms INTEGER NOT NULL,
                 model_id TEXT,
                 source_ids_json TEXT NOT NULL,
+                fallback_notice TEXT,
                 FOREIGN KEY (conversation_id) REFERENCES chat_conversations(conversation_id) ON DELETE CASCADE
             )
             """.trimIndent()
@@ -300,6 +302,10 @@ class AiNewsDatabase(context: Context) :
                 db.delete("calendar_events", null, null)
                 db.delete("calendar_fetch_meta", null, null)
             } catch (_: Exception) {}
+        }
+        if (oldVersion < 5) {
+            safeAlter(db, "ALTER TABLE ai_analyses ADD COLUMN fallback_notice TEXT")
+            safeAlter(db, "ALTER TABLE chat_messages ADD COLUMN fallback_notice TEXT")
         }
     }
 
@@ -876,6 +882,7 @@ class AiNewsDatabase(context: Context) :
             put("created_at_ms", a.createdAtMs)
             put("context_version", a.contextVersion)
             put("is_structured", if (a.isStructured) 1 else 0)
+            put("fallback_notice", a.fallbackNotice)
         }
         val db = writableDatabase
         db.beginTransaction()
@@ -943,7 +950,8 @@ class AiNewsDatabase(context: Context) :
             modelId = c.getNullableString("model_id"),
             createdAtMs = c.getLong(c.getColumnIndexOrThrow("created_at_ms")),
             contextVersion = c.getString(c.getColumnIndexOrThrow("context_version")),
-            isStructured = c.getInt(c.getColumnIndexOrThrow("is_structured")) != 0
+            isStructured = c.getInt(c.getColumnIndexOrThrow("is_structured")) != 0,
+            fallbackNotice = c.getColumnIndex("fallback_notice").takeIf { it >= 0 }?.let { if (c.isNull(it)) null else c.getString(it) }
         )
     }
 
@@ -1012,6 +1020,7 @@ class AiNewsDatabase(context: Context) :
                 put("timestamp_ms", msg.timestampMs)
                 put("model_id", msg.modelId)
                 put("source_ids_json", listToJson(msg.sourceIds))
+                put("fallback_notice", msg.fallbackNotice)
             }
             db.insertWithOnConflict("chat_messages", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             val touch = ContentValues().apply { put("updated_at_ms", msg.timestampMs) }
@@ -1037,7 +1046,8 @@ class AiNewsDatabase(context: Context) :
                         content = c.getString(c.getColumnIndexOrThrow("content")),
                         timestampMs = c.getLong(c.getColumnIndexOrThrow("timestamp_ms")),
                         modelId = c.getNullableString("model_id"),
-                        sourceIds = jsonToList(c.getString(c.getColumnIndexOrThrow("source_ids_json")))
+                        sourceIds = jsonToList(c.getString(c.getColumnIndexOrThrow("source_ids_json"))),
+                        fallbackNotice = c.getColumnIndex("fallback_notice").takeIf { it >= 0 }?.let { if (c.isNull(it)) null else c.getString(it) }
                     )
                 )
             }
@@ -1134,7 +1144,7 @@ class AiNewsDatabase(context: Context) :
 
     companion object {
         private const val DB_NAME = "dcc_ai_news.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
 
         @Volatile
         private var instance: AiNewsDatabase? = null

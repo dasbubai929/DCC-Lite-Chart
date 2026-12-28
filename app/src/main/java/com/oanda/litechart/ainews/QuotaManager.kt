@@ -99,6 +99,81 @@ data class GeminiQuotaState(
     val remaining: Int get() = (configuredLimit - usedCount).coerceAtLeast(0)
 }
 
+/**
+ * Independent local usage counters tracked per canonical model ID.
+ * Never reset when API keys change or are removed.
+ */
+data class ModelUsageStats(
+    val modelId: String,
+    val dayKey: String,
+    val requestsToday: Int,
+    val successToday: Int,
+    val failedToday: Int,
+    val rateLimitErrorsToday: Int,
+    val inputTokensToday: Long,
+    val outputTokensToday: Long,
+    val totalTokensToday: Long,
+    val totalRequests: Long,
+    val totalSuccess: Long,
+    val totalFailed: Long,
+    val totalRateLimitErrors: Long,
+    val totalInputTokens: Long,
+    val totalOutputTokens: Long,
+    val totalTokensAllTime: Long,
+    val lastRequestMs: Long,
+    val lastSuccessMs: Long,
+    val lastError: String?,
+    val rpmUsedLast60s: Int = 0,
+    val tpmUsedLast60s: Long = 0L
+)
+
+/**
+ * Configurable free-tier limits for a Groq model.
+ */
+data class GroqRateLimits(
+    val rpm: Int = DEFAULT_GROQ_RPM,
+    val rpd: Int = DEFAULT_GROQ_RPD,
+    val tpm: Long = DEFAULT_GROQ_TPM,
+    val tpd: Long = DEFAULT_GROQ_TPD
+) {
+    companion object {
+        const val DEFAULT_GROQ_RPM = 15
+        const val DEFAULT_GROQ_RPD = 500
+        const val DEFAULT_GROQ_TPM = 8_000L
+        const val DEFAULT_GROQ_TPD = 200_000L
+    }
+}
+
+/**
+ * Authoritative rate-limit snapshot reported by Groq HTTP response headers.
+ * Stored and displayed SEPARATELY from local estimated usage counters.
+ */
+data class GroqHeaderSnapshot(
+    val modelId: String,
+    val remainingRequests: Int? = null,
+    val limitRequests: Int? = null,
+    val resetRequestsAtMs: Long? = null,
+    val remainingTokens: Long? = null,
+    val limitTokens: Long? = null,
+    val resetTokensAtMs: Long? = null,
+    val capturedAtMs: Long = 0L
+)
+
+/**
+ * Per-key health state for Gemini and Groq multi-key pools (indexed by SHA-256 fingerprint).
+ */
+data class GatewayKeyState(
+    val fingerprint: String,
+    val authInvalid: Boolean,
+    val paymentBlocked402: Boolean,
+    val cooldownUntilMs: Long,
+    val lastSuccessMs: Long,
+    val lastError: String?
+) {
+    fun isEligible(nowMs: Long): Boolean =
+        !authInvalid && !paymentBlocked402 && cooldownUntilMs <= nowMs
+}
+
 sealed class QuotaReservation {
     data object Allowed : QuotaReservation()
     data class Denied(val kind: ProviderErrorKind, val message: String, val retryAfterMs: Long? = null) : QuotaReservation()
@@ -624,6 +699,453 @@ class QuotaManager(
                 }
             }
         }
+    }
+
+    // ---------------- Independent Per-Model Usage Tracking & Groq Limits ----------------
+
+    private val rollingMinuteEvents = HashMap<String, ArrayDeque<Pair<Long, Long>>>()
+
+    private fun safeModelKey(modelId: String): String =
+        AiGatewayModels.normalizeModelId(modelId).replace(Regex("[^a-z0-9]+"), "_")
+
+    private fun mu(modelId: String, suffix: String): String = "mu_${safeModelKey(modelId)}_$suffix"
+    private fun gk(provider: GatewayProvider, fp: String, suffix: String): String =
+        "gk_${provider.name.lowercase(java.util.Locale.US)}_${fp}_$suffix"
+
+    private fun pruneMinuteWindowLocked(normModel: String, nowMs: Long): ArrayDeque<Pair<Long, Long>> {
+        val q = rollingMinuteEvents.getOrPut(normModel) { ArrayDeque() }
+        val cutoff = nowMs - 60_000L
+        while (q.isNotEmpty() && q.first().first <= cutoff) {
+            q.removeFirst()
+        }
+        return q
+    }
+
+    private fun ensureModelUsageDayLocked(modelId: String): String {
+        val nowDay = currentDayKey()
+        val storedDay = store.getString(mu(modelId, "day"), "")
+        if (storedDay.isEmpty() || parseDayKeyOrNull(storedDay) == null || storedDay != nowDay) {
+            val isNewer = storedDay.isEmpty() || parseDayKeyOrNull(storedDay)?.let {
+                LocalDate.parse(nowDay).isAfter(it)
+            } ?: true
+            if (isNewer) {
+                store.update {
+                    putString(mu(modelId, "day"), nowDay)
+                    putInt(mu(modelId, "req_d"), 0)
+                    putInt(mu(modelId, "ok_d"), 0)
+                    putInt(mu(modelId, "fail_d"), 0)
+                    putInt(mu(modelId, "rl_d"), 0)
+                    putLong(mu(modelId, "in_d"), 0L)
+                    putLong(mu(modelId, "out_d"), 0L)
+                    putLong(mu(modelId, "tot_d"), 0L)
+                }
+                return nowDay
+            }
+        }
+        return storedDay.ifEmpty { nowDay }
+    }
+
+    fun getModelUsage(modelId: String): ModelUsageStats = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        val day = ensureModelUsageDayLocked(norm)
+        val now = clockMs()
+        val q = pruneMinuteWindowLocked(norm, now)
+        val rpm60 = q.size
+        val tpm60 = q.sumOf { it.second }
+        ModelUsageStats(
+            modelId = norm,
+            dayKey = day,
+            requestsToday = store.getInt(mu(norm, "req_d"), 0).coerceAtLeast(0),
+            successToday = store.getInt(mu(norm, "ok_d"), 0).coerceAtLeast(0),
+            failedToday = store.getInt(mu(norm, "fail_d"), 0).coerceAtLeast(0),
+            rateLimitErrorsToday = store.getInt(mu(norm, "rl_d"), 0).coerceAtLeast(0),
+            inputTokensToday = store.getLong(mu(norm, "in_d"), 0L).coerceAtLeast(0L),
+            outputTokensToday = store.getLong(mu(norm, "out_d"), 0L).coerceAtLeast(0L),
+            totalTokensToday = store.getLong(mu(norm, "tot_d"), 0L).coerceAtLeast(0L),
+            totalRequests = store.getLong(mu(norm, "req_all"), 0L).coerceAtLeast(0L),
+            totalSuccess = store.getLong(mu(norm, "ok_all"), 0L).coerceAtLeast(0L),
+            totalFailed = store.getLong(mu(norm, "fail_all"), 0L).coerceAtLeast(0L),
+            totalRateLimitErrors = store.getLong(mu(norm, "rl_all"), 0L).coerceAtLeast(0L),
+            totalInputTokens = store.getLong(mu(norm, "in_all"), 0L).coerceAtLeast(0L),
+            totalOutputTokens = store.getLong(mu(norm, "out_all"), 0L).coerceAtLeast(0L),
+            totalTokensAllTime = store.getLong(mu(norm, "tot_all"), 0L).coerceAtLeast(0L),
+            lastRequestMs = store.getLong(mu(norm, "last_req"), 0L),
+            lastSuccessMs = store.getLong(mu(norm, "last_ok"), 0L),
+            lastError = store.getString(mu(norm, "last_err"), "").takeIf { it.isNotBlank() },
+            rpmUsedLast60s = rpm60,
+            tpmUsedLast60s = tpm60
+        )
+    }
+
+    fun recordModelRequestStart(modelId: String, estimatedInputTokens: Int = 0) = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        val day = ensureModelUsageDayLocked(norm)
+        val now = clockMs()
+        val reqD = store.getInt(mu(norm, "req_d"), 0).coerceAtLeast(0) + 1
+        val reqAll = store.getLong(mu(norm, "req_all"), 0L).coerceAtLeast(0L) + 1L
+        pruneMinuteWindowLocked(norm, now).addLast(now to estimatedInputTokens.coerceAtLeast(0).toLong())
+        store.update {
+            putString(mu(norm, "day"), day)
+            putInt(mu(norm, "req_d"), reqD)
+            putLong(mu(norm, "req_all"), reqAll)
+            putLong(mu(norm, "last_req"), now)
+        }
+    }
+
+    fun recordModelSuccess(
+        modelId: String,
+        inputTokens: Int?,
+        outputTokens: Int?,
+        totalTokens: Int?
+    ) = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        val day = ensureModelUsageDayLocked(norm)
+        val now = clockMs()
+        val inTok = (inputTokens ?: 0).coerceAtLeast(0).toLong()
+        val outTok = (outputTokens ?: 0).coerceAtLeast(0).toLong()
+        val totTok = (totalTokens ?: (inTok + outTok).toInt()).coerceAtLeast(0).toLong()
+
+        val okD = store.getInt(mu(norm, "ok_d"), 0).coerceAtLeast(0) + 1
+        val okAll = store.getLong(mu(norm, "ok_all"), 0L).coerceAtLeast(0L) + 1L
+        val inD = store.getLong(mu(norm, "in_d"), 0L).coerceAtLeast(0L) + inTok
+        val outD = store.getLong(mu(norm, "out_d"), 0L).coerceAtLeast(0L) + outTok
+        val totD = store.getLong(mu(norm, "tot_d"), 0L).coerceAtLeast(0L) + totTok
+        val inAll = store.getLong(mu(norm, "in_all"), 0L).coerceAtLeast(0L) + inTok
+        val outAll = store.getLong(mu(norm, "out_all"), 0L).coerceAtLeast(0L) + outTok
+        val totAll = store.getLong(mu(norm, "tot_all"), 0L).coerceAtLeast(0L) + totTok
+
+        // Adjust the last rolling-window entry with actual total tokens when known.
+        val q = pruneMinuteWindowLocked(norm, now)
+        if (totTok > 0L && q.isNotEmpty()) {
+            val last = q.removeLast()
+            q.addLast(last.first to totTok)
+        }
+
+        store.update {
+            putString(mu(norm, "day"), day)
+            putInt(mu(norm, "ok_d"), okD)
+            putLong(mu(norm, "ok_all"), okAll)
+            putLong(mu(norm, "in_d"), inD)
+            putLong(mu(norm, "out_d"), outD)
+            putLong(mu(norm, "tot_d"), totD)
+            putLong(mu(norm, "in_all"), inAll)
+            putLong(mu(norm, "out_all"), outAll)
+            putLong(mu(norm, "tot_all"), totAll)
+            putLong(mu(norm, "last_ok"), now)
+            putString(mu(norm, "last_err"), "")
+            putLong(mu(norm, "cooldown_until"), 0L)
+        }
+    }
+
+    fun recordModelFailure(
+        modelId: String,
+        kind: ProviderErrorKind,
+        message: String,
+        retryAfterMs: Long? = null
+    ) = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        val day = ensureModelUsageDayLocked(norm)
+        val now = clockMs()
+        val failD = store.getInt(mu(norm, "fail_d"), 0).coerceAtLeast(0) + 1
+        val failAll = store.getLong(mu(norm, "fail_all"), 0L).coerceAtLeast(0L) + 1L
+        val isRl = kind == ProviderErrorKind.RATE_LIMITED_429
+        val rlD = store.getInt(mu(norm, "rl_d"), 0).coerceAtLeast(0) + if (isRl) 1 else 0
+        val rlAll = store.getLong(mu(norm, "rl_all"), 0L).coerceAtLeast(0L) + if (isRl) 1L else 0L
+        store.update {
+            putString(mu(norm, "day"), day)
+            putInt(mu(norm, "fail_d"), failD)
+            putLong(mu(norm, "fail_all"), failAll)
+            putInt(mu(norm, "rl_d"), rlD)
+            putLong(mu(norm, "rl_all"), rlAll)
+            putString(mu(norm, "last_err"), message.take(240))
+            if (isRl) {
+                val cooldown = (retryAfterMs ?: DEFAULT_AI_COOLDOWN_MS)
+                    .coerceIn(5_000L, MAX_COOLDOWN_MS)
+                putLong(mu(norm, "cooldown_until"), now + cooldown)
+            }
+        }
+    }
+
+    fun getModelCooldownUntilMs(modelId: String): Long = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        maxOf(
+            store.getLong(mu(norm, "cooldown_until"), 0L),
+            if (!AiGatewayModels.isGroqModel(norm)) store.getLong(modelCooldownKey(norm), 0L) else 0L
+        )
+    }
+
+    fun clearModelCooldown(modelId: String) = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        store.update {
+            putLong(mu(norm, "cooldown_until"), 0L)
+            if (!AiGatewayModels.isGroqModel(norm)) putLong(modelCooldownKey(norm), 0L)
+        }
+    }
+
+    // ---------------- Groq Configurable Limits & Authoritative Header Snapshots ----------------
+
+    fun getGroqLimits(modelId: String): GroqRateLimits = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        GroqRateLimits(
+            rpm = store.getInt(mu(norm, "lim_rpm"), GroqRateLimits.DEFAULT_GROQ_RPM).coerceIn(1, 5000),
+            rpd = store.getInt(mu(norm, "lim_rpd"), GroqRateLimits.DEFAULT_GROQ_RPD).coerceIn(1, 100_000),
+            tpm = store.getLong(mu(norm, "lim_tpm"), GroqRateLimits.DEFAULT_GROQ_TPM).coerceIn(500L, 2_000_000L),
+            tpd = store.getLong(mu(norm, "lim_tpd"), GroqRateLimits.DEFAULT_GROQ_TPD).coerceIn(1_000L, 50_000_000L)
+        )
+    }
+
+    fun setGroqLimits(modelId: String, limits: GroqRateLimits) = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        store.update {
+            putInt(mu(norm, "lim_rpm"), limits.rpm.coerceIn(1, 5000))
+            putInt(mu(norm, "lim_rpd"), limits.rpd.coerceIn(1, 100_000))
+            putLong(mu(norm, "lim_tpm"), limits.tpm.coerceIn(500L, 2_000_000L))
+            putLong(mu(norm, "lim_tpd"), limits.tpd.coerceIn(1_000L, 50_000_000L))
+        }
+    }
+
+    fun saveGroqHeaderSnapshot(snapshot: GroqHeaderSnapshot) = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(snapshot.modelId)
+        val ts = snapshot.capturedAtMs.takeIf { it > 0L } ?: clockMs()
+        store.update {
+            putLong(mu(norm, "hdr_ts"), ts)
+            snapshot.remainingRequests?.let { putInt(mu(norm, "hdr_rem_req"), it.coerceAtLeast(0)) }
+            snapshot.limitRequests?.let { putInt(mu(norm, "hdr_lim_req"), it.coerceAtLeast(0)) }
+            snapshot.resetRequestsAtMs?.let { putLong(mu(norm, "hdr_rst_req"), it) }
+            snapshot.remainingTokens?.let { putLong(mu(norm, "hdr_rem_tok"), it.coerceAtLeast(0L)) }
+            snapshot.limitTokens?.let { putLong(mu(norm, "hdr_lim_tok"), it.coerceAtLeast(0L)) }
+            snapshot.resetTokensAtMs?.let { putLong(mu(norm, "hdr_rst_tok"), it) }
+        }
+    }
+
+    fun getGroqHeaderSnapshot(modelId: String): GroqHeaderSnapshot? = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        val ts = store.getLong(mu(norm, "hdr_ts"), 0L)
+        if (ts <= 0L) return@synchronized null
+        GroqHeaderSnapshot(
+            modelId = norm,
+            remainingRequests = store.getInt(mu(norm, "hdr_rem_req"), -1).takeIf { it >= 0 },
+            limitRequests = store.getInt(mu(norm, "hdr_lim_req"), -1).takeIf { it >= 0 },
+            resetRequestsAtMs = store.getLong(mu(norm, "hdr_rst_req"), 0L).takeIf { it > 0L },
+            remainingTokens = store.getLong(mu(norm, "hdr_rem_tok"), -1L).takeIf { it >= 0L },
+            limitTokens = store.getLong(mu(norm, "hdr_lim_tok"), -1L).takeIf { it >= 0L },
+            resetTokensAtMs = store.getLong(mu(norm, "hdr_rst_tok"), 0L).takeIf { it > 0L },
+            capturedAtMs = ts
+        )
+    }
+
+    /**
+     * Checks local configured limits + rolling 60s window + active cooldown + authoritative
+     * Groq header snapshot before allowing a Groq request to leave the device.
+     */
+    fun checkAndReserveGroqCall(modelId: String, estimatedInputTokens: Int): QuotaReservation = synchronized(lock) {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        if (!AiGatewayModels.isGroqModel(norm)) {
+            return@synchronized QuotaReservation.Denied(
+                ProviderErrorKind.BLOCKED_POLICY,
+                "Model '$norm' is not a configured Groq model."
+            )
+        }
+        val now = clockMs()
+        val cd = store.getLong(mu(norm, "cooldown_until"), 0L)
+        if (cd > now) {
+            val remain = cd - now
+            val secs = ((remain + 999L) / 1_000L).coerceAtLeast(1L)
+            return@synchronized QuotaReservation.Denied(
+                ProviderErrorKind.COOLDOWN_ACTIVE,
+                "Groq cooldown active for ${AiGatewayModels.displayNameFor(norm)} (~${secs}s).",
+                retryAfterMs = remain
+            )
+        }
+        val day = ensureModelUsageDayLocked(norm)
+        val limits = getGroqLimits(norm)
+        val rpdUsed = store.getInt(mu(norm, "req_d"), 0).coerceAtLeast(0)
+        val tpdUsed = store.getLong(mu(norm, "tot_d"), 0L).coerceAtLeast(0L)
+        val estTok = estimatedInputTokens.coerceAtLeast(1).toLong()
+
+        if (rpdUsed >= limits.rpd) {
+            return@synchronized QuotaReservation.Denied(
+                ProviderErrorKind.QUOTA_EXHAUSTED,
+                "${AiGatewayModels.displayNameFor(norm)} daily request cap reached ($rpdUsed/${limits.rpd})."
+            )
+        }
+        if (tpdUsed + estTok > limits.tpd) {
+            return@synchronized QuotaReservation.Denied(
+                ProviderErrorKind.QUOTA_EXHAUSTED,
+                "${AiGatewayModels.displayNameFor(norm)} daily token cap reached ($tpdUsed/${limits.tpd})."
+            )
+        }
+
+        val q = pruneMinuteWindowLocked(norm, now)
+        if (q.size >= limits.rpm) {
+            val waitMs = ((q.first().first + 60_000L) - now).coerceAtLeast(1_000L)
+            return@synchronized QuotaReservation.Denied(
+                ProviderErrorKind.RATE_LIMITED_429,
+                "${AiGatewayModels.displayNameFor(norm)} local RPM limit reached (${q.size}/${limits.rpm}). Wait ~${(waitMs + 999L) / 1_000L}s.",
+                retryAfterMs = waitMs
+            )
+        }
+        val tpmUsed = q.sumOf { it.second }
+        if (tpmUsed + estTok > limits.tpm) {
+            val waitMs = ((q.first().first + 60_000L) - now).coerceAtLeast(1_000L)
+            return@synchronized QuotaReservation.Denied(
+                ProviderErrorKind.RATE_LIMITED_429,
+                "${AiGatewayModels.displayNameFor(norm)} local TPM limit reached (${tpmUsed}/${limits.tpm}). Wait ~${(waitMs + 999L) / 1_000L}s.",
+                retryAfterMs = waitMs
+            )
+        }
+
+        // Also honour authoritative Groq server-reported remaining counters when still inside their reset window.
+        val snap = getGroqHeaderSnapshot(norm)
+        if (snap != null) {
+            if (snap.remainingRequests == 0 && (snap.resetRequestsAtMs ?: 0L) > now) {
+                val waitMs = ((snap.resetRequestsAtMs ?: now) - now).coerceAtLeast(1_000L)
+                return@synchronized QuotaReservation.Denied(
+                    ProviderErrorKind.RATE_LIMITED_429,
+                    "Groq reported 0 requests remaining for ${AiGatewayModels.displayNameFor(norm)}.",
+                    retryAfterMs = waitMs
+                )
+            }
+            if (snap.remainingTokens != null && snap.remainingTokens < estTok && (snap.resetTokensAtMs ?: 0L) > now) {
+                val waitMs = ((snap.resetTokensAtMs ?: now) - now).coerceAtLeast(1_000L)
+                return@synchronized QuotaReservation.Denied(
+                    ProviderErrorKind.RATE_LIMITED_429,
+                    "Groq reported ${snap.remainingTokens} tokens remaining for ${AiGatewayModels.displayNameFor(norm)} (need ~$estTok).",
+                    retryAfterMs = waitMs
+                )
+            }
+        }
+
+        // Reserve synchronously so concurrent calls cannot slip past RPM/RPD/TPM/TPD.
+        q.addLast(now to estTok)
+        val nextReqD = rpdUsed + 1
+        val nextReqAll = store.getLong(mu(norm, "req_all"), 0L).coerceAtLeast(0L) + 1L
+        store.update {
+            putString(mu(norm, "day"), day)
+            putInt(mu(norm, "req_d"), nextReqD)
+            putLong(mu(norm, "req_all"), nextReqAll)
+            putLong(mu(norm, "last_req"), now)
+        }
+        QuotaReservation.Allowed
+    }
+
+    // ---------------- Gemini & Groq Multi-Key Pool Health ----------------
+
+    fun getGatewayKeyState(provider: GatewayProvider, rawKey: String): GatewayKeyState = synchronized(lock) {
+        val fp = SecureKeyStore.keyFingerprint(rawKey)
+        GatewayKeyState(
+            fingerprint = fp,
+            authInvalid = store.getBoolean(gk(provider, fp, "auth_invalid"), false),
+            paymentBlocked402 = store.getBoolean(gk(provider, fp, "402_blocked"), false),
+            cooldownUntilMs = store.getLong(gk(provider, fp, "cooldown_until"), 0L),
+            lastSuccessMs = store.getLong(gk(provider, fp, "last_ok"), 0L),
+            lastError = store.getString(gk(provider, fp, "last_err"), "").takeIf { it.isNotBlank() }
+        )
+    }
+
+    fun selectNextEligibleGatewayKey(
+        provider: GatewayProvider,
+        keys: List<String>,
+        excludedFingerprints: Set<String> = emptySet()
+    ): PoolKeyReservation = synchronized(lock) {
+        if (keys.isEmpty()) {
+            return@synchronized PoolKeyReservation.Denied(
+                ProviderErrorKind.MISSING_KEY,
+                "${provider.displayName} API key is not configured. Add it in AI Settings."
+            )
+        }
+        val now = clockMs()
+        var saw402 = false
+        var sawInvalid = false
+        var sawCooldownRemain = Long.MAX_VALUE
+        for (i in keys.indices) {
+            val raw = keys[i]
+            val fp = SecureKeyStore.keyFingerprint(raw)
+            if (excludedFingerprints.contains(fp)) continue
+            val st = getGatewayKeyState(provider, raw)
+            when {
+                st.paymentBlocked402 -> saw402 = true
+                st.authInvalid -> sawInvalid = true
+                st.cooldownUntilMs > now -> sawCooldownRemain = minOf(sawCooldownRemain, st.cooldownUntilMs - now)
+                else -> return@synchronized PoolKeyReservation.Allowed(raw, fp, i)
+            }
+        }
+        when {
+            saw402 -> PoolKeyReservation.Denied(
+                ProviderErrorKind.PAYMENT_REQUIRED_402,
+                "${provider.displayName} returned HTTP 402 (payment required). Stopped immediately."
+            )
+            sawInvalid -> PoolKeyReservation.Denied(
+                ProviderErrorKind.INVALID_KEY,
+                "${provider.displayName} authentication failed (HTTP 401/403). Update your API key in AI Settings."
+            )
+            sawCooldownRemain < Long.MAX_VALUE -> {
+                val secs = ((sawCooldownRemain + 999L) / 1_000L).coerceAtLeast(1L)
+                PoolKeyReservation.Denied(
+                    ProviderErrorKind.COOLDOWN_ACTIVE,
+                    "All ${provider.displayName} keys are cooling down (~${secs}s).",
+                    retryAfterMs = sawCooldownRemain
+                )
+            }
+            else -> PoolKeyReservation.Denied(
+                ProviderErrorKind.MISSING_KEY,
+                "No eligible ${provider.displayName} API key available."
+            )
+        }
+    }
+
+    fun recordGatewayKeySuccess(provider: GatewayProvider, rawKey: String) = synchronized(lock) {
+        val fp = SecureKeyStore.keyFingerprint(rawKey)
+        store.update {
+            putBoolean(gk(provider, fp, "auth_invalid"), false)
+            putLong(gk(provider, fp, "cooldown_until"), 0L)
+            putLong(gk(provider, fp, "last_ok"), clockMs())
+            putString(gk(provider, fp, "last_err"), "")
+        }
+    }
+
+    fun recordGatewayKeyError(
+        provider: GatewayProvider,
+        rawKey: String,
+        kind: ProviderErrorKind,
+        message: String,
+        retryAfterMs: Long? = null
+    ) = synchronized(lock) {
+        val fp = SecureKeyStore.keyFingerprint(rawKey)
+        val now = clockMs()
+        store.update {
+            putString(gk(provider, fp, "last_err"), message.take(240))
+            when (kind) {
+                ProviderErrorKind.INVALID_KEY -> putBoolean(gk(provider, fp, "auth_invalid"), true)
+                ProviderErrorKind.PAYMENT_REQUIRED_402 -> putBoolean(gk(provider, fp, "402_blocked"), true)
+                ProviderErrorKind.RATE_LIMITED_429 -> {
+                    val cd = (retryAfterMs ?: DEFAULT_AI_COOLDOWN_MS).coerceIn(5_000L, MAX_COOLDOWN_MS)
+                    putLong(gk(provider, fp, "cooldown_until"), now + cd)
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun clearGatewayKeyAuthFlag(provider: GatewayProvider, rawKey: String) = synchronized(lock) {
+        val fp = SecureKeyStore.keyFingerprint(rawKey)
+        store.update {
+            putBoolean(gk(provider, fp, "auth_invalid"), false)
+            putString(gk(provider, fp, "last_err"), "")
+        }
+    }
+
+    fun acknowledgeGatewayKey402(provider: GatewayProvider, rawKey: String) = synchronized(lock) {
+        val fp = SecureKeyStore.keyFingerprint(rawKey)
+        store.update {
+            putBoolean(gk(provider, fp, "402_blocked"), false)
+            putString(gk(provider, fp, "last_err"), "")
+        }
+    }
+
+    fun isProviderAuthFailed(provider: GatewayProvider, keys: List<String>): Boolean = synchronized(lock) {
+        if (keys.isEmpty()) return@synchronized false
+        keys.all { getGatewayKeyState(provider, it).authInvalid }
     }
 
     companion object {

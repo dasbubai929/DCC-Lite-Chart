@@ -48,6 +48,8 @@ class AiNewsRepository(
     private val investingApi: InvestingApiService = InvestingApiService(keyStore, quotaManager),
     private val tradingViewApi: TradingViewApiService = TradingViewApiService(keyStore, quotaManager),
     private val geminiApi: GeminiApiService = GeminiApiService(keyStore, quotaManager),
+    val groqApi: GroqApiService = GroqApiService(keyStore, quotaManager),
+    val aiGateway: AiGateway = AiGateway(keyStore, quotaManager, geminiApi, groqApi),
     val modelCatalogue: GeminiModelCatalogue = GeminiModelCatalogue(
         File(context.applicationContext.filesDir, "dcc_ai_gemini_models_cache.json")
     )
@@ -118,6 +120,49 @@ class AiNewsRepository(
     var autoChartContextEnabled: Boolean
         get() = settingsPrefs.getBoolean(KEY_AUTO_CHART_CONTEXT, true)
         set(value) { settingsPrefs.edit().putBoolean(KEY_AUTO_CHART_CONTEXT, value).apply() }
+
+    var gatewaySelectionMode: GatewaySelectionMode
+        get() = GatewaySelectionMode.fromRaw(settingsPrefs.getString(KEY_GATEWAY_SELECTION, GatewaySelectionMode.AUTO.name))
+        set(value) { settingsPrefs.edit().putString(KEY_GATEWAY_SELECTION, value.name).apply() }
+
+    var autoFallbackEnabled: Boolean
+        get() = settingsPrefs.getBoolean(KEY_AUTO_FALLBACK, true)
+        set(value) { settingsPrefs.edit().putBoolean(KEY_AUTO_FALLBACK, value).apply() }
+
+    var lastUsedGatewayModelId: String?
+        get() = settingsPrefs.getString(KEY_LAST_GATEWAY_MODEL, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            if (value.isNullOrBlank()) settingsPrefs.edit().remove(KEY_LAST_GATEWAY_MODEL).apply()
+            else settingsPrefs.edit().putString(KEY_LAST_GATEWAY_MODEL, value).apply()
+        }
+
+    var advancedGeminiCatalogueExpanded: Boolean
+        get() = settingsPrefs.getBoolean(KEY_ADV_GEMINI_EXPANDED, false)
+        set(value) { settingsPrefs.edit().putBoolean(KEY_ADV_GEMINI_EXPANDED, value).apply() }
+
+    fun getGroqVerifiedAvailableModels(): Set<String> =
+        settingsPrefs.getStringSet(KEY_GROQ_VERIFIED_MODELS, emptySet())?.toSet().orEmpty()
+
+    private fun setGroqVerifiedAvailableModels(models: Set<String>) {
+        settingsPrefs.edit().putStringSet(KEY_GROQ_VERIFIED_MODELS, models).apply()
+    }
+
+    fun hasAnyAiKey(): Boolean =
+        keyStore.hasKey(ProviderKeyType.GEMINI) || keyStore.hasKey(ProviderKeyType.GROQ)
+
+    fun getActiveGatewayLabel(): String = when (gatewaySelectionMode) {
+        GatewaySelectionMode.AUTO -> "Auto (${AiGatewayModels.displayNameFor(getActiveModelIdDisplay())} → Groq)"
+        GatewaySelectionMode.GEMINI -> AiGatewayModels.displayNameFor(getActiveModelIdDisplay())
+        GatewaySelectionMode.GPT_OSS_120B -> AiGatewayModels.displayNameFor(AiGatewayModels.GROQ_GPT_OSS_120B_ID)
+        GatewaySelectionMode.QWEN_3_8_27B -> AiGatewayModels.displayNameFor(AiGatewayModels.GROQ_QWEN_3_8_27B_ID)
+    }
+
+    fun getActiveGatewayShortLabel(): String = when (gatewaySelectionMode) {
+        GatewaySelectionMode.AUTO -> "Auto"
+        GatewaySelectionMode.GEMINI -> AiGatewayModels.displayNameFor(getActiveModelIdDisplay())
+        GatewaySelectionMode.GPT_OSS_120B -> "GPT-OSS 120B"
+        GatewaySelectionMode.QWEN_3_8_27B -> "Qwen 3.8 27B"
+    }
 
     var chartSnapshotTimeframe: String
         get() = ChartSnapshotConfig.normalize(settingsPrefs.getString(KEY_SNAPSHOT_TF, "AUTO"))
@@ -233,16 +278,43 @@ class AiNewsRepository(
         val cleaned = rawKey.trim()
         val previous = if (type == ProviderKeyType.GEMINI) keyStore.getKey(type) else null
         val ok = keyStore.saveKey(type, cleaned)
-        if (ok && type == ProviderKeyType.GEMINI && previous != cleaned) {
-            geminiKeyGeneration.incrementAndGet()
-            modelCatalogue.clearCache()
-            unavailableModelIds.clear()
-            selectedIndividualModelId = null
-            quotaManager.clearAllGeminiModelCooldowns()
-            lastGeminiDiagnostic = null
+        if (ok) {
+            onGatewayKeysChanged(type, previous, cleaned)
         }
         return ok
     }
+
+    fun addProviderKeysBatch(type: ProviderKeyType, rawInput: String): Int {
+        val added = keyStore.addKeysBatch(type, rawInput)
+        if (added > 0) {
+            when (type) {
+                ProviderKeyType.GEMINI -> {
+                    for (k in SecureKeyStore.parseKeyBatch(rawInput)) {
+                        quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GEMINI, k)
+                    }
+                    quotaManager.clearAllGeminiModelCooldowns()
+                }
+                ProviderKeyType.GROQ -> {
+                    for (k in SecureKeyStore.parseKeyBatch(rawInput)) {
+                        quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GROQ, k)
+                    }
+                }
+                else -> {}
+            }
+        }
+        return added
+    }
+
+    fun removeProviderKeyAt(type: ProviderKeyType, index: Int): Boolean {
+        val ok = keyStore.removeKeyAt(type, index)
+        if (ok && type == ProviderKeyType.GEMINI && !keyStore.hasKey(ProviderKeyType.GEMINI)) {
+            onGatewayKeysChanged(type, "had", "")
+        }
+        return ok
+    }
+
+    fun moveProviderKey(type: ProviderKeyType, fromIndex: Int, toIndex: Int): Boolean =
+        keyStore.moveKey(type, fromIndex, toIndex)
 
     fun removeApiKey(type: ProviderKeyType) {
         keyStore.removeKey(type)
@@ -253,6 +325,26 @@ class AiNewsRepository(
             selectedIndividualModelId = null
             quotaManager.clearAllGeminiModelCooldowns()
             lastGeminiDiagnostic = null
+        } else if (type == ProviderKeyType.GROQ) {
+            setGroqVerifiedAvailableModels(emptySet())
+        }
+    }
+
+    private fun onGatewayKeysChanged(type: ProviderKeyType, previous: String?, cleaned: String) {
+        if (type == ProviderKeyType.GEMINI && previous != cleaned) {
+            geminiKeyGeneration.incrementAndGet()
+            modelCatalogue.clearCache()
+            unavailableModelIds.clear()
+            selectedIndividualModelId = null
+            quotaManager.clearAllGeminiModelCooldowns()
+            lastGeminiDiagnostic = null
+            for (k in keyStore.getKeyList(ProviderKeyType.GEMINI)) {
+                quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GEMINI, k)
+            }
+        } else if (type == ProviderKeyType.GROQ) {
+            for (k in keyStore.getKeyList(ProviderKeyType.GROQ)) {
+                quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GROQ, k)
+            }
         }
     }
 
@@ -612,15 +704,59 @@ class AiNewsRepository(
             }
         }
 
-    // ---------------- Gemini Test & Analyses ----------------
+    // ---------------- Gemini & Groq Connection Tests & Gateway Execution ----------------
 
-    suspend fun testGeminiConnection(): AiNewsResult<GeminiCompletion> {
+    suspend fun testGeminiConnection(explicitApiKey: String? = null): AiNewsResult<GeminiCompletion> {
         val resolved = resolveValidatedModelForRequest()
-        if (resolved is AiNewsResult.Failure) return resolved
-        val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+        val modelId: String
+        val availableSet: Set<String>
+        if (resolved is AiNewsResult.Success) {
+            modelId = resolved.data.first
+            availableSet = resolved.data.second
+        } else {
+            modelId = GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID
+            availableSet = emptySet()
+        }
         val startedMs = System.currentTimeMillis()
-        val res = geminiApi.testConnection(modelId = modelId, projectAvailableIds = availableSet)
+        val res = geminiApi.testConnection(
+            modelId = modelId,
+            projectAvailableIds = availableSet,
+            explicitApiKey = explicitApiKey
+        )
         recordDiagnostic(modelId, res, (System.currentTimeMillis() - startedMs).coerceAtLeast(0L))
+        if (res is AiNewsResult.Success) {
+            lastUsedGatewayModelId = res.data.modelId
+            quotaManager.recordModelRequestStart(res.data.modelId, 20)
+            quotaManager.recordModelSuccess(res.data.modelId, res.data.promptTokens, res.data.candidateTokens, res.data.totalTokens)
+        } else if (res is AiNewsResult.Failure) {
+            quotaManager.recordModelRequestStart(modelId, 20)
+            quotaManager.recordModelFailure(modelId, res.kind, res.message, res.retryAfterMs)
+        }
+        return res
+    }
+
+    suspend fun testGroqModels(explicitApiKey: String? = null): AiNewsResult<GroqModelsCheckResult> {
+        val res = groqApi.checkModelsAvailability(explicitApiKey = explicitApiKey)
+        if (res is AiNewsResult.Success) {
+            setGroqVerifiedAvailableModels(res.data.availableTargetModels)
+        }
+        return res
+    }
+
+    suspend fun testGroqCompletion(
+        modelId: String = AiGatewayModels.GROQ_GPT_OSS_120B_ID,
+        explicitApiKey: String? = null
+    ): AiNewsResult<GroqCompletion> {
+        val res = groqApi.testCompletion(modelId = modelId, explicitApiKey = explicitApiKey)
+        when (res) {
+            is AiNewsResult.Success -> {
+                lastUsedGatewayModelId = modelId
+                quotaManager.recordModelSuccess(modelId, res.data.promptTokens, res.data.completionTokens, res.data.totalTokens)
+            }
+            is AiNewsResult.Failure -> {
+                quotaManager.recordModelFailure(modelId, res.kind, res.message, res.retryAfterMs)
+            }
+        }
         return res
     }
 
@@ -761,39 +897,73 @@ class AiNewsRepository(
         maxTokens: Int,
         thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW,
         systemPromptOverride: String? = null
-    ): AiNewsResult<AiAnalysis> =
-        withNonReentrantLock("ai:$analysisType:$targetId", "AI analysis already in progress.") {
-            val resolved = resolveValidatedModelForRequest()
-            if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
-            val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
-            val startedMs = System.currentTimeMillis()
-            val res = geminiApi.generate(
+    ): AiNewsResult<AiAnalysis> {
+        val activeGemini = getActiveModelIdDisplay()
+        val catIds = if (keyStore.hasKey(ProviderKeyType.GEMINI)) {
+            modelCatalogue.loadCached().models.map { it.id }.toSet()
+        } else emptySet()
+        val startedMs = System.currentTimeMillis()
+        val res = aiGateway.execute(
+            request = AiGatewayRequest(
+                requestKey = "ai:$analysisType:$targetId",
                 systemPrompt = systemPromptOverride ?: AiContextBuilder.systemPromptForStructured(),
                 messages = listOf("user" to prompt),
-                modelId = modelId,
-                projectAvailableIds = availableSet,
                 maxOutputTokens = maxTokens.coerceAtLeast(1024),
                 temperature = 0.2,
-                thinkingMode = thinkingMode
-            )
-            recordDiagnostic(modelId, res, (System.currentTimeMillis() - startedMs).coerceAtLeast(0L))
-            when (res) {
-                is AiNewsResult.Failure -> res
-                is AiNewsResult.Success -> {
-                    val analysis = GeminiPolicy.parseAnalysis(
-                        rawText = res.data.text,
-                        targetId = targetId,
-                        targetType = targetType,
-                        analysisType = analysisType,
-                        contextVersion = contextVersion,
-                        modelId = res.data.modelId,
-                        allowedSourceIds = allowedSourceIds
+                thinkingMode = thinkingMode,
+                requireStructuredJson = true,
+                isAssistantChat = false,
+                geminiProjectAvailableIds = catIds,
+                activeGeminiModelId = activeGemini
+            ),
+            selection = gatewaySelectionMode,
+            autoFallbackEnabled = autoFallbackEnabled
+        )
+        val elapsed = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
+        return when (res) {
+            is AiNewsResult.Failure -> {
+                if (gatewaySelectionMode == GatewaySelectionMode.GEMINI) {
+                    lastGeminiDiagnostic = GeminiDiagnostic(
+                        modelId = activeGemini,
+                        ok = false,
+                        elapsedMs = elapsed,
+                        httpCode = res.httpCode,
+                        errorKind = res.kind,
+                        message = res.message
                     )
-                    withContext(Dispatchers.IO) { db.saveAnalysis(analysis) }
-                    AiNewsResult.Success(analysis, fromCache = false, modelId = res.data.modelId)
                 }
+                res
+            }
+            is AiNewsResult.Success -> {
+                val c = res.data
+                lastUsedGatewayModelId = c.modelId
+                if (c.provider == GatewayProvider.GEMINI) {
+                    lastGeminiDiagnostic = GeminiDiagnostic(
+                        modelId = c.modelId,
+                        ok = true,
+                        elapsedMs = c.elapsedMs.takeIf { it > 0L } ?: elapsed,
+                        promptTokens = c.promptTokens,
+                        candidateTokens = c.outputTokens,
+                        thoughtTokens = c.thoughtTokens,
+                        totalTokens = c.totalTokens,
+                        finishReason = c.finishReason,
+                        message = "OK"
+                    )
+                }
+                val parsed = GeminiPolicy.parseAnalysis(
+                    rawText = c.text,
+                    targetId = targetId,
+                    targetType = targetType,
+                    analysisType = analysisType,
+                    contextVersion = contextVersion,
+                    modelId = c.modelId,
+                    allowedSourceIds = allowedSourceIds
+                ).copy(fallbackNotice = c.fallbackNotice)
+                withContext(Dispatchers.IO) { db.saveAnalysis(parsed) }
+                AiNewsResult.Success(parsed, fromCache = false, modelId = c.modelId)
             }
         }
+    }
 
     // ---------------- Conversational Assistant ----------------
 
@@ -828,25 +998,59 @@ class AiNewsRepository(
             }
             historyPairs.add("user" to groundedTurn)
             val normalizedHistory = GeminiPolicy.normalizeContentsRoles(historyPairs)
-
-            val resolved = resolveValidatedModelForRequest()
-            if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
-            val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
+            val activeGemini = getActiveModelIdDisplay()
+            val catIds = if (keyStore.hasKey(ProviderKeyType.GEMINI)) {
+                modelCatalogue.loadCached().models.map { it.id }.toSet()
+            } else emptySet()
             val startedMs = System.currentTimeMillis()
-            val res = geminiApi.generate(
-                systemPrompt = AiContextBuilder.systemPromptForAssistant(),
-                messages = normalizedHistory,
-                modelId = modelId,
-                projectAvailableIds = availableSet,
-                maxOutputTokens = 4096,
-                temperature = 0.25,
-                thinkingMode = GeminiThinkingMode.LOW
+            val res = aiGateway.execute(
+                request = AiGatewayRequest(
+                    requestKey = "assistant:${conversation.conversationId}:turn",
+                    systemPrompt = AiContextBuilder.systemPromptForAssistant(),
+                    messages = normalizedHistory,
+                    maxOutputTokens = 4096,
+                    temperature = 0.25,
+                    thinkingMode = GeminiThinkingMode.LOW,
+                    requireStructuredJson = false,
+                    isAssistantChat = true,
+                    geminiProjectAvailableIds = catIds,
+                    activeGeminiModelId = activeGemini
+                ),
+                selection = gatewaySelectionMode,
+                autoFallbackEnabled = autoFallbackEnabled
             )
-            recordDiagnostic(modelId, res, (System.currentTimeMillis() - startedMs).coerceAtLeast(0L))
+            val elapsed = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
             when (res) {
-                is AiNewsResult.Failure -> res
+                is AiNewsResult.Failure -> {
+                    if (gatewaySelectionMode == GatewaySelectionMode.GEMINI) {
+                        lastGeminiDiagnostic = GeminiDiagnostic(
+                            modelId = activeGemini,
+                            ok = false,
+                            elapsedMs = elapsed,
+                            httpCode = res.httpCode,
+                            errorKind = res.kind,
+                            message = res.message
+                        )
+                    }
+                    res
+                }
                 is AiNewsResult.Success -> {
-                    val replyText = MarketTextUtils.sanitizeText(res.data.text)
+                    val c = res.data
+                    lastUsedGatewayModelId = c.modelId
+                    if (c.provider == GatewayProvider.GEMINI) {
+                        lastGeminiDiagnostic = GeminiDiagnostic(
+                            modelId = c.modelId,
+                            ok = true,
+                            elapsedMs = c.elapsedMs.takeIf { it > 0L } ?: elapsed,
+                            promptTokens = c.promptTokens,
+                            candidateTokens = c.outputTokens,
+                            thoughtTokens = c.thoughtTokens,
+                            totalTokens = c.totalTokens,
+                            finishReason = c.finishReason,
+                            message = "OK"
+                        )
+                    }
+                    val replyText = MarketTextUtils.sanitizeText(c.text)
                     val matchedIds = AiContextBuilder.matchCitedSourceIds(replyText, sourceIds)
                     val replyTs = System.currentTimeMillis()
                     val userMsg = AiChatMessage(
@@ -864,8 +1068,9 @@ class AiNewsRepository(
                         role = "assistant",
                         content = replyText,
                         timestampMs = replyTs,
-                        modelId = res.data.modelId,
-                        sourceIds = matchedIds
+                        modelId = c.modelId,
+                        sourceIds = matchedIds,
+                        fallbackNotice = c.fallbackNotice
                     )
                     withContext(Dispatchers.IO) {
                         val exists = db.conversationExists(conversation.conversationId)
@@ -890,7 +1095,7 @@ class AiNewsRepository(
                             db.appendChatMessage(assistantMsg)
                         }
                     }
-                    AiNewsResult.Success(assistantMsg, fromCache = false, modelId = res.data.modelId)
+                    AiNewsResult.Success(assistantMsg, fromCache = false, modelId = c.modelId)
                 }
             }
         }
@@ -905,6 +1110,11 @@ class AiNewsRepository(
         private const val KEY_LAST_CAL_DATE = "last_cal_date"
         private const val KEY_MODEL_MODE = "gemini_model_mode"
         private const val KEY_SELECTED_MODEL_ID = "gemini_selected_model_id"
+        private const val KEY_GATEWAY_SELECTION = "ai_gateway_selection_mode"
+        private const val KEY_AUTO_FALLBACK = "ai_gateway_auto_fallback"
+        private const val KEY_LAST_GATEWAY_MODEL = "ai_gateway_last_model"
+        private const val KEY_ADV_GEMINI_EXPANDED = "gemini_advanced_models_expanded"
+        private const val KEY_GROQ_VERIFIED_MODELS = "groq_verified_models"
         private const val META_INV_NEWS = "inv:news"
         private const val META_INV_ANALYSIS = "inv:analysis"
         private const val CALENDAR_TTL_MS = 10L * 60L * 1000L

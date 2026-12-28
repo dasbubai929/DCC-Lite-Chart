@@ -336,8 +336,14 @@ object AiNewsDialog {
                 tv.totalKeys > 0 && tv.eligibleKeys == 0 -> AMBER_MED
                 else -> TEXT_SECONDARY
             }))
-            gmChipTv.text = if (gm.providerEnforced) "Gem ${gm.usedCount}·Auto" else "Gem ${gm.usedCount}/${gm.configuredLimit}"
-            gmChipTv.setTextColor(Color.parseColor(if (!gm.providerEnforced && gm.usedCount >= gm.configuredLimit) AMBER_MED else TEXT_SECONDARY))
+            val hasGroq = repo.keyStore.hasKey(ProviderKeyType.GROQ)
+            gmChipTv.text = when (repo.gatewaySelectionMode) {
+                GatewaySelectionMode.AUTO -> if (gm.providerEnforced) "AI Auto" else "Gem ${gm.usedCount}/${gm.configuredLimit}" + (if (hasGroq) "+G" else "")
+                GatewaySelectionMode.GEMINI -> if (gm.providerEnforced) "Gem · Auto" else "Gem ${gm.usedCount}/${gm.configuredLimit}"
+                GatewaySelectionMode.GPT_OSS_120B -> "GPT-OSS"
+                GatewaySelectionMode.QWEN_3_8_27B -> "Qwen 3.8"
+            }
+            gmChipTv.setTextColor(Color.parseColor(if (repo.gatewaySelectionMode == GatewaySelectionMode.GEMINI && !gm.providerEnforced && gm.usedCount >= gm.configuredLimit) AMBER_MED else TEXT_SECONDARY))
             val ctx = currentChartContext()
             if (ctx != null) { ctxHeaderChip.text = "${ctx.displayName} · ${ctx.timeframe}"; ctxHeaderChip.visibility = View.VISIBLE }
             else ctxHeaderChip.visibility = View.GONE
@@ -639,9 +645,21 @@ object AiNewsDialog {
                 setBackgroundColor(Color.parseColor(DIVIDER))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(8); bottomMargin = dp(6) }
             })
+            if (!a.fallbackNotice.isNullOrBlank()) {
+                card.addView(TextView(activity).apply {
+                    text = a.fallbackNotice
+                    textSize = 10f
+                    setTextColor(Color.parseColor(AMBER_MED))
+                    background = rounded(WARN_BG, 7, "#59451F")
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(6) }
+                })
+            }
             val footRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             footRow.addView(TextView(activity).apply {
-                text = "${a.displayModel()} · ${MarketTextUtils.formatIstDateTime(a.createdAtMs)}"; textSize = 10f
+                text = "${a.displayModelLabel()} · ${MarketTextUtils.formatIstDateTime(a.createdAtMs)}"; textSize = 10f
                 setTextColor(Color.parseColor("#7D8A9E")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
             })
             if (onDelete != null) {
@@ -1430,7 +1448,7 @@ object AiNewsDialog {
             analyzeBtn.setOnClickListener {
                 if (insightsInFlight) return@setOnClickListener
                 insightsInFlight = true; analyzeBtn.isEnabled = false; analyzeBtn.text = "Analyzing…"; setBusy(true)
-                statusTv.visibility = View.VISIBLE; statusTv.text = "Analyzing chart via ${repo.getActiveModelIdDisplay()}…"
+                statusTv.visibility = View.VISIBLE; statusTv.text = "Analyzing chart via ${repo.getActiveGatewayShortLabel()}…"
                 insightsJob = scope.launch {
                     val res = try { repo.analyzeLatestOverview(currentChartContext(), currentChartSnapshot()) } finally {
                         insightsJob = null; insightsInFlight = false; analyzeBtn.isEnabled = true; analyzeBtn.text = "Analyze Chart"; setBusy(false)
@@ -1439,7 +1457,11 @@ object AiNewsDialog {
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedAnalyses = repo.getRecentAnalyses()
-                            statusTv.text = if (res.fromCache) "Loaded from cache." else "Insight complete via ${res.data.displayModel()}."
+                            statusTv.text = when {
+                                res.fromCache -> "Loaded from cache (${res.data.displayModelLabel()})."
+                                !res.data.fallbackNotice.isNullOrBlank() -> res.data.fallbackNotice
+                                else -> "Insight complete via ${res.data.displayModelLabel()}."
+                            }
                             statusTv.setTextColor(Color.parseColor(BULL_GREEN)); statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
                             if (activeTab == Tab.INSIGHTS) renderInsights()
                         }
@@ -1464,7 +1486,7 @@ object AiNewsDialog {
             val clearBtn = makeBtn("Clear", BEAR_RED, "#241920", "#4A2A31", heightDp = 30).apply { textSize = 10.5f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)) }
             topBar.addView(newChatBtn); topBar.addView(histBtn); topBar.addView(clearBtn)
             topBar.addView(TextView(activity).apply {
-                text = "Snap: ${ChartSnapshotConfig.displayLabel(repo.chartSnapshotTimeframe)} · ${repo.getActiveModelIdDisplay()}"
+                text = "Snap: ${ChartSnapshotConfig.displayLabel(repo.chartSnapshotTimeframe)} · ${repo.getActiveGatewayShortLabel()}"
                 textSize = 10f; setTextColor(Color.parseColor(TEXT_MUTED)); gravity = Gravity.END; maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) }
             })
@@ -1507,8 +1529,8 @@ object AiNewsDialog {
                 if (banner != null) msgList.addView(statusBanner(banner, fg, bg, stroke))
                 val showPending = assistantInFlight && pendingAssistantQuestion != null && (inFlightConvId == null || activeConv?.conversationId == inFlightConvId)
                 if (activeMessages.isEmpty() && !showPending) {
-                    if (!repo.keyStore.hasKey(ProviderKeyType.GEMINI)) {
-                        msgList.addView(statusBanner("Google Gemini API key not configured.", AMBER_MED, WARN_BG, "#59451F"))
+                    if (!repo.hasAnyAiKey()) {
+                        msgList.addView(statusBanner("No AI API key configured. Add a Gemini or Groq key in AI Settings.", AMBER_MED, WARN_BG, "#59451F"))
                         msgList.addView(makeBtn("Configure Keys", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 36).apply { setOnClickListener { openKeysSettings() } })
                     } else {
                         msgList.addView(statusBanner("Grounded in your active chart snapshot plus cached Investing.com & TradingView news and calendar events."))
@@ -1525,7 +1547,22 @@ object AiNewsDialog {
                             bottomMargin = dp(8); if (isUser) leftMargin = dp(32) else rightMargin = dp(18)
                         }
                     }
-                    bubble.addView(TextView(activity).apply { text = if (isUser) "You" else "Gemini" + (m.modelId?.let { " · $it" } ?: ""); textSize = 10f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor(if (isUser) ACCENT else TEXT_MUTED)) })
+                    bubble.addView(TextView(activity).apply {
+                        text = if (isUser) "You" else AiGatewayModels.displayNameFor(m.modelId)
+                        textSize = 10f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor(if (isUser) ACCENT else TEXT_MUTED))
+                    })
+                    if (!isUser && !m.fallbackNotice.isNullOrBlank()) {
+                        bubble.addView(TextView(activity).apply {
+                            text = m.fallbackNotice
+                            textSize = 9.5f
+                            setTextColor(Color.parseColor(AMBER_MED))
+                            background = rounded(WARN_BG, 6, "#59451F")
+                            setPadding(dp(7), dp(3), dp(7), dp(3))
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = dp(4); bottomMargin = dp(2) }
+                        })
+                    }
                     bubble.addView(TextView(activity).apply { text = if (isUser) m.content else formatAiText(m.content); textSize = 12.5f; setTextColor(Color.parseColor(TEXT_PRIMARY)); setLineSpacing(dp(2).toFloat(), 1f); setPadding(0, dp(3), 0, 0); setTextIsSelectable(true) })
                     if (!isUser) {
                         val foot = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
@@ -1574,7 +1611,7 @@ object AiNewsDialog {
                 if (assistantInFlight) return@setOnClickListener
                 val q = inputEt.text.toString().trim(); if (q.isEmpty()) return@setOnClickListener
                 assistantInFlight = true; pendingAssistantQuestion = q; syncSend(); setBusy(true); inputEt.setText("")
-                renderMessages("Waiting for Google Gemini (${repo.getActiveModelIdDisplay()})…", ACCENT, "#221F17", "#52462A")
+                renderMessages("Waiting for AI (${repo.getActiveGatewayShortLabel()})…", ACCENT, "#221F17", "#52462A")
                 assistantJob = scope.launch {
                     val existing = activeConv; val nowTs = System.currentTimeMillis(); val ctx = currentChartContext()
                     val conv = existing ?: AiChatConversation(UUID.randomUUID().toString(), "New Chat", nowTs, nowTs, ctx?.symbol, ctx?.timeframe).also { activeConv = it }

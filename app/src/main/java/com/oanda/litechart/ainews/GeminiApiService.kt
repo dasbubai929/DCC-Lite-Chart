@@ -560,7 +560,10 @@ class GeminiApiService(
         projectAvailableIds: Set<String> = emptySet(),
         maxOutputTokens: Int = 1500,
         temperature: Double = 0.2,
-        thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW
+        thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW,
+        explicitApiKey: String? = null,
+        clientOverride: OkHttpClient? = null,
+        suppressModelCooldownOn429: Boolean = false
     ): AiNewsResult<GeminiCompletion> = withContext(Dispatchers.IO) {
         val normalizedModel = GeminiModelEligibility.normalizeModelId(modelId)
         val endpointUrl = GeminiPolicy.generateEndpointUrl(normalizedModel)
@@ -570,11 +573,24 @@ class GeminiApiService(
             return@withContext AiNewsResult.Failure(ProviderErrorKind.BLOCKED_POLICY, policyError)
         }
 
-        val apiKey = keyStore.getKey(ProviderKeyType.GEMINI)
-            ?: return@withContext AiNewsResult.Failure(
-                ProviderErrorKind.MISSING_KEY,
-                "Google Gemini API key is not configured. Add your Google AI Studio key in AI Settings."
-            )
+        val apiKey: String
+        if (!explicitApiKey.isNullOrBlank()) {
+            apiKey = explicitApiKey.trim()
+        } else {
+            val keys = keyStore.getKeyList(ProviderKeyType.GEMINI)
+            if (keys.isEmpty()) {
+                return@withContext AiNewsResult.Failure(
+                    ProviderErrorKind.MISSING_KEY,
+                    "Google Gemini API key is not configured. Add your Google AI Studio key in AI Settings."
+                )
+            }
+            when (val keyRes = quotaManager.selectNextEligibleGatewayKey(GatewayProvider.GEMINI, keys)) {
+                is PoolKeyReservation.Denied -> {
+                    return@withContext AiNewsResult.Failure(keyRes.kind, keyRes.message, retryAfterMs = keyRes.retryAfterMs)
+                }
+                is PoolKeyReservation.Allowed -> apiKey = keyRes.apiKey
+            }
+        }
 
         when (val reservation = quotaManager.reserveGeminiCall(normalizedModel)) {
             is QuotaReservation.Denied -> {
@@ -603,9 +619,10 @@ class GeminiApiService(
             .addHeader("Accept", "application/json")
             .build()
 
+        val activeClient = clientOverride ?: httpClient
         val startedMs = System.currentTimeMillis()
         return@withContext try {
-            httpClient.awaitExecute(req).use { resp ->
+            activeClient.awaitExecute(req).use { resp ->
                 val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
                 val code = resp.code
                 val respBody = resp.body?.string().orEmpty()
@@ -615,6 +632,7 @@ class GeminiApiService(
                             is GeminiParseResult.Ok -> {
                                 val enriched = parsed.completion.copy(elapsedMs = elapsedMs)
                                 quotaManager.recordGeminiSuccess(enriched.modelId)
+                                quotaManager.recordGatewayKeySuccess(GatewayProvider.GEMINI, apiKey)
                                 AiNewsResult.Success(enriched, modelId = enriched.modelId)
                             }
                             is GeminiParseResult.Err -> {
@@ -633,7 +651,15 @@ class GeminiApiService(
                     code == 401 -> {
                         val msg = "Google Gemini authentication failed (HTTP 401). Check your Google AI Studio API key."
                         quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg, modelId = normalizedModel)
+                        if (isPoolKey) quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
+                        else quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 401)
+                    }
+                    code == 402 -> {
+                        val msg = "Google Gemini returned HTTP 402 (payment required). Stopped immediately — no paid fallback attempted."
+                        quotaManager.recordGeminiError(ProviderErrorKind.PAYMENT_REQUIRED_402, msg, modelId = normalizedModel)
+                        quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.PAYMENT_REQUIRED_402, msg)
+                        AiNewsResult.Failure(ProviderErrorKind.PAYMENT_REQUIRED_402, msg, httpCode = 402)
                     }
                     code == 403 -> {
                         val detail = GeminiPolicy.extractGoogleErrorMessage(respBody)
@@ -644,6 +670,7 @@ class GeminiApiService(
                             else -> "Google Gemini denied access (HTTP 403). Check your API key restrictions."
                         }
                         quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg, modelId = normalizedModel)
+                        quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 403)
                     }
                     code == 404 -> {
@@ -664,7 +691,12 @@ class GeminiApiService(
                         } else {
                             "Rate limit reached on $normalizedModel (HTTP 429). Per-model cooldown started — other active models stay available."
                         }
-                        quotaManager.recordGeminiError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs, modelId = normalizedModel)
+                        if (!suppressModelCooldownOn429) {
+                            quotaManager.recordGeminiError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs, modelId = normalizedModel)
+                        }
+                        if (keyStore.getKeyList(ProviderKeyType.GEMINI).size > 1) {
+                            quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.RATE_LIMITED_429, msg, retryMs)
+                        }
                         AiNewsResult.Failure(ProviderErrorKind.RATE_LIMITED_429, msg, httpCode = 429, retryAfterMs = retryMs)
                     }
                     else -> {
@@ -695,7 +727,8 @@ class GeminiApiService(
 
     suspend fun testConnection(
         modelId: String = GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID,
-        projectAvailableIds: Set<String> = emptySet()
+        projectAvailableIds: Set<String> = emptySet(),
+        explicitApiKey: String? = null
     ): AiNewsResult<GeminiCompletion> = generate(
         systemPrompt = "You are a connectivity check. Reply strictly with: OK",
         messages = listOf("user" to "Respond with OK."),
@@ -707,7 +740,8 @@ class GeminiApiService(
             GeminiThinkingMode.LOW
         } else {
             GeminiThinkingMode.MINIMAL
-        }
+        },
+        explicitApiKey = explicitApiKey
     )
 
     private fun parseRetryAfterMs(header: String?): Long? {
