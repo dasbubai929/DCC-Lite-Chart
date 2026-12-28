@@ -193,7 +193,7 @@ class AiNewsDatabase(context: Context) :
         val end = try { java.time.LocalDate.parse(toDate) } catch (_: Exception) { null }
         val coveredDates = ArrayList<String>()
         if (start != null && end != null && !end.isBefore(start)) {
-            var cursor = start
+            var cursor: java.time.LocalDate = start
             var guard = 0
             while (!cursor.isAfter(end) && guard < 31) {
                 coveredDates.add(cursor.toString())
