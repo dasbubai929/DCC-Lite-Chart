@@ -412,7 +412,7 @@ object GeminiPolicy {
             Regex("\\(([^)]+)\\)").containsMatchIn(sentimentRaw) ->
                 Regex("\\(([^)]+)\\)").find(sentimentRaw)?.groupValues?.getOrNull(1)?.trim().orEmpty()
             else -> ""
-        }.ifBlank { "AI interpretation grounded in supplied evidence (not a trading signal)." }
+        }.ifBlank { "Based on supplied evidence." }
         val evidenceRaw = sections["evidence level"]?.joinToString(" ").orEmpty()
         val evidenceLabel = if (evidenceRaw.isNotBlank()) {
             normalizeEvidenceLabel(evidenceRaw)

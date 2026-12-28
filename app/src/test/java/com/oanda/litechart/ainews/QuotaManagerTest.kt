@@ -2,7 +2,6 @@ package com.oanda.litechart.ainews
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,105 +47,122 @@ private class TestCipher : KeyCipher {
 class QuotaManagerTest {
 
     @Test
-    fun investingAndTradingViewCountersAreStrictlyIndependent() {
-        var nowMs = Instant.parse("2026-05-10T10:00:00Z").toEpochMilli()
+    fun batchPasteDeduplicatesAndPreservesPriorityOrder() {
+        val kv = InMemoryKeyValueStore()
+        val ks = SecureKeyStore(kv, TestCipher())
+        val added = ks.addKeysBatch(ProviderKeyType.APIHUB_INVESTING, " key1, key2\nkey3 ; key1 , ")
+        assertEquals(3, added)
+        assertEquals(listOf("key1", "key2", "key3"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+        // Adding duplicate returns 0
+        assertEquals(0, ks.addKeysBatch(ProviderKeyType.APIHUB_INVESTING, "key2,key3"))
+        // Ciphertext never contains raw keys
+        assertFalse(kv.rawValue(ProviderKeyType.APIHUB_INVESTING.poolPrefKey)!!.contains("key1"))
+
+        assertTrue(ks.moveKey(ProviderKeyType.APIHUB_INVESTING, 2, 0))
+        assertEquals(listOf("key3", "key1", "key2"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+
+        assertTrue(ks.removeKeyAt(ProviderKeyType.APIHUB_INVESTING, 1))
+        assertEquals(listOf("key3", "key2"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+    }
+
+    @Test
+    fun legacySingleKeyAndCounterMigrateCleanlyToPoolKey1() {
+        val kv = InMemoryKeyValueStore()
+        val cipher = TestCipher()
+        kv.putString(ProviderKeyType.APIHUB_INVESTING.prefKey, cipher.encrypt("legacy_key_abc"))
+        val ks = SecureKeyStore(kv, cipher)
+        assertEquals(listOf("legacy_key_abc"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+
         val store = InMemoryQuotaStore()
-        // Seed legacy Forex Factory quota to confirm it is archived read-only and never transferred
-        store.putRawString("ah_month", "2026-05")
-        store.putRawInt("ah_count", 42)
-        store.putRawInt("ah_user_limit", 80)
+        store.putRawString("inv_month", "2026-12")
+        store.putRawInt("inv_count", 17)
+        val qm = QuotaManager(store, clockMs = { Instant.parse("2026-12-28T10:00:00Z").toEpochMilli() }, zoneIdProvider = { ZoneId.of("UTC") })
+        val st = qm.getKeyState(ApiHubProvider.INVESTING, "legacy_key_abc", isFirstKey = true)
+        assertEquals(17, st.usedCount)
+    }
 
-        val qm = QuotaManager(store, clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
-        assertEquals(0, qm.getInvestingState().usedCount)
-        assertEquals(0, qm.getTradingViewState().usedCount)
-        val leg = qm.getLegacyForexFactorySummary()
-        assertNotNull(leg)
-        assertEquals(42, leg!!.usedCount)
+    @Test
+    fun priorityPoolSwitchesFromKey1ToKey2AndKeepsProvidersSeparate() {
+        var nowMs = Instant.parse("2026-05-10T10:00:00Z").toEpochMilli()
+        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        val invKeys = listOf("inv_k1", "inv_k2")
+        val tvKeys = listOf("tv_k1")
 
-        for (i in 1..80) {
-            assertTrue(qm.reserveInvestingCall() is QuotaReservation.Allowed)
-        }
-        assertTrue(qm.reserveInvestingCall() is QuotaReservation.Denied)
-        assertEquals(80, qm.getInvestingState().usedCount)
-        // TradingView MUST remain completely untouched!
-        assertEquals(0, qm.getTradingViewState().usedCount)
-        assertTrue(qm.reserveTradingViewCall() is QuotaReservation.Allowed)
-        assertEquals(1, qm.getTradingViewState().usedCount)
+        qm.setProviderMonthlyLimit(ApiHubProvider.INVESTING, 2)
+        val r1 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, invKeys) as PoolKeyReservation.Allowed
+        assertEquals("inv_k1", r1.apiKey)
+        val r2 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, invKeys) as PoolKeyReservation.Allowed
+        assertEquals("inv_k1", r2.apiKey)
+        // Key 1 reached cap of 2 -> automatically uses Key 2!
+        val r3 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, invKeys) as PoolKeyReservation.Allowed
+        assertEquals("inv_k2", r3.apiKey)
 
-        // Month rollover resets both independently
+        // TradingView completely unaffected
+        val tr = qm.reserveNextEligibleKey(ApiHubProvider.TRADINGVIEW, tvKeys) as PoolKeyReservation.Allowed
+        assertEquals("tv_k1", tr.apiKey)
+        assertEquals(0, qm.getKeyState(ApiHubProvider.TRADINGVIEW, "tv_k1").usedCount - 1)
+
+        // Month rollover resets all keys
         nowMs = Instant.parse("2026-06-01T00:01:00Z").toEpochMilli()
-        assertEquals(0, qm.getInvestingState().usedCount)
-        assertEquals(0, qm.getTradingViewState().usedCount)
+        assertEquals(0, qm.getKeyState(ApiHubProvider.INVESTING, "inv_k1").usedCount)
+        assertEquals(0, qm.getKeyState(ApiHubProvider.INVESTING, "inv_k2").usedCount)
     }
 
     @Test
-    fun http402HardStopIsProviderSpecificAndPersistsAcrossRollover() {
+    fun http402And429OnlyAffectTheFailingKey() {
         var nowMs = Instant.parse("2026-05-15T10:00:00Z").toEpochMilli()
         val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        val keys = listOf("k1", "k2")
 
-        qm.reserveInvestingCall()
-        qm.recordInvestingError(ProviderErrorKind.PAYMENT_REQUIRED_402, "Payment required")
-        val denied = qm.reserveInvestingCall()
-        assertTrue(denied is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.PAYMENT_REQUIRED_402, (denied as QuotaReservation.Denied).kind)
-        // TradingView is unaffected
-        assertTrue(qm.reserveTradingViewCall() is QuotaReservation.Allowed)
+        val a1 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed
+        qm.recordKeyError(ApiHubProvider.INVESTING, a1.fingerprint, ProviderErrorKind.PAYMENT_REQUIRED_402, "402")
+        val a2 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed
+        assertEquals("k2", a2.apiKey)
 
-        // Rollover keeps Investing 402 block active
-        nowMs = Instant.parse("2026-06-05T10:00:00Z").toEpochMilli()
-        assertEquals(
-            ProviderErrorKind.PAYMENT_REQUIRED_402,
-            (qm.reserveInvestingCall() as QuotaReservation.Denied).kind
-        )
-
-        // Explicit ack clears Investing 402 block
-        qm.acknowledgeInvesting402Block()
-        assertTrue(qm.reserveInvestingCall() is QuotaReservation.Allowed)
-    }
-
-    @Test
-    fun rateLimit429TriggersProviderSpecificCooldown() {
-        var nowMs = Instant.parse("2026-05-15T10:00:00Z").toEpochMilli()
-        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
-
-        qm.reserveTradingViewCall()
-        qm.recordTradingViewError(ProviderErrorKind.RATE_LIMITED_429, "Rate limited", retryAfterMs = 120_000L)
+        qm.recordKeyError(ApiHubProvider.INVESTING, a2.fingerprint, ProviderErrorKind.RATE_LIMITED_429, "429", 120_000L)
         assertEquals(
             ProviderErrorKind.COOLDOWN_ACTIVE,
-            (qm.reserveTradingViewCall() as QuotaReservation.Denied).kind
+            (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Denied).kind
         )
-        // Investing unaffected
-        assertTrue(qm.reserveInvestingCall() is QuotaReservation.Allowed)
 
+        // After cooldown expires, k2 works again while k1 stays 402-blocked
         nowMs += 121_000L
-        assertTrue(qm.reserveTradingViewCall() is QuotaReservation.Allowed)
+        assertEquals("k2", (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed).apiKey)
+
+        // Explicit ack clears k1
+        qm.acknowledgeKey402Block(ApiHubProvider.INVESTING, a1.fingerprint)
+        assertEquals("k1", (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed).apiKey)
     }
 
     @Test
     fun malformedMonthAndDayKeysFailClosedWithoutThrowing() {
         val store = InMemoryQuotaStore()
-        store.putRawString("inv_month", "2026-13")
-        store.putRawInt("inv_count", 5)
+        val fp = SecureKeyStore.keyFingerprint("k1")
+        store.putRawString("pk_inv_${fp}_month", "2026-13")
+        store.putRawInt("pk_inv_${fp}_count", 5)
         store.putRawString("gm_day", "2026-99-99")
         store.putRawInt("gm_count", 1)
 
         val qm = QuotaManager(store)
-        assertTrue(qm.getInvestingState().stateCorrupted)
-        assertTrue(qm.reserveInvestingCall() is QuotaReservation.Denied)
+        assertTrue(qm.getKeyState(ApiHubProvider.INVESTING, "k1").stateCorrupted)
+        assertTrue(qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, listOf("k1")) is PoolKeyReservation.Denied)
         assertTrue(qm.getGeminiState().stateCorrupted)
         assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Denied)
     }
 
     @Test
-    fun concurrentInvestingReservationsCannotExceedCap() {
+    fun concurrentPoolReservationsCannotExceedCombinedCap() {
         val qm = QuotaManager(InMemoryQuotaStore())
+        val keys = listOf("k1", "k2")
         val pool = Executors.newFixedThreadPool(16)
-        val latch = CountDownLatch(120)
+        val latch = CountDownLatch(220)
         val allowed = AtomicInteger(0)
-        for (i in 0 until 120) {
+        for (i in 0 until 220) {
             pool.execute {
                 try {
-                    if (qm.reserveInvestingCall() is QuotaReservation.Allowed) allowed.incrementAndGet()
+                    if (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) is PoolKeyReservation.Allowed) {
+                        allowed.incrementAndGet()
+                    }
                 } finally {
                     latch.countDown()
                 }
@@ -154,36 +170,19 @@ class QuotaManagerTest {
         }
         latch.await()
         pool.shutdown()
-        assertEquals(80, allowed.get())
-        assertEquals(80, qm.getInvestingState().usedCount)
+        assertEquals(160, allowed.get())
     }
 
     @Test
-    fun keyStoreEncryptsMasksSafelyAndChecksDecryptability() {
+    fun keyStoreMasksSafelyAndChecksDecryptability() {
         val kv = InMemoryKeyValueStore()
         val ks = SecureKeyStore(kv, TestCipher())
-        val qm = QuotaManager(InMemoryQuotaStore())
-
-        assertTrue(ks.saveKey(ProviderKeyType.APIHUB_INVESTING, "sk_live_secret_12345"))
-        assertFalse(kv.rawValue(ProviderKeyType.APIHUB_INVESTING.prefKey)!!.contains("sk_live_secret"))
-        assertEquals("sk_live_secret_12345", ks.getKey(ProviderKeyType.APIHUB_INVESTING))
         assertEquals("sk_l••••••2345", ks.maskKey("sk_live_secret_12345"))
-        // 9-char key must NOT expose 8 of 9 chars!
         assertEquals("ab••••••hi", ks.maskKey("abcdefghi"))
         assertEquals("••••••••", ks.maskKey("12345678"))
-
-        // Corrupted ciphertext reports hasKey == false
-        kv.putString(ProviderKeyType.APIHUB_TRADINGVIEW.prefKey, "CORRUPTED_DATA")
+        kv.putString(ProviderKeyType.APIHUB_TRADINGVIEW.poolPrefKey, "CORRUPTED")
         assertFalse(ks.hasKey(ProviderKeyType.APIHUB_TRADINGVIEW))
-
-        qm.reserveInvestingCall()
-        qm.reserveInvestingCall()
-        assertTrue(ks.saveKey(ProviderKeyType.APIHUB_INVESTING, "sk_live_new_99999"))
-        assertEquals(2, qm.getInvestingState().usedCount)
-
-        ks.removeKey(ProviderKeyType.APIHUB_INVESTING)
-        assertFalse(ks.hasKey(ProviderKeyType.APIHUB_INVESTING))
-        assertNull(ks.getKey(ProviderKeyType.APIHUB_INVESTING))
+        assertNull(ks.getKey(ProviderKeyType.APIHUB_TRADINGVIEW))
     }
 
     @Test

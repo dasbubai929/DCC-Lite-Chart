@@ -123,8 +123,6 @@ object TradingViewSymbolMapper {
         return TV_SYMBOL_REGEX.matches(s)
     }
 
-    fun isSupported(dccSymbol: String?): Boolean = mapToTradingViewSymbol(dccSymbol) != null
-
     /**
      * Safe fallback symbol used only when testing TradingView API connectivity
      * if the user's active chart symbol has no verified TradingView mapping.

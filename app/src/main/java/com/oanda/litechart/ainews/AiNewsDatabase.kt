@@ -294,6 +294,13 @@ class AiNewsDatabase(context: Context) :
             } catch (_: Exception) {}
             createV3Tables(db)
         }
+        if (oldVersion < 4) {
+            // Clear calendar cache written before nested "event" object parser fix.
+            try {
+                db.delete("calendar_events", null, null)
+                db.delete("calendar_fetch_meta", null, null)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun safeAlter(db: SQLiteDatabase, sql: String) {
@@ -320,10 +327,6 @@ class AiNewsDatabase(context: Context) :
     }
 
     // ---------------- Calendar ----------------
-
-    fun replaceCalendarForDate(cacheDate: String, events: List<CalendarEvent>, fetchedAtMs: Long = System.currentTimeMillis()) {
-        replaceCalendarRange(cacheDate, cacheDate, events, fetchedAtMs)
-    }
 
     fun replaceCalendarRange(
         fromDate: String,
@@ -747,12 +750,6 @@ class AiNewsDatabase(context: Context) :
         }
     }
 
-    fun getLastNewsFetchMs(): Long {
-        readableDatabase.rawQuery("SELECT MAX(retrieved_at_ms) FROM news_stories WHERE provider = 'investing'", null).use { c ->
-            return if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
-        }
-    }
-
     // ---------------- TradingView Ideas ----------------
 
     fun upsertTradingViewIdeas(ideas: List<TradingViewIdea>) {
@@ -1137,7 +1134,7 @@ class AiNewsDatabase(context: Context) :
 
     companion object {
         private const val DB_NAME = "dcc_ai_news.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
 
         @Volatile
         private var instance: AiNewsDatabase? = null

@@ -47,14 +47,17 @@ object InvestingParser {
         val out = ArrayList<CalendarEvent>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val ind = obj.optJSONObject("indicator") ?: obj.optJSONObject("event_info")
+            // Investing.com /v1/calendar/economic nests indicator metadata inside "event" (or "indicator"/"event_info").
+            val ind = obj.optJSONObject("event")
+                ?: obj.optJSONObject("indicator")
+                ?: obj.optJSONObject("event_info")
 
             val rawName = MarketTextUtils.optNonBlank(ind, "name", "long_name", "title")
                 ?: MarketTextUtils.optNonBlank(obj, "name", "title", "event", "event_name")
                 ?: continue
             val name = MarketTextUtils.sanitizeText(rawName)
             val title = MarketTextUtils.sanitizeText(
-                MarketTextUtils.optNonBlank(ind, "long_name", "name")
+                MarketTextUtils.optNonBlank(ind, "name", "long_name")
                     ?: MarketTextUtils.optNonBlank(obj, "title", "long_name", "name", "event", "event_name")
                     ?: name
             )
@@ -137,6 +140,11 @@ object InvestingParser {
                 else -> rawImpactStr.ifBlank { "Unknown" }
             }
 
+            val cycle = (MarketTextUtils.optNonBlank(ind, "cycle") ?: MarketTextUtils.optNonBlank(obj, "cycle"))
+                ?.let { MarketTextUtils.sanitizeText(it) }
+            val description = (MarketTextUtils.optNonBlank(ind, "description") ?: MarketTextUtils.optNonBlank(obj, "description"))
+                ?.let { MarketTextUtils.sanitizeText(it) }
+
             out.add(
                 CalendarEvent(
                     eventId = eventId,
@@ -169,6 +177,8 @@ object InvestingParser {
                     sourceUrl = sourceUrl,
                     eventUrl = eventUrl,
                     referencePeriod = referencePeriod,
+                    cycle = cycle,
+                    description = description,
                     provider = "investing"
                 )
             )

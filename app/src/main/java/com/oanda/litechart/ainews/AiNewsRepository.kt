@@ -97,11 +97,6 @@ class AiNewsRepository(
             it.eligibilityConfirmedFree && it.availableInProject && !unavailableModelIds.contains(it.id)
         }
 
-    fun isModelMarkedUnavailable(modelId: String): Boolean =
-        unavailableModelIds.contains(GeminiModelEligibility.normalizeModelId(modelId))
-
-    fun clearUnavailableModels() { unavailableModelIds.clear() }
-
     private inline fun <T> withNonReentrantLock(key: String, busyMessage: String, block: () -> AiNewsResult<T>): AiNewsResult<T> {
         if (!inFlightKeys.add(key)) {
             return AiNewsResult.Failure(ProviderErrorKind.REQUEST_IN_FLIGHT, busyMessage)
@@ -140,11 +135,6 @@ class AiNewsRepository(
         }
 
     fun getCachedModelCatalogue(): GeminiCatalogueState = modelCatalogue.loadCached()
-
-    fun getSelectedModelInfo(): GeminiFreeModelInfo? {
-        val id = selectedIndividualModelId ?: return null
-        return modelCatalogue.loadCached().models.firstOrNull { it.id == id }
-    }
 
     fun getActiveModelIdDisplay(): String = when (modelSelectionMode) {
         GeminiModelMode.AUTOMATIC -> {
@@ -225,10 +215,6 @@ class AiNewsRepository(
 
     // ---------------- Quota & Keys ----------------
 
-    fun getInvestingMonthlyLimit(): Int = quotaManager.getInvestingState().hardLimit
-    fun setInvestingMonthlyLimit(limit: Int): Int = quotaManager.setInvestingMonthlyLimit(limit)
-    fun getTradingViewMonthlyLimit(): Int = quotaManager.getTradingViewState().hardLimit
-    fun setTradingViewMonthlyLimit(limit: Int): Int = quotaManager.setTradingViewMonthlyLimit(limit)
     fun getGeminiDailyLimit(): Int = quotaManager.getGeminiState().configuredLimit
     fun setGeminiDailyLimit(limit: Int): Int = quotaManager.setGeminiDailyLimit(limit)
     fun isGeminiProviderEnforced(): Boolean = quotaManager.isGeminiProviderEnforced()
@@ -463,13 +449,28 @@ class AiNewsRepository(
             }
         }
 
-    suspend fun testInvestingConnection(): AiNewsResult<Int> {
+    suspend fun testInvestingKey(rawKey: String, isFirstKey: Boolean): AiNewsResult<Int> {
         val today = MarketTextUtils.todayIstDateString()
         val (weekStart, weekEnd) = MarketTextUtils.weekRangeIst(today)
-        return when (val res = investingApi.fetchEconomicCalendar(weekStart, weekEnd, limit = 300)) {
+        return when (val res = investingApi.testSpecificKeyCalendar(rawKey, isFirstKey, weekStart, weekEnd)) {
             is AiNewsResult.Success -> {
-                withContext(Dispatchers.IO) { db.replaceCalendarRange(weekStart, weekEnd, res.data.first) }
-                AiNewsResult.Success(res.data.first.size)
+                withContext(Dispatchers.IO) { db.replaceCalendarRange(weekStart, weekEnd, res.data) }
+                AiNewsResult.Success(res.data.size)
+            }
+            is AiNewsResult.Failure -> res
+        }
+    }
+
+    suspend fun testTradingViewKey(rawKey: String, isFirstKey: Boolean, activeDccSymbol: String?): AiNewsResult<Pair<String, Int>> {
+        val tvSym = TradingViewSymbolMapper.mapToTradingViewSymbol(activeDccSymbol)
+            ?: TradingViewSymbolMapper.DEFAULT_TEST_SYMBOL
+        return when (val res = tradingViewApi.testSpecificKeyNews(rawKey, isFirstKey, tvSym, activeDccSymbol ?: "EUR_USD")) {
+            is AiNewsResult.Success -> {
+                withContext(Dispatchers.IO) {
+                    db.upsertStories(res.data)
+                    db.setFetchMeta("tv_news:$tvSym")
+                }
+                AiNewsResult.Success(tvSym to res.data.size)
             }
             is AiNewsResult.Failure -> res
         }
@@ -564,21 +565,6 @@ class AiNewsRepository(
                 is AiNewsResult.Failure -> res
             }
         }
-
-    suspend fun testTradingViewConnection(activeDccSymbol: String?): AiNewsResult<Pair<String, Int>> {
-        val tvSym = TradingViewSymbolMapper.mapToTradingViewSymbol(activeDccSymbol)
-            ?: TradingViewSymbolMapper.DEFAULT_TEST_SYMBOL
-        return when (val res = tradingViewApi.fetchSymbolNews(tvSym, activeDccSymbol ?: "EUR_USD", pageSize = 20)) {
-            is AiNewsResult.Success -> {
-                withContext(Dispatchers.IO) {
-                    db.upsertStories(res.data.first)
-                    db.setFetchMeta("tv_news:$tvSym")
-                }
-                AiNewsResult.Success(tvSym to res.data.first.size)
-            }
-            is AiNewsResult.Failure -> res
-        }
-    }
 
     // ---------------- Gemini Test & Analyses ----------------
 

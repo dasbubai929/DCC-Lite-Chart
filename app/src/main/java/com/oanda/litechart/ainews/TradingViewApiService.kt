@@ -1,15 +1,9 @@
 package com.oanda.litechart.ainews
 
-import com.oanda.litechart.ainews.AiNetworkHelper.awaitExecute
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
-import javax.net.ssl.SSLException
 
 /**
  * Provider: TradingView via APIHub (`https://proxy.apihub.io/tradingview`).
@@ -19,7 +13,7 @@ import javax.net.ssl.SSLException
  * - GET /v1/symbol/ideas
  * - GET /v1/idea/details (on-demand when full idea text is requested)
  *
- * Every outbound call passes through QuotaManager.reserveTradingViewCall() first.
+ * Every outbound call passes through ApiHubPoolExecutor + QuotaManager first.
  * Zero paid fallbacks, zero x402 handling, zero automatic retries.
  */
 class TradingViewApiService(
@@ -132,109 +126,47 @@ class TradingViewApiService(
         }
     }
 
-    private suspend fun executeGet(url: String): AiNewsResult<String> {
-        if (!url.startsWith("$BASE_URL/")) {
-            return AiNewsResult.Failure(
-                ProviderErrorKind.BLOCKED_POLICY,
-                "Blocked unexpected host outside APIHub TradingView."
-            )
+    suspend fun testSpecificKeyNews(
+        rawKey: String,
+        isFirstKey: Boolean,
+        tvSymbol: String,
+        dccSymbol: String?
+    ): AiNewsResult<List<NewsStory>> = withContext(Dispatchers.IO) {
+        val cleanTv = tvSymbol.trim().uppercase()
+        if (!TradingViewSymbolMapper.isValidTradingViewSymbol(cleanTv)) {
+            return@withContext AiNewsResult.Failure(ProviderErrorKind.PARSE_ERROR, "Unsupported TradingView symbol format.")
         }
-        val apiKey = keyStore.getKey(ProviderKeyType.APIHUB_TRADINGVIEW)
-            ?: return AiNewsResult.Failure(
-                ProviderErrorKind.MISSING_KEY,
-                "TradingView API key is not configured. Add it in AI Settings."
-            )
+        val url = (BASE_URL + SYMBOL_NEWS_PATH).toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("symbol", cleanTv)
+            ?.addQueryParameter("language", "en")
+            ?.addQueryParameter("page", "1")
+            ?.addQueryParameter("page_size", "20")
+            ?.build()
+            ?: return@withContext AiNewsResult.Failure(ProviderErrorKind.UNKNOWN, "Invalid TradingView URL.")
 
-        when (val reservation = quotaManager.reserveTradingViewCall()) {
-            is QuotaReservation.Denied -> {
-                return AiNewsResult.Failure(reservation.kind, reservation.message, retryAfterMs = reservation.retryAfterMs)
+        when (val raw = ApiHubPoolExecutor.executeSpecificKeyGet(
+            ApiHubProvider.TRADINGVIEW, rawKey, isFirstKey, "$BASE_URL/", url.toString(), quotaManager, httpClient
+        )) {
+            is AiNewsResult.Failure -> raw
+            is AiNewsResult.Success -> {
+                val trimmed = raw.data.trim()
+                val apiErr = MarketTextUtils.extractApiError(trimmed)
+                if (apiErr != null) AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, "TradingView error: $apiErr")
+                else AiNewsResult.Success(TradingViewParser.parseSymbolNews(trimmed, cleanTv, dccSymbol).first)
             }
-            QuotaReservation.Allowed -> {}
-        }
-
-        val req = Request.Builder()
-            .url(url)
-            .get()
-            .addHeader("Authorization", "Bearer $apiKey")
-            .addHeader("Accept", "application/json")
-            .build()
-
-        return try {
-            httpClient.awaitExecute(req).use { resp ->
-                val code = resp.code
-                val body = resp.body?.string().orEmpty()
-                when {
-                    code in 200..299 -> {
-                        quotaManager.recordTradingViewSuccess()
-                        AiNewsResult.Success(body)
-                    }
-                    code == 401 -> {
-                        val msg = "TradingView authentication failed (HTTP 401). Check your API key."
-                        quotaManager.recordTradingViewError(ProviderErrorKind.INVALID_KEY, msg)
-                        AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 401)
-                    }
-                    code == 402 -> {
-                        val msg = "TradingView returned HTTP 402 (payment required). Hard stop active — no paid requests."
-                        quotaManager.recordTradingViewError(ProviderErrorKind.PAYMENT_REQUIRED_402, msg)
-                        AiNewsResult.Failure(ProviderErrorKind.PAYMENT_REQUIRED_402, msg, httpCode = 402)
-                    }
-                    code == 403 -> {
-                        val lower = body.lowercase()
-                        val isQuota = lower.contains("quota") || lower.contains("limit") || lower.contains("credit")
-                        val kind = if (isQuota) ProviderErrorKind.QUOTA_EXHAUSTED else ProviderErrorKind.ENDPOINT_UNAVAILABLE
-                        val msg = if (isQuota) {
-                            "TradingView quota exhausted (HTTP 403)."
-                        } else {
-                            "Access denied for TradingView endpoint (HTTP 403)."
-                        }
-                        quotaManager.recordTradingViewError(kind, msg)
-                        AiNewsResult.Failure(kind, msg, httpCode = 403)
-                    }
-                    code == 404 || code == 405 || code == 501 -> {
-                        val msg = "TradingView endpoint unavailable (HTTP $code)."
-                        quotaManager.recordTradingViewError(ProviderErrorKind.ENDPOINT_UNAVAILABLE, msg)
-                        AiNewsResult.Failure(ProviderErrorKind.ENDPOINT_UNAVAILABLE, msg, httpCode = code)
-                    }
-                    code == 429 -> {
-                        val retryMs = MarketTextUtils.parseRetryAfterMs(resp.header("Retry-After"))
-                        val msg = "TradingView rate limit reached (HTTP 429). Cooldown started — no automatic retry."
-                        quotaManager.recordTradingViewError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs)
-                        AiNewsResult.Failure(ProviderErrorKind.RATE_LIMITED_429, msg, httpCode = 429, retryAfterMs = retryMs)
-                    }
-                    code == 400 -> {
-                        val detail = MarketTextUtils.extractSafeErrorDetail(body)
-                        val msg = if (detail != null) "TradingView rejected request (HTTP 400): $detail"
-                        else "TradingView rejected request (HTTP 400)."
-                        quotaManager.recordTradingViewError(ProviderErrorKind.PARSE_ERROR, msg)
-                        AiNewsResult.Failure(ProviderErrorKind.PARSE_ERROR, msg, httpCode = 400)
-                    }
-                    else -> {
-                        val detail = MarketTextUtils.extractSafeErrorDetail(body)
-                        val msg = if (detail != null) "TradingView request failed (HTTP $code): $detail"
-                        else "TradingView request failed (HTTP $code)."
-                        quotaManager.recordTradingViewError(ProviderErrorKind.NETWORK_ERROR, msg)
-                        AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg, httpCode = code)
-                    }
-                }
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            if (e is UnknownHostException || e is java.net.ConnectException) {
-                quotaManager.refundTradingViewCallOffline()
-            }
-            val reason = when (e) {
-                is SocketTimeoutException -> "Timed out contacting TradingView API"
-                is UnknownHostException -> "No internet or DNS error contacting TradingView (quota refunded)"
-                is java.net.ConnectException -> "Could not connect to TradingView (quota refunded)"
-                is SSLException -> "TLS/SSL error contacting TradingView (${e.javaClass.simpleName})"
-                else -> "Network error contacting TradingView (${e.javaClass.simpleName})"
-            }
-            val msg = "$reason. Cached data preserved."
-            quotaManager.recordTradingViewError(ProviderErrorKind.NETWORK_ERROR, msg)
-            AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg)
         }
     }
+
+    private suspend fun executeGet(url: String): AiNewsResult<String> =
+        ApiHubPoolExecutor.executePoolGet(
+            provider = ApiHubProvider.TRADINGVIEW,
+            keyType = ProviderKeyType.APIHUB_TRADINGVIEW,
+            allowedPrefix = "$BASE_URL/",
+            url = url,
+            keyStore = keyStore,
+            quotaManager = quotaManager,
+            httpClient = httpClient
+        )
 
     companion object {
         const val BASE_URL = "https://proxy.apihub.io/tradingview"

@@ -52,13 +52,8 @@ enum class ApiHubProvider(val prefix: String, val displayName: String) {
     TRADINGVIEW("tv_", "TradingView")
 }
 
-data class LegacyQuotaSnapshot(
-    val monthKey: String,
-    val usedCount: Int,
-    val limit: Int
-)
-
-data class ApiHubQuotaState(
+data class KeyQuotaState(
+    val fingerprint: String,
     val monthKey: String,
     val usedCount: Int,
     val hardLimit: Int,
@@ -68,11 +63,26 @@ data class ApiHubQuotaState(
     val lastQuotaError: String?,
     val limitReached: Boolean,
     val paymentBlocked402: Boolean,
+    val authInvalid: Boolean,
     val cooldownUntilMs: Long,
     val stateCorrupted: Boolean
 ) {
     val remaining: Int get() = (hardLimit - usedCount).coerceAtLeast(0)
+    fun isEligible(nowMs: Long): Boolean =
+        !stateCorrupted && !paymentBlocked402 && !authInvalid && !limitReached &&
+            usedCount < hardLimit && cooldownUntilMs <= nowMs
 }
+
+data class ProviderPoolSummary(
+    val totalKeys: Int,
+    val eligibleKeys: Int,
+    val activeKeyIndex: Int, // 0-based index of first eligible key, or -1 if none
+    val totalUsed: Int,
+    val totalLimit: Int,
+    val any402: Boolean,
+    val anyCooldown: Boolean,
+    val perKeyLimit: Int
+)
 
 data class GeminiQuotaState(
     val dayKey: String,
@@ -83,7 +93,6 @@ data class GeminiQuotaState(
     val lastSuccessMs: Long,
     val lastModelId: String?,
     val lastError: String?,
-    val cooldownUntilMs: Long,
     val stateCorrupted: Boolean,
     val providerEnforced: Boolean = false
 ) {
@@ -95,21 +104,18 @@ sealed class QuotaReservation {
     data class Denied(val kind: ProviderErrorKind, val message: String, val retryAfterMs: Long? = null) : QuotaReservation()
 }
 
+sealed class PoolKeyReservation {
+    data class Allowed(val apiKey: String, val fingerprint: String, val keyIndex: Int) : PoolKeyReservation()
+    data class Denied(val kind: ProviderErrorKind, val message: String, val retryAfterMs: Long? = null) : PoolKeyReservation()
+}
+
 /**
- * Single centralized authority for ALL outbound requests across THREE independent providers:
- * 1. Investing.com (APIHub): monthly cap (default 80 / provider max 100), IST rollover
- * 2. TradingView (APIHub): monthly cap (default 80 / provider max 100), IST rollover
- * 3. Google Gemini API (Free Tier): daily cap (default 40 / IST rollover) or provider-enforced
+ * Centralized quota authority for:
+ * 1. Investing.com (APIHub): priority-ordered multi-key pool, per-key monthly counter
+ * 2. TradingView (APIHub):   priority-ordered multi-key pool, per-key monthly counter
+ * 3. Google Gemini API:      single-key daily cap (IST rollover) or provider-enforced
  *
- * Guarantees:
- * - Investing.com and TradingView counters are strictly independent (never combined).
- * - Historical Forex Factory quota keys (`ah_*`) are preserved read-only and never assigned
- *   to Investing.com or TradingView.
- * - Counters increment synchronously BEFORE every outbound request.
- * - Failed requests stay counted unless DNS/connect failed before leaving the device.
- * - Changing API keys never resets quota counters.
- * - HTTP 402 triggers a permanent hard stop until explicit user review.
- * - Corrupted or unparseable month/day keys fail closed without throwing.
+ * Key quota state is indexed by a 12-char SHA-256 fingerprint — raw keys are never stored here.
  */
 class QuotaManager(
     private val store: QuotaStore,
@@ -124,90 +130,336 @@ class QuotaManager(
     private fun currentDayKey(): String =
         LocalDate.from(Instant.ofEpochMilli(clockMs()).atZone(zoneIdProvider())).toString()
 
-    private fun parseMonthKeyOrNull(key: String): YearMonth? {
-        if (!MONTH_KEY_REGEX.matches(key)) return null
-        return try { YearMonth.parse(key) } catch (_: Exception) { null }
+    private fun parseMonthKeyOrNull(key: String): YearMonth? =
+        if (!MONTH_KEY_REGEX.matches(key)) null else try { YearMonth.parse(key) } catch (_: Exception) { null }
+
+    private fun parseDayKeyOrNull(key: String): LocalDate? =
+        if (!DAY_KEY_REGEX.matches(key)) null else try { LocalDate.parse(key) } catch (_: Exception) { null }
+
+    private fun pk(provider: ApiHubProvider, fp: String, suffix: String): String =
+        "pk_${provider.prefix}${fp}_$suffix"
+
+    private fun limitKey(provider: ApiHubProvider): String = "${provider.prefix}user_limit"
+
+    fun getPerKeyMonthlyLimit(provider: ApiHubProvider): Int = synchronized(lock) {
+        store.getInt(limitKey(provider), APIHUB_MONTHLY_LIMIT).coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
     }
 
-    private fun parseDayKeyOrNull(key: String): LocalDate? {
-        if (!DAY_KEY_REGEX.matches(key)) return null
-        return try { LocalDate.parse(key) } catch (_: Exception) { null }
+    fun setProviderMonthlyLimit(provider: ApiHubProvider, limit: Int): Int = synchronized(lock) {
+        val clamped = limit.coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
+        store.update { putInt(limitKey(provider), clamped) }
+        clamped
     }
 
-    private fun k(provider: ApiHubProvider, suffix: String): String = provider.prefix + suffix
-
-    private fun readProviderLocked(provider: ApiHubProvider): ApiHubQuotaState {
+    private fun readKeyLocked(provider: ApiHubProvider, fp: String, migrateLegacyIfEmpty: Boolean): KeyQuotaState {
         val nowMonth = currentMonthKey()
-        val storedMonth = store.getString(k(provider, "month"), "")
-        val rawUsed = store.getInt(k(provider, "count"), -1)
-        val userLimit = store.getInt(k(provider, "user_limit"), APIHUB_MONTHLY_LIMIT)
+        val perKeyLimit = store.getInt(limitKey(provider), APIHUB_MONTHLY_LIMIT)
             .coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
-        val storedYm = if (storedMonth.isNotEmpty()) parseMonthKeyOrNull(storedMonth) else null
-        val corrupted = (storedMonth.isNotEmpty() && storedYm == null) ||
-            (storedMonth.isNotEmpty() && rawUsed < 0)
+        val monthKey = store.getString(pk(provider, fp, "month"), "")
+        val rawUsed = store.getInt(pk(provider, fp, "count"), -1)
+
+        // One-time seamless migration of prior single-counter state onto the first key in the pool.
+        if (monthKey.isEmpty() && migrateLegacyIfEmpty) {
+            val legMonth = store.getString("${provider.prefix}month", "")
+            val legCount = store.getInt("${provider.prefix}count", -1)
+            val legMigrated = store.getBoolean("${provider.prefix}migrated_pool", false)
+            if (!legMigrated && legMonth.isNotEmpty() && legCount >= 0 && parseMonthKeyOrNull(legMonth) != null) {
+                val leg402 = store.getBoolean("${provider.prefix}402_blocked", false)
+                val legLimReached = store.getBoolean("${provider.prefix}limit_reached", false)
+                val legQuotaErr = store.getString("${provider.prefix}quota_err", "")
+                val legCd = store.getLong("${provider.prefix}cooldown_until", 0L)
+                val legLastOk = store.getLong("${provider.prefix}last_ok", 0L)
+                val legLastErr = store.getString("${provider.prefix}last_err", "")
+                store.update {
+                    putBoolean("${provider.prefix}migrated_pool", true)
+                    putString(pk(provider, fp, "month"), legMonth)
+                    putInt(pk(provider, fp, "count"), legCount)
+                    putBoolean(pk(provider, fp, "402_blocked"), leg402)
+                    putBoolean(pk(provider, fp, "limit_reached"), legLimReached)
+                    putString(pk(provider, fp, "quota_err"), legQuotaErr)
+                    putLong(pk(provider, fp, "cooldown_until"), legCd)
+                    putLong(pk(provider, fp, "last_ok"), legLastOk)
+                    putString(pk(provider, fp, "last_err"), legLastErr)
+                }
+                return readKeyLocked(provider, fp, migrateLegacyIfEmpty = false)
+            }
+        }
+
+        val storedYm = if (monthKey.isNotEmpty()) parseMonthKeyOrNull(monthKey) else null
+        val corrupted = (monthKey.isNotEmpty() && storedYm == null) || (monthKey.isNotEmpty() && rawUsed < 0)
         if (corrupted) {
-            return ApiHubQuotaState(
-                monthKey = storedMonth.ifEmpty { nowMonth },
-                usedCount = userLimit,
-                hardLimit = userLimit,
-                lastRequestMs = store.getLong(k(provider, "last_req"), 0L),
-                lastSuccessMs = store.getLong(k(provider, "last_ok"), 0L),
-                lastError = "Quota state corrupted; failing safely until reviewed",
-                lastQuotaError = store.getString(k(provider, "quota_err"), "").takeIf { it.isNotBlank() },
+            return KeyQuotaState(
+                fingerprint = fp,
+                monthKey = monthKey.ifEmpty { nowMonth },
+                usedCount = perKeyLimit,
+                hardLimit = perKeyLimit,
+                lastRequestMs = store.getLong(pk(provider, fp, "last_req"), 0L),
+                lastSuccessMs = store.getLong(pk(provider, fp, "last_ok"), 0L),
+                lastError = "Quota state corrupted; failing safely",
+                lastQuotaError = store.getString(pk(provider, fp, "quota_err"), "").takeIf { it.isNotBlank() },
                 limitReached = true,
-                paymentBlocked402 = store.getBoolean(k(provider, "402_blocked"), false),
-                cooldownUntilMs = store.getLong(k(provider, "cooldown_until"), 0L),
+                paymentBlocked402 = store.getBoolean(pk(provider, fp, "402_blocked"), false),
+                authInvalid = store.getBoolean(pk(provider, fp, "auth_invalid"), false),
+                cooldownUntilMs = store.getLong(pk(provider, fp, "cooldown_until"), 0L),
                 stateCorrupted = true
             )
         }
-        val monthRolled = if (storedYm == null) {
-            true
-        } else {
-            val nowYm = YearMonth.parse(nowMonth)
-            nowYm.isAfter(storedYm)
-        }
+
+        val monthRolled = if (storedYm == null) true else YearMonth.parse(nowMonth).isAfter(storedYm)
         if (monthRolled) {
-            val keep402 = store.getBoolean(k(provider, "402_blocked"), false)
+            val keep402 = store.getBoolean(pk(provider, fp, "402_blocked"), false)
+            val keepInvalid = store.getBoolean(pk(provider, fp, "auth_invalid"), false)
             store.update {
-                putString(k(provider, "month"), nowMonth)
-                putInt(k(provider, "count"), 0)
-                putBoolean(k(provider, "limit_reached"), false)
-                putString(k(provider, "quota_err"), "")
-                putLong(k(provider, "cooldown_until"), 0L)
-                putBoolean(k(provider, "402_blocked"), keep402)
+                putString(pk(provider, fp, "month"), nowMonth)
+                putInt(pk(provider, fp, "count"), 0)
+                putBoolean(pk(provider, fp, "limit_reached"), false)
+                putString(pk(provider, fp, "quota_err"), "")
+                putLong(pk(provider, fp, "cooldown_until"), 0L)
+                putBoolean(pk(provider, fp, "402_blocked"), keep402)
+                putBoolean(pk(provider, fp, "auth_invalid"), keepInvalid)
             }
-            return ApiHubQuotaState(
+            return KeyQuotaState(
+                fingerprint = fp,
                 monthKey = nowMonth,
                 usedCount = 0,
-                hardLimit = userLimit,
-                lastRequestMs = store.getLong(k(provider, "last_req"), 0L),
-                lastSuccessMs = store.getLong(k(provider, "last_ok"), 0L),
-                lastError = store.getString(k(provider, "last_err"), "").takeIf { it.isNotBlank() },
+                hardLimit = perKeyLimit,
+                lastRequestMs = store.getLong(pk(provider, fp, "last_req"), 0L),
+                lastSuccessMs = store.getLong(pk(provider, fp, "last_ok"), 0L),
+                lastError = store.getString(pk(provider, fp, "last_err"), "").takeIf { it.isNotBlank() },
                 lastQuotaError = null,
                 limitReached = false,
                 paymentBlocked402 = keep402,
+                authInvalid = keepInvalid,
                 cooldownUntilMs = 0L,
                 stateCorrupted = false
             )
         }
+
         val safeUsed = rawUsed.coerceAtLeast(0)
-        val quotaErr = store.getString(k(provider, "quota_err"), "").takeIf { it.isNotBlank() }
-        val serverQuotaReached = store.getBoolean(k(provider, "limit_reached"), false) &&
-            quotaErr != null && !store.getBoolean(k(provider, "402_blocked"), false)
-        return ApiHubQuotaState(
-            monthKey = storedMonth,
+        val quotaErr = store.getString(pk(provider, fp, "quota_err"), "").takeIf { it.isNotBlank() }
+        val serverQuotaReached = store.getBoolean(pk(provider, fp, "limit_reached"), false) &&
+            quotaErr != null && !store.getBoolean(pk(provider, fp, "402_blocked"), false)
+        return KeyQuotaState(
+            fingerprint = fp,
+            monthKey = monthKey,
             usedCount = safeUsed,
-            hardLimit = userLimit,
-            lastRequestMs = store.getLong(k(provider, "last_req"), 0L),
-            lastSuccessMs = store.getLong(k(provider, "last_ok"), 0L),
-            lastError = store.getString(k(provider, "last_err"), "").takeIf { it.isNotBlank() },
+            hardLimit = perKeyLimit,
+            lastRequestMs = store.getLong(pk(provider, fp, "last_req"), 0L),
+            lastSuccessMs = store.getLong(pk(provider, fp, "last_ok"), 0L),
+            lastError = store.getString(pk(provider, fp, "last_err"), "").takeIf { it.isNotBlank() },
             lastQuotaError = quotaErr,
-            limitReached = safeUsed >= userLimit || serverQuotaReached,
-            paymentBlocked402 = store.getBoolean(k(provider, "402_blocked"), false),
-            cooldownUntilMs = store.getLong(k(provider, "cooldown_until"), 0L),
+            limitReached = safeUsed >= perKeyLimit || serverQuotaReached,
+            paymentBlocked402 = store.getBoolean(pk(provider, fp, "402_blocked"), false),
+            authInvalid = store.getBoolean(pk(provider, fp, "auth_invalid"), false),
+            cooldownUntilMs = store.getLong(pk(provider, fp, "cooldown_until"), 0L),
             stateCorrupted = false
         )
     }
+
+    fun getKeyState(provider: ApiHubProvider, rawKey: String, isFirstKey: Boolean = false): KeyQuotaState =
+        synchronized(lock) {
+            readKeyLocked(provider, SecureKeyStore.keyFingerprint(rawKey), migrateLegacyIfEmpty = isFirstKey)
+        }
+
+    fun getPoolSummary(provider: ApiHubProvider, keys: List<String>): ProviderPoolSummary = synchronized(lock) {
+        val perKeyLimit = store.getInt(limitKey(provider), APIHUB_MONTHLY_LIMIT)
+            .coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
+        if (keys.isEmpty()) {
+            return@synchronized ProviderPoolSummary(0, 0, -1, 0, perKeyLimit, false, false, perKeyLimit)
+        }
+        val now = clockMs()
+        var eligible = 0
+        var activeIdx = -1
+        var totalUsed = 0
+        var any402 = false
+        var anyCd = false
+        for (i in keys.indices) {
+            val fp = SecureKeyStore.keyFingerprint(keys[i])
+            val st = readKeyLocked(provider, fp, migrateLegacyIfEmpty = (i == 0))
+            totalUsed += st.usedCount
+            if (st.paymentBlocked402) any402 = true
+            if (st.cooldownUntilMs > now) anyCd = true
+            if (st.isEligible(now)) {
+                eligible++
+                if (activeIdx < 0) activeIdx = i
+            }
+        }
+        ProviderPoolSummary(
+            totalKeys = keys.size,
+            eligibleKeys = eligible,
+            activeKeyIndex = activeIdx,
+            totalUsed = totalUsed,
+            totalLimit = keys.size * perKeyLimit,
+            any402 = any402,
+            anyCooldown = anyCd,
+            perKeyLimit = perKeyLimit
+        )
+    }
+
+    /**
+     * Strict priority selection: picks the FIRST key in [keys] not in [excludedFingerprints]
+     * that is eligible, and synchronously increments its counter before the request leaves.
+     */
+    fun reserveNextEligibleKey(
+        provider: ApiHubProvider,
+        keys: List<String>,
+        excludedFingerprints: Set<String> = emptySet()
+    ): PoolKeyReservation = synchronized(lock) {
+        if (keys.isEmpty()) {
+            return@synchronized PoolKeyReservation.Denied(
+                ProviderErrorKind.MISSING_KEY,
+                "${provider.displayName} API key is not configured. Add it in AI Settings."
+            )
+        }
+        val now = clockMs()
+        var saw402 = false
+        var sawCooldownRemain = Long.MAX_VALUE
+        var sawInvalid = false
+        var sawQuota = false
+
+        for (i in keys.indices) {
+            val rawKey = keys[i]
+            val fp = SecureKeyStore.keyFingerprint(rawKey)
+            if (excludedFingerprints.contains(fp)) continue
+            val st = readKeyLocked(provider, fp, migrateLegacyIfEmpty = (i == 0))
+            when {
+                st.stateCorrupted -> sawQuota = true
+                st.paymentBlocked402 -> saw402 = true
+                st.authInvalid -> sawInvalid = true
+                st.limitReached || st.usedCount >= st.hardLimit -> sawQuota = true
+                st.cooldownUntilMs > now -> sawCooldownRemain = minOf(sawCooldownRemain, st.cooldownUntilMs - now)
+                else -> {
+                    val nextCount = st.usedCount + 1
+                    store.update {
+                        putString(pk(provider, fp, "month"), st.monthKey)
+                        putInt(pk(provider, fp, "count"), nextCount)
+                        putLong(pk(provider, fp, "last_req"), now)
+                        putBoolean(pk(provider, fp, "limit_reached"), nextCount >= st.hardLimit)
+                    }
+                    return@synchronized PoolKeyReservation.Allowed(rawKey, fp, i)
+                }
+            }
+        }
+
+        return@synchronized when {
+            sawCooldownRemain < Long.MAX_VALUE -> {
+                val mins = ((sawCooldownRemain + 59_999L) / 60_000L).coerceAtLeast(1L)
+                PoolKeyReservation.Denied(
+                    ProviderErrorKind.COOLDOWN_ACTIVE,
+                    "All available ${provider.displayName} keys are cooling down after HTTP 429 (~${mins}m).",
+                    retryAfterMs = sawCooldownRemain
+                )
+            }
+            saw402 && !sawQuota -> PoolKeyReservation.Denied(
+                ProviderErrorKind.PAYMENT_REQUIRED_402,
+                "All ${provider.displayName} keys returned HTTP 402 (payment required). Hard stop active."
+            )
+            sawInvalid && !sawQuota -> PoolKeyReservation.Denied(
+                ProviderErrorKind.INVALID_KEY,
+                "All ${provider.displayName} keys failed authentication (HTTP 401). Update them in AI Settings."
+            )
+            else -> PoolKeyReservation.Denied(
+                ProviderErrorKind.QUOTA_EXHAUSTED,
+                "All ${keys.size} ${provider.displayName} key(s) reached their monthly cap or are blocked."
+            )
+        }
+    }
+
+    /**
+     * Reserves a single specific key (used by per-key Test button, ignoring pool failover).
+     */
+    fun reserveSpecificKey(provider: ApiHubProvider, rawKey: String, isFirstKey: Boolean = false): PoolKeyReservation =
+        synchronized(lock) {
+            val fp = SecureKeyStore.keyFingerprint(rawKey)
+            val now = clockMs()
+            val st = readKeyLocked(provider, fp, migrateLegacyIfEmpty = isFirstKey)
+            when {
+                st.stateCorrupted -> PoolKeyReservation.Denied(ProviderErrorKind.QUOTA_EXHAUSTED, "Key quota state corrupted.")
+                st.paymentBlocked402 -> PoolKeyReservation.Denied(ProviderErrorKind.PAYMENT_REQUIRED_402, "This key is blocked (HTTP 402). Clear block after reviewing account.")
+                st.limitReached || st.usedCount >= st.hardLimit -> PoolKeyReservation.Denied(ProviderErrorKind.QUOTA_EXHAUSTED, "This key reached its monthly cap (${st.usedCount}/${st.hardLimit}).")
+                st.cooldownUntilMs > now -> {
+                    val mins = ((st.cooldownUntilMs - now + 59_999L) / 60_000L).coerceAtLeast(1L)
+                    PoolKeyReservation.Denied(ProviderErrorKind.COOLDOWN_ACTIVE, "This key is cooling down (~${mins}m).", st.cooldownUntilMs - now)
+                }
+                else -> {
+                    val nextCount = st.usedCount + 1
+                    store.update {
+                        putString(pk(provider, fp, "month"), st.monthKey)
+                        putInt(pk(provider, fp, "count"), nextCount)
+                        putLong(pk(provider, fp, "last_req"), now)
+                        putBoolean(pk(provider, fp, "limit_reached"), nextCount >= st.hardLimit)
+                        // Testing explicitly clears a previous auth-invalid flag.
+                        putBoolean(pk(provider, fp, "auth_invalid"), false)
+                    }
+                    PoolKeyReservation.Allowed(rawKey, fp, 0)
+                }
+            }
+        }
+
+    fun refundKeyCallOffline(provider: ApiHubProvider, fp: String) = synchronized(lock) {
+        val st = readKeyLocked(provider, fp, migrateLegacyIfEmpty = false)
+        if (st.stateCorrupted || st.usedCount <= 0) return
+        val nextCount = (st.usedCount - 1).coerceAtLeast(0)
+        val serverQuotaReached = store.getBoolean(pk(provider, fp, "limit_reached"), false) &&
+            store.getString(pk(provider, fp, "quota_err"), "").isNotBlank() &&
+            !store.getBoolean(pk(provider, fp, "402_blocked"), false)
+        store.update {
+            putInt(pk(provider, fp, "count"), nextCount)
+            putBoolean(pk(provider, fp, "limit_reached"), serverQuotaReached || nextCount >= st.hardLimit)
+        }
+    }
+
+    fun recordKeySuccess(provider: ApiHubProvider, fp: String) = synchronized(lock) {
+        store.update {
+            putLong(pk(provider, fp, "last_ok"), clockMs())
+            putString(pk(provider, fp, "last_err"), "")
+            putLong(pk(provider, fp, "cooldown_until"), 0L)
+            putBoolean(pk(provider, fp, "auth_invalid"), false)
+        }
+    }
+
+    fun recordKeyError(
+        provider: ApiHubProvider,
+        fp: String,
+        kind: ProviderErrorKind,
+        message: String,
+        retryAfterMs: Long? = null
+    ) = synchronized(lock) {
+        val now = clockMs()
+        val safeMsg = message.take(240)
+        store.update {
+            putString(pk(provider, fp, "last_err"), safeMsg)
+            when (kind) {
+                ProviderErrorKind.PAYMENT_REQUIRED_402 -> {
+                    putBoolean(pk(provider, fp, "402_blocked"), true)
+                    putString(pk(provider, fp, "quota_err"), "HTTP 402 payment required — hard stop active")
+                }
+                ProviderErrorKind.INVALID_KEY -> {
+                    putBoolean(pk(provider, fp, "auth_invalid"), true)
+                    putString(pk(provider, fp, "quota_err"), "HTTP 401 authentication failed")
+                }
+                ProviderErrorKind.QUOTA_EXHAUSTED -> {
+                    putBoolean(pk(provider, fp, "limit_reached"), true)
+                    putString(pk(provider, fp, "quota_err"), safeMsg)
+                }
+                ProviderErrorKind.RATE_LIMITED_429 -> {
+                    val cooldown = (retryAfterMs ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS)
+                        .coerceIn(60_000L, MAX_COOLDOWN_MS)
+                    putLong(pk(provider, fp, "cooldown_until"), now + cooldown)
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun acknowledgeKey402Block(provider: ApiHubProvider, fp: String) = synchronized(lock) {
+        store.update {
+            putBoolean(pk(provider, fp, "402_blocked"), false)
+            putString(pk(provider, fp, "quota_err"), "")
+        }
+    }
+
+    // ---------------- Gemini Quota (Single Key) ----------------
 
     private fun readGeminiLocked(): GeminiQuotaState {
         val nowDay = currentDayKey()
@@ -217,8 +469,7 @@ class QuotaManager(
             .coerceIn(1, GEMINI_DAILY_HARD_MAX)
         val providerEnforced = store.getBoolean(KEY_GM_PROVIDER_ENFORCED, false)
         val storedLd = if (storedDay.isNotEmpty()) parseDayKeyOrNull(storedDay) else null
-        val corrupted = (storedDay.isNotEmpty() && storedLd == null) ||
-            (storedDay.isNotEmpty() && rawUsed < 0)
+        val corrupted = (storedDay.isNotEmpty() && storedLd == null) || (storedDay.isNotEmpty() && rawUsed < 0)
         if (corrupted) {
             return GeminiQuotaState(
                 dayKey = storedDay.ifEmpty { nowDay },
@@ -229,17 +480,11 @@ class QuotaManager(
                 lastSuccessMs = store.getLong(KEY_GM_LAST_OK, 0L),
                 lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
                 lastError = "AI quota state corrupted; failing safely until reviewed",
-                cooldownUntilMs = 0L,
                 stateCorrupted = true,
                 providerEnforced = providerEnforced
             )
         }
-        val dayRolled = if (storedLd == null) {
-            true
-        } else {
-            val nowLd = LocalDate.parse(nowDay)
-            nowLd.isAfter(storedLd)
-        }
+        val dayRolled = if (storedLd == null) true else LocalDate.parse(nowDay).isAfter(storedLd)
         if (dayRolled) {
             store.update {
                 putString(KEY_GM_DAY, nowDay)
@@ -254,61 +499,25 @@ class QuotaManager(
                 lastSuccessMs = store.getLong(KEY_GM_LAST_OK, 0L),
                 lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
                 lastError = store.getString(KEY_GM_LAST_ERR, "").takeIf { it.isNotBlank() },
-                cooldownUntilMs = 0L,
                 stateCorrupted = false,
                 providerEnforced = providerEnforced
             )
         }
-        val safeUsed = rawUsed.coerceAtLeast(0)
         return GeminiQuotaState(
             dayKey = storedDay,
-            usedCount = safeUsed,
+            usedCount = rawUsed.coerceAtLeast(0),
             configuredLimit = userLimit,
             hardMax = GEMINI_DAILY_HARD_MAX,
             lastRequestMs = store.getLong(KEY_GM_LAST_REQ, 0L),
             lastSuccessMs = store.getLong(KEY_GM_LAST_OK, 0L),
             lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
             lastError = store.getString(KEY_GM_LAST_ERR, "").takeIf { it.isNotBlank() },
-            cooldownUntilMs = 0L,
             stateCorrupted = false,
             providerEnforced = providerEnforced
         )
     }
 
-    // ---------------- Independent Provider Accessors ----------------
-
-    fun getProviderState(provider: ApiHubProvider): ApiHubQuotaState = synchronized(lock) { readProviderLocked(provider) }
-    fun getInvestingState(): ApiHubQuotaState = getProviderState(ApiHubProvider.INVESTING)
-    fun getTradingViewState(): ApiHubQuotaState = getProviderState(ApiHubProvider.TRADINGVIEW)
     fun getGeminiState(): GeminiQuotaState = synchronized(lock) { readGeminiLocked() }
-
-    /**
-     * Read-only view of historical Forex Factory quota before migration (if any).
-     * Never assigned to Investing.com or TradingView.
-     */
-    fun getLegacyForexFactorySummary(): LegacyQuotaSnapshot? = synchronized(lock) {
-        val month = store.getString("ah_month", "")
-        val count = store.getInt("ah_count", -1)
-        if (month.isBlank() || count < 0) return@synchronized null
-        val lim = store.getInt("ah_user_limit", APIHUB_MONTHLY_LIMIT).coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
-        LegacyQuotaSnapshot(month, count, lim)
-    }
-
-    fun setProviderMonthlyLimit(provider: ApiHubProvider, limit: Int): Int = synchronized(lock) {
-        val clamped = limit.coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
-        val curUsed = store.getInt(k(provider, "count"), 0).coerceAtLeast(0)
-        val serverQuotaReached = store.getBoolean(k(provider, "limit_reached"), false) &&
-            store.getString(k(provider, "quota_err"), "").isNotBlank() &&
-            !store.getBoolean(k(provider, "402_blocked"), false)
-        store.update {
-            putInt(k(provider, "user_limit"), clamped)
-            putBoolean(k(provider, "limit_reached"), serverQuotaReached || curUsed >= clamped)
-        }
-        clamped
-    }
-
-    fun setInvestingMonthlyLimit(limit: Int): Int = setProviderMonthlyLimit(ApiHubProvider.INVESTING, limit)
-    fun setTradingViewMonthlyLimit(limit: Int): Int = setProviderMonthlyLimit(ApiHubProvider.TRADINGVIEW, limit)
 
     fun setGeminiDailyLimit(limit: Int): Int = synchronized(lock) {
         val clamped = limit.coerceIn(1, GEMINI_DAILY_HARD_MAX)
@@ -339,127 +548,6 @@ class QuotaManager(
     private fun modelCooldownKey(modelId: String): String =
         KEY_GM_MODEL_COOLDOWN_PREFIX + GeminiModelEligibility.normalizeModelId(modelId)
 
-    fun reserveProviderCall(provider: ApiHubProvider): QuotaReservation = synchronized(lock) {
-        val state = readProviderLocked(provider)
-        val now = clockMs()
-        val name = provider.displayName
-        if (state.stateCorrupted) {
-            return QuotaReservation.Denied(
-                ProviderErrorKind.QUOTA_EXHAUSTED,
-                "$name quota state could not be verified. Requests are paused to prevent accidental charges."
-            )
-        }
-        if (state.paymentBlocked402) {
-            return QuotaReservation.Denied(
-                ProviderErrorKind.PAYMENT_REQUIRED_402,
-                "$name returned HTTP 402 (payment required). All outbound requests are blocked until you review your account in AI Settings."
-            )
-        }
-        if (state.limitReached || state.usedCount >= state.hardLimit) {
-            val bufferNote = if (state.hardLimit < APIHUB_MONTHLY_PROVIDER_MAX) {
-                " Keeping ${APIHUB_MONTHLY_PROVIDER_MAX - state.hardLimit} requests as safety buffer until next month."
-            } else ""
-            return QuotaReservation.Denied(
-                ProviderErrorKind.QUOTA_EXHAUSTED,
-                "Local $name monthly cap reached (${state.usedCount}/${state.hardLimit}).$bufferNote"
-            )
-        }
-        if (state.cooldownUntilMs > now) {
-            val remain = state.cooldownUntilMs - now
-            val mins = ((remain + 59_999L) / 60_000L).coerceAtLeast(1L)
-            return QuotaReservation.Denied(
-                ProviderErrorKind.COOLDOWN_ACTIVE,
-                "$name cooldown active after rate limit. Please wait ~${mins} min before retrying.",
-                retryAfterMs = remain
-            )
-        }
-        val nextCount = state.usedCount + 1
-        store.update {
-            putString(k(provider, "month"), state.monthKey)
-            putInt(k(provider, "count"), nextCount)
-            putLong(k(provider, "last_req"), now)
-            putBoolean(k(provider, "limit_reached"), nextCount >= state.hardLimit)
-        }
-        return QuotaReservation.Allowed
-    }
-
-    fun reserveInvestingCall(): QuotaReservation = reserveProviderCall(ApiHubProvider.INVESTING)
-    fun reserveTradingViewCall(): QuotaReservation = reserveProviderCall(ApiHubProvider.TRADINGVIEW)
-
-    fun refundProviderCallOffline(provider: ApiHubProvider) = synchronized(lock) {
-        val state = readProviderLocked(provider)
-        if (state.stateCorrupted || state.usedCount <= 0) return
-        val nextCount = (state.usedCount - 1).coerceAtLeast(0)
-        val serverQuotaReached = store.getBoolean(k(provider, "limit_reached"), false) &&
-            store.getString(k(provider, "quota_err"), "").isNotBlank() &&
-            !store.getBoolean(k(provider, "402_blocked"), false)
-        store.update {
-            putInt(k(provider, "count"), nextCount)
-            putBoolean(k(provider, "limit_reached"), serverQuotaReached || nextCount >= state.hardLimit)
-        }
-    }
-
-    fun refundInvestingCallOffline() = refundProviderCallOffline(ApiHubProvider.INVESTING)
-    fun refundTradingViewCallOffline() = refundProviderCallOffline(ApiHubProvider.TRADINGVIEW)
-
-    fun recordProviderSuccess(provider: ApiHubProvider) = synchronized(lock) {
-        store.update {
-            putLong(k(provider, "last_ok"), clockMs())
-            putString(k(provider, "last_err"), "")
-            putLong(k(provider, "cooldown_until"), 0L)
-        }
-    }
-
-    fun recordInvestingSuccess() = recordProviderSuccess(ApiHubProvider.INVESTING)
-    fun recordTradingViewSuccess() = recordProviderSuccess(ApiHubProvider.TRADINGVIEW)
-
-    fun recordProviderError(
-        provider: ApiHubProvider,
-        kind: ProviderErrorKind,
-        message: String,
-        retryAfterMs: Long? = null
-    ) = synchronized(lock) {
-        val now = clockMs()
-        val safeMsg = message.take(240)
-        store.update {
-            putString(k(provider, "last_err"), safeMsg)
-            when (kind) {
-                ProviderErrorKind.PAYMENT_REQUIRED_402 -> {
-                    putBoolean(k(provider, "402_blocked"), true)
-                    putString(k(provider, "quota_err"), "HTTP 402 payment required — hard stop active")
-                }
-                ProviderErrorKind.QUOTA_EXHAUSTED -> {
-                    putBoolean(k(provider, "limit_reached"), true)
-                    putString(k(provider, "quota_err"), safeMsg)
-                }
-                ProviderErrorKind.RATE_LIMITED_429 -> {
-                    val cooldown = (retryAfterMs ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS)
-                        .coerceIn(60_000L, MAX_COOLDOWN_MS)
-                    putLong(k(provider, "cooldown_until"), now + cooldown)
-                }
-                else -> {}
-            }
-        }
-    }
-
-    fun recordInvestingError(kind: ProviderErrorKind, message: String, retryAfterMs: Long? = null) =
-        recordProviderError(ApiHubProvider.INVESTING, kind, message, retryAfterMs)
-
-    fun recordTradingViewError(kind: ProviderErrorKind, message: String, retryAfterMs: Long? = null) =
-        recordProviderError(ApiHubProvider.TRADINGVIEW, kind, message, retryAfterMs)
-
-    fun acknowledgeProvider402Block(provider: ApiHubProvider) = synchronized(lock) {
-        store.update {
-            putBoolean(k(provider, "402_blocked"), false)
-            putString(k(provider, "quota_err"), "")
-        }
-    }
-
-    fun acknowledgeInvesting402Block() = acknowledgeProvider402Block(ApiHubProvider.INVESTING)
-    fun acknowledgeTradingView402Block() = acknowledgeProvider402Block(ApiHubProvider.TRADINGVIEW)
-
-    // ---------------- Gemini Quota ----------------
-
     fun reserveGeminiCall(requestedModel: String): QuotaReservation = synchronized(lock) {
         val normalized = GeminiModelEligibility.normalizeModelId(requestedModel)
         if (!GeminiModelEligibility.isVerifiedFreeModelId(normalized)) {
@@ -473,13 +561,13 @@ class QuotaManager(
         if (state.stateCorrupted) {
             return QuotaReservation.Denied(
                 ProviderErrorKind.QUOTA_EXHAUSTED,
-                "AI quota state could not be verified. Requests are paused to prevent unintended usage."
+                "AI quota state could not be verified. Requests are paused."
             )
         }
         if (!state.providerEnforced && state.usedCount >= state.configuredLimit) {
             return QuotaReservation.Denied(
                 ProviderErrorKind.QUOTA_EXHAUSTED,
-                "Daily AI request cap reached (${state.usedCount}/${state.configuredLimit} IST). Resets tomorrow or enable Auto (provider-enforced) in Settings."
+                "Daily AI request cap reached (${state.usedCount}/${state.configuredLimit} IST)."
             )
         }
         val modelCd = store.getLong(modelCooldownKey(normalized), 0L)
@@ -488,7 +576,7 @@ class QuotaManager(
             val secs = ((remain + 999L) / 1_000L).coerceAtLeast(1L)
             return QuotaReservation.Denied(
                 ProviderErrorKind.COOLDOWN_ACTIVE,
-                "Rate-limit cooldown active for $normalized. Wait ~${secs}s or pick another working model.",
+                "Rate-limit cooldown active for $normalized (~${secs}s).",
                 retryAfterMs = remain
             )
         }
@@ -543,7 +631,6 @@ class QuotaManager(
         const val APIHUB_MONTHLY_LIMIT = 80
         const val APIHUB_MONTHLY_PROVIDER_MAX = 100
         const val GEMINI_DAILY_HARD_MAX = 40
-        val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
 
         private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 15L * 60L * 1000L
         private const val DEFAULT_AI_COOLDOWN_MS = 60L * 1000L

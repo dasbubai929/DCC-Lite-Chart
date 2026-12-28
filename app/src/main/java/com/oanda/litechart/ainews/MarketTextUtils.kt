@@ -337,6 +337,8 @@ object MarketTextUtils {
         for (key in keys) {
             if (!obj.has(key) || obj.isNull(key)) continue
             val raw = obj.opt(key) ?: continue
+            // Never stringify nested JSONObject/JSONArray into UI text fields!
+            if (raw is JSONObject || raw is JSONArray) continue
             val v = raw.toString().trim()
             if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) return v
         }
@@ -348,6 +350,7 @@ object MarketTextUtils {
         for (key in keys) {
             if (!obj.has(key) || obj.isNull(key)) continue
             val raw = obj.opt(key) ?: continue
+            if (raw is JSONObject || raw is JSONArray) continue
             val text = raw.toString().trim()
             if (text.isEmpty() || text.equals("null", ignoreCase = true)) continue
             return sanitizeText(text)
@@ -363,21 +366,6 @@ object MarketTextUtils {
             val num = when (raw) {
                 is Number -> raw.toInt()
                 is String -> raw.trim().toIntOrNull()
-                else -> null
-            }
-            if (num != null) return num
-        }
-        return null
-    }
-
-    fun optLongOrNull(obj: JSONObject?, vararg keys: String): Long? {
-        if (obj == null) return null
-        for (key in keys) {
-            if (!obj.has(key) || obj.isNull(key)) continue
-            val raw = obj.opt(key) ?: continue
-            val num = when (raw) {
-                is Number -> raw.toLong()
-                is String -> raw.trim().toLongOrNull()
                 else -> null
             }
             if (num != null) return num

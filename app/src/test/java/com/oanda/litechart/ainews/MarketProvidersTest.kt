@@ -134,6 +134,49 @@ class MarketProvidersTest {
     }
 
     @Test
+    fun investingParserHandlesLiveNestedEventObjectWithoutLeakingJson() {
+        val liveJson = """
+            {
+              "events": [
+                {
+                  "time": "2026-12-28T20:30:00Z",
+                  "actual": null,
+                  "forecast": null,
+                  "previous": "12.4K",
+                  "event": {
+                    "event_id": 1620,
+                    "name": "CFTC Copper speculative net positions",
+                    "long_name": "CFTC Copper speculative net positions",
+                    "cycle": null,
+                    "country_id": 5,
+                    "currency": "USD",
+                    "importance": "low",
+                    "category": "confidence_index",
+                    "type": null,
+                    "source": "CFTC Commitment of Traders",
+                    "source_url": "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm",
+                    "url": "https://www.investing.com/economic-calendar/cftc-copper-speculative-positions-1620"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val (events, _) = InvestingParser.parseCalendarPage(liveJson, "2026-12-29")
+        assertEquals(1, events.size)
+        val ev = events[0]
+        assertEquals("CFTC Copper speculative net positions", ev.title)
+        assertFalse("Title must never contain raw JSON", ev.title.contains("{"))
+        assertEquals("1620", ev.indicatorId)
+        assertEquals("USD", ev.currency)
+        assertEquals(CalendarImpact.LOW, ev.impact)
+        assertEquals("02:00 AM IST", ev.timeLabel)
+        assertEquals("2026-12-29", ev.date)
+        assertEquals("CFTC Commitment of Traders", ev.source)
+        assertEquals("confidence_index", ev.category)
+        assertEquals("12.4K", ev.previous)
+    }
+
+    @Test
     fun investingParserParsesNewsAndAnalysisArticles() {
         val newsJson = """
             {

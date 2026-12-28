@@ -342,19 +342,21 @@ object AiNewsDialog {
         root.addView(header)
 
         fun updateHeaderChips() {
-            val inv = repo.quotaManager.getInvestingState()
-            val tv = repo.quotaManager.getTradingViewState()
+            val invKeys = repo.keyStore.getKeyList(ProviderKeyType.APIHUB_INVESTING)
+            val tvKeys = repo.keyStore.getKeyList(ProviderKeyType.APIHUB_TRADINGVIEW)
+            val inv = repo.quotaManager.getPoolSummary(ApiHubProvider.INVESTING, invKeys)
+            val tv = repo.quotaManager.getPoolSummary(ApiHubProvider.TRADINGVIEW, tvKeys)
             val gm = repo.quotaManager.getGeminiState()
-            invChipTv.text = "Inv ${inv.usedCount}/${inv.hardLimit}"
+            invChipTv.text = "Inv ${inv.totalUsed}/${inv.totalLimit}"
             invChipTv.setTextColor(Color.parseColor(when {
-                inv.paymentBlocked402 -> BEAR_RED
-                inv.limitReached -> AMBER_MED
+                inv.totalKeys > 0 && inv.eligibleKeys == 0 && inv.any402 -> BEAR_RED
+                inv.totalKeys > 0 && inv.eligibleKeys == 0 -> AMBER_MED
                 else -> TEXT_SECONDARY
             }))
-            tvChipTv.text = "TV ${tv.usedCount}/${tv.hardLimit}"
+            tvChipTv.text = "TV ${tv.totalUsed}/${tv.totalLimit}"
             tvChipTv.setTextColor(Color.parseColor(when {
-                tv.paymentBlocked402 -> BEAR_RED
-                tv.limitReached -> AMBER_MED
+                tv.totalKeys > 0 && tv.eligibleKeys == 0 && tv.any402 -> BEAR_RED
+                tv.totalKeys > 0 && tv.eligibleKeys == 0 -> AMBER_MED
                 else -> TEXT_SECONDARY
             }))
             gmChipTv.text = if (gm.providerEnforced) "Gem ${gm.usedCount}·Auto" else "Gem ${gm.usedCount}/${gm.configuredLimit}"
@@ -722,13 +724,6 @@ object AiNewsDialog {
                 setBackgroundColor(Color.parseColor(BG_SHEET))
                 setPadding(dp(16), dp(12), dp(16), dp(10))
             }
-            box.addView(TextView(activity).apply {
-                text = "Community trading idea (NOT a DCC signal)"
-                textSize = 10.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(AMBER_MED))
-                setPadding(0, 0, 0, dp(6))
-            })
             val meta = buildList {
                 add(idea.tvSymbol)
                 idea.timeframe?.let { add(it) }
@@ -1437,10 +1432,6 @@ object AiNewsDialog {
                                 idea.description.orEmpty().lowercase(Locale.US).contains(q) ||
                                 idea.author.orEmpty().lowercase(Locale.US).contains(q)
                         }
-                        listContainer.addView(statusBanner(
-                            "Public TradingView community ideas — NOT DCC-generated signals or financial advice.",
-                            AMBER_MED, WARN_BG, "#59451F"
-                        ))
                         when {
                             customStatus != null -> setStatus(customStatus, fg, bg, stroke)
                             tvSym == null -> setStatus("Unsupported symbol for TradingView (${currentActiveDccSymbol() ?: "none"}). No credits used.", AMBER_MED, WARN_BG, "#59451F")

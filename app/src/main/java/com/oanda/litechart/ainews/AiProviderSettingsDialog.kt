@@ -377,14 +377,14 @@ object AiProviderSettingsDialog {
             addView(body)
         })
 
-        // Reusable builder for independent APIHub provider cards (Investing.com & TradingView)
+        // Reusable builder for priority-ordered multi-key APIHub provider cards (Option A)
         fun buildApiHubProviderCard(
             heading: String,
             subtitle: String,
             keyType: ProviderKeyType,
             provider: ApiHubProvider,
             hint: String,
-            onTest: (onDone: () -> Unit) -> Unit
+            onTestKey: (rawKey: String, isFirstKey: Boolean, onDone: () -> Unit) -> Unit
         ): Pair<View, () -> Unit> {
             val card = makeCard()
             val head = LinearLayout(activity).apply {
@@ -418,20 +418,20 @@ object AiProviderSettingsDialog {
                 setTextColor(Color.parseColor(TEXT_SECONDARY))
                 setPadding(0, dp(8), 0, 0)
             }
-            val usageBar = styledProgress(QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX)
+            val poolBar = styledProgress(QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX)
             val capHeader = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(2), 0, 0)
             }
             capHeader.addView(TextView(activity).apply {
-                text = "Monthly local cap (free max: 100 · resets IST)"
+                text = "Monthly cap per key (free max: 100 · resets IST)"
                 textSize = 10.5f
                 setTextColor(Color.parseColor(TEXT_MUTED))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            val initialLimit = repo.quotaManager.getProviderState(provider).hardLimit
-            val capPill = badgePill("$initialLimit / mo", ACCENT, "#221F17", "#52462A")
+            val initialLimit = repo.quotaManager.getPerKeyMonthlyLimit(provider)
+            val capPill = badgePill("$initialLimit / key", ACCENT, "#221F17", "#52462A")
             capHeader.addView(capPill)
             val seek = SeekBar(activity).apply {
                 max = QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX - 1
@@ -440,201 +440,255 @@ object AiProviderSettingsDialog {
                 thumbTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(4) }
+                ).apply { bottomMargin = dp(6) }
             }
-            val cooldownTv = TextView(activity).apply {
-                textSize = 10.5f
-                setTextColor(Color.parseColor(WARN_AMBER))
-                background = rounded(WARN_BG, 7, "#59451F")
-                setPadding(dp(9), dp(5), dp(9), dp(5))
-                visibility = View.GONE
+
+            // Priority-ordered individual key slots list
+            val slotsCol = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(5) }
+                ).apply { bottomMargin = dp(6) }
             }
-            val errorTv = TextView(activity).apply {
-                textSize = 10.5f
-                setTextColor(Color.parseColor(ERR_RED))
-                background = rounded(ERR_BG, 7, "#5E2A30")
-                setPadding(dp(9), dp(6), dp(9), dp(6))
-                visibility = View.GONE
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(5) }
-            }
-            val (inputRow, input) = buildKeyField(hint, repo.keyStore.getKey(keyType).orEmpty())
-            val unsavedTv = TextView(activity).apply {
-                text = "Unsaved changes — tap Save before testing."
-                textSize = 10f
-                setTextColor(Color.parseColor(WARN_AMBER))
-                visibility = View.GONE
-                setPadding(dp(2), dp(4), 0, 0)
-            }
-            val btnRow = LinearLayout(activity).apply {
+
+            // Single or comma/newline-separated batch paste input
+            val (inputRow, input) = buildKeyField(hint, "")
+            val addBtnRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(8) }
+                ).apply { topMargin = dp(7) }
             }
-            val saveBtn = actionBtn("Save", ACCENT_DARK, ACCENT, ACCENT, bold = true)
-            val testBtn = actionBtn("Test")
-            val removeBtn = actionBtn("Remove", ERR_RED, "#241920", "#4A2A31")
-            btnRow.addView(saveBtn)
-            btnRow.addView(testBtn)
-            btnRow.addView(removeBtn)
+            val addKeysBtn = actionBtn("+ Add Key(s)", ACCENT_DARK, ACCENT, ACCENT, bold = true)
+            val clearAllBtn = actionBtn("Clear All", ERR_RED, "#241920", "#4A2A31")
+            addBtnRow.addView(addKeysBtn)
+            addBtnRow.addView(clearAllBtn)
 
-            val ack402Btn = Button(activity).apply {
-                text = "Clear HTTP 402 block (after reviewing account)"
-                isAllCaps = false
-                textSize = 11f
-                setTextColor(Color.parseColor(WARN_AMBER))
-                background = ripple(WARN_BG, 8, "#5C4726")
-                visibility = View.GONE
-                minimumHeight = dp(36)
-                stateListAnimator = null
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(8) }
-            }
-
-            fun syncUnsaved() {
-                val saved = repo.keyStore.getKey(keyType).orEmpty()
-                unsavedTv.visibility = if (input.text.toString().trim() != saved) View.VISIBLE else View.GONE
-            }
+            val testingFps = HashSet<String>()
 
             fun refreshUi() {
-                val savedKey = repo.keyStore.getKey(keyType)
-                val hasKey = !savedKey.isNullOrBlank()
-                val st = repo.quotaManager.getProviderState(provider)
-                val cd = cooldownText(st.cooldownUntilMs)
+                val keys = repo.keyStore.getKeyList(keyType)
+                val summary = repo.quotaManager.getPoolSummary(provider, keys)
+                val nowMs = System.currentTimeMillis()
                 when {
-                    st.paymentBlocked402 -> applyBadge(badge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
-                    st.stateCorrupted -> applyBadge(badge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
-                    !hasKey -> applyBadge(badge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
-                    cd != null -> applyBadge(badge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
-                    st.limitReached -> applyBadge(badge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
-                    st.lastSuccessMs > 0L -> applyBadge(badge, "CONNECTED", OK_GREEN, OK_BG, "#1D4A3C")
-                    else -> applyBadge(badge, "KEY SAVED", ACCENT, "#242118", "#5B4D2B")
+                    summary.totalKeys == 0 -> applyBadge(badge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
+                    summary.eligibleKeys == 0 && summary.any402 -> applyBadge(badge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
+                    summary.eligibleKeys == 0 && summary.anyCooldown -> applyBadge(badge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
+                    summary.eligibleKeys == 0 -> applyBadge(badge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
+                    else -> applyBadge(badge, "ACTIVE · ${summary.eligibleKeys}/${summary.totalKeys}", OK_GREEN, OK_BG, "#1D4A3C")
                 }
-                val lastOk = if (st.lastSuccessMs > 0L) MarketTextUtils.formatIstDateTime(st.lastSuccessMs) else "Never"
-                val masked = repo.keyStore.maskKey(savedKey)
-                metaTv.text = "Monthly (${st.monthKey} IST): ${st.usedCount} / ${st.hardLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
-                tintProgress(usageBar, st.usedCount, st.hardLimit)
-                capPill.text = "${st.hardLimit} / mo"
-                if (cd != null) {
-                    cooldownTv.text = cd
-                    cooldownTv.visibility = View.VISIBLE
+                val rem = (summary.totalLimit - summary.totalUsed).coerceAtLeast(0)
+                val activeNote = if (summary.activeKeyIndex >= 0) "Active: Key ${summary.activeKeyIndex + 1}" else "No eligible key"
+                metaTv.text = if (summary.totalKeys == 0) {
+                    "No keys added yet · Paste one key or comma-separated keys below"
                 } else {
-                    cooldownTv.visibility = View.GONE
+                    "Pool: ${summary.totalUsed} / ${summary.totalLimit} used · $rem left · $activeNote"
                 }
-                val err = st.lastQuotaError ?: st.lastError
-                if (!err.isNullOrBlank()) {
-                    errorTv.text = err
-                    errorTv.visibility = View.VISIBLE
-                } else {
-                    errorTv.visibility = View.GONE
+                tintProgress(poolBar, summary.totalUsed, summary.totalLimit.coerceAtLeast(1))
+                capPill.text = "${summary.perKeyLimit} / key"
+                clearAllBtn.visibility = if (keys.isNotEmpty()) View.VISIBLE else View.GONE
+
+                slotsCol.removeAllViews()
+                for (i in keys.indices) {
+                    val rawKey = keys[i]
+                    val fp = SecureKeyStore.keyFingerprint(rawKey)
+                    val st = repo.quotaManager.getKeyState(provider, rawKey, isFirstKey = (i == 0))
+                    val cd = cooldownText(st.cooldownUntilMs)
+                    val isActive = i == summary.activeKeyIndex
+                    val slotCard = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded(if (isActive) "#172538" else BG_SUBCARD, 9, if (isActive) ACCENT else DIVIDER)
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(6) }
+                    }
+                    val top = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    top.addView(TextView(activity).apply {
+                        text = "Key ${i + 1} · ${repo.keyStore.maskKey(rawKey)}"
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isActive) ACCENT else TEXT_PRIMARY))
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            rightMargin = dp(6)
+                        }
+                    })
+                    val (pillText, pillFg, pillBg) = when {
+                        st.paymentBlocked402 -> Triple("402 BLOCKED", ERR_RED, ERR_BG)
+                        st.authInvalid -> Triple("INVALID", ERR_RED, ERR_BG)
+                        cd != null -> Triple("429 WAIT", WARN_AMBER, WARN_BG)
+                        st.limitReached || st.usedCount >= st.hardLimit -> Triple("CAP REACHED", WARN_AMBER, WARN_BG)
+                        isActive -> Triple("ACTIVE", OK_GREEN, OK_BG)
+                        st.isEligible(nowMs) -> Triple("BACKUP", TEXT_SECONDARY, "#1C2432")
+                        else -> Triple("PAUSED", TEXT_MUTED, "#1C2432")
+                    }
+                    top.addView(badgePill(pillText, pillFg, pillBg, pillFg))
+                    slotCard.addView(top)
+
+                    val slotBar = styledProgress(st.hardLimit)
+                    tintProgress(slotBar, st.usedCount, st.hardLimit)
+                    slotCard.addView(slotBar)
+
+                    val lastOk = if (st.lastSuccessMs > 0L) MarketTextUtils.formatIstDateTime(st.lastSuccessMs) else "Never"
+                    slotCard.addView(TextView(activity).apply {
+                        text = "${st.monthKey}: ${st.usedCount}/${st.hardLimit} used · Last OK: $lastOk" +
+                            (if (cd != null) "\n$cd" else "") +
+                            (if (!st.lastError.isNullOrBlank()) "\n${st.lastError}" else "")
+                        textSize = 9.5f
+                        setTextColor(Color.parseColor(if (!st.lastError.isNullOrBlank()) WARN_AMBER else TEXT_MUTED))
+                        setPadding(0, 0, 0, dp(6))
+                    })
+
+                    val rowBtns = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                    val isTesting = testingFps.contains(fp)
+                    rowBtns.addView(Button(activity).apply {
+                        text = if (isTesting) "…" else "Test"
+                        isAllCaps = false; textSize = 10f; isEnabled = !isTesting
+                        setTextColor(Color.parseColor(TEXT_PRIMARY))
+                        background = ripple("#222E40", 6, STROKE)
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(9), 0, dp(9), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                        setOnClickListener {
+                            testingFps.add(fp); refreshUi()
+                            onTestKey(rawKey, i == 0) {
+                                testingFps.remove(fp)
+                                refreshUi()
+                                onChanged?.invoke()
+                            }
+                        }
+                    })
+                    if (keys.size > 1) {
+                        rowBtns.addView(Button(activity).apply {
+                            text = "▲"; textSize = 10f; isEnabled = i > 0
+                            setTextColor(Color.parseColor(if (i > 0) TEXT_SECONDARY else "#475569"))
+                            background = ripple(BG_CARD, 6, STROKE)
+                            minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                            stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                            setOnClickListener {
+                                repo.keyStore.moveKey(keyType, i, i - 1)
+                                refreshUi(); onChanged?.invoke()
+                            }
+                        })
+                        rowBtns.addView(Button(activity).apply {
+                            text = "▼"; textSize = 10f; isEnabled = i < keys.lastIndex
+                            setTextColor(Color.parseColor(if (i < keys.lastIndex) TEXT_SECONDARY else "#475569"))
+                            background = ripple(BG_CARD, 6, STROKE)
+                            minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                            stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                            setOnClickListener {
+                                repo.keyStore.moveKey(keyType, i, i + 1)
+                                refreshUi(); onChanged?.invoke()
+                            }
+                        })
+                    }
+                    if (st.paymentBlocked402) {
+                        rowBtns.addView(Button(activity).apply {
+                            text = "Clear 402"; isAllCaps = false; textSize = 10f
+                            setTextColor(Color.parseColor(WARN_AMBER))
+                            background = ripple(WARN_BG, 6, "#5C4726")
+                            minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                            stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                            setOnClickListener {
+                                showNested(
+                                    AlertDialog.Builder(activity)
+                                        .setTitle("Clear HTTP 402 block for Key ${i + 1}?")
+                                        .setMessage("Monthly usage count will NOT reset.")
+                                        .setPositiveButton("Clear") { _, _ ->
+                                            repo.quotaManager.acknowledgeKey402Block(provider, fp)
+                                            refreshUi(); onChanged?.invoke()
+                                        }
+                                        .setNegativeButton("Cancel", null)
+                                )
+                            }
+                        })
+                    }
+                    rowBtns.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+                    rowBtns.addView(Button(activity).apply {
+                        text = "Remove"; isAllCaps = false; textSize = 10f
+                        setTextColor(Color.parseColor(ERR_RED))
+                        background = ripple("#241920", 6, "#4A2A31")
+                        minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                        stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28))
+                        setOnClickListener {
+                            repo.keyStore.removeKeyAt(keyType, i)
+                            refreshUi(); onChanged?.invoke()
+                        }
+                    })
+                    slotCard.addView(rowBtns)
+                    slotsCol.addView(slotCard)
                 }
-                ack402Btn.visibility = if (st.paymentBlocked402) View.VISIBLE else View.GONE
-                syncUnsaved()
             }
 
-            // Debounced SeekBar: preview label while dragging; commit synchronously only on release!
             seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) capPill.text = "${progress + 1} / mo"
+                    if (fromUser) capPill.text = "${progress + 1} / key"
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
                     val v = (seekBar?.progress ?: 0) + 1
                     repo.quotaManager.setProviderMonthlyLimit(provider, v)
-                    refreshUi()
-                    onChanged?.invoke()
+                    refreshUi(); onChanged?.invoke()
                 }
             })
-            input.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { syncUnsaved() }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-            saveBtn.setOnClickListener {
+            addKeysBtn.setOnClickListener {
                 val raw = input.text.toString().trim()
                 if (raw.isEmpty()) {
-                    Toast.makeText(activity, "Paste an API key first, or tap Remove.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, "Paste one key or comma-separated keys first.", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                val ok = repo.saveApiKey(keyType, raw)
-                Toast.makeText(activity, if (ok) "${provider.displayName} key saved (no auto-fetch)." else "Failed to encrypt key.", Toast.LENGTH_SHORT).show()
-                refreshUi()
-                onChanged?.invoke()
-            }
-            testBtn.setOnClickListener {
-                val saved = repo.keyStore.getKey(keyType).orEmpty()
-                if (input.text.toString().trim() != saved) {
-                    Toast.makeText(activity, "Tap Save first so Test uses your updated key.", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
+                val added = repo.keyStore.addKeysBatch(keyType, raw)
+                if (added > 0) {
+                    input.setText("")
+                    Toast.makeText(activity, "Added $added ${provider.displayName} key(s).", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(activity, "No new unique keys found (duplicates ignored).", Toast.LENGTH_SHORT).show()
                 }
-                testBtn.isEnabled = false
-                testBtn.text = "Testing…"
-                onTest {
-                    testBtn.isEnabled = true
-                    testBtn.text = "Test"
-                    refreshUi()
-                    onChanged?.invoke()
-                }
+                refreshUi(); onChanged?.invoke()
             }
-            removeBtn.setOnClickListener {
+            clearAllBtn.setOnClickListener {
                 showNested(
                     AlertDialog.Builder(activity)
-                        .setTitle("Remove ${provider.displayName} key?")
-                        .setMessage("Cached data, bookmarks, and monthly quota count will be preserved.")
-                        .setPositiveButton("Remove") { _, _ ->
-                            repo.removeApiKey(keyType)
-                            input.setText("")
-                            refreshUi()
-                            onChanged?.invoke()
-                        }
-                        .setNegativeButton("Cancel", null)
-                )
-            }
-            ack402Btn.setOnClickListener {
-                showNested(
-                    AlertDialog.Builder(activity)
-                        .setTitle("Clear HTTP 402 block?")
-                        .setMessage("Only clear after confirming your ${provider.displayName} APIHub quota is active. The monthly counter will NOT reset.")
-                        .setPositiveButton("Clear Block") { _, _ ->
-                            repo.quotaManager.acknowledgeProvider402Block(provider)
-                            refreshUi()
+                        .setTitle("Remove all ${provider.displayName} keys?")
+                        .setMessage("Cached data and monthly counters are preserved.")
+                        .setPositiveButton("Remove All") { _, _ ->
+                            repo.keyStore.removeKey(keyType)
+                            refreshUi(); onChanged?.invoke()
                         }
                         .setNegativeButton("Cancel", null)
                 )
             }
 
             card.addView(metaTv)
-            card.addView(usageBar)
+            card.addView(poolBar)
             card.addView(capHeader)
             card.addView(seek)
-            card.addView(cooldownTv)
-            card.addView(errorTv)
+            card.addView(slotsCol)
             card.addView(inputRow)
-            card.addView(unsavedTv)
-            card.addView(btnRow)
-            card.addView(ack402Btn)
+            card.addView(addBtnRow)
             refreshUi()
             return card to ::refreshUi
         }
 
-        // Card 1: Investing.com
+        // Card 1: Investing.com (Priority Key Pool)
         val (invCard, _) = buildApiHubProviderCard(
             heading = "1. Investing.com (APIHub)",
-            subtitle = "Economic calendar, event history, news & analysis · Independent cap",
+            subtitle = "Calendar, history, news & analysis · Priority key pool",
             keyType = ProviderKeyType.APIHUB_INVESTING,
             provider = ApiHubProvider.INVESTING,
-            hint = "Paste Investing.com APIHub Bearer key"
-        ) { done ->
+            hint = "Paste key or key1, key2, key3"
+        ) { rawKey, isFirst, done ->
             scope.launch {
-                val res = repo.testInvestingConnection()
+                val res = repo.testInvestingKey(rawKey, isFirst)
                 when (res) {
-                    is AiNewsResult.Success -> Toast.makeText(activity, "Investing.com OK · ${res.data} calendar events cached (1 credit used).", Toast.LENGTH_LONG).show()
+                    is AiNewsResult.Success -> Toast.makeText(activity, "Investing.com OK · ${res.data} calendar events cached (1 credit).", Toast.LENGTH_LONG).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
                 done()
@@ -642,38 +696,24 @@ object AiProviderSettingsDialog {
         }
         body.addView(invCard)
 
-        // Card 2: TradingView
+        // Card 2: TradingView (Priority Key Pool)
         val (tvCard, _) = buildApiHubProviderCard(
             heading = "2. TradingView (APIHub)",
-            subtitle = "Symbol news & community trading ideas · Independent cap",
+            subtitle = "Symbol news & trading ideas · Priority key pool",
             keyType = ProviderKeyType.APIHUB_TRADINGVIEW,
             provider = ApiHubProvider.TRADINGVIEW,
-            hint = "Paste TradingView APIHub Bearer key"
-        ) { done ->
+            hint = "Paste key or key1, key2, key3"
+        ) { rawKey, isFirst, done ->
             scope.launch {
-                val res = repo.testTradingViewConnection(activeSymbolProvider?.invoke())
+                val res = repo.testTradingViewKey(rawKey, isFirst, activeSymbolProvider?.invoke())
                 when (res) {
-                    is AiNewsResult.Success -> Toast.makeText(activity, "TradingView OK · ${res.data.second} items cached for ${res.data.first} (1 credit used).", Toast.LENGTH_LONG).show()
+                    is AiNewsResult.Success -> Toast.makeText(activity, "TradingView OK · ${res.data.second} items cached for ${res.data.first} (1 credit).", Toast.LENGTH_LONG).show()
                     is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                 }
                 done()
             }
         }
         body.addView(tvCard)
-
-        // Optional read-only legacy FF quota note
-        repo.quotaManager.getLegacyForexFactorySummary()?.let { leg ->
-            body.addView(TextView(activity).apply {
-                text = "Note: Legacy Forex Factory quota (${leg.monthKey}: ${leg.usedCount}/${leg.limit}) was archived read-only and NOT transferred to Investing.com or TradingView."
-                textSize = 10f
-                setTextColor(Color.parseColor(TEXT_MUTED))
-                background = rounded(BG_SUBCARD, 8, DIVIDER)
-                setPadding(dp(11), dp(8), dp(11), dp(8))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(12) }
-            })
-        }
 
         // ============================================================
         // CARD 3: Google Gemini API (Free Tier Only)

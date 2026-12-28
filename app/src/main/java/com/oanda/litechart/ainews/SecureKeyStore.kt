@@ -4,7 +4,9 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONArray
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -13,7 +15,9 @@ import javax.crypto.spec.GCMParameterSpec
 enum class ProviderKeyType(val prefKey: String, val label: String) {
     APIHUB_INVESTING("apihub_investing_key_enc", "Investing.com (APIHub)"),
     APIHUB_TRADINGVIEW("apihub_tradingview_key_enc", "TradingView (APIHub)"),
-    GEMINI("gemini_key_enc", "Google Gemini API")
+    GEMINI("gemini_key_enc", "Google Gemini API");
+
+    val poolPrefKey: String get() = "${prefKey}_pool"
 }
 
 interface KeyCipher {
@@ -29,7 +33,7 @@ interface KeyValueStore {
 
 /**
  * Android Keystore-backed AES-256-GCM encryption for API keys.
- * Uses only platform-standard crypto (zero external deprecated security-crypto deps).
+ * Uses only platform-standard crypto.
  */
 class AndroidKeystoreCipher(
     private val keyAlias: String = DEFAULT_KEY_ALIAS
@@ -96,24 +100,28 @@ class SharedPrefsKeyValueStore(context: Context, prefsName: String) : KeyValueSt
 }
 
 /**
- * Manages encrypted storage of the THREE independent provider API keys:
- * 1. Investing.com (APIHub)
- * 2. TradingView (APIHub)
- * 3. Google Gemini API (Free Tier)
+ * Manages encrypted storage of:
+ * 1. Investing.com (APIHub) — priority-ordered key pool
+ * 2. TradingView (APIHub)   — priority-ordered key pool
+ * 3. Google Gemini API      — single key
  *
- * Old Forex Factory keys are intentionally never copied into either new provider.
  * Keys are never logged, never exposed in exception messages, and excluded from Android backups.
  */
 class SecureKeyStore(
     private val store: KeyValueStore,
     private val cipher: KeyCipher
 ) {
+    // ---------------- Single-key API (Gemini & backward-compat) ----------------
+
     @Synchronized
     fun saveKey(type: ProviderKeyType, rawKey: String): Boolean {
         val cleaned = rawKey.trim()
         if (cleaned.isEmpty()) {
             removeKey(type)
             return true
+        }
+        if (type != ProviderKeyType.GEMINI) {
+            return saveKeyList(type, parseKeyBatch(cleaned))
         }
         return try {
             val encrypted = cipher.encrypt(cleaned)
@@ -126,34 +134,135 @@ class SecureKeyStore(
 
     @Synchronized
     fun getKey(type: ProviderKeyType): String? {
+        if (type != ProviderKeyType.GEMINI) {
+            return getKeyList(type).firstOrNull()
+        }
         val encoded = store.getString(type.prefKey) ?: return null
         if (encoded.isBlank()) return null
         return cipher.decrypt(encoded)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     @Synchronized
-    fun hasKey(type: ProviderKeyType): Boolean = getKey(type) != null
+    fun hasKey(type: ProviderKeyType): Boolean =
+        if (type == ProviderKeyType.GEMINI) getKey(type) != null
+        else getKeyList(type).isNotEmpty()
 
     @Synchronized
     fun removeKey(type: ProviderKeyType) {
         store.remove(type.prefKey)
+        store.remove(type.poolPrefKey)
+    }
+
+    // ---------------- Priority-ordered Key Pool API (Investing & TradingView) ----------------
+
+    @Synchronized
+    fun getKeyList(type: ProviderKeyType): List<String> {
+        val poolEnc = store.getString(type.poolPrefKey)
+        if (!poolEnc.isNullOrBlank()) {
+            val dec = cipher.decrypt(poolEnc) ?: return emptyList()
+            return try {
+                val arr = JSONArray(dec)
+                val out = ArrayList<String>(arr.length())
+                val seen = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val k = arr.optString(i, "").trim()
+                    if (k.isNotEmpty() && seen.add(k)) out.add(k)
+                }
+                out
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        // Backward-compat: single saved key becomes Key #1 cleanly.
+        val legacyEnc = store.getString(type.prefKey) ?: return emptyList()
+        if (legacyEnc.isBlank()) return emptyList()
+        val legacyKey = cipher.decrypt(legacyEnc)?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return listOf(legacyKey)
+    }
+
+    @Synchronized
+    fun saveKeyList(type: ProviderKeyType, keys: List<String>): Boolean {
+        val deduped = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (deduped.isEmpty()) {
+            removeKey(type)
+            return true
+        }
+        return try {
+            val arr = JSONArray()
+            for (k in deduped) arr.put(k)
+            val encrypted = cipher.encrypt(arr.toString())
+            store.putString(type.poolPrefKey, encrypted)
+            store.remove(type.prefKey)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
-     * Returns a safely masked display version of the key. Never reveals the full secret.
+     * Parses a single key OR comma/semicolon/newline-separated batch, appends new unique keys
+     * in order, and returns the count of newly added keys.
      */
+    @Synchronized
+    fun addKeysBatch(type: ProviderKeyType, rawInput: String): Int {
+        val incoming = parseKeyBatch(rawInput)
+        if (incoming.isEmpty()) return 0
+        val current = getKeyList(type)
+        val merged = LinkedHashSet<String>(current)
+        val before = merged.size
+        merged.addAll(incoming)
+        val added = merged.size - before
+        if (added > 0) {
+            if (!saveKeyList(type, merged.toList())) return 0
+        }
+        return added
+    }
+
+    @Synchronized
+    fun removeKeyAt(type: ProviderKeyType, index: Int): Boolean {
+        val current = getKeyList(type).toMutableList()
+        if (index !in current.indices) return false
+        current.removeAt(index)
+        return saveKeyList(type, current)
+    }
+
+    @Synchronized
+    fun moveKey(type: ProviderKeyType, fromIndex: Int, toIndex: Int): Boolean {
+        val current = getKeyList(type).toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return false
+        val item = current.removeAt(fromIndex)
+        current.add(toIndex, item)
+        return saveKeyList(type, current)
+    }
+
     fun maskKey(raw: String?): String {
         val k = raw?.trim().orEmpty()
         if (k.isEmpty()) return "Not configured"
         if (k.length <= 8) return "•".repeat(k.length.coerceAtLeast(4))
         if (k.length <= 12) return "${k.take(2)}••••••${k.takeLast(2)}"
-        val prefix = k.take(4)
-        val suffix = k.takeLast(4)
-        return "$prefix••••••$suffix"
+        return "${k.take(4)}••••••${k.takeLast(4)}"
     }
 
     companion object {
         const val PREFS_NAME = "dcc_ai_secure_prefs"
+        private val BATCH_SPLIT_REGEX = Regex("[,;\\s]+")
+
+        fun parseKeyBatch(rawInput: String): List<String> {
+            return rawInput.split(BATCH_SPLIT_REGEX)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+
+        /**
+         * Stable 12-hex-char SHA-256 fingerprint for per-key quota tracking
+         * without ever storing raw API keys in quota preferences.
+         */
+        fun keyFingerprint(rawKey: String): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            val digest = md.digest(rawKey.trim().toByteArray(Charsets.UTF_8))
+            return digest.take(6).joinToString("") { "%02x".format(it) }
+        }
 
         @Volatile
         private var instance: SecureKeyStore? = null
