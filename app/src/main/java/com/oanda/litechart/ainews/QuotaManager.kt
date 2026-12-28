@@ -74,7 +74,8 @@ data class GeminiQuotaState(
     val lastModelId: String?,
     val lastError: String?,
     val cooldownUntilMs: Long,
-    val stateCorrupted: Boolean
+    val stateCorrupted: Boolean,
+    val providerEnforced: Boolean = false
 ) {
     val remaining: Int get() = (configuredLimit - usedCount).coerceAtLeast(0)
 }
@@ -121,13 +122,15 @@ class QuotaManager(
         val nowMonth = currentMonthKey()
         val storedMonth = store.getString(KEY_AH_MONTH, "")
         val rawUsed = store.getInt(KEY_AH_COUNT, -1)
+        val userLimit = store.getInt(KEY_AH_USER_LIMIT, APIHUB_MONTHLY_LIMIT)
+            .coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
         val corrupted = (storedMonth.isNotEmpty() && !isValidMonthKey(storedMonth)) ||
             (storedMonth.isNotEmpty() && rawUsed < 0)
         if (corrupted) {
             return ApiHubQuotaState(
                 monthKey = storedMonth.ifEmpty { nowMonth },
-                usedCount = APIHUB_MONTHLY_LIMIT,
-                hardLimit = APIHUB_MONTHLY_LIMIT,
+                usedCount = userLimit,
+                hardLimit = userLimit,
                 lastRequestMs = store.getLong(KEY_AH_LAST_REQ, 0L),
                 lastSuccessMs = store.getLong(KEY_AH_LAST_OK, 0L),
                 lastError = "Quota state corrupted; failing safely until reviewed",
@@ -160,7 +163,7 @@ class QuotaManager(
             return ApiHubQuotaState(
                 monthKey = nowMonth,
                 usedCount = 0,
-                hardLimit = APIHUB_MONTHLY_LIMIT,
+                hardLimit = userLimit,
                 lastRequestMs = store.getLong(KEY_AH_LAST_REQ, 0L),
                 lastSuccessMs = store.getLong(KEY_AH_LAST_OK, 0L),
                 lastError = store.getString(KEY_AH_LAST_ERR, "").takeIf { it.isNotBlank() },
@@ -172,15 +175,18 @@ class QuotaManager(
             )
         }
         val safeUsed = rawUsed.coerceAtLeast(0)
+        val quotaErr = store.getString(KEY_AH_QUOTA_ERR, "").takeIf { it.isNotBlank() }
+        val serverQuotaReached = store.getBoolean(KEY_AH_LIMIT_REACHED, false) &&
+            quotaErr != null && !store.getBoolean(KEY_AH_402_BLOCKED, false)
         return ApiHubQuotaState(
             monthKey = storedMonth,
             usedCount = safeUsed,
-            hardLimit = APIHUB_MONTHLY_LIMIT,
+            hardLimit = userLimit,
             lastRequestMs = store.getLong(KEY_AH_LAST_REQ, 0L),
             lastSuccessMs = store.getLong(KEY_AH_LAST_OK, 0L),
             lastError = store.getString(KEY_AH_LAST_ERR, "").takeIf { it.isNotBlank() },
-            lastQuotaError = store.getString(KEY_AH_QUOTA_ERR, "").takeIf { it.isNotBlank() },
-            limitReached = store.getBoolean(KEY_AH_LIMIT_REACHED, false) || safeUsed >= APIHUB_MONTHLY_LIMIT,
+            lastQuotaError = quotaErr,
+            limitReached = safeUsed >= userLimit || serverQuotaReached,
             paymentBlocked402 = store.getBoolean(KEY_AH_402_BLOCKED, false),
             cooldownUntilMs = store.getLong(KEY_AH_COOLDOWN_UNTIL, 0L),
             stateCorrupted = false
@@ -193,6 +199,7 @@ class QuotaManager(
         val rawUsed = store.getInt(KEY_GM_COUNT, -1)
         val userLimit = store.getInt(KEY_GM_USER_LIMIT, GEMINI_DAILY_HARD_MAX)
             .coerceIn(1, GEMINI_DAILY_HARD_MAX)
+        val providerEnforced = store.getBoolean(KEY_GM_PROVIDER_ENFORCED, false)
         val corrupted = (storedDay.isNotEmpty() && !isValidDayKey(storedDay)) ||
             (storedDay.isNotEmpty() && rawUsed < 0)
         if (corrupted) {
@@ -206,7 +213,8 @@ class QuotaManager(
                 lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
                 lastError = "AI quota state corrupted; failing safely until reviewed",
                 cooldownUntilMs = store.getLong(KEY_GM_COOLDOWN_UNTIL, 0L),
-                stateCorrupted = true
+                stateCorrupted = true,
+                providerEnforced = providerEnforced
             )
         }
         val dayRolled = if (storedDay.isEmpty()) {
@@ -232,7 +240,8 @@ class QuotaManager(
                 lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
                 lastError = store.getString(KEY_GM_LAST_ERR, "").takeIf { it.isNotBlank() },
                 cooldownUntilMs = 0L,
-                stateCorrupted = false
+                stateCorrupted = false,
+                providerEnforced = providerEnforced
             )
         }
         val safeUsed = rawUsed.coerceAtLeast(0)
@@ -246,13 +255,30 @@ class QuotaManager(
             lastModelId = store.getString(KEY_GM_LAST_MODEL, "").takeIf { it.isNotBlank() },
             lastError = store.getString(KEY_GM_LAST_ERR, "").takeIf { it.isNotBlank() },
             cooldownUntilMs = store.getLong(KEY_GM_COOLDOWN_UNTIL, 0L),
-            stateCorrupted = false
+            stateCorrupted = false,
+            providerEnforced = providerEnforced
         )
     }
 
     fun getApiHubState(): ApiHubQuotaState = synchronized(lock) { readApiHubLocked() }
 
     fun getGeminiState(): GeminiQuotaState = synchronized(lock) { readGeminiLocked() }
+
+    /**
+     * Allows user to adjust APIHub monthly cap within free plan range (1..100).
+     */
+    fun setApiHubMonthlyLimit(limit: Int): Int = synchronized(lock) {
+        val clamped = limit.coerceIn(1, APIHUB_MONTHLY_PROVIDER_MAX)
+        val curUsed = store.getInt(KEY_AH_COUNT, 0).coerceAtLeast(0)
+        val serverQuotaReached = store.getBoolean(KEY_AH_LIMIT_REACHED, false) &&
+            store.getString(KEY_AH_QUOTA_ERR, "").isNotBlank() &&
+            !store.getBoolean(KEY_AH_402_BLOCKED, false)
+        store.update {
+            putInt(KEY_AH_USER_LIMIT, clamped)
+            putBoolean(KEY_AH_LIMIT_REACHED, serverQuotaReached || curUsed >= clamped)
+        }
+        clamped
+    }
 
     /**
      * Allows user to lower Gemini daily cap, NEVER raise above GEMINI_DAILY_HARD_MAX (40).
@@ -262,6 +288,25 @@ class QuotaManager(
         store.update { putInt(KEY_GM_USER_LIMIT, clamped) }
         clamped
     }
+
+    /**
+     * When enabled, local Gemini daily cap is bypassed and Google's per-model HTTP 429 limits govern usage.
+     */
+    fun setGeminiProviderEnforced(enabled: Boolean) = synchronized(lock) {
+        store.update { putBoolean(KEY_GM_PROVIDER_ENFORCED, enabled) }
+    }
+
+    fun isGeminiProviderEnforced(): Boolean = synchronized(lock) {
+        store.getBoolean(KEY_GM_PROVIDER_ENFORCED, false)
+    }
+
+    fun getGeminiModelCooldownUntilMs(modelId: String): Long = synchronized(lock) {
+        val key = modelCooldownKey(modelId)
+        store.getLong(key, 0L)
+    }
+
+    private fun modelCooldownKey(modelId: String): String =
+        KEY_GM_MODEL_COOLDOWN_PREFIX + GeminiModelEligibility.normalizeModelId(modelId)
 
     /**
      * Atomically reserves one APIHub request slot across ALL endpoints (calendar, news, story, tests).
@@ -281,10 +326,15 @@ class QuotaManager(
                 "APIHub returned HTTP 402 (payment required). All outbound requests are blocked until you review your account in AI & Data Providers settings."
             )
         }
-        if (state.limitReached || state.usedCount >= APIHUB_MONTHLY_LIMIT) {
+        if (state.limitReached || state.usedCount >= state.hardLimit) {
+            val bufferNote = if (state.hardLimit < APIHUB_MONTHLY_PROVIDER_MAX) {
+                " Keeping ${APIHUB_MONTHLY_PROVIDER_MAX - state.hardLimit} requests as safety buffer until next month."
+            } else {
+                ""
+            }
             return QuotaReservation.Denied(
                 ProviderErrorKind.QUOTA_EXHAUSTED,
-                "Local APIHub monthly cap reached (${state.usedCount}/$APIHUB_MONTHLY_LIMIT). Keeping 20 requests as safety buffer until next month."
+                "Local APIHub monthly cap reached (${state.usedCount}/${state.hardLimit}).$bufferNote"
             )
         }
         if (state.cooldownUntilMs > now) {
@@ -301,9 +351,25 @@ class QuotaManager(
             putString(KEY_AH_MONTH, state.monthKey)
             putInt(KEY_AH_COUNT, nextCount)
             putLong(KEY_AH_LAST_REQ, now)
-            putBoolean(KEY_AH_LIMIT_REACHED, nextCount >= APIHUB_MONTHLY_LIMIT)
+            putBoolean(KEY_AH_LIMIT_REACHED, nextCount >= state.hardLimit)
         }
         return QuotaReservation.Allowed
+    }
+
+    /**
+     * Refunds one reserved APIHub call ONLY when the request never left the device (e.g. offline/DNS failure).
+     */
+    fun refundApiHubCallOffline() = synchronized(lock) {
+        val state = readApiHubLocked()
+        if (state.stateCorrupted || state.usedCount <= 0) return
+        val nextCount = (state.usedCount - 1).coerceAtLeast(0)
+        val serverQuotaReached = store.getBoolean(KEY_AH_LIMIT_REACHED, false) &&
+            store.getString(KEY_AH_QUOTA_ERR, "").isNotBlank() &&
+            !store.getBoolean(KEY_AH_402_BLOCKED, false)
+        store.update {
+            putInt(KEY_AH_COUNT, nextCount)
+            putBoolean(KEY_AH_LIMIT_REACHED, serverQuotaReached || nextCount >= state.hardLimit)
+        }
     }
 
     fun recordApiHubSuccess() = synchronized(lock) {
@@ -369,18 +435,20 @@ class QuotaManager(
                 "AI quota state could not be verified. Requests are paused to prevent unintended usage."
             )
         }
-        if (state.usedCount >= state.configuredLimit) {
+        if (!state.providerEnforced && state.usedCount >= state.configuredLimit) {
             return QuotaReservation.Denied(
                 ProviderErrorKind.QUOTA_EXHAUSTED,
-                "Daily AI request cap reached (${state.usedCount}/${state.configuredLimit} IST). Resets tomorrow."
+                "Daily AI request cap reached (${state.usedCount}/${state.configuredLimit} IST). Resets tomorrow or enable Auto (provider-enforced) in Settings."
             )
         }
-        if (state.cooldownUntilMs > now) {
-            val remain = state.cooldownUntilMs - now
+        // Per-model HTTP 429 cooldown so a rate-limited model never locks out other working free models.
+        val modelCd = store.getLong(modelCooldownKey(normalized), 0L)
+        if (modelCd > now) {
+            val remain = modelCd - now
             val secs = ((remain + 999L) / 1_000L).coerceAtLeast(1L)
             return QuotaReservation.Denied(
                 ProviderErrorKind.COOLDOWN_ACTIVE,
-                "Google Gemini rate-limit cooldown active. Please wait ~${secs}s before retrying.",
+                "Rate-limit cooldown active for $normalized. Wait ~${secs}s or pick another working model.",
                 retryAfterMs = remain
             )
         }
@@ -393,25 +461,44 @@ class QuotaManager(
         return QuotaReservation.Allowed
     }
 
+    /**
+     * Refunds one reserved Gemini call ONLY when the request never left the device (e.g. offline/DNS failure).
+     */
+    fun refundGeminiCallOffline() = synchronized(lock) {
+        val state = readGeminiLocked()
+        if (state.stateCorrupted || state.usedCount <= 0) return
+        val nextCount = (state.usedCount - 1).coerceAtLeast(0)
+        store.update { putInt(KEY_GM_COUNT, nextCount) }
+    }
+
     fun recordGeminiSuccess(returnedModelId: String?) = synchronized(lock) {
         store.update {
             putLong(KEY_GM_LAST_OK, clockMs())
             putString(KEY_GM_LAST_ERR, "")
-            putLong(KEY_GM_COOLDOWN_UNTIL, 0L)
             if (!returnedModelId.isNullOrBlank()) {
                 putString(KEY_GM_LAST_MODEL, returnedModelId.take(120))
+                putLong(modelCooldownKey(returnedModelId), 0L)
             }
         }
     }
 
-    fun recordGeminiError(kind: ProviderErrorKind, message: String, retryAfterMs: Long? = null) = synchronized(lock) {
+    fun recordGeminiError(
+        kind: ProviderErrorKind,
+        message: String,
+        retryAfterMs: Long? = null,
+        modelId: String? = null
+    ) = synchronized(lock) {
         val now = clockMs()
         store.update {
             putString(KEY_GM_LAST_ERR, message.take(240))
             if (kind == ProviderErrorKind.RATE_LIMITED_429) {
                 val cooldown = (retryAfterMs ?: DEFAULT_AI_COOLDOWN_MS)
                     .coerceIn(10_000L, MAX_COOLDOWN_MS)
-                putLong(KEY_GM_COOLDOWN_UNTIL, now + cooldown)
+                if (!modelId.isNullOrBlank()) {
+                    putLong(modelCooldownKey(modelId), now + cooldown)
+                } else {
+                    putLong(KEY_GM_COOLDOWN_UNTIL, now + cooldown)
+                }
             }
         }
     }
@@ -419,6 +506,7 @@ class QuotaManager(
     companion object {
         const val PREFS_NAME = "dcc_ai_quota_prefs"
         const val APIHUB_MONTHLY_LIMIT = 80
+        const val APIHUB_MONTHLY_PROVIDER_MAX = 100
         const val GEMINI_DAILY_HARD_MAX = 40
         val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
 
@@ -431,6 +519,7 @@ class QuotaManager(
 
         private const val KEY_AH_MONTH = "ah_month"
         private const val KEY_AH_COUNT = "ah_count"
+        private const val KEY_AH_USER_LIMIT = "ah_user_limit"
         private const val KEY_AH_LAST_REQ = "ah_last_req"
         private const val KEY_AH_LAST_OK = "ah_last_ok"
         private const val KEY_AH_LAST_ERR = "ah_last_err"
@@ -442,6 +531,8 @@ class QuotaManager(
         private const val KEY_GM_DAY = "gm_day"
         private const val KEY_GM_COUNT = "gm_count"
         private const val KEY_GM_USER_LIMIT = "gm_user_limit"
+        private const val KEY_GM_PROVIDER_ENFORCED = "gm_provider_enforced"
+        private const val KEY_GM_MODEL_COOLDOWN_PREFIX = "gm_cd_"
         private const val KEY_GM_LAST_REQ = "gm_last_req"
         private const val KEY_GM_LAST_OK = "gm_last_ok"
         private const val KEY_GM_LAST_MODEL = "gm_last_model"

@@ -185,8 +185,11 @@ class AiNewsRepository(
         val projectFreeIds = cat.models.map { it.id }.toSet()
 
         if (modelSelectionMode == GeminiModelMode.AUTOMATIC) {
+            val nowMs = System.currentTimeMillis()
             val working = cat.models.filter { !unavailableModelIds.contains(it.id) }
-            val picked = GeminiModelEligibility.pickRecommendedFreeModel(working)
+            val ready = working.filter { quotaManager.getGeminiModelCooldownUntilMs(it.id) <= nowMs }
+            val picked = GeminiModelEligibility.pickRecommendedFreeModel(ready)
+                ?: GeminiModelEligibility.pickRecommendedFreeModel(working)
                 ?: GeminiModelEligibility.pickRecommendedFreeModel(cat.models)
             if (picked != null) {
                 return AiNewsResult.Success(picked.id to projectFreeIds)
@@ -221,9 +224,17 @@ class AiNewsRepository(
         return AiNewsResult.Success(chosen to projectFreeIds)
     }
 
+    fun getApiHubMonthlyLimit(): Int = quotaManager.getApiHubState().hardLimit
+
+    fun setApiHubMonthlyLimit(limit: Int): Int = quotaManager.setApiHubMonthlyLimit(limit)
+
     fun getGeminiDailyLimit(): Int = quotaManager.getGeminiState().configuredLimit
 
     fun setGeminiDailyLimit(limit: Int): Int = quotaManager.setGeminiDailyLimit(limit)
+
+    fun isGeminiProviderEnforced(): Boolean = quotaManager.isGeminiProviderEnforced()
+
+    fun setGeminiProviderEnforced(enabled: Boolean) = quotaManager.setGeminiProviderEnforced(enabled)
 
     fun saveApiKey(type: ProviderKeyType, rawKey: String): Boolean {
         val cleaned = rawKey.trim()

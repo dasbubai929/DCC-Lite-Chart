@@ -328,8 +328,8 @@ object AiNewsDialog {
             }
             ahChipTv.text = "APIHub ${ah.usedCount}/${ah.hardLimit}"
             ahChipTv.setTextColor(Color.parseColor(ahFg))
-            val gmFg = if (gm.usedCount >= gm.configuredLimit) AMBER_MED else TEXT_SECONDARY
-            gmChipTv.text = "Gemini ${gm.usedCount}/${gm.configuredLimit}"
+            val gmFg = if (!gm.providerEnforced && gm.usedCount >= gm.configuredLimit) AMBER_MED else TEXT_SECONDARY
+            gmChipTv.text = if (gm.providerEnforced) "Gemini ${gm.usedCount} · Auto" else "Gemini ${gm.usedCount}/${gm.configuredLimit}"
             gmChipTv.setTextColor(Color.parseColor(gmFg))
             val ctx = currentChartContext()
             if (ctx != null) {
@@ -780,7 +780,8 @@ object AiNewsDialog {
                         })
                     }
                     cachedStories.isEmpty() -> {
-                        statusTv.text = "No cached news yet. Tap Refresh to fetch from APIHub (uses 1 of 80 req/month)."
+                        val ahLim = repo.quotaManager.getApiHubState().hardLimit
+                        statusTv.text = "No cached news yet. Tap Refresh to fetch from APIHub (uses 1 of $ahLim/mo)."
                         statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
@@ -1618,7 +1619,7 @@ object AiNewsDialog {
                 val showPending = assistantInFlight && pendingAssistantQuestion != null &&
                     (inFlightConvId == null || activeConv?.conversationId == inFlightConvId)
                 val gmState = repo.quotaManager.getGeminiState()
-                if (gmState.usedCount >= (gmState.configuredLimit * 0.8).toInt()) {
+                if (!gmState.providerEnforced && gmState.usedCount >= (gmState.configuredLimit * 0.8).toInt()) {
                     msgList.addView(statusBanner(
                         "Daily Gemini quota nearly reached (${gmState.usedCount}/${gmState.configuredLimit} IST). Resets at midnight IST.",
                         AMBER_MED, WARN_BG, "#59451F"

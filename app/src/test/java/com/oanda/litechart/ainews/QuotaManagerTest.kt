@@ -237,4 +237,44 @@ class QuotaManagerTest {
         assertEquals(2, qm.getApiHubState().usedCount)
         assertEquals(1, qm.getGeminiState().usedCount)
     }
+
+    @Test
+    fun apiHubAdjustableCapAndOfflineRefundWork() {
+        val nowMs = Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
+        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        assertEquals(100, qm.setApiHubMonthlyLimit(150))
+        assertEquals(100, qm.getApiHubState().hardLimit)
+        assertEquals(3, qm.setApiHubMonthlyLimit(3))
+        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
+        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
+        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
+        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Denied)
+        // Offline refund frees one slot
+        qm.refundApiHubCallOffline()
+        assertEquals(2, qm.getApiHubState().usedCount)
+        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
+    }
+
+    @Test
+    fun geminiProviderEnforcedAndPerModel429CooldownWork() {
+        var nowMs = Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
+        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        qm.setGeminiDailyLimit(2)
+        qm.setGeminiProviderEnforced(true)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        // Exceeds local cap of 2 cleanly when provider-enforced mode is enabled
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        assertEquals(3, qm.getGeminiState().usedCount)
+        // Offline refund decrements counter
+        qm.refundGeminiCallOffline()
+        assertEquals(2, qm.getGeminiState().usedCount)
+        // 429 on gemini-3.8-flash must NOT block gemini-3.5-flash-lite
+        qm.recordGeminiError(ProviderErrorKind.RATE_LIMITED_429, "Rate limit", retryAfterMs = 60_000L, modelId = "gemini-3.8-flash")
+        assertTrue(qm.reserveGeminiCall("gemini-3.8-flash") is QuotaReservation.Denied)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        // After cooldown expires, gemini-3.8-flash works again
+        nowMs += 61_000L
+        assertTrue(qm.reserveGeminiCall("gemini-3.8-flash") is QuotaReservation.Allowed)
+    }
 }

@@ -602,7 +602,7 @@ class GeminiApiService(
                                 AiNewsResult.Success(enriched, modelId = enriched.modelId)
                             }
                             is GeminiParseResult.Err -> {
-                                quotaManager.recordGeminiError(parsed.kind, parsed.message)
+                                quotaManager.recordGeminiError(parsed.kind, parsed.message, modelId = normalizedModel)
                                 AiNewsResult.Failure(parsed.kind, parsed.message, httpCode = code)
                             }
                         }
@@ -611,12 +611,12 @@ class GeminiApiService(
                         val parsedErr = (GeminiPolicy.parseGenerateResponseDetailed(respBody, normalizedModel) as? GeminiParseResult.Err)
                         val msg = parsedErr?.message ?: "Google Gemini rejected the request format (HTTP 400)."
                         val kind = parsedErr?.kind ?: ProviderErrorKind.PARSE_ERROR
-                        quotaManager.recordGeminiError(kind, msg)
+                        quotaManager.recordGeminiError(kind, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(kind, msg, httpCode = 400)
                     }
                     code == 401 -> {
                         val msg = "Google Gemini authentication failed (HTTP 401). Check your Google AI Studio API key."
-                        quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg)
+                        quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 401)
                     }
                     code == 403 -> {
@@ -626,23 +626,23 @@ class GeminiApiService(
                         } else {
                             "Google Gemini denied access (HTTP 403). Check your API key restrictions and Free-Tier eligibility."
                         }
-                        quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg)
+                        quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 403)
                     }
                     code == 404 -> {
                         val msg = "Gemini model '$normalizedModel' is unavailable on your project (HTTP 404). Refresh models and choose another verified free model."
-                        quotaManager.recordGeminiError(ProviderErrorKind.MODEL_UNAVAILABLE, msg)
+                        quotaManager.recordGeminiError(ProviderErrorKind.MODEL_UNAVAILABLE, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.MODEL_UNAVAILABLE, msg, httpCode = 404)
                     }
                     code == 429 -> {
                         val retryMs = parseRetryAfterMs(resp.header("Retry-After"))
-                        val msg = "Google Gemini Free-Tier rate limit or quota reached (HTTP 429). Cooldown started — no billing or paid fallback used."
-                        quotaManager.recordGeminiError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs)
+                        val msg = "Google Gemini Free-Tier rate limit reached on $normalizedModel (HTTP 429). Per-model cooldown started — other working free models stay available."
+                        quotaManager.recordGeminiError(ProviderErrorKind.RATE_LIMITED_429, msg, retryMs, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.RATE_LIMITED_429, msg, httpCode = 429, retryAfterMs = retryMs)
                     }
                     else -> {
                         val msg = "Google Gemini server error (HTTP $code). Please retry later."
-                        quotaManager.recordGeminiError(ProviderErrorKind.NETWORK_ERROR, msg)
+                        quotaManager.recordGeminiError(ProviderErrorKind.NETWORK_ERROR, msg, modelId = normalizedModel)
                         AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg, httpCode = code)
                     }
                 }
@@ -650,9 +650,13 @@ class GeminiApiService(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
+            // Refund local quota ONLY when request never reached Google (DNS/connect failure).
+            val refunded = e is UnknownHostException || e is java.net.ConnectException
+            if (refunded) quotaManager.refundGeminiCallOffline()
             val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
-            val msg = GeminiPolicy.describeNetworkException(e, normalizedModel, elapsedMs)
-            quotaManager.recordGeminiError(ProviderErrorKind.NETWORK_ERROR, msg)
+            val baseMsg = GeminiPolicy.describeNetworkException(e, normalizedModel, elapsedMs)
+            val msg = if (refunded) "$baseMsg (quota refunded)" else baseMsg
+            quotaManager.recordGeminiError(ProviderErrorKind.NETWORK_ERROR, msg, modelId = normalizedModel)
             AiNewsResult.Failure(ProviderErrorKind.NETWORK_ERROR, msg)
         }
     }

@@ -214,10 +214,15 @@ class ForexFactoryApiService(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
+            // Refund local quota ONLY when request never reached the server (DNS/connect failure).
+            if (e is UnknownHostException || e is java.net.ConnectException) {
+                quotaManager.refundApiHubCallOffline()
+            }
             // Never include exception messages that might leak headers/tokens.
             val reason = when (e) {
                 is SocketTimeoutException -> "Timed out contacting APIHub Forex Factory"
-                is UnknownHostException -> "No internet or DNS error contacting APIHub"
+                is UnknownHostException -> "No internet or DNS error contacting APIHub (quota refunded)"
+                is java.net.ConnectException -> "Could not connect to APIHub (quota refunded)"
                 is SSLException -> "TLS/SSL error contacting APIHub (${e.javaClass.simpleName})"
                 else -> "Network error contacting APIHub (${e.javaClass.simpleName})"
             }

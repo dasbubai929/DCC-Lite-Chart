@@ -426,7 +426,29 @@ object AiProviderSettingsDialog {
             setTextColor(Color.parseColor(TEXT_SECONDARY))
             setPadding(0, dp(8), 0, 0)
         }
-        val ahProgress = styledProgress(QuotaManager.APIHUB_MONTHLY_LIMIT)
+        val ahProgress = styledProgress(QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX)
+        val ahCapHeader = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, 0)
+        }
+        ahCapHeader.addView(TextView(activity).apply {
+            text = "Monthly local cap (free plan max: 100)"
+            textSize = 11f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val ahCapValuePill = badgePill("${repo.getApiHubMonthlyLimit()} / mo", ACCENT, "#221F17", "#52462A")
+        ahCapHeader.addView(ahCapValuePill)
+        val ahLimitSeek = SeekBar(activity).apply {
+            max = QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX - 1
+            progress = (repo.getApiHubMonthlyLimit() - 1).coerceIn(0, QuotaManager.APIHUB_MONTHLY_PROVIDER_MAX - 1)
+            progressTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
+            thumbTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(4) }
+        }
         val ahCooldownTv = TextView(activity).apply {
             textSize = 10.5f
             setTextColor(Color.parseColor(WARN_AMBER))
@@ -509,6 +531,7 @@ object AiProviderSettingsDialog {
             val masked = repo.keyStore.maskKey(savedKey)
             ahMetaTv.text = "Monthly (${st.monthKey} IST): ${st.usedCount} / ${st.hardLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
             tintProgress(ahProgress, st.usedCount, st.hardLimit)
+            ahCapValuePill.text = "${st.hardLimit} / mo"
             if (cd != null) {
                 ahCooldownTv.text = cd
                 ahCooldownTv.visibility = View.VISIBLE
@@ -526,6 +549,18 @@ object AiProviderSettingsDialog {
             syncAhUnsaved()
         }
 
+        ahLimitSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val saved = repo.setApiHubMonthlyLimit(progress + 1)
+                    ahCapValuePill.text = "$saved / mo"
+                    refreshAhUi()
+                    onChanged?.invoke()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
         ahInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { syncAhUnsaved() }
@@ -591,6 +626,8 @@ object AiProviderSettingsDialog {
 
         ahCard.addView(ahMetaTv)
         ahCard.addView(ahProgress)
+        ahCard.addView(ahCapHeader)
+        ahCard.addView(ahLimitSeek)
         ahCard.addView(ahCooldownTv)
         ahCard.addView(ahErrorTv)
         ahCard.addView(ahInputRow)
@@ -740,6 +777,45 @@ object AiProviderSettingsDialog {
         diagBox.addView(diagTitleTv)
         diagBox.addView(diagBodyTv)
 
+        // Auto (provider-enforced) toggle row
+        val autoCapRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(BG_SUBCARD, 9, DIVIDER)
+            setPadding(dp(10), dp(7), dp(8), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(6)
+            }
+        }
+        val autoCapTextCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
+        }
+        autoCapTextCol.addView(TextView(activity).apply {
+            text = "Auto — let Google enforce limits"
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(TEXT_PRIMARY))
+        })
+        autoCapTextCol.addView(TextView(activity).apply {
+            text = "Bypasses local 40/day cap; relies on per-model HTTP 429 cooldowns."
+            textSize = 9.5f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+        })
+        val autoCapSwitch = SwitchCompat(activity).apply {
+            isChecked = repo.isGeminiProviderEnforced()
+            thumbTintList = ColorStateList.valueOf(Color.parseColor(ACCENT))
+            trackTintList = ColorStateList.valueOf(Color.parseColor("#3B4B63"))
+            contentDescription = "Auto let Google enforce Gemini Free-Tier limits"
+        }
+        autoCapRow.addView(autoCapTextCol)
+        autoCapRow.addView(autoCapSwitch)
+
         // Daily safety cap row
         val capHeader = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -811,21 +887,35 @@ object AiProviderSettingsDialog {
             val savedKey = repo.keyStore.getKey(ProviderKeyType.GEMINI)
             val hasKey = !savedKey.isNullOrBlank()
             val st = repo.quotaManager.getGeminiState()
-            val cd = cooldownText(st.cooldownUntilMs)
+            val activeId = repo.getActiveModelIdDisplay()
+            val cd = cooldownText(repo.quotaManager.getGeminiModelCooldownUntilMs(activeId))
             when {
                 st.stateCorrupted -> applyBadge(gmBadge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
                 !hasKey -> applyBadge(gmBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
                 cd != null -> applyBadge(gmBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
-                st.usedCount >= st.configuredLimit -> applyBadge(gmBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
+                !st.providerEnforced && st.usedCount >= st.configuredLimit -> applyBadge(gmBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
                 st.lastSuccessMs > 0L -> applyBadge(gmBadge, "CONNECTED", OK_GREEN, OK_BG, "#1D4A3C")
                 else -> applyBadge(gmBadge, "KEY SAVED", ACCENT, "#242118", "#5B4D2B")
             }
             val lastOk = if (st.lastSuccessMs > 0L) ForexFactoryParser.formatIstDateTime(st.lastSuccessMs) else "Never"
             val masked = repo.keyStore.maskKey(savedKey)
-            gmMetaTv.text = "Daily (${st.dayKey} IST): ${st.usedCount} / ${st.configuredLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
-            tintProgress(gmProgress, st.usedCount, st.configuredLimit)
+            gmMetaTv.text = if (st.providerEnforced) {
+                "Daily (${st.dayKey} IST): ${st.usedCount} used · Google-enforced\nKey: $masked · Last OK: $lastOk"
+            } else {
+                "Daily (${st.dayKey} IST): ${st.usedCount} / ${st.configuredLimit} used · ${st.remaining} left\nKey: $masked · Last OK: $lastOk"
+            }
+            if (st.providerEnforced) {
+                tintProgress(gmProgress, 0, 1)
+                gmProgress.visibility = View.GONE
+            } else {
+                gmProgress.visibility = View.VISIBLE
+                tintProgress(gmProgress, st.usedCount, st.configuredLimit)
+            }
+            capHeader.visibility = if (st.providerEnforced) View.GONE else View.VISIBLE
+            limitSeek.visibility = if (st.providerEnforced) View.GONE else View.VISIBLE
+            autoCapSwitch.isChecked = st.providerEnforced
             if (cd != null) {
-                gmCooldownTv.text = cd
+                gmCooldownTv.text = "$activeId · $cd"
                 gmCooldownTv.visibility = View.VISIBLE
             } else {
                 gmCooldownTv.visibility = View.GONE
@@ -894,6 +984,7 @@ object AiProviderSettingsDialog {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                     }
+                    val modelCd = cooldownText(repo.quotaManager.getGeminiModelCooldownUntilMs(m.id))
                     topLine.addView(TextView(activity).apply {
                         text = (if (isSelected) "● " else "○ ") + m.displayName
                         textSize = 12f
@@ -903,7 +994,11 @@ object AiProviderSettingsDialog {
                             rightMargin = dp(6)
                         }
                     })
-                    topLine.addView(badgePill(roleLabel, roleColor, "#151D2B", roleColor))
+                    if (modelCd != null) {
+                        topLine.addView(badgePill("429 WAIT", WARN_AMBER, WARN_BG, "#59451F"))
+                    } else {
+                        topLine.addView(badgePill(roleLabel, roleColor, "#151D2B", roleColor))
+                    }
                     card.addView(topLine)
                     val limits = listOfNotNull(
                         m.inputTokenLimit?.let { "In ${it / 1024}k" },
@@ -1000,6 +1095,11 @@ object AiProviderSettingsDialog {
                 onChanged?.invoke()
             }
         }
+        autoCapSwitch.setOnCheckedChangeListener { _, checked ->
+            repo.setGeminiProviderEnforced(checked)
+            refreshGmUi()
+            onChanged?.invoke()
+        }
         limitSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -1072,6 +1172,7 @@ object AiProviderSettingsDialog {
         gmCard.addView(modelsHeader)
         gmCard.addView(modelsListCol)
         gmCard.addView(diagBox)
+        gmCard.addView(autoCapRow)
         gmCard.addView(capHeader)
         gmCard.addView(limitSeek)
         gmCard.addView(gmErrorTv)
