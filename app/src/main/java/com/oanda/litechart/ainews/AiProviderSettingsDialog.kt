@@ -936,7 +936,6 @@ object AiProviderSettingsDialog {
             val cat = repo.getCachedModelCatalogue()
             val workingModels = repo.getWorkingProjectModels()
             val hiddenCount = (cat.models.size - workingModels.size).coerceAtLeast(0)
-            val activeId = repo.getActiveModelIdDisplay()
             val refLabel = if (cat.lastRefreshedMs > 0L) {
                 "Updated ${ForexFactoryParser.formatIstDateTime(cat.lastRefreshedMs)}"
             } else {
