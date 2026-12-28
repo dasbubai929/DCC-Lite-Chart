@@ -211,6 +211,7 @@ object AiProviderSettingsDialog {
             var visible = false
             val toggleTv = TextView(activity).apply {
                 text = "SHOW"
+                contentDescription = "Show or hide API key"
                 textSize = 10f
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.05f

@@ -7,11 +7,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -183,7 +185,17 @@ class PriceAlertService : Service() {
         notifSeq.set(if (savedSeq in 2000..999_999_999) savedSeq else 2000)
         createChannels()
         val initialCount = AlertStore.activeAlertCount(this)
-        startForeground(NOTIF_BG_ID, buildBgNotification(initialCount))
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+        try {
+            ServiceCompat.startForeground(this, NOTIF_BG_ID, buildBgNotification(initialCount), fgsType)
+        } catch (_: Exception) {
+            // Guard against Android 14-16 foreground start restrictions on strict OEM states.
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -323,7 +335,7 @@ class PriceAlertService : Service() {
 
     private fun handleOandaAuthError(token: String, host: String, code: Int, reqGen: Int) {
         if (reqGen != tokenResetGen) return
-        val currentToken = prefs().getString("token", "")?.trim() ?: ""
+        val currentToken = OandaTokenStore.getToken(this)
         if (currentToken != token) return
         val warnKey = "$token|$host"
         if (lastAuthWarnToken != warnKey) {
@@ -385,7 +397,7 @@ class PriceAlertService : Service() {
         val out = mutableMapOf<String, AlertQuote>()
         if (symbols.isEmpty()) return out to false
         val p = prefs()
-        val token = p.getString("token", "")?.trim() ?: ""
+        val token = OandaTokenStore.getToken(this)
         if (token.isBlank()) return out to false
         val reqGen = tokenResetGen
         val isLive = p.getBoolean("is_live", false)
@@ -690,7 +702,7 @@ class PriceAlertService : Service() {
                             val oandaSymbols = symbolsNeeded.filter { !isCrypto(it) }
                             val cryptoSymbols = symbolsNeeded.filter { isCrypto(it) }
                             val oandaClosed = isOandaMarketClosedNy()
-                            val token = prefs().getString("token", "")?.trim() ?: ""
+                            val token = OandaTokenStore.getToken(this@PriceAlertService)
                             val hasOandaToken = token.isNotEmpty()
                             val isLive = prefs().getBoolean("is_live", false)
                             val host = if (isLive) "api-fxtrade.oanda.com" else "api-fxpractice.oanda.com"

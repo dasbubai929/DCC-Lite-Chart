@@ -152,6 +152,33 @@ class GeminiApiServiceTest {
         )
         assertNotNull(broken.summary)
         assertFalse(broken.isStructured)
+        assertTrue(broken.sourceIds.isEmpty())
+
+        val bold = GeminiPolicy.parseAnalysis(
+            rawText = """
+                **Summary:** Gold held gains after soft US data.
+                **Key Facts:**
+                - Yields fell 6 bps
+                **Sentiment:** Bullish (dovish Fed commentary)
+                **Evidence Level:** Strong supporting evidence
+                **Relevant Instruments:** Gold, USD
+                **Sources:** [ID:1447393]
+            """.trimIndent(),
+            targetId = "batch1",
+            targetType = "batch",
+            analysisType = "batch",
+            contextVersion = "v2",
+            modelId = "gemini-3.5-flash-lite",
+            allowedSourceIds = setOf("1447393", "999999")
+        )
+        assertTrue(bold.isStructured)
+        assertEquals("Gold held gains after soft US data.", bold.summary)
+        assertEquals(listOf("Yields fell 6 bps"), bold.facts)
+        assertEquals(NewsSentiment.BULLISH, bold.sentiment)
+        assertEquals("dovish Fed commentary", bold.sentimentBasis)
+        assertEquals("Strong supporting evidence", bold.evidenceLabel)
+        assertEquals(listOf("Gold", "USD"), bold.relevantInstruments)
+        assertEquals(listOf("1447393"), bold.sourceIds)
     }
 
     @Test

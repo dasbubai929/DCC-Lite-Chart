@@ -158,6 +158,18 @@ class MainActivity : AppCompatActivity() {
         }
         val livePrice = latestKnownPrice.takeIf { it.isFinite() && it > 0.0 }
             ?: cachedBars.lastOrNull()?.close?.takeIf { it.isFinite() && it > 0.0 }
+        // Keep trailing cached bar aligned with the fresher live tick between REST syncs.
+        val syncedBars = if (cachedBars.isNotEmpty() && livePrice != null) {
+            val last = cachedBars.last()
+            val patched = last.copy(
+                high = maxOf(last.high, livePrice),
+                low = minOf(last.low, livePrice),
+                close = livePrice
+            )
+            cachedBars.dropLast(1) + patched
+        } else {
+            cachedBars
+        }
         val spread = latestSpread.takeIf { it.isFinite() && it >= 0.0 }
         val updatedAtMs = latestTickAtMs.takeIf { it > 0L }
             ?: cachedBars.lastOrNull()?.timeSec?.let { it * 1000L }
@@ -217,6 +229,31 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val vpLevels = if (jsMatchesChart && jsObj!!.has("vp") && !jsObj.isNull("vp")) {
+            val vpObj = jsObj.optJSONObject("vp")
+            if (vpObj != null) {
+                com.oanda.litechart.ainews.ChartVpLevels(
+                    poc = vpObj.optDouble("poc", Double.NaN).takeIf { it.isFinite() },
+                    vah = vpObj.optDouble("vah", Double.NaN).takeIf { it.isFinite() },
+                    valueAreaLow = vpObj.optDouble("val", Double.NaN).takeIf { it.isFinite() },
+                    mode = vpObj.optString("mode").takeIf { it.isNotBlank() }
+                )
+            } else null
+        } else null
+
+        val keyLevelsMap = LinkedHashMap<String, Double>()
+        if (jsMatchesChart && jsObj!!.has("keyLevels") && !jsObj.isNull("keyLevels")) {
+            val klObj = jsObj.optJSONObject("keyLevels")
+            if (klObj != null) {
+                val it = klObj.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    val v = klObj.optDouble(k, Double.NaN)
+                    if (v.isFinite()) keyLevelsMap[k] = v
+                }
+            }
+        }
+
         val jsLastClose = if (jsMatchesChart && jsObj!!.has("lastClose") && !jsObj.isNull("lastClose")) {
             jsObj.optDouble("lastClose", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
         } else {
@@ -227,12 +264,12 @@ class MainActivity : AppCompatActivity() {
             symbol = market.symbol,
             displayName = market.name,
             timeframe = tf,
-            lastPrice = jsLastClose ?: livePrice,
+            lastPrice = livePrice ?: jsLastClose,
             spread = spread,
             updatedAtMs = updatedAtMs,
             dailyChangePct = dailyChangePct,
             decimals = if (jsMatchesChart) jsObj!!.optInt("decimals", fallbackDecimals) else fallbackDecimals,
-            bars = cachedBars,
+            bars = syncedBars,
             adxLabel = if (jsMatchesChart) jsObj!!.optString("adxLabel").takeIf { it.isNotBlank() } else null,
             adx = if (jsMatchesChart) jsObj!!.optString("adx").takeIf { it.isNotBlank() } else null,
             maBias = if (jsMatchesChart) jsObj!!.optString("maBias").takeIf { it.isNotBlank() } else null,
@@ -240,7 +277,9 @@ class MainActivity : AppCompatActivity() {
             tsm = if (jsMatchesChart) jsObj!!.optString("tsm").takeIf { it.isNotBlank() } else null,
             sqz = if (jsMatchesChart) jsObj!!.optString("sqz").takeIf { it.isNotBlank() } else null,
             mas = maList,
-            hourlyBars = cachedHourlyBars
+            hourlyBars = cachedHourlyBars,
+            vpLevels = vpLevels,
+            keyLevels = keyLevelsMap
         )
     }
 
@@ -913,6 +952,7 @@ class MainActivity : AppCompatActivity() {
 
                 val moreBtn = TextView(this).apply {
                     text = "\u22EE"
+                    contentDescription = "Market options for ${m.name}"
                     setTextColor(Color.parseColor("#9CA3AF"))
                     textSize = 16f
                     gravity = Gravity.CENTER
@@ -1034,6 +1074,12 @@ class MainActivity : AppCompatActivity() {
                 installSheetHeaderDrag(dialog, handle, it)
                 installSheetHeaderDrag(dialog, header, it)
                 installSheetHeaderDrag(dialog, title, it)
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(it) { v, insets ->
+                    val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav)
+                    insets
+                }
+                androidx.core.view.ViewCompat.requestApplyInsets(it)
             }
             startPolling()
         }
@@ -1943,6 +1989,12 @@ class MainActivity : AppCompatActivity() {
                 installSheetHeaderDrag(dialog, alertHeader, it)
                 installSheetHeaderDrag(dialog, title, it)
                 installSheetHeaderDrag(dialog, symbolSubtitle, it)
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(it) { v, insets ->
+                    val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav)
+                    insets
+                }
+                androidx.core.view.ViewCompat.requestApplyInsets(it)
             }
         }
         activeAlertDialog = dialog
@@ -1976,6 +2028,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (fullscreen) {
             controller.hide(WindowInsetsCompat.Type.statusBars())
@@ -3358,8 +3412,8 @@ class MainActivity : AppCompatActivity() {
                 val newToken = tokenInput.text.toString().trim()
                 val oldToken = getToken()
                 val oldLive = isLiveAccount()
+                OandaTokenStore.saveToken(this@MainActivity, newToken)
                 p.edit()
-                    .putString("token", newToken)
                     .putBoolean("is_live", liveCheck.isChecked)
                     .apply()
                 if (newToken != oldToken || liveCheck.isChecked != oldLive) {
@@ -3416,7 +3470,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun getToken(): String = prefs().getString("token", "")?.trim() ?: ""
+    private fun getToken(): String = OandaTokenStore.getToken(this)
 
     private fun isLiveAccount(): Boolean = prefs().getBoolean("is_live", false)
 

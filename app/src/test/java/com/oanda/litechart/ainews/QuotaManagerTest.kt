@@ -220,4 +220,21 @@ class QuotaManagerTest {
         assertFalse(ks.hasKey(ProviderKeyType.APIHUB_FOREX_FACTORY))
         assertEquals("Not configured", ks.maskKey(null))
     }
+
+    @Test
+    fun backwardClockJumpDoesNotResetQuotas() {
+        var nowMs = Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
+        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+
+        qm.reserveApiHubCall()
+        qm.reserveApiHubCall()
+        qm.reserveGeminiCall("gemini-3.5-flash-lite")
+        assertEquals(2, qm.getApiHubState().usedCount)
+        assertEquals(1, qm.getGeminiState().usedCount)
+
+        // Move device clock backward to earlier month/day
+        nowMs = Instant.parse("2026-11-10T10:00:00Z").toEpochMilli()
+        assertEquals(2, qm.getApiHubState().usedCount)
+        assertEquals(1, qm.getGeminiState().usedCount)
+    }
 }

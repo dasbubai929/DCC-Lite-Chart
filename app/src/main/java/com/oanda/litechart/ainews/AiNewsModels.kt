@@ -166,6 +166,13 @@ data class ChartMaValue(
     val value: Double
 )
 
+data class ChartVpLevels(
+    val poc: Double?,
+    val vah: Double?,
+    val valueAreaLow: Double?,
+    val mode: String?
+)
+
 data class ChartSnapshot(
     val symbol: String,
     val displayName: String,
@@ -183,7 +190,9 @@ data class ChartSnapshot(
     val tsm: String?,
     val sqz: String?,
     val mas: List<ChartMaValue>,
-    val hourlyBars: List<ChartOhlcvBar> = emptyList()
+    val hourlyBars: List<ChartOhlcvBar> = emptyList(),
+    val vpLevels: ChartVpLevels? = null,
+    val keyLevels: Map<String, Double> = emptyMap()
 )
 
 enum class ProviderErrorKind {

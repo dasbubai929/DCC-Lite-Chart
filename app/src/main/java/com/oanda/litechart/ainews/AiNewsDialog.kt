@@ -13,8 +13,11 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -189,6 +192,42 @@ object AiNewsDialog {
             }
         }
 
+        fun formatAiText(raw: String): CharSequence {
+            if (raw.isEmpty()) return raw
+            val lines = raw.split('\n')
+            val out = SpannableStringBuilder()
+            val boldRegex = Regex("\\*\\*(.+?)\\*\\*")
+            for (i in lines.indices) {
+                if (i > 0) out.append('\n')
+                var line = lines[i]
+                val bulletMatch = Regex("^(\\s*)[*\\-]\\s+").find(line)
+                if (bulletMatch != null) {
+                    line = bulletMatch.groupValues[1] + "• " + line.substring(bulletMatch.range.last + 1)
+                }
+                var cursor = 0
+                for (m in boldRegex.findAll(line)) {
+                    if (m.range.first > cursor) out.append(line.substring(cursor, m.range.first))
+                    val start = out.length
+                    out.append(m.groupValues[1])
+                    out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    cursor = m.range.last + 1
+                }
+                if (cursor < line.length) out.append(line.substring(cursor))
+            }
+            return out
+        }
+
+        fun formatRelativeAge(tsMs: Long): String? {
+            if (tsMs <= 0L) return null
+            val diffSec = ((System.currentTimeMillis() - tsMs) / 1000L).coerceAtLeast(0L)
+            return when {
+                diffSec < 60L -> "just now"
+                diffSec < 3600L -> "${diffSec / 60L}m ago"
+                diffSec < 86_400L -> "${diffSec / 3600L}h ago"
+                else -> "${diffSec / 86_400L}d ago"
+            }
+        }
+
         fun copyText(label: String, text: String) {
             val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -325,6 +364,9 @@ object AiNewsDialog {
         var cachedCalendar: List<CalendarEvent> = emptyList()
         var cachedAnalyses: List<AiAnalysis> = emptyList()
         var cachedBriefing: AiAnalysis? = null
+        var lastNewsFetchMs: Long = 0L
+        var lastCalFetchMs: Long = 0L
+        lateinit var openKeysSettings: () -> Unit
         var calDateStr = ForexFactoryParser.todayIstDateString()
         var calSearchQuery = ""
         var calCurrencyFilter = "ALL"
@@ -408,6 +450,7 @@ object AiNewsDialog {
             }
             val clearTv = TextView(activity).apply {
                 text = "✕"
+                contentDescription = "Clear search"
                 textSize = 12f
                 setTextColor(Color.parseColor(TEXT_MUTED))
                 gravity = Gravity.CENTER
@@ -479,18 +522,20 @@ object AiNewsDialog {
             card.addView(metaRow)
 
             card.addView(TextView(activity).apply {
-                text = a.summary
+                text = formatAiText(a.summary)
                 textSize = 12.5f
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
                 setLineSpacing(dp(2).toFloat(), 1f)
+                setTextIsSelectable(true)
             })
             if (!a.detailedSummary.isNullOrBlank() && a.detailedSummary != a.summary) {
                 card.addView(TextView(activity).apply {
-                    text = a.detailedSummary
+                    text = formatAiText(a.detailedSummary)
                     textSize = 12f
                     setTextColor(Color.parseColor(TEXT_SECONDARY))
                     setLineSpacing(dp(2).toFloat(), 1f)
                     setPadding(0, dp(7), 0, 0)
+                    setTextIsSelectable(true)
                 })
             }
             if (!a.sentimentBasis.isNullOrBlank()) {
@@ -716,9 +761,15 @@ object AiNewsDialog {
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
                     !hasKey && cachedStories.isEmpty() -> {
-                        statusTv.text = "APIHub key not configured. Tap Keys above to add your Forex Factory API key."
+                        statusTv.text = "APIHub key not configured. Add your Forex Factory API key to load news."
                         statusTv.setTextColor(Color.parseColor(AMBER_MED))
                         statusTv.background = rounded(WARN_BG, 9, "#59451F")
+                        listContainer.addView(makeBtn("Configure Keys", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 36).apply {
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+                                bottomMargin = dp(8)
+                            }
+                            setOnClickListener { openKeysSettings() }
+                        })
                     }
                     cachedStories.isEmpty() -> {
                         statusTv.text = "No cached news yet. Tap Refresh to fetch from APIHub (uses 1 of 80 req/month)."
@@ -726,9 +777,12 @@ object AiNewsDialog {
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
                     else -> {
-                        statusTv.text = "Showing ${filtered.size} of ${cachedStories.size} cached stories · Search/filters use 0 quota."
-                        statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
-                        statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
+                        val ah = repo.quotaManager.getApiHubState()
+                        val ageStr = formatRelativeAge(lastNewsFetchMs)?.let { " · Updated $it" }.orEmpty()
+                        val quotaWarn = if (ah.usedCount >= (ah.hardLimit * 0.8).toInt()) " · ⚠ Quota ${ah.usedCount}/${ah.hardLimit}" else ""
+                        statusTv.text = "Showing ${filtered.size} of ${cachedStories.size} cached stories$ageStr$quotaWarn"
+                        statusTv.setTextColor(Color.parseColor(if (quotaWarn.isNotEmpty()) AMBER_MED else TEXT_MUTED))
+                        statusTv.background = rounded(if (quotaWarn.isNotEmpty()) WARN_BG else BG_SUBCARD, 9, if (quotaWarn.isNotEmpty()) "#59451F" else STROKE)
                     }
                 }
 
@@ -927,6 +981,7 @@ object AiNewsDialog {
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedStories = res.data
+                            lastNewsFetchMs = repo.getLastNewsFetchMs()
                             syncNewsFilterChips()
                             renderStoryList(
                                 if (res.fromCache) "Using recent cached news." else "Updated ${res.data.size} stories from APIHub.",
@@ -954,8 +1009,10 @@ object AiNewsDialog {
                 calDateStr = targetDate
                 scope.launch {
                     val events = repo.getCachedCalendarForDate(targetDate)
+                    val fetchMs = repo.getCachedCalendarFetchMs(targetDate)
                     if (calDateStr != targetDate) return@launch
                     cachedCalendar = events
+                    lastCalFetchMs = fetchMs
                     renderActiveTab()
                 }
             }
@@ -968,6 +1025,7 @@ object AiNewsDialog {
                 ).apply { bottomMargin = dp(8) }
             }
             topRow.addView(makeBtn("◀", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
+                contentDescription = "Previous day"
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(4) }
                 setOnClickListener { shiftDate(-1) }
             })
@@ -986,13 +1044,16 @@ object AiNewsDialog {
                     calDateStr = targetDate
                     scope.launch {
                         val events = repo.getCachedCalendarForDate(targetDate)
+                        val fetchMs = repo.getCachedCalendarFetchMs(targetDate)
                         if (calDateStr != targetDate) return@launch
                         cachedCalendar = events
+                        lastCalFetchMs = fetchMs
                         renderActiveTab()
                     }
                 }
             })
             topRow.addView(makeBtn("▶", TEXT_PRIMARY, BG_CARD, STROKE, heightDp = 34).apply {
+                contentDescription = "Next day"
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(8) }
                 setOnClickListener { shiftDate(1) }
             })
@@ -1261,19 +1322,29 @@ object AiNewsDialog {
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
                     !hasKey && cachedCalendar.isEmpty() -> {
-                        statusTv.text = "APIHub key not configured. Tap Keys above to add your Forex Factory API key."
+                        statusTv.text = "APIHub key not configured. Add your Forex Factory API key to load events."
                         statusTv.setTextColor(Color.parseColor(AMBER_MED))
                         statusTv.background = rounded(WARN_BG, 9, "#59451F")
+                        listContainer.addView(makeBtn("Configure Keys", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 36).apply {
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+                                bottomMargin = dp(8)
+                            }
+                            setOnClickListener { openKeysSettings() }
+                        })
                     }
                     cachedCalendar.isEmpty() -> {
-                        statusTv.text = "No cached events for $calDateStr. Tap Refresh to fetch all impact levels (1 of 80/mo)."
+                        val ageStr = formatRelativeAge(lastCalFetchMs)?.let { " (Checked $it)" }.orEmpty()
+                        statusTv.text = "No cached events for $calDateStr$ageStr. Tap Refresh to fetch all impact levels (1 of 80/mo)."
                         statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
                     else -> {
-                        statusTv.text = "Showing ${filtered.size} of ${cachedCalendar.size} events ($calDateStr · IST). Tap any row to expand."
-                        statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
-                        statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
+                        val ah = repo.quotaManager.getApiHubState()
+                        val ageStr = formatRelativeAge(lastCalFetchMs)?.let { " · Updated $it" }.orEmpty()
+                        val quotaWarn = if (ah.usedCount >= (ah.hardLimit * 0.8).toInt()) " · ⚠ Quota ${ah.usedCount}/${ah.hardLimit}" else ""
+                        statusTv.text = "Showing ${filtered.size} of ${cachedCalendar.size} events ($calDateStr · IST)$ageStr$quotaWarn"
+                        statusTv.setTextColor(Color.parseColor(if (quotaWarn.isNotEmpty()) AMBER_MED else TEXT_MUTED))
+                        statusTv.background = rounded(if (quotaWarn.isNotEmpty()) WARN_BG else BG_SUBCARD, 9, if (quotaWarn.isNotEmpty()) "#59451F" else STROKE)
                     }
                 }
                 val timed = filtered.filter { !it.isAllDay }
@@ -1310,6 +1381,7 @@ object AiNewsDialog {
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedCalendar = res.data
+                            lastCalFetchMs = repo.getCachedCalendarFetchMs(requestedDate)
                             syncCalCcyChips()
                             renderCalendar(
                                 if (res.fromCache) "Using recent cached calendar." else "Loaded ${res.data.size} events for $requestedDate.",
@@ -1592,10 +1664,30 @@ object AiNewsDialog {
                 if (banner != null) msgList.addView(statusBanner(banner, bannerColor, bannerBg, bannerStroke))
                 val showPending = assistantInFlight && pendingAssistantQuestion != null &&
                     (inFlightConvId == null || activeConv?.conversationId == inFlightConvId)
-                if (activeMessages.isEmpty() && !showPending) {
+                val gmState = repo.quotaManager.getGeminiState()
+                if (gmState.usedCount >= (gmState.configuredLimit * 0.8).toInt()) {
                     msgList.addView(statusBanner(
-                        "Grounded in your Smart Hybrid 24h chart snapshot (window stats, sessions, hourly structure, last 60 bars & live indicators) plus cached APIHub news & calendar data. Zero automatic requests on open. Missing data is disclosed explicitly."
+                        "Daily Gemini quota nearly reached (${gmState.usedCount}/${gmState.configuredLimit} IST). Resets at midnight IST.",
+                        AMBER_MED, WARN_BG, "#59451F"
                     ))
+                }
+                if (activeMessages.isEmpty() && !showPending) {
+                    if (!repo.keyStore.hasKey(ProviderKeyType.GEMINI)) {
+                        msgList.addView(statusBanner(
+                            "Google Gemini API key not configured. Add your Free-Tier key to chat with the AI assistant.",
+                            AMBER_MED, WARN_BG, "#59451F"
+                        ))
+                        msgList.addView(makeBtn("Configure Keys", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 36).apply {
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+                                bottomMargin = dp(8)
+                            }
+                            setOnClickListener { openKeysSettings() }
+                        })
+                    } else {
+                        msgList.addView(statusBanner(
+                            "Grounded in your Smart Hybrid 24h chart snapshot (window stats, sessions, hourly structure, last 60 bars, indicators, VP & DWM levels) plus cached APIHub news & calendar data. Missing data is disclosed explicitly."
+                        ))
+                    }
                     return
                 }
                 for (m in activeMessages) {
@@ -1623,11 +1715,12 @@ object AiNewsDialog {
                         setTextColor(Color.parseColor(if (isUser) ACCENT else TEXT_MUTED))
                     })
                     bubble.addView(TextView(activity).apply {
-                        text = m.content
+                        text = if (isUser) m.content else formatAiText(m.content)
                         textSize = 12.5f
                         setTextColor(Color.parseColor(TEXT_PRIMARY))
                         setLineSpacing(dp(2).toFloat(), 1f)
                         setPadding(0, dp(3), 0, 0)
+                        setTextIsSelectable(true)
                     })
                     if (!isUser) {
                         val foot = LinearLayout(activity).apply {
@@ -1859,7 +1952,7 @@ object AiNewsDialog {
             tabBar.addView(tv)
         }
 
-        settingsBtn.setOnClickListener {
+        openKeysSettings = {
             var ref: AlertDialog? = null
             val sd = AiProviderSettingsDialog.show(
                 activity = activity,
@@ -1869,7 +1962,9 @@ object AiNewsDialog {
                     updateHeaderChips()
                     scope.launch {
                         cachedStories = repo.getCachedNewsStories()
+                        lastNewsFetchMs = repo.getLastNewsFetchMs()
                         cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
+                        lastCalFetchMs = repo.getCachedCalendarFetchMs(calDateStr)
                         cachedAnalyses = repo.getRecentAnalyses()
                         cachedBriefing = repo.getCachedTodayBriefing()
                         renderActiveTab()
@@ -1881,11 +1976,16 @@ object AiNewsDialog {
                 childDialogs.add(sd)
             }
         }
+        settingsBtn.setOnClickListener { openKeysSettings() }
 
         dialog.setContentView(root)
         dialog.window?.let { win ->
             WindowCompat.setDecorFitsSystemWindows(win, false)
             win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            WindowCompat.getInsetsController(win, win.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
         }
         dialog.setOnShowListener {
             val container = dialog.findViewById<View>(com.google.android.material.R.id.container)
@@ -1911,7 +2011,10 @@ object AiNewsDialog {
                 ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { _, insets ->
                     val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
                     val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-                    val sysTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+                    val sysTop = maxOf(
+                        insets.getInsets(WindowInsetsCompat.Type.statusBars()).top,
+                        insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
+                    )
                     val screenH = activity.resources.displayMetrics.heightPixels
                     val containerH = container?.height ?: 0
                     val hostH = if (containerH > 0) minOf(containerH, screenH) else screenH
@@ -1958,7 +2061,9 @@ object AiNewsDialog {
         renderActiveTab()
         scope.launch {
             cachedStories = repo.getCachedNewsStories()
+            lastNewsFetchMs = repo.getLastNewsFetchMs()
             cachedCalendar = repo.getCachedCalendarForDate(calDateStr)
+            lastCalFetchMs = repo.getCachedCalendarFetchMs(calDateStr)
             cachedAnalyses = repo.getRecentAnalyses()
             cachedBriefing = repo.getCachedTodayBriefing()
             conversations = repo.getConversations()

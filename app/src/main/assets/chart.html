@@ -4350,6 +4350,7 @@ function addVolumeProfileCandleToBins(bins,upBins,downBins,b,low,high,rowCount,v
  for(let j=first;j<=last;j++){const overlap=Math.max(0,Math.min(hi,low+(j+1)*step)-Math.max(lo,low+j*step));if(overlap>0){const part=vol*overlap/range;bins[j]+=part;upBins[j]+=part*buyFraction;downBins[j]+=part*(1-buyFraction);}}
 }
 let developingPocCache=null;
+let lastAiVpLevels=null;
 function buildDevelopingVolumeProfilePoc(sample,low,high,rowCount,volumeType,chartBars,chartTfSeconds){
  const empty=[];if(!sample.length||!Array.isArray(chartBars)||!chartBars.length||rowCount<1||!(high>low))return empty;
  const first=sample[0],last=sample[sample.length-1],firstChart=chartBars[0],lastChart=chartBars[chartBars.length-1];
@@ -5250,12 +5251,24 @@ function renderOverlayFrame() {
                 drawVpLine(vaLow, vpLow + vaLow * step, valColor, valBarLeft - vaLineGap, null, levelStartX, 0.9);
               }
             }
+            const vpPocPrice = vpLow + (pocIdx + 0.5) * step;
+            const vpVahPrice = vpLow + (vaHigh + 1) * step;
+            const vpValPrice = vpLow + vaLow * step;
+            if (Number.isFinite(vpPocPrice) && Number.isFinite(vpVahPrice) && Number.isFinite(vpValPrice)) {
+              const vpDec = priceDec || 2;
+              lastAiVpLevels = {
+                poc: Number(vpPocPrice.toFixed(vpDec)),
+                vah: Number(vpVahPrice.toFixed(vpDec)),
+                val: Number(vpValPrice.toFixed(vpDec)),
+                mode: String(cfg.vpMode || '')
+              };
+            }
             if (cfg.vpShowPriceLabels !== false) {
               const labelX = profileLabelX;
               const labels = [
-                { name: 'POC', price: vpLow + (pocIdx + 0.5) * step, color: pocColor },
-                { name: 'VAH', price: vpLow + (vaHigh + 1) * step, color: vahColor },
-                { name: 'VAL', price: vpLow + vaLow * step, color: valColor }
+                { name: 'POC', price: vpPocPrice, color: pocColor },
+                { name: 'VAH', price: vpVahPrice, color: vahColor },
+                { name: 'VAL', price: vpValPrice, color: valColor }
               ];
               for (const item of labels) {
                 const text = item.name + ' ' + Number(item.price).toFixed(priceDec || 2);
@@ -6756,6 +6769,7 @@ window.patchVpSource = function(vpArr, vpAutoTf) {
   vpSourceVersion++;
   developingPocCache = null;
   incrementalVpCache = null;
+  lastAiVpLevels = null;
   if (feedReady) {
     dataVer++;
     if (typeof scheduleOverlayLoop === 'function') scheduleOverlayLoop();
@@ -6836,6 +6850,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   vpSourceVersion++;
   developingPocCache = null;
   incrementalVpCache = null;
+  lastAiVpLevels = null;
   loadedVpAutoTf = bundle.vpAutoTf || '';
   candles = bundle.main;
   vpCandles = bundle.vpAuto;
@@ -7061,6 +7076,23 @@ window.getAiChartSnapshot = function() {
         value: Number(val.toFixed(dec))
       });
     }
+    const keyMap = {};
+    if (Array.isArray(keyLevels)) {
+      for (let i = 0; i < keyLevels.length; i++) {
+        const kl = keyLevels[i];
+        if (!kl || !kl.name || !Number.isFinite(kl.price)) continue;
+        const shortName = String(kl.name).split(/\s+/)[0];
+        if (shortName) keyMap[shortName] = Number(kl.price.toFixed(dec));
+      }
+    }
+    if (typeof liveVwapVal === 'object' && liveVwapVal) {
+      const vwKeys = ['DYO', 'DYH', 'DYL', 'WKO', 'WKH', 'WKL', 'MOO', 'MOH', 'MOL'];
+      for (let i = 0; i < vwKeys.length; i++) {
+        const k = vwKeys[i];
+        const v = liveVwapVal[k];
+        if (Number.isFinite(v)) keyMap['AV_' + k] = Number(v.toFixed(dec));
+      }
+    }
     return JSON.stringify({
       symbol: String(currentSymbol || ''),
       timeframe: String(currentTf || ''),
@@ -7074,7 +7106,9 @@ window.getAiChartSnapshot = function() {
       vwapBias: readText('t-vw-val'),
       tsm: readText('t-tsm-val'),
       sqz: readText('t-sqz-val'),
-      mas: mas
+      mas: mas,
+      vp: lastAiVpLevels,
+      keyLevels: keyMap
     });
   } catch (e) {
     return '';

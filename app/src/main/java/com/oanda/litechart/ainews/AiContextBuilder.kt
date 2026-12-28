@@ -110,6 +110,26 @@ Sources: (exact story/event IDs from evidence)
             }
             sb.appendLine("Active Moving Averages: $maLine")
         }
+        snapshot.vpLevels?.let { vp ->
+            val vpParts = buildList {
+                vp.poc?.takeIf { it.isFinite() }?.let { add("POC=${fmt(it)}") }
+                vp.vah?.takeIf { it.isFinite() }?.let { add("VAH=${fmt(it)}") }
+                vp.valueAreaLow?.takeIf { it.isFinite() }?.let { add("VAL=${fmt(it)}") }
+            }
+            if (vpParts.isNotEmpty()) {
+                val modeStr = vp.mode?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                sb.appendLine("Volume Profile$modeStr: ${vpParts.joinToString(" | ")}")
+            }
+        }
+        if (snapshot.keyLevels.isNotEmpty()) {
+            val lvlLine = snapshot.keyLevels.entries
+                .filter { it.value.isFinite() }
+                .take(14)
+                .joinToString(" | ") { (k, v) -> "$k=${fmt(v)}" }
+            if (lvlLine.isNotEmpty()) {
+                sb.appendLine("Key Levels & DWM AVWAPs: $lvlLine")
+            }
+        }
 
         val bars = snapshot.bars
         if (bars.isEmpty()) {

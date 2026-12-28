@@ -2,11 +2,9 @@ package com.oanda.litechart.ainews
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Unified repository coordinating:
@@ -34,9 +32,18 @@ class AiNewsRepository(
     )
 ) {
     private val settingsPrefs = context.applicationContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
-    private val inFlightLocks = ConcurrentHashMap<String, Mutex>()
+    private val inFlightKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    private fun lockFor(key: String): Mutex = inFlightLocks.computeIfAbsent(key) { Mutex() }
+    private inline fun <T> withNonReentrantLock(key: String, busyMessage: String, block: () -> AiNewsResult<T>): AiNewsResult<T> {
+        if (!inFlightKeys.add(key)) {
+            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, busyMessage)
+        }
+        return try {
+            block()
+        } finally {
+            inFlightKeys.remove(key)
+        }
+    }
 
     // ---------------- Settings Flags ----------------
 
@@ -86,18 +93,11 @@ class AiNewsRepository(
      * Refreshes Google Gemini project model availability from GET /v1beta/models.
      * Does NOT consume the 40/day AI inference quota.
      */
-    suspend fun refreshModelCatalogue(): AiNewsResult<GeminiCatalogueState> {
-        val mutex = lockFor("models:gemini_catalogue")
-        if (!mutex.tryLock()) {
-            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, "Model catalogue refresh already in progress.")
-        }
-        return try {
+    suspend fun refreshModelCatalogue(): AiNewsResult<GeminiCatalogueState> =
+        withNonReentrantLock("models:gemini_catalogue", "Model catalogue refresh already in progress.") {
             val key = keyStore.getKey(ProviderKeyType.GEMINI)
             modelCatalogue.refreshFromNetwork(key)
-        } finally {
-            mutex.unlock()
         }
-    }
 
     /**
      * Validates and returns the model ID + project-available set for an outbound Gemini call.
@@ -184,6 +184,10 @@ class AiNewsRepository(
     suspend fun getCachedTodayCalendar(): List<CalendarEvent> =
         getCachedCalendarForDate(ForexFactoryParser.todayIstDateString())
 
+    suspend fun getCachedCalendarFetchMs(dateStr: String): Long = withContext(Dispatchers.IO) {
+        db.getLastCalendarFetchMs(dateStr)
+    }
+
     suspend fun getLastCalendarFetchMs(): Long = withContext(Dispatchers.IO) {
         db.getLastCalendarFetchMs(ForexFactoryParser.todayIstDateString())
     }
@@ -210,17 +214,13 @@ class AiNewsRepository(
 
     // ---------------- APIHub Refreshes (Quota-gated, deduplicated) ----------------
 
-    suspend fun refreshCalendarForDate(dateStr: String, force: Boolean = false): AiNewsResult<List<CalendarEvent>> {
-        val mutex = lockFor("calendar:$dateStr")
-        if (!mutex.tryLock()) {
-            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, "Calendar refresh already in progress.")
-        }
-        return try {
+    suspend fun refreshCalendarForDate(dateStr: String, force: Boolean = false): AiNewsResult<List<CalendarEvent>> =
+        withNonReentrantLock("calendar:$dateStr", "Calendar refresh already in progress.") {
             val cached = withContext(Dispatchers.IO) { db.getCalendarForDate(dateStr) }
             val lastMs = withContext(Dispatchers.IO) { db.getLastCalendarFetchMs(dateStr) }
             val ageMs = System.currentTimeMillis() - lastMs
             if (!force && cached.isNotEmpty() && lastMs > 0L && ageMs < CALENDAR_REFRESH_COOLDOWN_MS) {
-                return AiNewsResult.Success(cached, fromCache = true)
+                return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
             }
             when (val res = forexApi.fetchCalendarEvents(dateStr, dateStr)) {
                 is AiNewsResult.Success -> {
@@ -229,25 +229,18 @@ class AiNewsRepository(
                 }
                 is AiNewsResult.Failure -> res
             }
-        } finally {
-            mutex.unlock()
         }
-    }
 
     suspend fun refreshTodayCalendar(force: Boolean = false): AiNewsResult<List<CalendarEvent>> =
         refreshCalendarForDate(ForexFactoryParser.todayIstDateString(), force)
 
-    suspend fun refreshNewsStories(force: Boolean = false): AiNewsResult<List<NewsStory>> {
-        val mutex = lockFor("news:stories")
-        if (!mutex.tryLock()) {
-            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, "News refresh already in progress.")
-        }
-        return try {
+    suspend fun refreshNewsStories(force: Boolean = false): AiNewsResult<List<NewsStory>> =
+        withNonReentrantLock("news:stories", "News refresh already in progress.") {
             val cached = withContext(Dispatchers.IO) { db.getNewsStories(200) }
             val lastMs = withContext(Dispatchers.IO) { db.getLastNewsFetchMs() }
             val ageMs = System.currentTimeMillis() - lastMs
             if (!force && cached.isNotEmpty() && lastMs > 0L && ageMs < NEWS_REFRESH_COOLDOWN_MS) {
-                return AiNewsResult.Success(cached, fromCache = true)
+                return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
             }
             when (val res = forexApi.fetchNewsStories()) {
                 is AiNewsResult.Success -> {
@@ -259,24 +252,17 @@ class AiNewsRepository(
                 }
                 is AiNewsResult.Failure -> res
             }
-        } finally {
-            mutex.unlock()
         }
-    }
 
-    suspend fun fetchStoryDetail(storyId: String): AiNewsResult<NewsStory> {
-        val mutex = lockFor("news:story:$storyId")
-        if (!mutex.tryLock()) {
-            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, "Already loading story details.")
-        }
-        return try {
+    suspend fun fetchStoryDetail(storyId: String): AiNewsResult<NewsStory> =
+        withNonReentrantLock("news:story:$storyId", "Already loading story details.") {
             val existing = withContext(Dispatchers.IO) { db.getStoryById(storyId) }
             if (existing != null && (
                     (existing.detailFetchedAtMs != null && existing.detailFetchedAtMs > 0L) ||
                         (!existing.body.isNullOrBlank() && existing.body.length > 220)
                     )
             ) {
-                return AiNewsResult.Success(existing, fromCache = true)
+                return@withNonReentrantLock AiNewsResult.Success(existing, fromCache = true)
             }
             when (val res = forexApi.fetchStoryDetail(storyId)) {
                 is AiNewsResult.Success -> {
@@ -289,10 +275,7 @@ class AiNewsRepository(
                 }
                 is AiNewsResult.Failure -> res
             }
-        } finally {
-            mutex.unlock()
         }
-    }
 
     suspend fun testApiHubConnection(): AiNewsResult<Int> = forexApi.testConnection()
 
@@ -480,14 +463,10 @@ class AiNewsRepository(
         allowedSourceIds: Set<String>,
         maxTokens: Int,
         thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW
-    ): AiNewsResult<AiAnalysis> {
-        val mutex = lockFor("ai:$analysisType:$targetId")
-        if (!mutex.tryLock()) {
-            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, "AI analysis already in progress.")
-        }
-        return try {
+    ): AiNewsResult<AiAnalysis> =
+        withNonReentrantLock("ai:$analysisType:$targetId", "AI analysis already in progress.") {
             val resolved = resolveValidatedModelForRequest()
-            if (resolved is AiNewsResult.Failure) return resolved
+            if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
             when (val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForStructured(),
@@ -513,10 +492,7 @@ class AiNewsRepository(
                     AiNewsResult.Success(analysis, fromCache = false, modelId = res.data.modelId)
                 }
             }
-        } finally {
-            mutex.unlock()
         }
-    }
 
     // ---------------- Conversational Assistant ----------------
 
@@ -562,11 +538,7 @@ class AiNewsRepository(
         if (question.isEmpty()) {
             return AiNewsResult.Failure(ProviderErrorKind.UNKNOWN, "Enter a question first.")
         }
-        val mutex = lockFor("assistant:${conversation.conversationId}")
-        if (!mutex.tryLock()) {
-            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, "Waiting for the previous response to finish.")
-        }
-        return try {
+        return withNonReentrantLock("assistant:${conversation.conversationId}", "Waiting for the previous response to finish.") {
             val now = System.currentTimeMillis()
             val effectiveCtx = if (autoChartContextEnabled) chartContext else null
             val effectiveSnapshot = if (autoChartContextEnabled) chartSnapshot else null
@@ -585,7 +557,7 @@ class AiNewsRepository(
             val normalizedHistory = GeminiPolicy.normalizeContentsRoles(historyPairs)
 
             val resolved = resolveValidatedModelForRequest()
-            if (resolved is AiNewsResult.Failure) return resolved
+            if (resolved is AiNewsResult.Failure) return@withNonReentrantLock resolved
             val (modelId, availableSet) = (resolved as AiNewsResult.Success).data
             when (val res = geminiApi.generate(
                 systemPrompt = AiContextBuilder.systemPromptForAssistant(),
@@ -647,8 +619,6 @@ class AiNewsRepository(
                     AiNewsResult.Success(assistantMsg, fromCache = false, modelId = res.data.modelId)
                 }
             }
-        } finally {
-            mutex.unlock()
         }
     }
 

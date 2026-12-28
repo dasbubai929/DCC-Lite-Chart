@@ -124,4 +124,15 @@ class ForexFactoryParserTest {
         assertTrue(ForexFactoryParser.parseNewsStories("not json at all").isEmpty())
         assertNull(ForexFactoryParser.parseSingleStory("<html>500</html>"))
     }
+
+    @Test
+    fun extractsApiErrorsAndDecodesEntities() {
+        assertNull(ForexFactoryParser.extractApiError("""{"error":false,"events":[]}"""))
+        assertNull(ForexFactoryParser.extractApiError("""{"status":"ok","data":[]}"""))
+        assertEquals("Rate limited", ForexFactoryParser.extractApiError("""{"error":"Rate limited"}"""))
+        assertEquals("Bad key", ForexFactoryParser.extractApiError("""{"success":false,"message":"Bad key"}"""))
+
+        val decoded = ForexFactoryParser.sanitizeText("Fed&rsquo;s shift &mdash; Gold &#8217;26 &#x27;rally&#x27;")
+        assertEquals("Fed\u2019s shift \u2014 Gold \u201926 'rally'", decoded)
+    }
 }
