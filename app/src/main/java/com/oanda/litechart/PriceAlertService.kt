@@ -135,6 +135,7 @@ class PriceAlertService : Service() {
 
     @Volatile private var cachedAccount: Pair<String, String>? = null
     @Volatile private var lastAuthWarnToken: String = ""
+    @Volatile private var lastSeenHost: String = ""
     @Volatile private var authBackoffUntilMs: Long = 0L
     @Volatile private var tokenResetGen: Int = 0
     @Volatile private var oandaErrors: Int = 0
@@ -713,6 +714,10 @@ class PriceAlertService : Service() {
                                 oandaErrors = 0
                                 nextOandaPollAtMs = 0L
                             }
+                            if (lastSeenHost.isNotEmpty() && lastSeenHost != host) {
+                                nextOandaPollAtMs = 0L
+                            }
+                            lastSeenHost = host
                             val oandaAuthPaused = hasOandaToken && System.currentTimeMillis() < authBackoffUntilMs
                             val oandaHostCooldown = hostCooldownUntilMs[host] ?: 0L
                             val binanceHostCooldown = hostCooldownUntilMs["api.binance.com"] ?: 0L

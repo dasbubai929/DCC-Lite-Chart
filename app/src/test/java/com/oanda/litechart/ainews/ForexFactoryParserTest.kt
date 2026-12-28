@@ -210,4 +210,34 @@ class ForexFactoryParserTest {
         // 2027-01-03 is a Sunday -> same week
         assertEquals("2026-12-28" to "2027-01-03", ForexFactoryParser.weekRangeIst("2027-01-03"))
     }
+
+    @Test
+    fun matchesCurrencyAcrossMultiCurrencyInstrumentsAndParsesHumanDates() {
+        val story = NewsStory(
+            storyId = "100",
+            headline = "Pair moves",
+            summary = null,
+            body = null,
+            source = null,
+            publishedAtIso = null,
+            publishedAtMs = null,
+            articleUrl = null,
+            currency = "EUR/USD",
+            categories = listOf("EUR/USD", "Gold/USD"),
+            impact = null,
+            commentCount = null,
+            retrievedAtMs = 1L
+        )
+        assertTrue(ForexFactoryParser.storyMatchesCurrency(story, "ALL"))
+        assertTrue(ForexFactoryParser.storyMatchesCurrency(story, "USD"))
+        assertTrue(ForexFactoryParser.storyMatchesCurrency(story, "EUR"))
+        assertTrue(ForexFactoryParser.storyMatchesCurrency(story, "EUR/USD"))
+        assertFalse(ForexFactoryParser.storyMatchesCurrency(story, "JPY"))
+
+        // RFC-1123 and human-readable news timestamps must parse cleanly
+        assertTrue(ForexFactoryParser.parseEpochMs("Mon, 28 Dec 2026 15:30:00 GMT") != null)
+        assertTrue(ForexFactoryParser.parseEpochMs("Dec 28, 2026 3:30pm") != null)
+        assertTrue(ForexFactoryParser.parseEpochMs("Dec 28, 2026 15:30") != null)
+        assertTrue(ForexFactoryParser.parseEpochMs("Dec 28, 2026") != null)
+    }
 }

@@ -400,6 +400,12 @@ object AiNewsDialog {
         var inFlightConvId: String? = null
         var pendingAssistantQuestion: String? = null
         var insightsInFlight = false
+        var insightsJob: Job? = null
+        val inFlightDetailIds = mutableSetOf<String>()
+        val inFlightStoryAiKeys = mutableSetOf<String>()
+        val failedAutoFetchWeeks = mutableSetOf<String>()
+        var activeNewsRender: ((String?, String, String, String) -> Unit)? = null
+        var activeNewsSyncChips: (() -> Unit)? = null
         val majorCurrencies = listOf("USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD")
         fun orderedCurrencyChips(available: List<String>, activeFilter: String): List<String> {
             val availSorted = available.distinct().sortedWith(
@@ -487,7 +493,7 @@ object AiNewsDialog {
             return row
         }
 
-        fun analysisCard(a: AiAnalysis, headerTitle: String? = null): View {
+        fun analysisCard(a: AiAnalysis, headerTitle: String? = null, onDelete: (() -> Unit)? = null): View {
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 background = rounded(BG_CARD, 12, STROKE)
@@ -611,6 +617,15 @@ object AiNewsDialog {
                     rightMargin = dp(6)
                 }
             })
+            if (onDelete != null) {
+                footRow.addView(makeBtn("Delete", BEAR_RED, "#241920", "#4A2A31", heightDp = 28).apply {
+                    textSize = 10.5f
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                        rightMargin = dp(5)
+                    }
+                    setOnClickListener { onDelete() }
+                })
+            }
             footRow.addView(makeBtn("Copy", TEXT_SECONDARY, BG_SUBCARD, STROKE, heightDp = 28).apply {
                 textSize = 10.5f
                 setOnClickListener {
@@ -800,7 +815,7 @@ object AiNewsDialog {
                 val q = newsSearchQuery.trim().lowercase(Locale.US)
                 val filtered = cachedStories.filter { s ->
                     val okBm = !newsBookmarksOnly || s.isBookmarked
-                    val okCcy = newsCurrencyFilter == "ALL" || s.currency.equals(newsCurrencyFilter, ignoreCase = true)
+                    val okCcy = ForexFactoryParser.storyMatchesCurrency(s, newsCurrencyFilter)
                     val okQ = q.isEmpty() ||
                         s.headline.lowercase(Locale.US).contains(q) ||
                         s.summary.orEmpty().lowercase(Locale.US).contains(q) ||
@@ -948,8 +963,14 @@ object AiNewsDialog {
                             }
                         }
                     })
-                    actions.addView(makeBtn("Details", TEXT_PRIMARY, BG_SUBCARD, STROKE, heightDp = 30).apply {
+                    val detailKey = s.storyId
+                    val isDetailLoading = inFlightDetailIds.contains(detailKey)
+                    actions.addView(makeBtn(
+                        if (isDetailLoading) "…" else "Details",
+                        TEXT_PRIMARY, BG_SUBCARD, STROKE, heightDp = 30
+                    ).apply {
                         textSize = 10.5f
+                        isEnabled = !isDetailLoading
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(5) }
                         setOnClickListener {
                             val hasCachedDetail = ForexFactoryParser.hasStoryDetail(s)
@@ -958,24 +979,26 @@ object AiNewsDialog {
                             } else if (!ForexFactoryParser.isRealApiHubStoryId(s.storyId)) {
                                 Toast.makeText(activity, "Refresh News to get APIHub story IDs for full details.", Toast.LENGTH_SHORT).show()
                                 showStoryDetailDialog(s)
-                            } else {
+                            } else if (inFlightDetailIds.add(detailKey)) {
                                 isEnabled = false
                                 text = "…"
+                                activeNewsRender?.invoke("Loading story details from APIHub…", ACCENT, "#221F17", "#52462A")
                                 scope.launch {
-                                    statusTv.text = "Loading story details from APIHub…"
-                                    val res = repo.fetchStoryDetail(s.storyId)
-                                    isEnabled = true
-                                    text = "Details"
+                                    val res = try {
+                                        repo.fetchStoryDetail(s.storyId)
+                                    } finally {
+                                        inFlightDetailIds.remove(detailKey)
+                                    }
                                     updateHeaderChips()
                                     when (res) {
                                         is AiNewsResult.Success -> {
                                             cachedStories = repo.getCachedNewsStories()
-                                            syncNewsFilterChips()
-                                            renderStoryList(null, TEXT_MUTED, BG_SUBCARD, STROKE)
+                                            activeNewsSyncChips?.invoke()
+                                            activeNewsRender?.invoke(null, TEXT_MUTED, BG_SUBCARD, STROKE)
                                             showStoryDetailDialog(res.data)
                                         }
                                         is AiNewsResult.Failure -> {
-                                            renderStoryList(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                                            activeNewsRender?.invoke(res.message, BEAR_RED, ERR_BG, "#5E2A30")
                                             Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                                         }
                                     }
@@ -983,17 +1006,27 @@ object AiNewsDialog {
                             }
                         }
                     })
-                    actions.addView(makeBtn("Summary", ACCENT, "#1F2A3C", "#3D4C63", heightDp = 30).apply {
+                    val summaryAiKey = "sum:${s.storyId}"
+                    val isSummaryLoading = inFlightStoryAiKeys.contains(summaryAiKey)
+                    actions.addView(makeBtn(
+                        if (isSummaryLoading) "…" else "Summary",
+                        ACCENT, "#1F2A3C", "#3D4C63", heightDp = 30
+                    ).apply {
                         textSize = 10.5f
+                        isEnabled = !isSummaryLoading
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(5) }
                         setOnClickListener {
+                            if (!inFlightStoryAiKeys.add(summaryAiKey)) return@setOnClickListener
                             isEnabled = false
                             text = "…"
                             scope.launch {
-                                val res = repo.analyzeStory(s, currentChartContext(), detailed = false)
-                                isEnabled = true
-                                text = "Summary"
+                                val res = try {
+                                    repo.analyzeStory(s, currentChartContext(), detailed = false)
+                                } finally {
+                                    inFlightStoryAiKeys.remove(summaryAiKey)
+                                }
                                 updateHeaderChips()
+                                activeNewsRender?.invoke(null, TEXT_MUTED, BG_SUBCARD, STROKE)
                                 when (res) {
                                     is AiNewsResult.Success -> {
                                         cachedAnalyses = repo.getRecentAnalyses()
@@ -1004,17 +1037,27 @@ object AiNewsDialog {
                             }
                         }
                     })
-                    actions.addView(makeBtn("Detailed AI", ACCENT, "#192334", "#3D4C63", heightDp = 30).apply {
+                    val detailedAiKey = "det:${s.storyId}"
+                    val isDetailedLoading = inFlightStoryAiKeys.contains(detailedAiKey)
+                    actions.addView(makeBtn(
+                        if (isDetailedLoading) "…" else "Detailed AI",
+                        ACCENT, "#192334", "#3D4C63", heightDp = 30
+                    ).apply {
                         textSize = 10.5f
+                        isEnabled = !isDetailedLoading
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(5) }
                         setOnClickListener {
+                            if (!inFlightStoryAiKeys.add(detailedAiKey)) return@setOnClickListener
                             isEnabled = false
                             text = "…"
                             scope.launch {
-                                val res = repo.analyzeStory(s, currentChartContext(), detailed = true)
-                                isEnabled = true
-                                text = "Detailed AI"
+                                val res = try {
+                                    repo.analyzeStory(s, currentChartContext(), detailed = true)
+                                } finally {
+                                    inFlightStoryAiKeys.remove(detailedAiKey)
+                                }
                                 updateHeaderChips()
+                                activeNewsRender?.invoke(null, TEXT_MUTED, BG_SUBCARD, STROKE)
                                 when (res) {
                                     is AiNewsResult.Success -> {
                                         cachedAnalyses = repo.getRecentAnalyses()
@@ -1068,6 +1111,8 @@ object AiNewsDialog {
                     }
                 }
             }
+            activeNewsRender = renderStoryList
+            activeNewsSyncChips = { syncNewsFilterChips() }
             renderStoryList(null, TEXT_MUTED, BG_SUBCARD, STROKE)
             return wrap
         }
@@ -1130,7 +1175,7 @@ object AiNewsDialog {
                     syncCalCcyChips()
                     val (weekStart, weekEnd) = ForexFactoryParser.weekRangeIst(targetDate)
                     val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
-                    if (fetchMs == 0L && hasKey && calAutoFetchWeekKey != weekStart) {
+                    if (fetchMs == 0L && hasKey && calAutoFetchWeekKey != weekStart && !failedAutoFetchWeeks.contains(weekStart)) {
                         calAutoFetchWeekKey = weekStart
                         renderCalendar(
                             "Fetching week ($weekStart to $weekEnd) from APIHub…",
@@ -1142,6 +1187,7 @@ object AiNewsDialog {
                         if (calDateStr != targetDate) return@launch
                         when (res) {
                             is AiNewsResult.Success -> {
+                                failedAutoFetchWeeks.remove(weekStart)
                                 cachedCalendar = res.data
                                 lastCalFetchMs = repo.getCachedCalendarFetchMs(targetDate)
                                 syncCalCcyChips()
@@ -1150,7 +1196,11 @@ object AiNewsDialog {
                                     BULL_GREEN, OK_BG, "#1D4A3C"
                                 )
                             }
-                            is AiNewsResult.Failure -> renderCalendar(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                            is AiNewsResult.Failure -> {
+                                // Prevent auto-retrying a failed week on every arrow tap until user hits Refresh.
+                                failedAutoFetchWeeks.add(weekStart)
+                                renderCalendar(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                            }
                         }
                     } else {
                         renderCalendar(null, TEXT_MUTED, BG_SUBCARD, STROKE)
@@ -1450,7 +1500,8 @@ object AiNewsDialog {
                     }
                     cachedCalendar.isEmpty() -> {
                         val ageStr = formatRelativeAge(lastCalFetchMs)?.let { " (Checked $it)" }.orEmpty()
-                        statusTv.text = "No cached events for $calDateStr$ageStr."
+                        val hint = if (lastCalFetchMs == 0L) " Tap Refresh or switch date to load this week." else ""
+                        statusTv.text = "No cached events for $calDateStr$ageStr.$hint"
                         statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
@@ -1497,6 +1548,7 @@ object AiNewsDialog {
                     if (calDateStr != requestedDate) return@launch
                     when (res) {
                         is AiNewsResult.Success -> {
+                            failedAutoFetchWeeks.remove(weekStart)
                             cachedCalendar = res.data
                             lastCalFetchMs = repo.getCachedCalendarFetchMs(requestedDate)
                             syncCalCcyChips()
@@ -1582,8 +1634,27 @@ object AiNewsDialog {
                         a.targetType == "story" -> "News Detailed Analysis"
                         else -> "Active Chart Insight"
                     }
-                    listContainer.addView(analysisCard(a, label))
+                    listContainer.addView(analysisCard(a, label, onDelete = {
+                        showSafeAlert(
+                            AlertDialog.Builder(activity)
+                                .setTitle("Delete this insight?")
+                                .setMessage("Removes only this saved analysis. News, calendar, and other insights stay untouched.")
+                                .setPositiveButton("Delete") { _, _ ->
+                                    scope.launch {
+                                        repo.deleteAnalysis(a.analysisId)
+                                        cachedAnalyses = cachedAnalyses.filterNot { it.analysisId == a.analysisId }
+                                        renderInsights()
+                                    }
+                                }
+                                .setNegativeButton("Cancel", null)
+                        )
+                    }))
                 }
+            }
+
+            fun syncInsightButtons() {
+                analyzeBtn.isEnabled = !insightsInFlight
+                analyzeBtn.text = if (insightsInFlight) "Analyzing…" else "Analyze Chart"
             }
 
             clearInsightsBtn.setOnClickListener {
@@ -1592,6 +1663,10 @@ object AiNewsDialog {
                         .setTitle("Clear saved insights?")
                         .setMessage("Deletes saved news summaries, event explanations, and chart insights. News, calendar, bookmarks, chat history, and API keys are preserved.")
                         .setPositiveButton("Clear") { _, _ ->
+                            insightsJob?.cancel()
+                            insightsJob = null
+                            insightsInFlight = false
+                            syncInsightButtons()
                             scope.launch {
                                 repo.clearAllAnalyses()
                                 cachedAnalyses = emptyList()
@@ -1605,11 +1680,6 @@ object AiNewsDialog {
                         .setNegativeButton("Cancel", null)
                 )
             }
-
-            fun syncInsightButtons() {
-                analyzeBtn.isEnabled = !insightsInFlight
-                analyzeBtn.text = if (insightsInFlight) "Analyzing…" else "Analyze Chart"
-            }
             syncInsightButtons()
 
             analyzeBtn.setOnClickListener {
@@ -1620,10 +1690,14 @@ object AiNewsDialog {
                 statusTv.text = "Analyzing active chart (24h Smart Hybrid) via ${repo.getActiveModelIdDisplay()}…"
                 statusTv.setTextColor(Color.parseColor(ACCENT))
                 statusTv.background = rounded("#221F17", 9, "#52462A")
-                scope.launch {
-                    val res = repo.analyzeLatestOverview(currentChartContext(), currentChartSnapshot())
-                    insightsInFlight = false
-                    syncInsightButtons()
+                insightsJob = scope.launch {
+                    val res = try {
+                        repo.analyzeLatestOverview(currentChartContext(), currentChartSnapshot())
+                    } finally {
+                        insightsJob = null
+                        insightsInFlight = false
+                        syncInsightButtons()
+                    }
                     updateHeaderChips()
                     when (res) {
                         is AiNewsResult.Success -> {
@@ -1752,7 +1826,7 @@ object AiNewsDialog {
             wrap.addView(sendRow)
 
             fun renderMessages(banner: String? = null, bannerColor: String = TEXT_MUTED, bannerBg: String = BG_SUBCARD, bannerStroke: String = STROKE) {
-                newChatBtn.visibility = if (activeMessages.isNotEmpty() || assistantInFlight) View.VISIBLE else View.GONE
+                newChatBtn.visibility = if (activeMessages.isNotEmpty() && !assistantInFlight) View.VISIBLE else View.GONE
                 msgList.removeAllViews()
                 if (banner != null) msgList.addView(statusBanner(banner, bannerColor, bannerBg, bannerStroke))
                 val showPending = assistantInFlight && pendingAssistantQuestion != null &&
@@ -1873,6 +1947,7 @@ object AiNewsDialog {
             }
 
             newChatBtn.setOnClickListener {
+                if (assistantInFlight) return@setOnClickListener
                 // Lazy in-memory reset — never writes an empty "New Chat" row to SQLite.
                 activeConv = null
                 activeMessages = emptyList()
@@ -2014,6 +2089,8 @@ object AiNewsDialog {
             updateTabStyles()
             updateHeaderChips()
             activeChatScroll = null
+            activeNewsRender = null
+            activeNewsSyncChips = null
             contentHost.removeAllViews()
             val view = when (activeTab) {
                 Tab.NEWS -> buildNewsTab()
@@ -2052,6 +2129,7 @@ object AiNewsDialog {
                 repo = repo,
                 onDismissed = { ref?.let { childDialogs.remove(it) } },
                 onChanged = {
+                    failedAutoFetchWeeks.clear()
                     updateHeaderChips()
                     scope.launch {
                         cachedStories = repo.getCachedNewsStories()

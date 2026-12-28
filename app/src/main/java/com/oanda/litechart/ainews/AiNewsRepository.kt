@@ -105,7 +105,7 @@ class AiNewsRepository(
 
     private inline fun <T> withNonReentrantLock(key: String, busyMessage: String, block: () -> AiNewsResult<T>): AiNewsResult<T> {
         if (!inFlightKeys.add(key)) {
-            return AiNewsResult.Failure(ProviderErrorKind.COOLDOWN_ACTIVE, busyMessage)
+            return AiNewsResult.Failure(ProviderErrorKind.REQUEST_IN_FLIGHT, busyMessage)
         }
         return try {
             block()
@@ -187,6 +187,9 @@ class AiNewsRepository(
             val refreshed = refreshModelCatalogue()
             if (refreshed is AiNewsResult.Success) {
                 cat = refreshed.data
+            } else if (refreshed is AiNewsResult.Failure && refreshed.kind == ProviderErrorKind.INVALID_KEY) {
+                // Fail fast so an invalid API key never wastes an inference call/slot.
+                return refreshed
             }
         }
         val projectFreeIds = cat.models.map { it.id }.toSet()
@@ -272,6 +275,7 @@ class AiNewsRepository(
 
     fun clearCachedContent(includeBookmarks: Boolean = false) {
         db.clearCachedContent(includeBookmarks)
+        settingsPrefs.edit().remove(KEY_LAST_NEWS_LIST_FETCH_MS).apply()
     }
 
     // ---------------- Cached Reads (Zero quota cost) ----------------
@@ -298,7 +302,8 @@ class AiNewsRepository(
     }
 
     suspend fun getLastNewsFetchMs(): Long = withContext(Dispatchers.IO) {
-        db.getLastNewsFetchMs()
+        val listTs = settingsPrefs.getLong(KEY_LAST_NEWS_LIST_FETCH_MS, 0L)
+        if (listTs > 0L) listTs else db.getLastNewsFetchMs()
     }
 
     suspend fun getRecentAnalyses(): List<AiAnalysis> = withContext(Dispatchers.IO) {
@@ -340,15 +345,17 @@ class AiNewsRepository(
     suspend fun refreshNewsStories(force: Boolean = false): AiNewsResult<List<NewsStory>> =
         withNonReentrantLock("news:stories", "News refresh already in progress.") {
             val cached = withContext(Dispatchers.IO) { db.getNewsStories(200) }
-            val lastMs = withContext(Dispatchers.IO) { db.getLastNewsFetchMs() }
+            val lastMs = getLastNewsFetchMs()
             val ageMs = System.currentTimeMillis() - lastMs
             if (!force && cached.isNotEmpty() && lastMs > 0L && ageMs < NEWS_REFRESH_COOLDOWN_MS) {
                 return@withNonReentrantLock AiNewsResult.Success(cached, fromCache = true)
             }
             when (val res = forexApi.fetchNewsStories()) {
                 is AiNewsResult.Success -> {
+                    val now = System.currentTimeMillis()
                     val merged = withContext(Dispatchers.IO) {
                         db.upsertStories(res.data)
+                        settingsPrefs.edit().putLong(KEY_LAST_NEWS_LIST_FETCH_MS, now).apply()
                         db.getNewsStories(200)
                     }
                     AiNewsResult.Success(merged)
@@ -597,6 +604,10 @@ class AiNewsRepository(
             conv
         }
 
+    suspend fun deleteAnalysis(analysisId: String) = withContext(Dispatchers.IO) {
+        db.deleteAnalysis(analysisId)
+    }
+
     suspend fun clearAllAnalyses() = withContext(Dispatchers.IO) {
         db.clearAllAnalyses()
     }
@@ -708,6 +719,7 @@ class AiNewsRepository(
         private const val KEY_AUTO_CHART_CONTEXT = "auto_chart_context"
         private const val KEY_MODEL_MODE = "gemini_model_mode"
         private const val KEY_SELECTED_MODEL_ID = "gemini_selected_model_id"
+        private const val KEY_LAST_NEWS_LIST_FETCH_MS = "last_news_list_fetch_ms"
         private const val CALENDAR_REFRESH_COOLDOWN_MS = 10L * 60L * 1000L
         private const val NEWS_REFRESH_COOLDOWN_MS = 5L * 60L * 1000L
 

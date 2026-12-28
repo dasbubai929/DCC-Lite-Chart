@@ -303,7 +303,11 @@ class MainActivity : AppCompatActivity() {
         pendingBackupJson = null
         val backupFile = pendingBackupFile()
         if (uri == null) {
-            try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+            val writeJob = backupExportJob
+            lifecycleScope.launch(Dispatchers.IO) {
+                try { writeJob?.join() } catch (_: Exception) {}
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+            }
             return@registerForActivityResult
         }
         lifecycleScope.launch {

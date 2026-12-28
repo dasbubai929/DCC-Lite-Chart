@@ -642,6 +642,10 @@ class AiNewsDatabase(context: Context) :
         ).use { c -> return c.moveToFirst() }
     }
 
+    fun deleteAnalysis(analysisId: String) {
+        writableDatabase.delete("ai_analyses", "analysis_id = ?", arrayOf(analysisId))
+    }
+
     fun clearAllAnalyses() {
         writableDatabase.delete("ai_analyses", null, null)
     }

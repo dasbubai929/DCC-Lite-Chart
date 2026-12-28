@@ -10,6 +10,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
@@ -28,6 +29,18 @@ object ForexFactoryParser {
     val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
     private val IST_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.US)
     private val IST_DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM, hh:mm a 'IST'", Locale.US)
+    private val HUMAN_DATE_TIME_FORMATTERS: List<DateTimeFormatter> = listOf(
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d, yyyy h:mma").toFormatter(Locale.US),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d, yyyy h:mm a").toFormatter(Locale.US),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d, yyyy HH:mm[:ss]").toFormatter(Locale.US),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d MMM yyyy HH:mm[:ss]").toFormatter(Locale.US),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("yyyy-MM-dd h:mma").toFormatter(Locale.US),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("yyyy-MM-dd h:mm a").toFormatter(Locale.US)
+    )
+    private val HUMAN_DATE_ONLY_FORMATTERS: List<DateTimeFormatter> = listOf(
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("MMM d, yyyy").toFormatter(Locale.US),
+        DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("d MMM yyyy").toFormatter(Locale.US)
+    )
     private val SCRIPT_STYLE_REGEX = Regex("(?is)<(script|style)[^>]*>.*?</\\1>")
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
     private val MULTI_WS_REGEX = Regex("[ \\t\\r]+")
@@ -418,6 +431,19 @@ object ForexFactoryParser {
     }
 
     /**
+     * Matches a news story against a currency/instrument filter pill, including multi-currency
+     * instrument tags stored in [NewsStory.categories] (e.g. "EUR/USD", "Gold/USD").
+     */
+    fun storyMatchesCurrency(story: NewsStory, currencyFilter: String): Boolean {
+        val f = currencyFilter.trim()
+        if (f.isEmpty() || f.equals("ALL", ignoreCase = true)) return true
+        if (story.currency.equals(f, ignoreCase = true)) return true
+        val regex = Regex("(?<![A-Za-z0-9])${Regex.escape(f)}(?![A-Za-z0-9])", RegexOption.IGNORE_CASE)
+        if (!story.currency.isNullOrBlank() && regex.containsMatchIn(story.currency)) return true
+        return story.categories.any { cat -> regex.containsMatchIn(cat) }
+    }
+
+    /**
      * Returns the Monday..Sunday (inclusive) IST week range covering [dateStr] (YYYY-MM-DD).
      */
     fun weekRangeIst(dateStr: String): Pair<String, String> {
@@ -459,12 +485,31 @@ object ForexFactoryParser {
         try {
             return Instant.parse(raw).toEpochMilli()
         } catch (_: Exception) {}
+        // RFC-1123 (e.g. "Mon, 28 Dec 2026 15:30:00 GMT")
+        try {
+            return ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+        } catch (_: Exception) {}
         // Local date-time (already requested in Asia/Kolkata)
         try {
             return LocalDateTime.parse(raw.replace(' ', 'T')).atZone(IST_ZONE).toInstant().toEpochMilli()
         } catch (_: Exception) {}
-        // Combine date + HH:mm (24h or 12h) in Asia/Kolkata
+        // Common human-readable news date-time formats (interpreted in Asia/Kolkata when zone omitted)
+        val normalizedRaw = MULTI_WS_REGEX.replace(raw, " ")
+        for (fmt in HUMAN_DATE_TIME_FORMATTERS) {
+            try {
+                return LocalDateTime.parse(normalizedRaw, fmt).atZone(IST_ZONE).toInstant().toEpochMilli()
+            } catch (_: Exception) {}
+        }
+        // Human-readable date-only fallback when paired time is absent
         val t = secondaryTime?.trim().orEmpty()
+        if (t.isEmpty()) {
+            for (fmt in HUMAN_DATE_ONLY_FORMATTERS) {
+                try {
+                    return LocalDate.parse(normalizedRaw, fmt).atStartOfDay(IST_ZONE).toInstant().toEpochMilli()
+                } catch (_: Exception) {}
+            }
+        }
+        // Combine date + HH:mm (24h or 12h) in Asia/Kolkata
         if (raw.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && t.isNotEmpty()) {
             val date = try { LocalDate.parse(raw) } catch (_: Exception) { return null }
             val lower = t.lowercase(Locale.US)
