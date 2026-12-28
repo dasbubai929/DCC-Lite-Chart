@@ -780,8 +780,7 @@ object AiNewsDialog {
                         })
                     }
                     cachedStories.isEmpty() -> {
-                        val ahLim = repo.quotaManager.getApiHubState().hardLimit
-                        statusTv.text = "No cached news yet. Tap Refresh to fetch from APIHub (uses 1 of $ahLim/mo)."
+                        statusTv.text = "No cached news yet."
                         statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
@@ -1095,7 +1094,11 @@ object AiNewsDialog {
             val impactRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             val impactBtns = LinkedHashMap<CalendarImpact, Button>()
             fun syncCalImpactChips() {
+                val hasUnknown = cachedCalendar.any { it.impact == CalendarImpact.UNKNOWN }
                 for ((imp, b) in impactBtns) {
+                    if (imp == CalendarImpact.UNKNOWN) {
+                        b.visibility = if (hasUnknown) View.VISIBLE else View.GONE
+                    }
                     val enabled = calEnabledImpacts.contains(imp)
                     val col = impactColor(imp)
                     b.setTextColor(Color.parseColor(if (enabled) ACCENT_DARK else TEXT_MUTED))
@@ -1312,6 +1315,7 @@ object AiNewsDialog {
             }
 
             renderCalendar = { customStatus, statusColor, statusBg, statusStroke ->
+                syncCalImpactChips()
                 listContainer.removeAllViews()
                 val q = calSearchQuery.trim().lowercase(Locale.US)
                 val filtered = cachedCalendar.filter { e ->
@@ -1344,7 +1348,7 @@ object AiNewsDialog {
                     }
                     cachedCalendar.isEmpty() -> {
                         val ageStr = formatRelativeAge(lastCalFetchMs)?.let { " (Checked $it)" }.orEmpty()
-                        statusTv.text = "No cached events for $calDateStr$ageStr. Tap Refresh to fetch all impact levels (1 of 80/mo)."
+                        statusTv.text = "No cached events for $calDateStr$ageStr."
                         statusTv.setTextColor(Color.parseColor(TEXT_MUTED))
                         statusTv.background = rounded(BG_SUBCARD, 9, STROKE)
                     }
@@ -1431,17 +1435,12 @@ object AiNewsDialog {
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor(TEXT_PRIMARY))
             })
-            titleBox.addView(TextView(activity).apply {
-                text = "Model: ${repo.getActiveModelIdDisplay()} · 24h Smart Hybrid snapshot"
-                textSize = 9.5f
-                setTextColor(Color.parseColor(ACCENT))
-            })
             val analyzeBtn = makeBtn("Analyze Chart", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34)
             topBar.addView(titleBox)
             topBar.addView(analyzeBtn)
             wrap.addView(topBar)
 
-            val statusTv = statusBanner("Sentiment is an AI interpretation, never a trading signal. Manual trigger only; cached results use 0 quota.")
+            val statusTv = statusBanner("").apply { visibility = View.GONE }
             wrap.addView(statusTv)
 
             val listContainer = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -1458,7 +1457,7 @@ object AiNewsDialog {
                     return
                 }
                 if (cachedAnalyses.isEmpty()) {
-                    listContainer.addView(statusBanner("No saved analyses yet. Tap 'Analyze Chart' (active 24h chart + relevant news), or tap Summary / Detailed AI on any story or event."))
+                    listContainer.addView(statusBanner("No saved analyses yet."))
                     return
                 }
                 for (a in cachedAnalyses) {
@@ -1481,6 +1480,7 @@ object AiNewsDialog {
                 if (insightsInFlight) return@setOnClickListener
                 insightsInFlight = true
                 syncInsightButtons()
+                statusTv.visibility = View.VISIBLE
                 statusTv.text = "Analyzing active chart (24h Smart Hybrid) via ${repo.getActiveModelIdDisplay()}…"
                 statusTv.setTextColor(Color.parseColor(ACCENT))
                 statusTv.background = rounded("#221F17", 9, "#52462A")
@@ -1492,8 +1492,9 @@ object AiNewsDialog {
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedAnalyses = repo.getRecentAnalyses()
+                            statusTv.visibility = View.VISIBLE
                             statusTv.text = if (res.fromCache) {
-                                "Loaded identical chart insight from cache (0 quota used)."
+                                "Loaded from cache."
                             } else {
                                 "Chart insight complete via ${res.data.displayModel()}."
                             }
@@ -1502,6 +1503,7 @@ object AiNewsDialog {
                             if (activeTab == Tab.INSIGHTS) renderInsights()
                         }
                         is AiNewsResult.Failure -> {
+                            statusTv.visibility = View.VISIBLE
                             statusTv.text = res.message
                             statusTv.setTextColor(Color.parseColor(BEAR_RED))
                             statusTv.background = rounded(ERR_BG, 9, "#5E2A30")

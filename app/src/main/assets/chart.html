@@ -5337,13 +5337,14 @@ function renderOverlayFrame() {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.font = `700 ${lblSize} sans-serif`;
+        const ibAlignedX = rawX + klLane;
         const placedIb = [];
         for (let i = 0; i < ibLabels.length; i++) {
           const it = ibLabels[i];
-          if (!Number.isFinite(it.x) || !Number.isFinite(it.y) || it.y < 6 || it.y > paneH - 6) continue;
+          if (!Number.isFinite(it.y) || it.y < 6 || it.y > paneH - 6) continue;
           const w = Math.ceil(ctx.measureText(it.text).width) + 6;
-          if (it.x + w < 0 || it.x > paneW) continue;
-          placedIb.push({ ...it, w, drawY: it.y });
+          if (ibAlignedX + w < 0 || ibAlignedX > paneW) continue;
+          placedIb.push({ ...it, x: ibAlignedX, w, drawY: it.y });
         }
         const fixedObstacles = [];
         for (let i = 0; i < items.length; i++) {
