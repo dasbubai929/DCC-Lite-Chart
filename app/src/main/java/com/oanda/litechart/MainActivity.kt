@@ -3084,7 +3084,7 @@ class MainActivity : AppCompatActivity() {
                 res.onSuccess { patch ->
                     completedOk = true
                     webView.evaluateJavascript(
-                        "window.patchVpSource && window.patchVpSource(${patch.json}, ${JSONObject.quote(patch.vpAutoTf)});",
+                        "window.patchVpSource && window.patchVpSource(${JSONObject.quote(patch.json)}, ${JSONObject.quote(patch.vpAutoTf)});",
                         null
                     )
                 }
@@ -3132,7 +3132,7 @@ class MainActivity : AppCompatActivity() {
                         latestKnownPrice = warm.lastClose
                     }
                     lastConnectionState = "offline"
-                    val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, 'OANDA', true, true, ${JSONObject.quote(market.name)}); window.setConnectionState && window.setConnectionState('offline');"
+                    val warmCall = "window.loadDccBundle(${JSONObject.quote(warm.json)}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, 'OANDA', true, true, ${JSONObject.quote(market.name)}); window.setConnectionState && window.setConnectionState('offline');"
                     webView.evaluateJavascript(warmCall, null)
                     syncAlertsToChart()
                 } else {
@@ -3183,7 +3183,7 @@ class MainActivity : AppCompatActivity() {
                     latestKnownPrice = warm.lastClose
                 }
                 setSyncingIndicator(true)
-                val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true, ${JSONObject.quote(market.name)});"
+                val warmCall = "window.loadDccBundle(${JSONObject.quote(warm.json)}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true, ${JSONObject.quote(market.name)});"
                 webView.evaluateJavascript(warmCall, null)
                 syncAlertsToChart()
             } else if (isActive && loadedKey == key) {
@@ -3221,7 +3221,7 @@ class MainActivity : AppCompatActivity() {
                     val prefix = if (!hasWarmBundle) {
                         "window.prepareChartLoading && window.prepareChartLoading('Computing candles, VWAPs and Volume Profile…');"
                     } else ""
-                    val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
+                    val call = "$prefix window.loadDccBundle(${JSONObject.quote(primary.json)}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
                     webView.evaluateJavascript(call, null)
                     syncAlertsToChart()
                 } else {
@@ -3252,7 +3252,7 @@ class MainActivity : AppCompatActivity() {
                             mtfDone = true
                             if (patch.updatedCount > 0) {
                                 webView.evaluateJavascript(
-                                    "window.patchMtfBundle && window.patchMtfBundle(${patch.json});",
+                                    "window.patchMtfBundle && window.patchMtfBundle(${JSONObject.quote(patch.json)});",
                                     null
                                 )
                             }
