@@ -196,6 +196,14 @@ class AiNewsRepository(
         GeminiModelMode.INDIVIDUAL -> selectedIndividualModelId ?: "None selected"
     }
 
+    /**
+     * Never returns UI placeholder text like "None selected"; always yields a valid Gemini model ID.
+     */
+    private fun resolveActiveGeminiModelIdOrDefault(): String =
+        getActiveModelIdDisplay()
+            .takeIf { GeminiModelEligibility.isVerifiedFreeModelId(it) }
+            ?: GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID
+
     suspend fun refreshModelCatalogue(): AiNewsResult<GeminiCatalogueState> =
         withNonReentrantLock("models:gemini_catalogue", "Model catalogue refresh already in progress.") {
             val startGen = geminiKeyGeneration.get()
@@ -268,22 +276,27 @@ class AiNewsRepository(
     fun setGeminiProviderEnforced(enabled: Boolean) = quotaManager.setGeminiProviderEnforced(enabled)
 
     fun addProviderKeysBatch(type: ProviderKeyType, rawInput: String): Int {
+        val parsed = SecureKeyStore.parseKeyBatch(rawInput)
         val added = keyStore.addKeysBatch(type, rawInput)
-        if (added > 0) {
-            when (type) {
-                ProviderKeyType.GEMINI -> {
-                    for (k in SecureKeyStore.parseKeyBatch(rawInput)) {
-                        quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GEMINI, k)
-                    }
+        // Always clear authInvalid when a user explicitly adds/re-pastes keys.
+        when (type) {
+            ProviderKeyType.GEMINI -> {
+                for (k in parsed) {
+                    quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GEMINI, k)
+                }
+                if (added > 0) {
+                    geminiKeyGeneration.incrementAndGet()
+                    modelCatalogue.clearCache()
+                    unavailableModelIds.clear()
                     quotaManager.clearAllGeminiModelCooldowns()
                 }
-                ProviderKeyType.GROQ -> {
-                    for (k in SecureKeyStore.parseKeyBatch(rawInput)) {
-                        quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GROQ, k)
-                    }
-                }
-                else -> {}
             }
+            ProviderKeyType.GROQ -> {
+                for (k in parsed) {
+                    quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GROQ, k)
+                }
+            }
+            else -> {}
         }
         return added
     }
@@ -297,6 +310,8 @@ class AiNewsRepository(
             selectedIndividualModelId = null
             quotaManager.clearAllGeminiModelCooldowns()
             lastGeminiDiagnostic = null
+        } else if (ok && type == ProviderKeyType.GROQ && !keyStore.hasKey(ProviderKeyType.GROQ)) {
+            setGroqVerifiedAvailableModels(emptySet())
         }
         return ok
     }
@@ -677,15 +692,21 @@ class AiNewsRepository(
     // ---------------- Gemini & Groq Connection Tests & Gateway Execution ----------------
 
     suspend fun testGeminiConnection(explicitApiKey: String? = null): AiNewsResult<GeminiCompletion> {
-        val resolved = resolveValidatedModelForRequest()
         val modelId: String
         val availableSet: Set<String>
-        if (resolved is AiNewsResult.Success) {
-            modelId = resolved.data.first
-            availableSet = resolved.data.second
-        } else {
-            modelId = GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID
+        if (!explicitApiKey.isNullOrBlank()) {
+            // Test the exact key clicked without refreshing catalogue using Key #1.
+            modelId = resolveActiveGeminiModelIdOrDefault()
             availableSet = emptySet()
+        } else {
+            val resolved = resolveValidatedModelForRequest()
+            if (resolved is AiNewsResult.Success) {
+                modelId = resolved.data.first
+                availableSet = resolved.data.second
+            } else {
+                modelId = GeminiModelEligibility.DEFAULT_RECOMMENDED_MODEL_ID
+                availableSet = emptySet()
+            }
         }
         val startedMs = System.currentTimeMillis()
         val res = geminiApi.testConnection(
@@ -695,12 +716,18 @@ class AiNewsRepository(
         )
         recordDiagnostic(modelId, res, (System.currentTimeMillis() - startedMs).coerceAtLeast(0L))
         if (res is AiNewsResult.Success) {
-            lastUsedGatewayModelId = res.data.modelId
-            quotaManager.recordModelRequestStart(res.data.modelId, 20)
-            quotaManager.recordModelSuccess(res.data.modelId, res.data.promptTokens, res.data.candidateTokens, res.data.totalTokens)
+            lastUsedGatewayModelId = modelId
+            val rid = quotaManager.recordModelRequestStart(modelId, 20)
+            quotaManager.recordModelSuccess(modelId, res.data.promptTokens, res.data.candidateTokens, res.data.totalTokens, rid)
         } else if (res is AiNewsResult.Failure) {
-            quotaManager.recordModelRequestStart(modelId, 20)
-            quotaManager.recordModelFailure(modelId, res.kind, res.message, res.retryAfterMs)
+            val isLocalBlock = res.kind == ProviderErrorKind.MISSING_KEY ||
+                res.kind == ProviderErrorKind.COOLDOWN_ACTIVE ||
+                res.kind == ProviderErrorKind.QUOTA_EXHAUSTED ||
+                res.kind == ProviderErrorKind.BLOCKED_POLICY
+            if (!isLocalBlock) {
+                quotaManager.recordModelRequestStart(modelId, 20)
+                quotaManager.recordModelFailure(modelId, res.kind, res.message, res.retryAfterMs, suppressCooldown = !explicitApiKey.isNullOrBlank())
+            }
         }
         return res
     }
@@ -721,10 +748,15 @@ class AiNewsRepository(
         when (res) {
             is AiNewsResult.Success -> {
                 lastUsedGatewayModelId = modelId
-                quotaManager.recordModelSuccess(modelId, res.data.promptTokens, res.data.completionTokens, res.data.totalTokens)
+                quotaManager.recordModelSuccess(modelId, res.data.promptTokens, res.data.completionTokens, res.data.totalTokens, res.data.reservationId)
             }
             is AiNewsResult.Failure -> {
-                quotaManager.recordModelFailure(modelId, res.kind, res.message, res.retryAfterMs)
+                val isLocalBlock = res.kind == ProviderErrorKind.MISSING_KEY ||
+                    res.kind == ProviderErrorKind.COOLDOWN_ACTIVE ||
+                    res.kind == ProviderErrorKind.QUOTA_EXHAUSTED
+                if (!isLocalBlock) {
+                    quotaManager.recordModelFailure(modelId, res.kind, res.message, res.retryAfterMs, suppressCooldown = !explicitApiKey.isNullOrBlank())
+                }
             }
         }
         return res
@@ -871,7 +903,7 @@ class AiNewsRepository(
         systemPromptOverride: String? = null,
         taskComplexity: AiTaskComplexity = AiTaskComplexity.ORDINARY
     ): AiNewsResult<AiAnalysis> {
-        val activeGemini = getActiveModelIdDisplay()
+        val activeGemini = resolveActiveGeminiModelIdOrDefault()
         val catIds = if (keyStore.hasKey(ProviderKeyType.GEMINI)) {
             modelCatalogue.loadCached().models.map { it.id }.toSet()
         } else emptySet()
@@ -972,7 +1004,7 @@ class AiNewsRepository(
             }
             historyPairs.add("user" to groundedTurn)
             val normalizedHistory = GeminiPolicy.normalizeContentsRoles(historyPairs)
-            val activeGemini = getActiveModelIdDisplay()
+            val activeGemini = resolveActiveGeminiModelIdOrDefault()
             val catIds = if (keyStore.hasKey(ProviderKeyType.GEMINI)) {
                 modelCatalogue.loadCached().models.map { it.id }.toSet()
             } else emptySet()

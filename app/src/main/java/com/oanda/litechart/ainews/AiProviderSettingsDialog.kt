@@ -484,11 +484,21 @@ object AiProviderSettingsDialog {
             val keyType = if (isGroq) ProviderKeyType.GROQ else ProviderKeyType.GEMINI
             val provider = if (isGroq) GatewayProvider.GROQ else GatewayProvider.GEMINI
             val keys = repo.keyStore.getKeyList(keyType)
-            if (keys.isEmpty()) return Triple("NO KEY", TEXT_MUTED, "#1C2432")
+            if (keys.isEmpty()) {
+                return if (repo.keyStore.hasUnreadableKeyData(keyType)) Triple("KEY ERR", ERR_RED, ERR_BG)
+                else Triple("NO KEY", TEXT_MUTED, "#1C2432")
+            }
             val nowMs = System.currentTimeMillis()
             val states = keys.map { repo.quotaManager.getGatewayKeyState(provider, it) }
-            if (states.all { it.paymentBlocked402 }) return Triple("402 STOP", ERR_RED, ERR_BG)
-            if (states.all { it.authInvalid }) return Triple("AUTH ERR", ERR_RED, ERR_BG)
+            val eligibleCount = states.count { it.isEligible(nowMs) }
+            if (eligibleCount == 0) {
+                return when {
+                    states.any { it.cooldownUntilMs > nowMs } -> Triple("COOLDOWN", WARN_AMBER, WARN_BG)
+                    states.any { it.paymentBlocked402 } -> Triple("402 STOP", ERR_RED, ERR_BG)
+                    states.any { it.authInvalid } -> Triple("AUTH ERR", ERR_RED, ERR_BG)
+                    else -> Triple("BLOCKED", ERR_RED, ERR_BG)
+                }
+            }
             val cd = repo.quotaManager.getModelCooldownUntilMs(modelId)
             if (cd > nowMs) return Triple("COOLDOWN", WARN_AMBER, WARN_BG)
             if (isGroq) {
@@ -759,6 +769,8 @@ object AiProviderSettingsDialog {
                 val summary = repo.quotaManager.getPoolSummary(provider, keys)
                 val nowMs = System.currentTimeMillis()
                 when {
+                    summary.totalKeys == 0 && repo.keyStore.hasUnreadableKeyData(keyType) ->
+                        applyBadge(badge, "KEYSTORE ERR", ERR_RED, ERR_BG, "#612B32")
                     summary.totalKeys == 0 -> applyBadge(badge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
                     summary.eligibleKeys == 0 && summary.any402 -> applyBadge(badge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
                     summary.eligibleKeys == 0 && summary.anyCooldown -> applyBadge(badge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
@@ -766,11 +778,12 @@ object AiProviderSettingsDialog {
                     else -> applyBadge(badge, "ACTIVE · ${summary.eligibleKeys}/${summary.totalKeys}", OK_GREEN, OK_BG, "#1D4A3C")
                 }
                 val rem = (summary.totalLimit - summary.totalUsed).coerceAtLeast(0)
-                val activeNote = if (summary.activeKeyIndex >= 0) "Active: Key ${summary.activeKeyIndex + 1}" else "No eligible key"
-                metaTv.text = if (summary.totalKeys == 0) {
-                    "No keys added yet · Paste one key or comma-separated keys below"
-                } else {
-                    "Pool: ${summary.totalUsed} / ${summary.totalLimit} used · $rem left · $activeNote"
+                val activeNote = if (summary.activeKeyIndex >= 0) "Active: Key ${summary.activeKeyIndex + 1}" else "No eligible key (tap Test to re-verify INVALID keys)"
+                metaTv.text = when {
+                    summary.totalKeys == 0 && repo.keyStore.hasUnreadableKeyData(keyType) ->
+                        "Encrypted key data could not be read — re-add your key(s) below."
+                    summary.totalKeys == 0 -> "No keys added yet · Paste one key or comma-separated keys below"
+                    else -> "Pool: ${summary.totalUsed} / ${summary.totalLimit} used · $rem left · $activeNote"
                 }
                 tintProgress(poolBar, summary.totalUsed, summary.totalLimit.coerceAtLeast(1))
                 capPill.text = "${summary.perKeyLimit} / key"
@@ -1282,9 +1295,16 @@ object AiProviderSettingsDialog {
             val eligibleCount = keyStates.count { it.isEligible(nowMs) }
             when {
                 st.stateCorrupted -> applyBadge(gmBadge, "PAUSED", ERR_RED, ERR_BG, "#612B32")
+                !hasKey && repo.keyStore.hasUnreadableKeyData(ProviderKeyType.GEMINI) ->
+                    applyBadge(gmBadge, "KEYSTORE ERR", ERR_RED, ERR_BG, "#612B32")
                 !hasKey -> applyBadge(gmBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
-                eligibleCount == 0 && keyStates.all { it.paymentBlocked402 } -> applyBadge(gmBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
-                eligibleCount == 0 && keyStates.all { it.authInvalid } -> applyBadge(gmBadge, "AUTH FAILED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 && keyStates.any { it.cooldownUntilMs > nowMs } ->
+                    applyBadge(gmBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
+                eligibleCount == 0 && keyStates.any { it.paymentBlocked402 } ->
+                    applyBadge(gmBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 && keyStates.any { it.authInvalid } ->
+                    applyBadge(gmBadge, "AUTH FAILED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 -> applyBadge(gmBadge, "BLOCKED", ERR_RED, ERR_BG, "#612B32")
                 cd != null -> applyBadge(gmBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
                 !st.providerEnforced && st.usedCount >= st.configuredLimit -> applyBadge(gmBadge, "CAP REACHED", WARN_AMBER, WARN_BG, "#59451F")
                 st.lastSuccessMs > 0L -> applyBadge(gmBadge, "ACTIVE · $eligibleCount/${keys.size}", OK_GREEN, OK_BG, "#1D4A3C")
@@ -1599,58 +1619,6 @@ object AiProviderSettingsDialog {
             )
         }
 
-        // Chart Snapshot Timeframe selector (under Gemini card)
-        val snapTfHeader = TextView(activity).apply {
-            text = "Chart Snapshot Timeframe"
-            textSize = 11f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(TEXT_SECONDARY))
-            setPadding(0, dp(8), 0, dp(4))
-        }
-        val snapTfRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(3))
-        }
-        val snapTfDescTv = TextView(activity).apply {
-            textSize = 10f
-            setTextColor(Color.parseColor(TEXT_MUTED))
-            setPadding(dp(2), 0, 0, dp(6))
-        }
-        val snapTfButtons = LinkedHashMap<String, TextView>()
-        fun syncSnapTfUi() {
-            val selected = repo.chartSnapshotTimeframe
-            for ((opt, tv) in snapTfButtons) {
-                val active = opt == selected
-                tv.background = rounded(if (active) ACCENT else BG_SUBCARD, 8, if (active) ACCENT else STROKE)
-                tv.setTextColor(Color.parseColor(if (active) ACCENT_DARK else TEXT_MUTED))
-                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            }
-            snapTfDescTv.text = ChartSnapshotConfig.describe(selected)
-        }
-        for (opt in ChartSnapshotConfig.ALLOWED_OPTIONS) {
-            val tv = TextView(activity).apply {
-                text = ChartSnapshotConfig.displayLabel(opt)
-                textSize = 10.5f
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(5), dp(10), dp(5))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)
-                ).apply { rightMargin = dp(5) }
-                setOnClickListener {
-                    repo.chartSnapshotTimeframe = opt
-                    syncSnapTfUi()
-                    onChanged?.invoke()
-                }
-            }
-            snapTfButtons[opt] = tv
-            snapTfRow.addView(tv)
-        }
-        val snapTfScroll = android.widget.HorizontalScrollView(activity).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(snapTfRow)
-        }
-        syncSnapTfUi()
-
         gmCard.addView(gmMetaTv)
         gmCard.addView(gmProgress)
         gmCard.addView(gmCooldownTv)
@@ -1660,9 +1628,6 @@ object AiProviderSettingsDialog {
         gmCard.addView(advGeminiToggleBtn)
         gmCard.addView(advGeminiBox)
         gmCard.addView(diagBox)
-        gmCard.addView(snapTfHeader)
-        gmCard.addView(snapTfScroll)
-        gmCard.addView(snapTfDescTv)
         gmCard.addView(autoCapRow)
         gmCard.addView(capHeader)
         gmCard.addView(limitSeek)
@@ -1821,10 +1786,16 @@ object AiProviderSettingsDialog {
             val keyStates = keys.map { repo.quotaManager.getGatewayKeyState(GatewayProvider.GROQ, it) }
             val eligibleCount = keyStates.count { it.isEligible(nowMs) }
             when {
+                keys.isEmpty() && repo.keyStore.hasUnreadableKeyData(ProviderKeyType.GROQ) ->
+                    applyBadge(groqBadge, "KEYSTORE ERR", ERR_RED, ERR_BG, "#612B32")
                 keys.isEmpty() -> applyBadge(groqBadge, "NOT SET", TEXT_MUTED, "#1C2432", STROKE)
-                eligibleCount == 0 && keyStates.all { it.paymentBlocked402 } -> applyBadge(groqBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
-                eligibleCount == 0 && keyStates.all { it.authInvalid } -> applyBadge(groqBadge, "AUTH FAILED", ERR_RED, ERR_BG, "#612B32")
-                eligibleCount == 0 -> applyBadge(groqBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
+                eligibleCount == 0 && keyStates.any { it.cooldownUntilMs > nowMs } ->
+                    applyBadge(groqBadge, "COOLDOWN", WARN_AMBER, WARN_BG, "#59451F")
+                eligibleCount == 0 && keyStates.any { it.paymentBlocked402 } ->
+                    applyBadge(groqBadge, "402 BLOCKED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 && keyStates.any { it.authInvalid } ->
+                    applyBadge(groqBadge, "AUTH FAILED", ERR_RED, ERR_BG, "#612B32")
+                eligibleCount == 0 -> applyBadge(groqBadge, "BLOCKED", ERR_RED, ERR_BG, "#612B32")
                 keyStates.any { it.lastSuccessMs > 0L } -> applyBadge(groqBadge, "ACTIVE · $eligibleCount/${keys.size}", OK_GREEN, OK_BG, "#1D4A3C")
                 else -> applyBadge(groqBadge, "SAVED · ${keys.size}", ACCENT, "#242118", "#5B4D2B")
             }
@@ -1834,7 +1805,7 @@ object AiProviderSettingsDialog {
             groqModelsRow.removeAllViews()
             val verified = repo.getGroqVerifiedAvailableModels()
             for (mId in AiGatewayModels.GROQ_MODEL_IDS) {
-                val (sLbl, sFg, sBg) = when {
+                val (sLbl, sFg, _) = when {
                     keys.isEmpty() -> Triple("NO KEY", TEXT_MUTED, "#1C2432")
                     verified.contains(mId) -> Triple("AVAILABLE", OK_GREEN, OK_BG)
                     else -> Triple("UNCHECKED", TEXT_SECONDARY, "#1C2432")
@@ -1900,6 +1871,10 @@ object AiProviderSettingsDialog {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(0, dp(5), 0, 0)
                 }
+                val rowBtns2 = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(4), 0, 0)
+                }
                 val testing = groqTestingFps.contains(ks.fingerprint)
                 rowBtns.addView(Button(activity).apply {
                     text = if (testing) "…" else "Test Models"
@@ -1958,7 +1933,7 @@ object AiProviderSettingsDialog {
                     background = ripple("#1F2A3C", 6, "#3D4C63")
                     minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
                     stateListAnimator = null; setPadding(dp(7), 0, dp(7), 0)
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28))
                     setOnClickListener {
                         groqTestingFps.add(ks.fingerprint); refreshGroqUi()
                         scope.launch {
@@ -1976,7 +1951,7 @@ object AiProviderSettingsDialog {
                     }
                 })
                 if (keys.size > 1) {
-                    rowBtns.addView(Button(activity).apply {
+                    rowBtns2.addView(Button(activity).apply {
                         text = "▲"; textSize = 10f; isEnabled = i > 0
                         setTextColor(Color.parseColor(if (i > 0) TEXT_SECONDARY else "#475569"))
                         background = ripple(BG_CARD, 6, STROKE)
@@ -1985,7 +1960,7 @@ object AiProviderSettingsDialog {
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
                         setOnClickListener { repo.moveProviderKey(ProviderKeyType.GROQ, i, i - 1); refreshGroqUi(); onChanged?.invoke() }
                     })
-                    rowBtns.addView(Button(activity).apply {
+                    rowBtns2.addView(Button(activity).apply {
                         text = "▼"; textSize = 10f; isEnabled = i < keys.lastIndex
                         setTextColor(Color.parseColor(if (i < keys.lastIndex) TEXT_SECONDARY else "#475569"))
                         background = ripple(BG_CARD, 6, STROKE)
@@ -1996,7 +1971,7 @@ object AiProviderSettingsDialog {
                     })
                 }
                 if (ks.paymentBlocked402) {
-                    rowBtns.addView(Button(activity).apply {
+                    rowBtns2.addView(Button(activity).apply {
                         text = "Clear 402"; isAllCaps = false; textSize = 10f
                         setTextColor(Color.parseColor(WARN_AMBER))
                         background = ripple(WARN_BG, 6, "#5C4726")
@@ -2009,8 +1984,8 @@ object AiProviderSettingsDialog {
                         }
                     })
                 }
-                rowBtns.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-                rowBtns.addView(Button(activity).apply {
+                rowBtns2.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+                rowBtns2.addView(Button(activity).apply {
                     text = "Remove"; isAllCaps = false; textSize = 10f
                     setTextColor(Color.parseColor(ERR_RED))
                     background = ripple("#241920", 6, "#4A2A31")
@@ -2031,6 +2006,7 @@ object AiProviderSettingsDialog {
                     }
                 })
                 slotCard.addView(rowBtns)
+                slotCard.addView(rowBtns2)
                 groqSlotsCol.addView(slotCard)
             }
 
@@ -2132,6 +2108,61 @@ object AiProviderSettingsDialog {
         switchRow.addView(switchTextCol)
         switchRow.addView(ctxSwitch)
         prefCard.addView(switchRow)
+
+        // Global Chart Snapshot Timeframe selector (applies to GPT-OSS, Qwen & Gemini)
+        val snapTfHeader = TextView(activity).apply {
+            text = "Chart Snapshot Timeframe (All AI Models)"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(TEXT_SECONDARY))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val snapTfRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(3))
+        }
+        val snapTfDescTv = TextView(activity).apply {
+            textSize = 10f
+            setTextColor(Color.parseColor(TEXT_MUTED))
+            setPadding(dp(2), 0, 0, dp(2))
+        }
+        val snapTfButtons = LinkedHashMap<String, TextView>()
+        fun syncSnapTfUi() {
+            val selected = repo.chartSnapshotTimeframe
+            for ((opt, tv) in snapTfButtons) {
+                val active = opt == selected
+                tv.background = rounded(if (active) ACCENT else BG_SUBCARD, 8, if (active) ACCENT else STROKE)
+                tv.setTextColor(Color.parseColor(if (active) ACCENT_DARK else TEXT_MUTED))
+                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            snapTfDescTv.text = ChartSnapshotConfig.describe(selected)
+        }
+        for (opt in ChartSnapshotConfig.ALLOWED_OPTIONS) {
+            val tv = TextView(activity).apply {
+                text = ChartSnapshotConfig.displayLabel(opt)
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)
+                ).apply { rightMargin = dp(5) }
+                setOnClickListener {
+                    repo.chartSnapshotTimeframe = opt
+                    syncSnapTfUi()
+                    onChanged?.invoke()
+                }
+            }
+            snapTfButtons[opt] = tv
+            snapTfRow.addView(tv)
+        }
+        val snapTfScroll = android.widget.HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(snapTfRow)
+        }
+        syncSnapTfUi()
+        prefCard.addView(snapTfHeader)
+        prefCard.addView(snapTfScroll)
+        prefCard.addView(snapTfDescTv)
 
         val cacheCountsTv = TextView(activity).apply {
             text = "Checking local cache…"

@@ -336,9 +336,8 @@ object AiNewsDialog {
                 tv.totalKeys > 0 && tv.eligibleKeys == 0 -> AMBER_MED
                 else -> TEXT_SECONDARY
             }))
-            val hasGroq = repo.keyStore.hasKey(ProviderKeyType.GROQ)
             gmChipTv.text = when (repo.gatewaySelectionMode) {
-                GatewaySelectionMode.AUTO -> if (gm.providerEnforced) "AI Auto" else "Gem ${gm.usedCount}/${gm.configuredLimit}" + (if (hasGroq) "+G" else "")
+                GatewaySelectionMode.AUTO -> "AI Auto"
                 GatewaySelectionMode.GEMINI -> if (gm.providerEnforced) "Gem · Auto" else "Gem ${gm.usedCount}/${gm.configuredLimit}"
                 GatewaySelectionMode.GPT_OSS_120B -> "GPT-OSS"
                 GatewaySelectionMode.QWEN_3_8_27B -> "Qwen 3.8"
@@ -412,8 +411,15 @@ object AiNewsDialog {
         var assistantJob: Job? = null
         var inFlightConvId: String? = null
         var pendingAssistantQuestion: String? = null
+        var assistantDraft: String = ""
+        var activeAssistantInputEt: EditText? = null
+        var activeAssistantSyncSend: (() -> Unit)? = null
+        var activeAssistantRender: ((String?, String, String, String) -> Unit)? = null
         var insightsInFlight = false
         var insightsJob: Job? = null
+        var activeInsightsBtn: Button? = null
+        var activeInsightsStatusTv: TextView? = null
+        var activeInsightsRender: (() -> Unit)? = null
         val inFlightDetailIds = mutableSetOf<String>()
         val inFlightStoryAiKeys = mutableSetOf<String>()
         val failedAutoFetchWeeks = mutableSetOf<String>()
@@ -754,7 +760,7 @@ object AiNewsDialog {
                     }
                 }
             }
-            val dlg = showSafeAlert(AlertDialog.Builder(activity).setTitle(event.title).setView(ScrollView(activity).apply { setBackgroundColor(Color.parseColor(BG_SHEET)); addView(box) }).setPositiveButton("Close", null)) ?: return
+            showSafeAlert(AlertDialog.Builder(activity).setTitle(event.title).setView(ScrollView(activity).apply { setBackgroundColor(Color.parseColor(BG_SHEET)); addView(box) }).setPositiveButton("Close", null)) ?: return
             if (indId == null) { statusTv.text = "Investing.com indicator ID unavailable for this event."; return }
             scope.launch {
                 val cachedD = repo.getCachedEventDetail(indId)
@@ -1418,10 +1424,17 @@ object AiNewsDialog {
             topBar.addView(TextView(activity).apply { text = "AI Insights"; textSize = 13f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor(TEXT_PRIMARY)); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
             topBar.addView(pill("Snap: ${ChartSnapshotConfig.displayLabel(repo.chartSnapshotTimeframe)}", ACCENT, "#221F17", "#52462A").apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
             val clearBtn = makeBtn("Clear", BEAR_RED, "#241920", "#4A2A31", heightDp = 34).apply { textSize = 10.5f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { rightMargin = dp(6) } }
-            val analyzeBtn = makeBtn("Analyze Chart", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34)
+            val analyzeBtn = makeBtn(if (insightsInFlight) "Analyzing…" else "Analyze Chart", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 34).apply {
+                isEnabled = !insightsInFlight
+            }
             topBar.addView(clearBtn); topBar.addView(analyzeBtn); wrap.addView(topBar)
 
-            val statusTv = statusBanner("").apply { visibility = View.GONE }; wrap.addView(statusTv)
+            val statusTv = statusBanner(
+                if (insightsInFlight) "Analyzing chart via ${repo.getActiveGatewayShortLabel()}…" else ""
+            ).apply { visibility = if (insightsInFlight) View.VISIBLE else View.GONE }
+            wrap.addView(statusTv)
+            activeInsightsBtn = analyzeBtn
+            activeInsightsStatusTv = statusTv
             val listContainer = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
             wrap.addView(NestedScrollView(activity).apply { isNestedScrollingEnabled = true; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f); addView(listContainer) })
 
@@ -1439,10 +1452,13 @@ object AiNewsDialog {
                     }))
                 }
             }
+            activeInsightsRender = ::renderInsights
             clearBtn.setOnClickListener {
                 showSafeAlert(AlertDialog.Builder(activity).setTitle("Clear saved insights?").setPositiveButton("Clear") { _, _ ->
-                    insightsJob?.cancel(); insightsInFlight = false; analyzeBtn.isEnabled = true; analyzeBtn.text = "Analyze Chart"
-                    scope.launch { repo.clearAllAnalyses(); cachedAnalyses = emptyList(); renderInsights() }
+                    insightsJob?.cancel(); insightsInFlight = false
+                    activeInsightsBtn?.apply { isEnabled = true; text = "Analyze Chart" }
+                    activeInsightsStatusTv?.visibility = View.GONE
+                    scope.launch { repo.clearAllAnalyses(); cachedAnalyses = emptyList(); activeInsightsRender?.invoke() }
                 }.setNegativeButton("Cancel", null))
             }
             analyzeBtn.setOnClickListener {
@@ -1451,22 +1467,30 @@ object AiNewsDialog {
                 statusTv.visibility = View.VISIBLE; statusTv.text = "Analyzing chart via ${repo.getActiveGatewayShortLabel()}…"
                 insightsJob = scope.launch {
                     val res = try { repo.analyzeLatestOverview(currentChartContext(), currentChartSnapshot()) } finally {
-                        insightsJob = null; insightsInFlight = false; analyzeBtn.isEnabled = true; analyzeBtn.text = "Analyze Chart"; setBusy(false)
+                        insightsJob = null; insightsInFlight = false; setBusy(false)
+                        activeInsightsBtn?.apply { isEnabled = true; text = "Analyze Chart" }
                     }
                     updateHeaderChips()
+                    val stView = activeInsightsStatusTv
                     when (res) {
                         is AiNewsResult.Success -> {
                             cachedAnalyses = repo.getRecentAnalyses()
-                            statusTv.text = when {
-                                res.fromCache -> "Loaded from cache (${res.data.displayModelLabel()})."
-                                !res.data.fallbackNotice.isNullOrBlank() -> res.data.fallbackNotice
-                                else -> "Insight complete via ${res.data.displayModelLabel()}."
+                            stView?.apply {
+                                visibility = View.VISIBLE
+                                text = when {
+                                    res.fromCache -> "Loaded from cache (${res.data.displayModelLabel()})."
+                                    !res.data.fallbackNotice.isNullOrBlank() -> res.data.fallbackNotice
+                                    else -> "Insight complete via ${res.data.displayModelLabel()}."
+                                }
+                                setTextColor(Color.parseColor(BULL_GREEN)); background = rounded(OK_BG, 9, "#1D4A3C")
                             }
-                            statusTv.setTextColor(Color.parseColor(BULL_GREEN)); statusTv.background = rounded(OK_BG, 9, "#1D4A3C")
-                            if (activeTab == Tab.INSIGHTS) renderInsights()
+                            if (activeTab == Tab.INSIGHTS) activeInsightsRender?.invoke()
                         }
                         is AiNewsResult.Failure -> {
-                            statusTv.text = res.message; statusTv.setTextColor(Color.parseColor(BEAR_RED)); statusTv.background = rounded(ERR_BG, 9, "#5E2A30")
+                            stView?.apply {
+                                visibility = View.VISIBLE
+                                text = res.message; setTextColor(Color.parseColor(BEAR_RED)); background = rounded(ERR_BG, 9, "#5E2A30")
+                            }
                         }
                     }
                 }
@@ -1518,8 +1542,10 @@ object AiNewsDialog {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 setHorizontallyScrolling(false); maxLines = 3; imeOptions = EditorInfo.IME_ACTION_SEND
                 background = rounded(BG_INPUT, 10, STROKE); setPadding(dp(12), dp(9), dp(12), dp(9))
+                if (assistantDraft.isNotEmpty()) { setText(assistantDraft); setSelection(assistantDraft.length) }
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
             }
+            activeAssistantInputEt = inputEt
             val sendBtn = makeBtn("Send", ACCENT_DARK, ACCENT, ACCENT, bold = true, heightDp = 40)
             wrap.addView(LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(0, dp(8), 0, 0); addView(inputEt); addView(sendBtn) })
 
@@ -1588,9 +1614,11 @@ object AiNewsDialog {
             }
 
             fun syncSend() { sendBtn.isEnabled = !assistantInFlight; sendBtn.text = if (assistantInFlight) "…" else "Send" }
+            activeAssistantSyncSend = ::syncSend
+            activeAssistantRender = ::renderMessages
             newChatBtn.setOnClickListener {
                 if (assistantInFlight) return@setOnClickListener
-                activeConv = null; activeMessages = emptyList(); pendingAssistantQuestion = null; inFlightConvId = null; renderMessages("Ready for a new conversation.", BULL_GREEN, OK_BG, "#1D4A3C")
+                activeConv = null; activeMessages = emptyList(); pendingAssistantQuestion = null; inFlightConvId = null; assistantDraft = ""; inputEt.setText(""); renderMessages("Ready for a new conversation.", BULL_GREEN, OK_BG, "#1D4A3C")
             }
             histBtn.setOnClickListener {
                 scope.launch {
@@ -1603,39 +1631,51 @@ object AiNewsDialog {
             }
             clearBtn.setOnClickListener {
                 showSafeAlert(AlertDialog.Builder(activity).setTitle("Clear chat history?").setPositiveButton("Clear") { _, _ ->
-                    assistantJob?.cancel(); assistantInFlight = false; inFlightConvId = null; pendingAssistantQuestion = null
-                    scope.launch { repo.clearAllConversations(); conversations = emptyList(); activeConv = null; activeMessages = emptyList(); syncSend(); renderMessages("Chat history cleared.") }
+                    assistantJob?.cancel(); assistantInFlight = false; inFlightConvId = null; pendingAssistantQuestion = null; assistantDraft = ""
+                    scope.launch { repo.clearAllConversations(); conversations = emptyList(); activeConv = null; activeMessages = emptyList(); activeAssistantSyncSend?.invoke(); activeAssistantRender?.invoke("Chat history cleared.", TEXT_MUTED, BG_SUBCARD, STROKE) }
                 }.setNegativeButton("Cancel", null))
             }
             sendBtn.setOnClickListener {
                 if (assistantInFlight) return@setOnClickListener
                 val q = inputEt.text.toString().trim(); if (q.isEmpty()) return@setOnClickListener
-                assistantInFlight = true; pendingAssistantQuestion = q; syncSend(); setBusy(true); inputEt.setText("")
+                assistantInFlight = true; pendingAssistantQuestion = q; assistantDraft = ""; syncSend(); setBusy(true); inputEt.setText("")
                 renderMessages("Waiting for AI (${repo.getActiveGatewayShortLabel()})…", ACCENT, "#221F17", "#52462A")
                 assistantJob = scope.launch {
                     val existing = activeConv; val nowTs = System.currentTimeMillis(); val ctx = currentChartContext()
                     val conv = existing ?: AiChatConversation(UUID.randomUUID().toString(), "New Chat", nowTs, nowTs, ctx?.symbol, ctx?.timeframe).also { activeConv = it }
                     inFlightConvId = conv.conversationId
                     val res = repo.sendAssistantMessage(conv, q, ctx, currentChartSnapshot(), persistConversationIfMissing = existing == null)
-                    assistantJob = null; assistantInFlight = false; pendingAssistantQuestion = null; inFlightConvId = null; syncSend(); setBusy(false); updateHeaderChips()
+                    assistantJob = null; assistantInFlight = false; pendingAssistantQuestion = null; inFlightConvId = null; activeAssistantSyncSend?.invoke(); setBusy(false); updateHeaderChips()
                     val same = activeConv?.conversationId == conv.conversationId
                     if (same) activeMessages = repo.getMessages(conv.conversationId)
                     when (res) {
-                        is AiNewsResult.Success -> { conversations = repo.getConversations(); if (same && activeTab == Tab.ASSISTANT) renderMessages() }
+                        is AiNewsResult.Success -> { conversations = repo.getConversations(); if (same && activeTab == Tab.ASSISTANT) activeAssistantRender?.invoke(null, TEXT_MUTED, BG_SUBCARD, STROKE) }
                         is AiNewsResult.Failure -> {
                             if (existing == null && same && activeMessages.isEmpty()) activeConv = null
-                            if (same && activeTab == Tab.ASSISTANT) { if (inputEt.text.isNullOrBlank()) { inputEt.setText(q); inputEt.setSelection(q.length) }; renderMessages(res.message, BEAR_RED, ERR_BG, "#5E2A30") }
+                            if (same) {
+                                assistantDraft = q
+                                if (activeTab == Tab.ASSISTANT) {
+                                    activeAssistantInputEt?.let { et -> if (et.text.isNullOrBlank()) { et.setText(q); et.setSelection(q.length) } }
+                                    activeAssistantRender?.invoke(res.message, BEAR_RED, ERR_BG, "#5E2A30")
+                                }
+                            }
                         }
                     }
                 }
             }
             inputEt.setOnEditorActionListener { _, actionId, _ -> if (actionId == EditorInfo.IME_ACTION_SEND) { sendBtn.performClick(); true } else false }
-            syncSend(); renderMessages(); return wrap
+            syncSend(); renderMessages(if (assistantInFlight) "Waiting for AI (${repo.getActiveGatewayShortLabel()})…" else null, if (assistantInFlight) ACCENT else TEXT_MUTED, if (assistantInFlight) "#221F17" else BG_SUBCARD, if (assistantInFlight) "#52462A" else STROKE); return wrap
         }
 
         renderActiveTab = {
-            if (activeTab != Tab.ASSISTANT) hideKeyboard()
-            updateTabStyles(); updateHeaderChips(); activeChatScroll = null; activeNewsRender = null
+            if (activeTab != Tab.ASSISTANT) {
+                activeAssistantInputEt?.let { assistantDraft = it.text?.toString().orEmpty() }
+                hideKeyboard()
+            }
+            updateTabStyles(); updateHeaderChips()
+            activeChatScroll = null; activeNewsRender = null
+            activeInsightsBtn = null; activeInsightsStatusTv = null; activeInsightsRender = null
+            activeAssistantInputEt = null; activeAssistantSyncSend = null; activeAssistantRender = null
             contentHost.removeAllViews()
             val view = when (activeTab) { Tab.NEWS -> buildNewsTab(); Tab.CALENDAR -> buildCalendarTab(); Tab.INSIGHTS -> buildInsightsTab(); Tab.ASSISTANT -> buildAssistantTab() }
             contentHost.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

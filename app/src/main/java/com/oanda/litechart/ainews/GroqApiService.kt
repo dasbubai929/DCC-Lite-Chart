@@ -36,7 +36,8 @@ data class GroqCompletion(
     val promptTokens: Int? = null,
     val completionTokens: Int? = null,
     val totalTokens: Int? = null,
-    val elapsedMs: Long = 0L
+    val elapsedMs: Long = 0L,
+    val reservationId: Long? = null
 )
 
 sealed class GroqParseResult {
@@ -57,7 +58,10 @@ data class GroqModelsCheckResult(
  */
 object AiPromptCompactor {
     private const val DEFAULT_MAX_GROQ_INPUT_TOKENS = 3_500
-    private val OHLCV_ROW_REGEX = Regex("^\\d{2}[ \\-]\\d{2}[:\\-]\\d{2}.*,")
+    // Matches intraday "28 14:35,...", Daily/Weekly "2026-12-28,...", and MTF "28 Dec 14:35,..."
+    private val OHLCV_ROW_REGEX = Regex(
+        "^(?:\\d{2}[ \\-]\\d{2}[:\\-]\\d{2}|\\d{4}-\\d{2}-\\d{2}|\\d{2} [A-Za-z]{3} \\d{2}:\\d{2}).*,"
+    )
 
     fun compactForGroq(
         systemPrompt: String,
@@ -121,45 +125,76 @@ object AiPromptCompactor {
         }
         if (totalTokens(out) <= maxEstimatedInputTokens) return out
 
-        // Step 4: final hard guard if still slightly over budget
-        val remainingTokens = (maxEstimatedInputTokens - sysTokens - out.dropLast(1).sumOf { AiGatewayModels.estimateTokens(it.second) }).coerceAtLeast(250)
-        var cutChars = (working.length * (remainingTokens.toDouble() / AiGatewayModels.estimateTokens(working).coerceAtLeast(1))).toInt()
-            .coerceIn(400, working.length)
-        while (cutChars > 400 && AiGatewayModels.estimateTokens(working.take(cutChars)) > remainingTokens) {
-            cutChars = (cutChars * 0.85).toInt().coerceAtLeast(400)
+        // Step 4: final hard guard — preserve trailing "User question:" block so the user's query is never chopped off.
+        val questionMarker = "\n\nUser question:\n"
+        val qIdx = working.lastIndexOf(questionMarker)
+        val preservedTail = if (qIdx >= 0) working.substring(qIdx) else ""
+        val headBody = if (qIdx >= 0) working.substring(0, qIdx) else working
+        val tailTok = AiGatewayModels.estimateTokens(preservedTail)
+        val remainingTokens = (maxEstimatedInputTokens - sysTokens - out.dropLast(1).sumOf { AiGatewayModels.estimateTokens(it.second) } - tailTok - 15)
+            .coerceAtLeast(200)
+        var cutChars = (headBody.length * (remainingTokens.toDouble() / AiGatewayModels.estimateTokens(headBody).coerceAtLeast(1))).toInt()
+            .coerceIn(200.coerceAtMost(headBody.length), headBody.length)
+        while (cutChars > 200 && AiGatewayModels.estimateTokens(headBody.take(cutChars)) > remainingTokens) {
+            cutChars = (cutChars * 0.85).toInt().coerceAtLeast(200)
         }
-        if (cutChars < working.length) {
-            out[lastIdx] = lastRole to (working.take(cutChars) + "\n[trimmed for Groq free-tier TPM budget]")
+        if (cutChars < headBody.length) {
+            val truncated = headBody.take(cutChars) + "\n[trimmed for Groq free-tier TPM budget]" + preservedTail
+            out[lastIdx] = lastRole to truncated
         }
         return out
     }
 
     private fun trimEvidencePreservingHighImpact(evidence: String, maxTokens: Int): String {
         val lines = evidence.lineSequence().toList()
-        val kept = ArrayList<String>()
-        var usedTok = 0
-        val priorityLines = ArrayList<String>()
-        val normalLines = ArrayList<String>()
-        for (line in lines) {
-            val up = line.uppercase(Locale.US)
-            if (up.contains("HIGH") || up.startsWith("- [ID:") || up.startsWith("[EVENT") || up.startsWith("NEWS STORIES") || up.startsWith("CALENDAR EVENTS")) {
-                priorityLines.add(line)
-            } else if (line.isNotBlank()) {
-                normalLines.add(line)
+        // Keep single-story header lines intact in original order (never hoist prose containing "high" above Headline:).
+        val isMultiItemFeed = lines.any { it.startsWith("- [ID:") || it.startsWith("NEWS STORIES") || it.startsWith("CALENDAR EVENTS") }
+        if (!isMultiItemFeed) {
+            val kept = ArrayList<String>()
+            var usedTok = 0
+            for (line in lines) {
+                if (line.isBlank()) continue
+                val clipped = if (line.length > 320) line.take(317) + "…" else line
+                val t = AiGatewayModels.estimateTokens(clipped) + 1
+                if (usedTok + t > maxTokens) break
+                kept.add(clipped)
+                usedTok += t
+            }
+            return if (kept.isEmpty()) evidence.take((maxTokens * 2).coerceAtLeast(120))
+            else kept.joinToString("\n") + "\n[verbose evidence trimmed for Groq free-tier TPM budget]"
+        }
+
+        // Group lines into intact blocks per story/event so body lines stay attached to their headline.
+        val blocks = ArrayList<Pair<Boolean, List<String>>>()
+        var current = ArrayList<String>()
+        var currentPriority = false
+        fun flush() {
+            if (current.isNotEmpty()) {
+                blocks.add(currentPriority to current.toList())
+                current = ArrayList()
+                currentPriority = false
             }
         }
-        for (line in priorityLines) {
-            val clipped = if (line.length > 260) line.take(257) + "…" else line
-            val t = AiGatewayModels.estimateTokens(clipped) + 1
-            if (usedTok + t > maxTokens) break
-            kept.add(clipped)
-            usedTok += t
+        for (line in lines) {
+            if (line.isBlank()) continue
+            val startsNew = line.startsWith("- [ID:") || line.startsWith("NEWS STORIES") || line.startsWith("CALENDAR EVENTS")
+            if (startsNew) {
+                flush()
+                currentPriority = line.startsWith("NEWS STORIES") || line.startsWith("CALENDAR EVENTS") ||
+                    line.contains("| High |", ignoreCase = true)
+            }
+            current.add(line)
         }
-        for (line in normalLines) {
-            val clipped = if (line.length > 180) line.take(177) + "…" else line
-            val t = AiGatewayModels.estimateTokens(clipped) + 1
-            if (usedTok + t > maxTokens) break
-            kept.add(clipped)
+        flush()
+
+        val ordered = blocks.filter { it.first } + blocks.filter { !it.first }
+        val kept = ArrayList<String>()
+        var usedTok = 0
+        for ((_, blk) in ordered) {
+            val joined = blk.joinToString("\n") { if (it.length > 260) it.take(257) + "…" else it }
+            val t = AiGatewayModels.estimateTokens(joined) + 1
+            if (usedTok + t > maxTokens) continue
+            kept.add(joined)
             usedTok += t
         }
         if (kept.isEmpty()) return evidence.take((maxTokens * 2).coerceAtLeast(120))
@@ -611,11 +646,14 @@ class GroqApiService(
             minOf(maxCompletionTokens, decision.maxCompletionTokens).coerceAtLeast(256)
         }
 
-        when (val res = quotaManager.checkAndReserveGroqCall(normModel, estInputTokens)) {
-            is QuotaReservation.Denied -> {
-                return@withContext AiNewsResult.Failure(res.kind, res.message, retryAfterMs = res.retryAfterMs)
-            }
-            QuotaReservation.Allowed -> {}
+        val (res, reservationId) = quotaManager.checkAndReserveGroqCallTracked(
+            modelId = normModel,
+            estimatedInputTokens = estInputTokens,
+            estimatedOutputTokens = effectiveMaxOut,
+            skipModelCooldown = (taskComplexity == AiTaskComplexity.PING && !explicitApiKey.isNullOrBlank())
+        )
+        if (res is QuotaReservation.Denied) {
+            return@withContext AiNewsResult.Failure(res.kind, res.message, retryAfterMs = res.retryAfterMs)
         }
 
         val activeClient = clientOverride ?: httpClient
@@ -658,7 +696,7 @@ class GroqApiService(
                             when (val parsed = GroqPolicy.parseChatResponse(respBody, normModel)) {
                                 is GroqParseResult.Ok -> {
                                     quotaManager.recordGatewayKeySuccess(GatewayProvider.GROQ, apiKey)
-                                    val c = parsed.completion.copy(elapsedMs = elapsedMs)
+                                    val c = parsed.completion.copy(elapsedMs = elapsedMs, reservationId = reservationId)
                                     AiNewsResult.Success(c, modelId = c.modelId)
                                 }
                                 is GroqParseResult.Err -> {
@@ -668,10 +706,16 @@ class GroqApiService(
                         }
                         code == 401 || code == 403 -> {
                             val detail = GroqPolicy.extractGroqErrorMessage(respBody)
+                            val lower = respBody.lowercase(Locale.US)
+                            val isAuthErr = code == 401 || lower.contains("invalid_api_key") ||
+                                lower.contains("api key") || lower.contains("unauthorized") || lower.contains("authentication")
+                            val kind = if (isAuthErr) ProviderErrorKind.INVALID_KEY else ProviderErrorKind.ENDPOINT_UNAVAILABLE
                             val msg = if (detail != null) "Groq authentication failed (HTTP $code): $detail"
-                            else "Groq authentication failed (HTTP $code). Check your shared Groq API key."
-                            quotaManager.recordGatewayKeyError(GatewayProvider.GROQ, apiKey, ProviderErrorKind.INVALID_KEY, msg)
-                            AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = code)
+                            else "Groq denied access (HTTP $code). Check your shared Groq API key."
+                            if (isAuthErr) {
+                                quotaManager.recordGatewayKeyError(GatewayProvider.GROQ, apiKey, ProviderErrorKind.INVALID_KEY, msg)
+                            }
+                            AiNewsResult.Failure(kind, msg, httpCode = code)
                         }
                         code == 402 -> {
                             val msg = "Groq returned HTTP 402 (payment required). Stopped immediately — no paid fallback attempted."

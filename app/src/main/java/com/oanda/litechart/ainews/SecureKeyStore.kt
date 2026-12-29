@@ -131,6 +131,18 @@ class SecureKeyStore(
     @Synchronized
     fun hasKey(type: ProviderKeyType): Boolean = getKeyList(type).isNotEmpty()
 
+    /**
+     * Returns true when encrypted key data exists in storage but could not be decrypted
+     * (e.g., after Keystore key invalidation), so the UI can warn the user instead of
+     * silently displaying "NOT SET".
+     */
+    @Synchronized
+    fun hasUnreadableKeyData(type: ProviderKeyType): Boolean {
+        val rawPresent = !store.getString(type.poolPrefKey).isNullOrBlank() ||
+            !store.getString(type.prefKey).isNullOrBlank()
+        return rawPresent && getKeyList(type).isEmpty()
+    }
+
     @Synchronized
     fun removeKey(type: ProviderKeyType) {
         store.remove(type.prefKey)

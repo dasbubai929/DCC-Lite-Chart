@@ -66,8 +66,10 @@ class AiGateway(
         autoFallbackEnabled: Boolean,
         activeGeminiModelId: String = AiGatewayModels.GEMINI_DEFAULT_ID
     ): List<Pair<GatewayProvider, String>> {
-        val geminiId = activeGeminiModelId.trim().takeIf { it.isNotEmpty() }
+        val geminiId = activeGeminiModelId.trim()
+            .takeIf { it.isNotEmpty() && !it.equals("None selected", ignoreCase = true) }
             ?.let { GeminiModelEligibility.normalizeModelId(it) }
+            ?.takeIf { GeminiModelEligibility.isVerifiedFreeModelId(it) }
             ?: AiGatewayModels.GEMINI_DEFAULT_ID
         val fullOrder = listOf(
             GatewayProvider.GROQ to AiGatewayModels.GROQ_GPT_OSS_120B_ID,
@@ -175,8 +177,11 @@ class AiGateway(
                             return res
                         }
 
-                        // HTTP 400/422 bad request (non-recoverable schema/parameter error): stop if manual or not fallback-eligible.
-                        if ((res.httpCode == 400 || res.httpCode == 422) && !request.requireStructuredJson) {
+                        // HTTP 400/422 bad request (non-recoverable): stop only if manual mode with fallback OFF.
+                        if ((res.httpCode == 400 || res.httpCode == 422) &&
+                            selection != GatewaySelectionMode.AUTO &&
+                            !autoFallbackEnabled
+                        ) {
                             return res
                         }
 
@@ -196,7 +201,7 @@ class AiGateway(
                 lastFailure
             } else {
                 val summary = if (failures.isNotEmpty()) {
-                    "All configured AI models failed:\n• " + failures.joinToString("\n• ")
+                    "All configured AI models failed:\n• " + failures.distinct().joinToString("\n• ")
                 } else {
                     "No AI models are available. Check your API keys in AI Settings."
                 }
@@ -278,10 +283,10 @@ class AiGateway(
 
         while (attempts < maxAttempts) {
             attempts++
-            // Gemini tracks its own request start below; Groq's checkAndReserveGroqCall increments req_d/req_all itself.
-            if (provider == GatewayProvider.GEMINI) {
+            // Gemini tracks its own request start below; Groq's checkAndReserveGroqCallTracked increments req_d/req_all itself.
+            val gemResId = if (provider == GatewayProvider.GEMINI) {
                 quotaManager.recordModelRequestStart(modelId, estIn)
-            }
+            } else null
             val sysPrompt = if (attempts > 1 && request.requireStructuredJson) {
                 request.systemPrompt + "\n\nIMPORTANT: Output ONLY a single valid JSON object with a non-empty \"summary\" string."
             } else {
@@ -308,7 +313,7 @@ class AiGateway(
                                 val c = res.data
                                 if (request.requireStructuredJson && !hasValidStructuredSummary(c.text)) {
                                     quotaManager.recordModelFailure(
-                                        c.modelId,
+                                        modelId,
                                         ProviderErrorKind.PARSE_ERROR,
                                         "Malformed structured JSON response"
                                     )
@@ -318,7 +323,7 @@ class AiGateway(
                                         "${AiGatewayModels.displayNameFor(modelId)} returned malformed JSON after retry."
                                     )
                                 }
-                                quotaManager.recordModelSuccess(c.modelId, c.promptTokens, c.candidateTokens, c.totalTokens)
+                                quotaManager.recordModelSuccess(modelId, c.promptTokens, c.candidateTokens, c.totalTokens, gemResId)
                                 return AiNewsResult.Success(
                                     AiGatewayCompletion(
                                         text = c.text,
@@ -343,7 +348,8 @@ class AiGateway(
                                     modelId,
                                     res.kind,
                                     res.message,
-                                    if (hasBackupKey) null else res.retryAfterMs
+                                    if (hasBackupKey) null else res.retryAfterMs,
+                                    suppressCooldown = hasBackupKey
                                 )
                                 return res
                             }
@@ -389,7 +395,7 @@ class AiGateway(
                                         "${AiGatewayModels.displayNameFor(modelId)} returned malformed JSON after retry."
                                     )
                                 }
-                                quotaManager.recordModelSuccess(modelId, c.promptTokens, c.completionTokens, c.totalTokens)
+                                quotaManager.recordModelSuccess(modelId, c.promptTokens, c.completionTokens, c.totalTokens, c.reservationId)
                                 return AiNewsResult.Success(
                                     AiGatewayCompletion(
                                         text = c.text,
@@ -413,7 +419,8 @@ class AiGateway(
                                     modelId,
                                     res.kind,
                                     res.message,
-                                    if (hasBackupKey) null else res.retryAfterMs
+                                    if (hasBackupKey) null else res.retryAfterMs,
+                                    suppressCooldown = hasBackupKey
                                 )
                                 return res
                             }

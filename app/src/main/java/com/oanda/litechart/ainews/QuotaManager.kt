@@ -616,6 +616,7 @@ class QuotaManager(
         store.update {
             for (spec in GeminiModelEligibility.VERIFIED_FREE_TIER_SPECS) {
                 putLong(modelCooldownKey(spec.id), 0L)
+                putLong(mu(spec.id, "cooldown_until"), 0L)
             }
         }
     }
@@ -703,7 +704,9 @@ class QuotaManager(
 
     // ---------------- Independent Per-Model Usage Tracking & Groq Limits ----------------
 
-    private val rollingMinuteEvents = HashMap<String, ArrayDeque<Pair<Long, Long>>>()
+    private data class RollingTokenEntry(val reservationId: Long, val timestampMs: Long, var tokens: Long)
+    private val rollingMinuteEvents = HashMap<String, ArrayDeque<RollingTokenEntry>>()
+    private var nextReservationId = 1L
 
     private fun safeModelKey(modelId: String): String =
         AiGatewayModels.normalizeModelId(modelId).replace(Regex("[^a-z0-9]+"), "_")
@@ -712,10 +715,10 @@ class QuotaManager(
     private fun gk(provider: GatewayProvider, fp: String, suffix: String): String =
         "gk_${provider.name.lowercase(java.util.Locale.US)}_${fp}_$suffix"
 
-    private fun pruneMinuteWindowLocked(normModel: String, nowMs: Long): ArrayDeque<Pair<Long, Long>> {
+    private fun pruneMinuteWindowLocked(normModel: String, nowMs: Long): ArrayDeque<RollingTokenEntry> {
         val q = rollingMinuteEvents.getOrPut(normModel) { ArrayDeque() }
         val cutoff = nowMs - 60_000L
-        while (q.isNotEmpty() && q.first().first <= cutoff) {
+        while (q.isNotEmpty() && q.first().timestampMs <= cutoff) {
             q.removeFirst()
         }
         return q
@@ -751,7 +754,7 @@ class QuotaManager(
         val now = clockMs()
         val q = pruneMinuteWindowLocked(norm, now)
         val rpm60 = q.size
-        val tpm60 = q.sumOf { it.second }
+        val tpm60 = q.sumOf { it.tokens }
         ModelUsageStats(
             modelId = norm,
             dayKey = day,
@@ -777,26 +780,31 @@ class QuotaManager(
         )
     }
 
-    fun recordModelRequestStart(modelId: String, estimatedInputTokens: Int = 0) = synchronized(lock) {
+    fun recordModelRequestStart(modelId: String, estimatedInputTokens: Int = 0): Long = synchronized(lock) {
         val norm = AiGatewayModels.normalizeModelId(modelId)
         val day = ensureModelUsageDayLocked(norm)
         val now = clockMs()
+        val resId = nextReservationId++
         val reqD = store.getInt(mu(norm, "req_d"), 0).coerceAtLeast(0) + 1
         val reqAll = store.getLong(mu(norm, "req_all"), 0L).coerceAtLeast(0L) + 1L
-        pruneMinuteWindowLocked(norm, now).addLast(now to estimatedInputTokens.coerceAtLeast(0).toLong())
+        pruneMinuteWindowLocked(norm, now).addLast(
+            RollingTokenEntry(resId, now, estimatedInputTokens.coerceAtLeast(0).toLong())
+        )
         store.update {
             putString(mu(norm, "day"), day)
             putInt(mu(norm, "req_d"), reqD)
             putLong(mu(norm, "req_all"), reqAll)
             putLong(mu(norm, "last_req"), now)
         }
+        resId
     }
 
     fun recordModelSuccess(
         modelId: String,
         inputTokens: Int?,
         outputTokens: Int?,
-        totalTokens: Int?
+        totalTokens: Int?,
+        reservationId: Long? = null
     ) = synchronized(lock) {
         val norm = AiGatewayModels.normalizeModelId(modelId)
         val day = ensureModelUsageDayLocked(norm)
@@ -814,11 +822,11 @@ class QuotaManager(
         val outAll = store.getLong(mu(norm, "out_all"), 0L).coerceAtLeast(0L) + outTok
         val totAll = store.getLong(mu(norm, "tot_all"), 0L).coerceAtLeast(0L) + totTok
 
-        // Adjust the last rolling-window entry with actual total tokens when known.
+        // Update this request's own rolling-window entry with actual total tokens (race-free).
         val q = pruneMinuteWindowLocked(norm, now)
         if (totTok > 0L && q.isNotEmpty()) {
-            val last = q.removeLast()
-            q.addLast(last.first to totTok)
+            val match = if (reservationId != null) q.lastOrNull { it.reservationId == reservationId } else q.lastOrNull()
+            if (match != null) match.tokens = totTok
         }
 
         store.update {
@@ -841,7 +849,8 @@ class QuotaManager(
         modelId: String,
         kind: ProviderErrorKind,
         message: String,
-        retryAfterMs: Long? = null
+        retryAfterMs: Long? = null,
+        suppressCooldown: Boolean = false
     ) = synchronized(lock) {
         val norm = AiGatewayModels.normalizeModelId(modelId)
         val day = ensureModelUsageDayLocked(norm)
@@ -858,7 +867,7 @@ class QuotaManager(
             putInt(mu(norm, "rl_d"), rlD)
             putLong(mu(norm, "rl_all"), rlAll)
             putString(mu(norm, "last_err"), message.take(240))
-            if (isRl) {
+            if (isRl && !suppressCooldown) {
                 val cooldown = (retryAfterMs ?: DEFAULT_AI_COOLDOWN_MS)
                     .coerceIn(5_000L, MAX_COOLDOWN_MS)
                 putLong(mu(norm, "cooldown_until"), now + cooldown)
@@ -930,86 +939,116 @@ class QuotaManager(
      * Checks local configured limits + rolling 60s window + active cooldown + authoritative
      * Groq header snapshot before allowing a Groq request to leave the device.
      */
-    fun checkAndReserveGroqCall(modelId: String, estimatedInputTokens: Int): QuotaReservation = synchronized(lock) {
+    fun checkAndReserveGroqCall(
+        modelId: String,
+        estimatedInputTokens: Int,
+        estimatedOutputTokens: Int = 0,
+        skipModelCooldown: Boolean = false
+    ): QuotaReservation = checkAndReserveGroqCallTracked(
+        modelId = modelId,
+        estimatedInputTokens = estimatedInputTokens,
+        estimatedOutputTokens = estimatedOutputTokens,
+        skipModelCooldown = skipModelCooldown
+    ).first
+
+    fun checkAndReserveGroqCallTracked(
+        modelId: String,
+        estimatedInputTokens: Int,
+        estimatedOutputTokens: Int = 0,
+        skipModelCooldown: Boolean = false
+    ): Pair<QuotaReservation, Long?> = synchronized(lock) {
         val norm = AiGatewayModels.normalizeModelId(modelId)
         if (!AiGatewayModels.isGroqModel(norm)) {
             return@synchronized QuotaReservation.Denied(
                 ProviderErrorKind.BLOCKED_POLICY,
                 "Model '$norm' is not a configured Groq model."
-            )
+            ) to null
         }
         val now = clockMs()
-        val cd = store.getLong(mu(norm, "cooldown_until"), 0L)
-        if (cd > now) {
-            val remain = cd - now
-            val secs = ((remain + 999L) / 1_000L).coerceAtLeast(1L)
-            return@synchronized QuotaReservation.Denied(
-                ProviderErrorKind.COOLDOWN_ACTIVE,
-                "Groq cooldown active for ${AiGatewayModels.displayNameFor(norm)} (~${secs}s).",
-                retryAfterMs = remain
-            )
+        if (!skipModelCooldown) {
+            val cd = store.getLong(mu(norm, "cooldown_until"), 0L)
+            if (cd > now) {
+                val remain = cd - now
+                val secs = ((remain + 999L) / 1_000L).coerceAtLeast(1L)
+                return@synchronized QuotaReservation.Denied(
+                    ProviderErrorKind.COOLDOWN_ACTIVE,
+                    "Groq cooldown active for ${AiGatewayModels.displayNameFor(norm)} (~${secs}s).",
+                    retryAfterMs = remain
+                ) to null
+            }
         }
         val day = ensureModelUsageDayLocked(norm)
         val limits = getGroqLimits(norm)
         val rpdUsed = store.getInt(mu(norm, "req_d"), 0).coerceAtLeast(0)
         val tpdUsed = store.getLong(mu(norm, "tot_d"), 0L).coerceAtLeast(0L)
-        val estTok = estimatedInputTokens.coerceAtLeast(1).toLong()
+        val estIn = estimatedInputTokens.coerceAtLeast(1).toLong()
+        val estOutReserve = (estimatedOutputTokens.coerceAtLeast(0).toLong() / 2L).coerceAtMost(600L)
+        val estTok = estIn + estOutReserve
 
         if (rpdUsed >= limits.rpd) {
             return@synchronized QuotaReservation.Denied(
                 ProviderErrorKind.QUOTA_EXHAUSTED,
                 "${AiGatewayModels.displayNameFor(norm)} daily request cap reached ($rpdUsed/${limits.rpd})."
-            )
+            ) to null
         }
-        if (tpdUsed + estTok > limits.tpd) {
+        if (tpdUsed + estIn > limits.tpd) {
             return@synchronized QuotaReservation.Denied(
                 ProviderErrorKind.QUOTA_EXHAUSTED,
                 "${AiGatewayModels.displayNameFor(norm)} daily token cap reached ($tpdUsed/${limits.tpd})."
-            )
+            ) to null
         }
 
         val q = pruneMinuteWindowLocked(norm, now)
         if (q.size >= limits.rpm) {
-            val waitMs = ((q.first().first + 60_000L) - now).coerceAtLeast(1_000L)
+            val firstTs = q.firstOrNull()?.timestampMs
+            val waitMs = if (firstTs != null) ((firstTs + 60_000L) - now).coerceAtLeast(1_000L) else 60_000L
             return@synchronized QuotaReservation.Denied(
                 ProviderErrorKind.RATE_LIMITED_429,
                 "${AiGatewayModels.displayNameFor(norm)} local RPM limit reached (${q.size}/${limits.rpm}). Wait ~${(waitMs + 999L) / 1_000L}s.",
                 retryAfterMs = waitMs
-            )
+            ) to null
         }
-        val tpmUsed = q.sumOf { it.second }
+        val tpmUsed = q.sumOf { it.tokens }
         if (tpmUsed + estTok > limits.tpm) {
-            val waitMs = ((q.first().first + 60_000L) - now).coerceAtLeast(1_000L)
+            val firstTs = q.firstOrNull()?.timestampMs
+            if (firstTs == null) {
+                return@synchronized QuotaReservation.Denied(
+                    ProviderErrorKind.CONTEXT_TOO_LARGE,
+                    "Prompt (~$estTok tok) exceeds ${AiGatewayModels.displayNameFor(norm)}'s configured TPM limit (${limits.tpm}). Raise TPM in Settings or shorten prompt."
+                ) to null
+            }
+            val waitMs = ((firstTs + 60_000L) - now).coerceAtLeast(1_000L)
             return@synchronized QuotaReservation.Denied(
                 ProviderErrorKind.RATE_LIMITED_429,
                 "${AiGatewayModels.displayNameFor(norm)} local TPM limit reached (${tpmUsed}/${limits.tpm}). Wait ~${(waitMs + 999L) / 1_000L}s.",
                 retryAfterMs = waitMs
-            )
+            ) to null
         }
 
         // Also honour authoritative Groq server-reported remaining counters when still inside their reset window.
         val snap = getGroqHeaderSnapshot(norm)
-        if (snap != null) {
+        if (snap != null && !skipModelCooldown) {
             if (snap.remainingRequests == 0 && (snap.resetRequestsAtMs ?: 0L) > now) {
                 val waitMs = ((snap.resetRequestsAtMs ?: now) - now).coerceAtLeast(1_000L)
                 return@synchronized QuotaReservation.Denied(
                     ProviderErrorKind.RATE_LIMITED_429,
                     "Groq reported 0 requests remaining for ${AiGatewayModels.displayNameFor(norm)}.",
                     retryAfterMs = waitMs
-                )
+                ) to null
             }
-            if (snap.remainingTokens != null && snap.remainingTokens < estTok && (snap.resetTokensAtMs ?: 0L) > now) {
+            if (snap.remainingTokens != null && snap.remainingTokens < estIn && (snap.resetTokensAtMs ?: 0L) > now) {
                 val waitMs = ((snap.resetTokensAtMs ?: now) - now).coerceAtLeast(1_000L)
                 return@synchronized QuotaReservation.Denied(
                     ProviderErrorKind.RATE_LIMITED_429,
-                    "Groq reported ${snap.remainingTokens} tokens remaining for ${AiGatewayModels.displayNameFor(norm)} (need ~$estTok).",
+                    "Groq reported ${snap.remainingTokens} tokens remaining for ${AiGatewayModels.displayNameFor(norm)} (need ~$estIn).",
                     retryAfterMs = waitMs
-                )
+                ) to null
             }
         }
 
-        // Reserve synchronously so concurrent calls cannot slip past RPM/RPD/TPM/TPD.
-        q.addLast(now to estTok)
+        // Reserve synchronously with unique reservation ID so concurrent calls cannot race.
+        val resId = nextReservationId++
+        q.addLast(RollingTokenEntry(resId, now, estIn))
         val nextReqD = rpdUsed + 1
         val nextReqAll = store.getLong(mu(norm, "req_all"), 0L).coerceAtLeast(0L) + 1L
         store.update {
@@ -1018,7 +1057,7 @@ class QuotaManager(
             putLong(mu(norm, "req_all"), nextReqAll)
             putLong(mu(norm, "last_req"), now)
         }
-        QuotaReservation.Allowed
+        QuotaReservation.Allowed to resId
     }
 
     // ---------------- Gemini & Groq Multi-Key Pool Health ----------------

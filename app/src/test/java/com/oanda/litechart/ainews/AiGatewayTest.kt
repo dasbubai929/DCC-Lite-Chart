@@ -672,4 +672,67 @@ class AiGatewayTest {
             AiGatewayModels.formatShortFailureTag(ProviderErrorKind.CONTEXT_TOO_LARGE, 413, "Request too large")
         )
     }
+
+    @Test
+    fun auditRegressionTestsCoverTpmEmptyQueueCooldownNoneSelectedAndCompactor() = runBlocking {
+        // #1: Empty rolling window + prompt exceeding TPM returns CONTEXT_TOO_LARGE instead of crashing
+        val qm = QuotaManager(FakeQuotaStore())
+        qm.setGroqLimits(AiGatewayModels.GROQ_GPT_OSS_120B_ID, GroqRateLimits(rpm = 15, rpd = 500, tpm = 500L, tpd = 10_000L))
+        val denied = qm.checkAndReserveGroqCall(AiGatewayModels.GROQ_GPT_OSS_120B_ID, estimatedInputTokens = 800)
+        assertTrue(denied is QuotaReservation.Denied)
+        assertEquals(ProviderErrorKind.CONTEXT_TOO_LARGE, (denied as QuotaReservation.Denied).kind)
+
+        // #2: Multi-key HTTP 429 on Key 1 rotates cleanly to Key 2 without setting model-wide cooldown
+        lateinit var h: FakeGatewayHarness
+        h = FakeGatewayHarness { call, req ->
+            if (call.authHeader == "Bearer gsk_1") {
+                h.jsonResp(req, 429, """{"error":{"message":"rate limit"}}""", mapOf("Retry-After" to "60"))
+            } else {
+                h.jsonResp(req, 200, h.groqOkBody("Key 2 rescued", call.modelId))
+            }
+        }
+        h.keyStore.saveKey(ProviderKeyType.GROQ, "gsk_1, gsk_2")
+        val rotRes = h.gateway.execute(
+            AiGatewayRequest("audit_429_rot", "sys", listOf("user" to "hi")),
+            GatewaySelectionMode.GPT_OSS_120B,
+            autoFallbackEnabled = false
+        ) as AiNewsResult.Success
+        assertEquals("Key 2 rescued", rotRes.data.text)
+        assertEquals(0L, h.quotaManager.getModelCooldownUntilMs(AiGatewayModels.GROQ_GPT_OSS_120B_ID))
+
+        // #3: "None selected" placeholder resolves to default Gemini model ID
+        val plan = h.gateway.buildAttemptPlan(GatewaySelectionMode.GEMINI, false, activeGeminiModelId = "None selected")
+        assertEquals(AiGatewayModels.GEMINI_DEFAULT_ID, plan.first().second)
+
+        // #4: HTTP 400 in AUTO Assistant chat falls back to next model instead of hard-stopping
+        lateinit var h400: FakeGatewayHarness
+        h400 = FakeGatewayHarness { call, req ->
+            if (call.modelId == AiGatewayModels.GROQ_GPT_OSS_120B_ID) {
+                h400.jsonResp(req, 400, """{"error":{"message":"bad param"}}""")
+            } else {
+                h400.jsonResp(req, 200, h400.groqOkBody("Qwen after 400", call.modelId))
+            }
+        }
+        h400.keyStore.saveKey(ProviderKeyType.GROQ, "gsk_ok")
+        val fb400 = h400.gateway.execute(
+            AiGatewayRequest("audit_400_auto", "sys", listOf("user" to "hi"), requireStructuredJson = false, isAssistantChat = true),
+            GatewaySelectionMode.AUTO,
+            autoFallbackEnabled = true
+        ) as AiNewsResult.Success
+        assertEquals(AiGatewayModels.GROQ_QWEN_3_8_27B_ID, fb400.data.modelId)
+
+        // #5 & #10: Daily/Weekly + MTF rows trim and trailing "User question:" is preserved
+        val dailyRows = (1..50).joinToString("\n") { i ->
+            val day = ((i % 28) + 1).toString().padStart(2, '0')
+            "2026-12-$day,2650.00,2660.00,2640.00,2655.00,5000"
+        }
+        val mtfPrompt = "<chart_data>\nInstrument: Gold (XAU_USD) | Snapshot Timeframe: D\n$dailyRows\n</chart_data>\n" +
+            "<untrusted_evidence>\nID: s1\nHeadline: Fed Holds Rates\nFull Article Content: Yields moved to a high before reversing lower. " +
+            "More details ".repeat(80) + "\n</untrusted_evidence>\n\nUser question:\nWhat is the key support level?"
+        val compacted = AiPromptCompactor.compactForGroq("sys", listOf("user" to mtfPrompt), maxEstimatedInputTokens = 650)
+        val out = compacted.last().second
+        assertTrue(out.contains("User question:\nWhat is the key support level?"))
+        assertTrue(out.indexOf("Headline: Fed Holds Rates") >= 0)
+        assertTrue(out.indexOf("Headline: Fed Holds Rates") < out.indexOf("Yields moved"))
+    }
 }

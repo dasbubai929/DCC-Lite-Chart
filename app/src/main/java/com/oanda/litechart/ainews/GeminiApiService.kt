@@ -631,7 +631,7 @@ class GeminiApiService(
                         when (val parsed = GeminiPolicy.parseGenerateResponseDetailed(respBody, normalizedModel)) {
                             is GeminiParseResult.Ok -> {
                                 val enriched = parsed.completion.copy(elapsedMs = elapsedMs)
-                                quotaManager.recordGeminiSuccess(enriched.modelId)
+                                quotaManager.recordGeminiSuccess(normalizedModel)
                                 quotaManager.recordGatewayKeySuccess(GatewayProvider.GEMINI, apiKey)
                                 AiNewsResult.Success(enriched, modelId = enriched.modelId)
                             }
@@ -646,6 +646,9 @@ class GeminiApiService(
                         val msg = parsedErr?.message ?: "Google Gemini rejected the request format (HTTP 400)."
                         val kind = parsedErr?.kind ?: ProviderErrorKind.PARSE_ERROR
                         quotaManager.recordGeminiError(kind, msg, modelId = normalizedModel)
+                        if (kind == ProviderErrorKind.INVALID_KEY) {
+                            quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
+                        }
                         AiNewsResult.Failure(kind, msg, httpCode = 400)
                     }
                     code == 401 -> {
@@ -663,14 +666,20 @@ class GeminiApiService(
                     code == 403 -> {
                         val detail = GeminiPolicy.extractGoogleErrorMessage(respBody)
                         val lower = respBody.lowercase(Locale.US)
+                        val isAuthErr = lower.contains("api_key") || lower.contains("api key") ||
+                            lower.contains("unauthenticated") || lower.contains("permission_denied") ||
+                            lower.contains("billing")
+                        val kind = if (isAuthErr) ProviderErrorKind.INVALID_KEY else ProviderErrorKind.ENDPOINT_UNAVAILABLE
                         val msg = when {
                             detail != null -> "Google Gemini denied access (HTTP 403): $detail"
                             lower.contains("billing") -> "Google Gemini blocked this request due to billing/tier rules (HTTP 403)."
                             else -> "Google Gemini denied access (HTTP 403). Check your API key restrictions."
                         }
-                        quotaManager.recordGeminiError(ProviderErrorKind.INVALID_KEY, msg, modelId = normalizedModel)
-                        quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
-                        AiNewsResult.Failure(ProviderErrorKind.INVALID_KEY, msg, httpCode = 403)
+                        quotaManager.recordGeminiError(kind, msg, modelId = normalizedModel)
+                        if (isAuthErr) {
+                            quotaManager.recordGatewayKeyError(GatewayProvider.GEMINI, apiKey, ProviderErrorKind.INVALID_KEY, msg)
+                        }
+                        AiNewsResult.Failure(kind, msg, httpCode = 403)
                     }
                     code == 404 -> {
                         val detail = GeminiPolicy.extractGoogleErrorMessage(respBody)
