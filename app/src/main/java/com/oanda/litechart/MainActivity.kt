@@ -2914,7 +2914,9 @@ class MainActivity : AppCompatActivity() {
                     try {
                         (view?.parent as? android.view.ViewGroup)?.removeView(view)
                         view?.destroy()
-                    } catch (_: Exception) {}
+                    } catch (_: Exception) {
+                        Log.w("MainActivity", "Chart renderer destroy failed")
+                    }
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(this@MainActivity, "Chart renderer restarted — reopening…", Toast.LENGTH_SHORT).show()
                         recreate()
@@ -3641,7 +3643,9 @@ class MainActivity : AppCompatActivity() {
         val idx = markets.indexOfFirst { it.symbol.equals(sym, ignoreCase = true) }
         if (idx >= 0 && idx != currentMarketIdx) {
             listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
-                try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}
+                try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {
+                    Log.w("MainActivity", "Dismiss dialog failed")
+                }
             }
             selectMarket(idx)
         }
@@ -3659,7 +3663,9 @@ class MainActivity : AppCompatActivity() {
         if (::timeframeBtn.isInitialized) timeframeBtn.animate().cancel()
         if (::reloadBtn.isInitialized) reloadBtn.animate().cancel()
         listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
-            try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}
+            try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {
+                Log.w("MainActivity", "Dismiss dialog failed")
+            }
         }
         activeWatchlistDialog = null
         activeAiNewsDialog = null
@@ -3673,7 +3679,9 @@ class MainActivity : AppCompatActivity() {
         headerAnimator = null
         syncBarAnimator?.cancel()
         syncBarAnimator = null
-        try { unregisterReceiver(alertReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(alertReceiver) } catch (_: Exception) {
+            Log.w("MainActivity", "Unregister alert receiver failed")
+        }
         streamGen.incrementAndGet()
         streamJob?.cancel()
         dataJob?.cancel()
@@ -3686,7 +3694,9 @@ class MainActivity : AppCompatActivity() {
                 (webView.parent as? android.view.ViewGroup)?.removeView(webView)
                 webView.stopLoading()
                 webView.destroy()
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                Log.w("MainActivity", "WebView destroy failed")
+            }
         }
         super.onDestroy()
     }
