@@ -2730,20 +2730,6 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
-                fun clearMarketCache() {
-                    runOnUiThread {
-                        try {
-                            oanda.clearCache()
-                            reloadFeed(true)
-                            Toast.makeText(this@MainActivity, "Market data cache cleared. Reloading fresh…", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) {
-                            Log.w("MainActivity", "Cache clear failed: ${e.message}")
-                            Toast.makeText(this@MainActivity, "Cache clear failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-
-                @JavascriptInterface
                 fun importChartBackup() {
                     runOnUiThread {
                         try {
@@ -2751,21 +2737,6 @@ class MainActivity : AppCompatActivity() {
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(this@MainActivity, "No file picker available to open backup", Toast.LENGTH_LONG).show()
                         }
-                    }
-                }
-
-                @JavascriptInterface
-                fun showAppInfo() {
-                    runOnUiThread {
-                        val version = BuildConfig.VERSION_NAME
-                        val versionCode = BuildConfig.VERSION_CODE
-                        val msg = "DCC Lite Chart\nVersion: $version\nBuild: $versionCode\nPackage: com.oanda.litechart"
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("About DCC Lite Chart")
-                            .setMessage(msg)
-                            .setPositiveButton("OK") { _, _ -> }
-                            .setCancelable(true)
-                            .show()
                     }
                 }
 
