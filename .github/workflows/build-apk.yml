@@ -32,6 +32,12 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Generate debug keystore if missing
+        run: |
+          if [ ! -f app/debug.keystore ]; then
+            keytool -genkeypair -v -keystore app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Validate Volume Profile calculations
         run: node scripts/check_volume_profile.js
 
