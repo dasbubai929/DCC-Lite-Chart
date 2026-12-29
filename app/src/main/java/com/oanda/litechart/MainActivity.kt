@@ -323,7 +323,9 @@ class MainActivity : AppCompatActivity() {
                 try { writeJob?.join() } catch (_: Exception) {
                     Log.w("MainActivity", "Backup export prev job join failed")
                 }
-                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {
+                    Log.w("MainActivity", "Backup file delete failed")
+                }
             }
             return@registerForActivityResult
         }
@@ -336,7 +338,9 @@ class MainActivity : AppCompatActivity() {
                         ?: throw IllegalStateException("Export expired. Please try exporting again.")
                     contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
                         ?: throw IllegalStateException("Unable to write backup file")
-                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {
+                    Log.w("MainActivity", "Backup file delete failed")
+                }
                 }
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this@MainActivity, "Chart backup exported", Toast.LENGTH_LONG).show()
@@ -344,7 +348,9 @@ class MainActivity : AppCompatActivity() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {
+                    Log.w("MainActivity", "Backup file delete failed")
+                }
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this@MainActivity, "Backup failed: " + (e.message ?: "Unable to write"), Toast.LENGTH_LONG).show()
                 }
