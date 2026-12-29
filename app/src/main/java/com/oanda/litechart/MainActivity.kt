@@ -1153,7 +1153,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRenameDialog(idx: Int) {
-        try { if (activePopupDialog?.isShowing == true) activePopupDialog?.dismiss() } catch (_: Exception) {}
+        try { if (activePopupDialog?.isShowing == true) activePopupDialog?.dismiss() } catch (_: Exception) {
+            Log.w("MainActivity", "Dismiss active popup dialog failed")
+        }
         val m = markets[idx]
         val input = EditText(this).apply {
             isSingleLine = true
@@ -1181,7 +1183,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDeleteConfirm(idx: Int) {
-        try { if (activePopupDialog?.isShowing == true) activePopupDialog?.dismiss() } catch (_: Exception) {}
+        try { if (activePopupDialog?.isShowing == true) activePopupDialog?.dismiss() } catch (_: Exception) {
+            Log.w("MainActivity", "Dismiss active popup dialog failed")
+        }
         if (markets.size <= 1) {
             Toast.makeText(this, "Keep at least one market", Toast.LENGTH_SHORT).show()
             return
@@ -1319,7 +1323,9 @@ class MainActivity : AppCompatActivity() {
         if (markets.isEmpty()) return
         if (activeAlertDialog?.isShowing == true) {
             if (!prefillPrice.isNullOrBlank()) {
-                try { activeAlertDialog?.dismiss() } catch (_: Exception) {}
+                try { activeAlertDialog?.dismiss() } catch (_: Exception) {
+                    Log.w("MainActivity", "Dismiss active alert dialog failed")
+                }
             } else {
                 return
             }
@@ -2712,7 +2718,9 @@ class MainActivity : AppCompatActivity() {
                         pendingBackupJson = json
                         val prevJob = backupExportJob
                         backupExportJob = lifecycleScope.launch(Dispatchers.IO) {
-                            try { prevJob?.join() } catch (_: Exception) {}
+                            try { prevJob?.join() } catch (_: Exception) {
+                                Log.w("MainActivity", "Backup export prev job join failed")
+                            }
                             try {
                                 val target = pendingBackupFile()
                                 val tmp = java.io.File(cacheDir, "pending_backup_export.json.tmp")
@@ -2730,7 +2738,9 @@ class MainActivity : AppCompatActivity() {
                         } catch (_: ActivityNotFoundException) {
                             pendingBackupJson = null
                             lifecycleScope.launch(Dispatchers.IO) {
-                                try { pendingBackupFile().delete() } catch (_: Exception) {}
+                                try { pendingBackupFile().delete() } catch (_: Exception) {
+                                    Log.w("MainActivity", "Pending backup file delete failed")
+                                }
                             }
                             Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
                         }
