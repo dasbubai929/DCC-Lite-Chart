@@ -320,7 +320,9 @@ class MainActivity : AppCompatActivity() {
         if (uri == null) {
             val writeJob = backupExportJob
             lifecycleScope.launch(Dispatchers.IO) {
-                try { writeJob?.join() } catch (_: Exception) {}
+                try { writeJob?.join() } catch (_: Exception) {
+                    Log.w("MainActivity", "Backup export prev job join failed")
+                }
                 try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
             }
             return@registerForActivityResult
