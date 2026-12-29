@@ -68,15 +68,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import org.json.JSONArray
 import org.json.JSONObject
-import java.nio.charset.StandardCharsets
-import java.security.SecureRandom
-import java.security.spec.KeySpec
-import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 
 class MainActivity : AppCompatActivity() {
 
@@ -2746,102 +2738,6 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this@MainActivity, "No file picker available to open backup", Toast.LENGTH_LONG).show()
                         }
                     }
-                }
-
-                @JavascriptInterface
-                fun getDecryptedToken(): String = OandaTokenStore.getToken(applicationContext)
-
-                @JavascriptInterface
-                fun exportChartBackupWithKeys(json: String, password: String) {
-                    runOnUiThread {
-                        try {
-                            val token = OandaTokenStore.getToken(applicationContext)
-                            val encryptedKey = if (token.isNotBlank() && password.isNotBlank()) {
-                                encryptTokenWithPassword(token, password)
-                            } else null
-
-                            val backupObj = JSONObject(json)
-                            if (encryptedKey != null) {
-                                backupObj.put("encryptedApiKey", encryptedKey)
-                                backupObj.put("hasApiKey", true)
-                                backupObj.put("contents", "chart-settings,saved-drawings,drawing-templates,zoom-preferences,watchlist,price-alerts,api-key")
-                            }
-
-                            val finalJson = backupObj.toString(2)
-                            pendingBackupJson = finalJson
-                            exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
-                        } catch (e: Exception) {
-                            Log.w("MainActivity", "Backup with keys failed: ${e.message}")
-                            Toast.makeText(this@MainActivity, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-
-                @JavascriptInterface
-                fun importChartBackupWithKeys(json: String, password: String) {
-                    runOnUiThread {
-                        try {
-                            val backupObj = JSONObject(json)
-                            val encryptedKey = backupObj.optString("encryptedApiKey", null)
-                            val hasApiKey = backupObj.optBoolean("hasApiKey", false)
-
-                            if (hasApiKey && encryptedKey.isNotBlank()) {
-                                if (password.isBlank()) {
-                                    throw Exception("Password is required to import backup with API key")
-                                }
-                                val token = decryptTokenWithPassword(encryptedKey, password)
-                                OandaTokenStore.saveToken(applicationContext, token)
-                            }
-
-                            backupObj.remove("encryptedApiKey")
-                            backupObj.remove("hasApiKey")
-                            importChartBackup(backupObj.toString(2))
-                        } catch (e: Exception) {
-                            Log.w("MainActivity", "Import with keys failed: ${e.message}")
-                            Toast.makeText(this@MainActivity, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-
-                private fun encryptTokenWithPassword(token: String, password: String): String {
-                    val salt = ByteArray(16)
-                    SecureRandom().nextBytes(salt)
-                    val iv = ByteArray(12)
-                    SecureRandom().nextBytes(iv)
-
-                    val keySpec = PBEKeySpec(password.toCharArray(), salt, 100000, 256)
-                    val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                    val key = factory.generateSecret(keySpec)
-
-                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    val spec = GCMParameterSpec(128, iv)
-                    cipher.init(Cipher.ENCRYPT_MODE, key, spec)
-                    val ciphertext = cipher.doFinal(token.toByteArray(StandardCharsets.UTF_8))
-
-                    val combined = ByteArray(salt.size + iv.size + ciphertext.size)
-                    System.arraycopy(salt, 0, combined, 0, salt.size)
-                    System.arraycopy(iv, 0, combined, salt.size, iv.size)
-                    System.arraycopy(ciphertext, 0, combined, salt.size + iv.size, ciphertext.size)
-
-                    return Base64.getEncoder().encodeToString(combined)
-                }
-
-                private fun decryptTokenWithPassword(encrypted: String, password: String): String {
-                    val data = Base64.getDecoder().decode(encrypted)
-                    val salt = data.copyOfRange(0, 16)
-                    val iv = data.copyOfRange(16, 28)
-                    val ciphertext = data.copyOfRange(28, data.size)
-
-                    val keySpec = PBEKeySpec(password.toCharArray(), salt, 100000, 256)
-                    val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                    val key = factory.generateSecret(keySpec)
-
-                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    val spec = GCMParameterSpec(128, iv)
-                    cipher.init(Cipher.DECRYPT_MODE, key, spec)
-                    val plaintext = cipher.doFinal(ciphertext)
-
-                    return String(plaintext, StandardCharsets.UTF_8)
                 }
 
                 @JavascriptInterface
