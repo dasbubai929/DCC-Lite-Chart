@@ -422,11 +422,62 @@ object AiGatewayModels {
         }
     }
 
-    fun formatFallbackNotice(failedModelId: String, actualModelId: String): String {
+    fun formatFallbackNotice(
+        failedModelId: String,
+        actualModelId: String,
+        shortReason: String? = null
+    ): String {
         val failedLabel = if (failedModelId == GEMINI_DEFAULT_ID) "Gemini" else displayNameFor(failedModelId)
-        return "$failedLabel unavailable — response generated using ${displayNameFor(actualModelId)}."
+        val reasonPart = shortReason?.trim()?.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+        return "$failedLabel unavailable$reasonPart — response generated using ${displayNameFor(actualModelId)}."
     }
 
-    fun estimateTokens(text: String): Int =
-        ((text.length + 3) / 4).coerceAtLeast(1)
+    /**
+     * Produces a short, key-free user-facing reason tag for fallback notices.
+     */
+    fun formatShortFailureTag(kind: ProviderErrorKind, httpCode: Int?, message: String): String {
+        val lower = message.lowercase(Locale.US)
+        return when {
+            httpCode == 413 || kind == ProviderErrorKind.CONTEXT_TOO_LARGE -> "HTTP 413: too large"
+            lower.contains("local tpm") -> "local TPM limit"
+            lower.contains("local rpm") -> "local RPM limit"
+            httpCode == 429 || kind == ProviderErrorKind.RATE_LIMITED_429 -> "HTTP 429: rate limit"
+            kind == ProviderErrorKind.COOLDOWN_ACTIVE -> "cooldown"
+            kind == ProviderErrorKind.QUOTA_EXHAUSTED -> "quota cap"
+            httpCode == 401 || httpCode == 403 || kind == ProviderErrorKind.INVALID_KEY -> "auth error"
+            kind == ProviderErrorKind.MISSING_KEY -> "no key"
+            kind == ProviderErrorKind.MODEL_UNAVAILABLE -> httpCode?.let { "HTTP $it: model" } ?: "model unavailable"
+            kind == ProviderErrorKind.OUTPUT_TRUNCATED -> "output truncated"
+            kind == ProviderErrorKind.EMPTY_RESPONSE -> "empty reply"
+            kind == ProviderErrorKind.PARSE_ERROR -> when {
+                httpCode == 400 || httpCode == 422 -> "HTTP $httpCode"
+                lower.contains("json") -> "malformed JSON"
+                else -> "invalid response"
+            }
+            lower.contains("timed out") || lower.contains("timeout") -> "timeout"
+            httpCode != null && httpCode >= 500 -> "HTTP $httpCode"
+            kind == ProviderErrorKind.NETWORK_ERROR -> "network error"
+            else -> httpCode?.let { "HTTP $it" } ?: "error"
+        }
+    }
+
+    /**
+     * Digit/punctuation-aware token estimator.
+     * Numeric OHLCV CSV rows tokenize at ~1.8–2.2 chars/token on modern BPE tokenizers,
+     * while prose averages ~3.5–4 chars/token.
+     */
+    fun estimateTokens(text: String): Int {
+        if (text.isEmpty()) return 0
+        var numericPunct = 0
+        var other = 0
+        for (ch in text) {
+            if (ch.isDigit() || ch == ',' || ch == '.' || ch == ':' || ch == '-' || ch == '+') {
+                numericPunct++
+            } else {
+                other++
+            }
+        }
+        val est = (numericPunct * 0.52) + (other * 0.29)
+        return kotlin.math.ceil(est).toInt().coerceAtLeast(1)
+    }
 }

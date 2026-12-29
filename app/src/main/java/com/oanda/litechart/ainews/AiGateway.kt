@@ -100,6 +100,7 @@ class AiGateway(
             val deadlineMs = clockMs() + if (isChain) TOTAL_CHAIN_BUDGET_MS else SINGLE_CALL_BUDGET_MS
             val failures = ArrayList<String>()
             var firstFailedModelId: String? = null
+            var firstFailedReasonTag: String? = null
             var lastFailure: AiNewsResult.Failure? = null
             var groqAuthFailedThisCall = false
 
@@ -120,7 +121,10 @@ class AiGateway(
                 if (keys.isEmpty()) {
                     val msg = "${provider.displayName} API key not configured"
                     failures.add("${AiGatewayModels.displayNameFor(modelId)}: $msg")
-                    if (firstFailedModelId == null) firstFailedModelId = modelId
+                    if (firstFailedModelId == null) {
+                        firstFailedModelId = modelId
+                        firstFailedReasonTag = "no key"
+                    }
                     lastFailure = AiNewsResult.Failure(ProviderErrorKind.MISSING_KEY, msg)
                     continue
                 }
@@ -143,7 +147,7 @@ class AiGateway(
                         val completion = res.data
                         val fallbackUsed = firstFailedModelId != null && firstFailedModelId != completion.modelId
                         val notice = if (fallbackUsed) {
-                            AiGatewayModels.formatFallbackNotice(firstFailedModelId!!, completion.modelId)
+                            AiGatewayModels.formatFallbackNotice(firstFailedModelId!!, completion.modelId, firstFailedReasonTag)
                         } else null
                         return AiNewsResult.Success(
                             data = completion.copy(
@@ -159,7 +163,10 @@ class AiGateway(
                     is AiNewsResult.Failure -> {
                         lastFailure = res
                         failures.add("${AiGatewayModels.displayNameFor(modelId)}: ${res.message}")
-                        if (firstFailedModelId == null) firstFailedModelId = modelId
+                        if (firstFailedModelId == null) {
+                            firstFailedModelId = modelId
+                            firstFailedReasonTag = AiGatewayModels.formatShortFailureTag(res.kind, res.httpCode, res.message)
+                        }
 
                         // HTTP 402: HARD STOP immediately across ALL models and keys.
                         if (res.kind == ProviderErrorKind.PAYMENT_REQUIRED_402) {
@@ -340,14 +347,20 @@ class AiGateway(
                     GatewayProvider.GROQ -> {
                         val structuredMode = when {
                             !request.requireStructuredJson -> GroqStructuredMode.NONE
+                            modelId != AiGatewayModels.GROQ_GPT_OSS_120B_ID -> GroqStructuredMode.JSON_OBJECT
                             attempts == 1 -> GroqStructuredMode.JSON_SCHEMA
                             else -> GroqStructuredMode.JSON_OBJECT
+                        }
+                        val groqMaxOut = if (request.isAssistantChat) {
+                            request.maxOutputTokens.coerceAtMost(1200)
+                        } else {
+                            request.maxOutputTokens.coerceAtMost(1600)
                         }
                         val res = groqApi.chatCompletion(
                             modelId = modelId,
                             systemPrompt = sysPrompt,
                             messages = request.messages,
-                            maxCompletionTokens = request.maxOutputTokens.coerceAtMost(2400),
+                            maxCompletionTokens = groqMaxOut,
                             temperature = request.temperature,
                             structuredMode = structuredMode,
                             isAssistantChat = request.isAssistantChat,

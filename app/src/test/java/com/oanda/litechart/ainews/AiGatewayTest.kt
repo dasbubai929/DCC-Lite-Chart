@@ -209,7 +209,7 @@ class AiGatewayTest {
         ) as AiNewsResult.Success
         assertEquals(AiGatewayModels.GROQ_GPT_OSS_120B_ID, res.data.modelId)
         assertTrue(res.data.fallbackUsed)
-        assertEquals("Gemini unavailable — response generated using GPT-OSS 120B.", res.data.fallbackNotice)
+        assertEquals("Gemini unavailable (HTTP 503) — response generated using GPT-OSS 120B.", res.data.fallbackNotice)
     }
 
     // Test 5: Gemini and GPT-OSS failure followed by Qwen success
@@ -566,5 +566,65 @@ class AiGatewayTest {
         )
         assertEquals(12, snap?.remainingRequests)
         assertEquals(11_000L, snap?.resetRequestsAtMs)
+    }
+
+    @Test
+    fun structuredJsonPromptAvoidsNoJsonContradictionAndQwenUsesJsonObject() {
+        val jsonPrompt = AiContextBuilder.systemPromptForStructuredJson()
+        assertFalse(jsonPrompt.contains("no JSON", ignoreCase = true))
+        assertTrue(jsonPrompt.contains("\"summary\""))
+        assertTrue(jsonPrompt.contains("\"source_ids\""))
+
+        val qwenStructured = GroqPolicy.buildChatPayload(
+            modelId = AiGatewayModels.GROQ_QWEN_3_8_27B_ID,
+            systemPrompt = jsonPrompt,
+            messages = listOf("user" to "Analyze Gold"),
+            structuredMode = GroqStructuredMode.JSON_SCHEMA,
+            isAssistantChat = false
+        )
+        assertEquals("json_object", qwenStructured.getJSONObject("response_format").getString("type"))
+        assertEquals("none", qwenStructured.getString("reasoning_effort"))
+        assertFalse(qwenStructured.has("reasoning_format"))
+
+        val qwenChat = GroqPolicy.buildChatPayload(
+            modelId = AiGatewayModels.GROQ_QWEN_3_8_27B_ID,
+            systemPrompt = AiContextBuilder.systemPromptForAssistant(),
+            messages = listOf("user" to "Hi"),
+            structuredMode = GroqStructuredMode.NONE,
+            isAssistantChat = true
+        )
+        assertEquals("low", qwenChat.getString("reasoning_effort"))
+        assertEquals("parsed", qwenChat.getString("reasoning_format"))
+    }
+
+    @Test
+    fun digitAwareEstimatorAndChartDataCompactorStayUnderBudget() {
+        val ohlcvLines = (1..80).joinToString("\n") { i ->
+            val h = (i % 24).toString().padStart(2, '0')
+            "28 $h:05,2654.30,2655.10,2653.90,2654.85,${120 + i}"
+        }
+        val naive = (ohlcvLines.length + 3) / 4
+        val smart = AiGatewayModels.estimateTokens(ohlcvLines)
+        assertTrue("Expected digit-aware estimate ($smart) > naive ($naive)", smart > naive)
+
+        val prompt = "<chart_data>\n" +
+            "Instrument: Gold (XAU_USD) | Snapshot Timeframe: M5\n" +
+            "Last Price: 2654.85\n" +
+            "Volume Profile: POC=2652.00 | VAH=2658.00 | VAL=2648.00\n" +
+            "Recent 80 M5 OHLCV Bars:\n" +
+            ohlcvLines + "\n</chart_data>\n<untrusted_evidence>\n" +
+            "- [ID:ev1] 2026-12-29 19:00 | USD | High | US CPI\n" +
+            (1..120).joinToString("\n") { "Verbose commentary line $it explaining market background noise." } +
+            "\n</untrusted_evidence>"
+        val compacted = AiPromptCompactor.compactForGroq("sys", listOf("user" to prompt), maxEstimatedInputTokens = 1_500)
+        val out = compacted.last().second
+        assertTrue(out.contains("XAU_USD"))
+        assertTrue(out.contains("POC=2652.00"))
+        assertTrue(out.contains("US CPI"))
+        assertTrue(AiGatewayModels.estimateTokens("sys") + AiGatewayModels.estimateTokens(out) <= 1_600)
+        assertEquals(
+            "HTTP 413: too large",
+            AiGatewayModels.formatShortFailureTag(ProviderErrorKind.CONTEXT_TOO_LARGE, 413, "Request too large")
+        )
     }
 }

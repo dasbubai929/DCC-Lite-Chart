@@ -50,7 +50,8 @@ data class GroqModelsCheckResult(
  * while trimming verbose news bodies inside <untrusted_evidence> when needed.
  */
 object AiPromptCompactor {
-    private const val DEFAULT_MAX_GROQ_INPUT_TOKENS = 5_000
+    private const val DEFAULT_MAX_GROQ_INPUT_TOKENS = 3_500
+    private val OHLCV_ROW_REGEX = Regex("^\\d{2}[ \\-]\\d{2}[:\\-]\\d{2}.*,")
 
     fun compactForGroq(
         systemPrompt: String,
@@ -58,85 +59,131 @@ object AiPromptCompactor {
         maxEstimatedInputTokens: Int = DEFAULT_MAX_GROQ_INPUT_TOKENS
     ): List<Pair<String, String>> {
         val sysTokens = AiGatewayModels.estimateTokens(systemPrompt)
-        val totalTok = sysTokens + messages.sumOf { AiGatewayModels.estimateTokens(it.second) }
-        if (totalTok <= maxEstimatedInputTokens || messages.isEmpty()) return messages
+        fun totalTokens(list: List<Pair<String, String>>): Int =
+            sysTokens + list.sumOf { AiGatewayModels.estimateTokens(it.second) }
 
-        val targetMsgChars = ((maxEstimatedInputTokens - sysTokens).coerceAtLeast(800) * 4)
+        if (totalTokens(messages) <= maxEstimatedInputTokens || messages.isEmpty()) return messages
+
         val out = messages.toMutableList()
 
-        // First trim older history turns (keep last message intact as long as possible)
+        // Step 1: trim older history turns first (keep latest turn intact)
         if (out.size > 1) {
             for (i in 0 until out.lastIndex) {
+                if (totalTokens(out) <= maxEstimatedInputTokens) return out
                 val (role, text) = out[i]
-                if (text.length > 350) {
-                    out[i] = role to (text.take(320).trimEnd() + "…")
+                if (text.length > 260) {
+                    out[i] = role to (text.take(240).trimEnd() + "…")
                 }
             }
         }
-        var currentChars = out.sumOf { it.second.length }
-        if (currentChars <= targetMsgChars) return out
+        if (totalTokens(out) <= maxEstimatedInputTokens) return out
 
-        // Next compact verbose <untrusted_evidence> block inside the latest user message
+        // Step 2: trim verbose <untrusted_evidence> inside the latest user message (preserving High-impact events)
         val lastIdx = out.lastIndex
-        val (lastRole, lastText) = out[lastIdx]
-        val evStart = lastText.indexOf("<untrusted_evidence>")
-        val evEnd = lastText.indexOf("</untrusted_evidence>")
+        val (lastRole, lastText0) = out[lastIdx]
+        var working = lastText0
+        val evStart = working.indexOf("<untrusted_evidence>")
+        val evEnd = working.indexOf("</untrusted_evidence>")
         if (evStart >= 0 && evEnd > evStart) {
-            val before = lastText.substring(0, evStart + "<untrusted_evidence>".length)
-            val evidence = lastText.substring(evStart + "<untrusted_evidence>".length, evEnd)
-            val after = lastText.substring(evEnd)
-            val overhead = currentChars - evidence.length
-            val allowedEvChars = (targetMsgChars - overhead).coerceAtLeast(600)
-            if (evidence.length > allowedEvChars) {
-                val trimmed = trimEvidencePreservingHighImpact(evidence, allowedEvChars)
-                out[lastIdx] = lastRole to "$before\n$trimmed\n$after"
+            val before = working.substring(0, evStart + "<untrusted_evidence>".length)
+            val evidence = working.substring(evStart + "<untrusted_evidence>".length, evEnd)
+            val after = working.substring(evEnd)
+            val otherTokens = sysTokens + out.dropLast(1).sumOf { AiGatewayModels.estimateTokens(it.second) } +
+                AiGatewayModels.estimateTokens(before) + AiGatewayModels.estimateTokens(after) + 25
+            val allowedEvTokens = (maxEstimatedInputTokens - otherTokens).coerceAtLeast(180)
+            if (AiGatewayModels.estimateTokens(evidence) > allowedEvTokens) {
+                val trimmed = trimEvidencePreservingHighImpact(evidence, allowedEvTokens)
+                working = "$before\n$trimmed\n$after"
+                out[lastIdx] = lastRole to working
             }
-        } else if (lastText.length > targetMsgChars) {
-            // Preserve chart data section if present
-            val chartStart = lastText.indexOf("<chart_data>")
-            val chartEnd = lastText.indexOf("</chart_data>")
-            if (chartStart >= 0 && chartEnd > chartStart) {
-                val chartBlock = lastText.substring(chartStart, chartEnd + "</chart_data>".length)
-                val remainderBudget = (targetMsgChars - chartBlock.length - 80).coerceAtLeast(300)
-                val head = lastText.substring(0, chartStart).take(remainderBudget / 2)
-                val tail = lastText.substring(chartEnd + "</chart_data>".length).takeLast(remainderBudget / 2)
-                out[lastIdx] = lastRole to "$head\n$chartBlock\n[truncated for free-tier token budget]\n$tail"
-            } else {
-                out[lastIdx] = lastRole to (lastText.take(targetMsgChars) + "\n[truncated for free-tier token budget]")
-            }
+        }
+        if (totalTokens(out) <= maxEstimatedInputTokens) return out
+
+        // Step 3: trim oldest raw OHLCV bar rows inside <chart_data> (keeping indicators, VP, levels, summary & recent bars)
+        val chartStart = working.indexOf("<chart_data>")
+        val chartEnd = working.indexOf("</chart_data>")
+        if (chartStart >= 0 && chartEnd > chartStart) {
+            val before = working.substring(0, chartStart)
+            val chartBlock = working.substring(chartStart, chartEnd + "</chart_data>".length)
+            val after = working.substring(chartEnd + "</chart_data>".length)
+            val otherTokens = sysTokens + out.dropLast(1).sumOf { AiGatewayModels.estimateTokens(it.second) } +
+                AiGatewayModels.estimateTokens(before) + AiGatewayModels.estimateTokens(after) + 20
+            val allowedChartTokens = (maxEstimatedInputTokens - otherTokens).coerceAtLeast(350)
+            val compactedChart = trimChartDataPreservingSummary(chartBlock, allowedChartTokens)
+            working = "$before$compactedChart$after"
+            out[lastIdx] = lastRole to working
+        }
+        if (totalTokens(out) <= maxEstimatedInputTokens) return out
+
+        // Step 4: final hard guard if still slightly over budget
+        val remainingTokens = (maxEstimatedInputTokens - sysTokens - out.dropLast(1).sumOf { AiGatewayModels.estimateTokens(it.second) }).coerceAtLeast(250)
+        var cutChars = (working.length * (remainingTokens.toDouble() / AiGatewayModels.estimateTokens(working).coerceAtLeast(1))).toInt()
+            .coerceIn(400, working.length)
+        while (cutChars > 400 && AiGatewayModels.estimateTokens(working.take(cutChars)) > remainingTokens) {
+            cutChars = (cutChars * 0.85).toInt().coerceAtLeast(400)
+        }
+        if (cutChars < working.length) {
+            out[lastIdx] = lastRole to (working.take(cutChars) + "\n[trimmed for Groq free-tier TPM budget]")
         }
         return out
     }
 
-    private fun trimEvidencePreservingHighImpact(evidence: String, maxChars: Int): String {
+    private fun trimEvidencePreservingHighImpact(evidence: String, maxTokens: Int): String {
         val lines = evidence.lineSequence().toList()
         val kept = ArrayList<String>()
-        var used = 0
-        // Pass 1: preserve High-impact event lines & headers
+        var usedTok = 0
         val priorityLines = ArrayList<String>()
         val normalLines = ArrayList<String>()
         for (line in lines) {
             val up = line.uppercase(Locale.US)
-            if (up.contains("HIGH") || up.startsWith("[EVENT") || up.startsWith("[ID:") || up.startsWith("###")) {
+            if (up.contains("HIGH") || up.startsWith("- [ID:") || up.startsWith("[EVENT") || up.startsWith("NEWS STORIES") || up.startsWith("CALENDAR EVENTS")) {
                 priorityLines.add(line)
             } else if (line.isNotBlank()) {
                 normalLines.add(line)
             }
         }
         for (line in priorityLines) {
-            val clipped = if (line.length > 320) line.take(317) + "…" else line
-            if (used + clipped.length + 1 > maxChars) break
+            val clipped = if (line.length > 260) line.take(257) + "…" else line
+            val t = AiGatewayModels.estimateTokens(clipped) + 1
+            if (usedTok + t > maxTokens) break
             kept.add(clipped)
-            used += clipped.length + 1
+            usedTok += t
         }
         for (line in normalLines) {
-            val clipped = if (line.length > 260) line.take(257) + "…" else line
-            if (used + clipped.length + 1 > maxChars) break
+            val clipped = if (line.length > 180) line.take(177) + "…" else line
+            val t = AiGatewayModels.estimateTokens(clipped) + 1
+            if (usedTok + t > maxTokens) break
             kept.add(clipped)
-            used += clipped.length + 1
+            usedTok += t
         }
-        if (kept.isEmpty()) return evidence.take(maxChars)
+        if (kept.isEmpty()) return evidence.take((maxTokens * 2).coerceAtLeast(120))
         return kept.joinToString("\n") + "\n[older/verbose evidence trimmed for Groq free-tier TPM budget]"
+    }
+
+    private fun trimChartDataPreservingSummary(chartBlock: String, maxTokens: Int): String {
+        if (AiGatewayModels.estimateTokens(chartBlock) <= maxTokens) return chartBlock
+        val lines = chartBlock.lineSequence().toMutableList()
+        val csvIndices = lines.indices.filter { OHLCV_ROW_REGEX.containsMatchIn(lines[it]) }
+        if (csvIndices.isEmpty()) return chartBlock
+
+        // Drop oldest OHLCV CSV rows while keeping the last 16 bars if budget allows
+        val toDrop = ArrayList<Int>()
+        val protectedCount = 16.coerceAtMost(csvIndices.size)
+        val droppable = csvIndices.dropLast(protectedCount) + csvIndices.takeLast(protectedCount)
+        var currentTok = AiGatewayModels.estimateTokens(chartBlock)
+        for (idx in droppable) {
+            if (currentTok <= maxTokens) break
+            currentTok -= AiGatewayModels.estimateTokens(lines[idx]) + 1
+            toDrop.add(idx)
+        }
+        val dropSet = toDrop.toHashSet()
+        val kept = lines.filterIndexed { i, _ -> i !in dropSet }
+        val note = "[${dropSet.size} older OHLCV bar(s) omitted for Groq free-tier TPM budget]"
+        return if (kept.lastOrNull() == "</chart_data>") {
+            (kept.dropLast(1) + note + "</chart_data>").joinToString("\n")
+        } else {
+            (kept + note).joinToString("\n")
+        }
     }
 }
 
@@ -243,19 +290,26 @@ object GroqPolicy {
             put("messages", normalizeOpenAiMessages(systemPrompt, messages, forceJsonReminder = structuredMode == GroqStructuredMode.JSON_OBJECT))
             put("max_completion_tokens", maxCompletionTokens.coerceIn(64, 4096))
             put("temperature", temperature.coerceIn(0.0, 1.0))
-            // Always use "parsed" (never "raw") to prevent HTTP 400 when combined with JSON/structured outputs.
-            put("reasoning_format", "parsed")
             put("reasoning_effort", reasoningEffort)
+            // Always use "parsed" (never "raw") when reasoning is enabled to prevent HTTP 400 with JSON outputs.
+            if (reasoningEffort != "none") {
+                put("reasoning_format", "parsed")
+            }
             when (structuredMode) {
                 GroqStructuredMode.JSON_SCHEMA -> {
-                    put("response_format", JSONObject()
-                        .put("type", "json_schema")
-                        .put("json_schema", JSONObject()
-                            .put("name", "dcc_ai_analysis")
-                            .put("strict", true)
-                            .put("schema", buildAnalysisJsonSchema())
+                    if (norm == AiGatewayModels.GROQ_GPT_OSS_120B_ID) {
+                        put("response_format", JSONObject()
+                            .put("type", "json_schema")
+                            .put("json_schema", JSONObject()
+                                .put("name", "dcc_ai_analysis")
+                                .put("strict", true)
+                                .put("schema", buildAnalysisJsonSchema())
+                            )
                         )
-                    )
+                    } else {
+                        // Qwen 3.8 27B does not support strict constrained json_schema decoding on Groq.
+                        put("response_format", JSONObject().put("type", "json_object"))
+                    }
                 }
                 GroqStructuredMode.JSON_OBJECT -> {
                     put("response_format", JSONObject().put("type", "json_object"))
@@ -468,7 +522,9 @@ class GroqApiService(
         }
 
         val limits = quotaManager.getGroqLimits(normModel)
-        val safeInputBudget = (limits.tpm - maxCompletionTokens.coerceAtMost(2000)).coerceIn(800L, 6000L).toInt()
+        val effectiveMaxOut = if (isAssistantChat) maxCompletionTokens.coerceAtMost(1200)
+        else maxCompletionTokens.coerceAtMost(1600)
+        val safeInputBudget = minOf(3_500L, limits.tpm - effectiveMaxOut - 500L).coerceIn(800L, 3_500L).toInt()
         val compacted = AiPromptCompactor.compactForGroq(systemPrompt, messages, safeInputBudget)
         val estInputTokens = AiGatewayModels.estimateTokens(systemPrompt) +
             compacted.sumOf { AiGatewayModels.estimateTokens(it.second) }
@@ -481,14 +537,18 @@ class GroqApiService(
         }
 
         val activeClient = clientOverride ?: httpClient
-        var attemptMode = structuredMode
+        var attemptMode = if (structuredMode == GroqStructuredMode.JSON_SCHEMA && normModel != AiGatewayModels.GROQ_GPT_OSS_120B_ID) {
+            GroqStructuredMode.JSON_OBJECT
+        } else {
+            structuredMode
+        }
         var retriedSchema = false
         for (attempt in 0..1) {
             val payload = GroqPolicy.buildChatPayload(
                 modelId = normModel,
                 systemPrompt = systemPrompt,
                 messages = compacted,
-                maxCompletionTokens = maxCompletionTokens,
+                maxCompletionTokens = effectiveMaxOut,
                 temperature = temperature,
                 structuredMode = attemptMode,
                 isAssistantChat = isAssistantChat
@@ -564,9 +624,13 @@ class GroqApiService(
                             AiNewsResult.Failure(ProviderErrorKind.MODEL_UNAVAILABLE, msg, httpCode = 404)
                         }
                         code == 413 -> {
+                            val detail = GroqPolicy.extractGroqErrorMessage(respBody)
+                            val msg = if (detail != null) "Prompt exceeded Groq's token limit (HTTP 413): $detail"
+                            else "Prompt exceeded Groq's request token limit (HTTP 413)."
                             AiNewsResult.Failure(
                                 ProviderErrorKind.CONTEXT_TOO_LARGE,
-                                "Prompt exceeded Groq's request token limit (HTTP 413)."
+                                msg,
+                                httpCode = 413
                             )
                         }
                         else -> {

@@ -607,6 +607,14 @@ object AiProviderSettingsDialog {
                             setPadding(0, dp(2), 0, 0)
                         })
                     }
+                    if (!u.lastError.isNullOrBlank()) {
+                        box.addView(TextView(activity).apply {
+                            text = "Last error: ${u.lastError}"
+                            textSize = 9.5f
+                            setTextColor(Color.parseColor(WARN_AMBER))
+                            setPadding(0, dp(3), 0, 0)
+                        })
+                    }
                     gwUsageCol.addView(box)
                 }
                 gwUsageCol.addView(TextView(activity).apply {
@@ -1922,22 +1930,46 @@ object AiProviderSettingsDialog {
                     }
                 })
                 rowBtns.addView(Button(activity).apply {
-                    text = "Ping"
+                    text = "Ping GPT"
                     isAllCaps = false; textSize = 10f; isEnabled = !testing
                     setTextColor(Color.parseColor(ACCENT))
                     background = ripple("#1F2A3C", 6, "#3D4C63")
                     minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
-                    stateListAnimator = null; setPadding(dp(8), 0, dp(8), 0)
+                    stateListAnimator = null; setPadding(dp(7), 0, dp(7), 0)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
                     setOnClickListener {
                         groqTestingFps.add(ks.fingerprint); refreshGroqUi()
                         scope.launch {
-                            val res = repo.testGroqCompletion(explicitApiKey = rawKey)
+                            val res = repo.testGroqCompletion(modelId = AiGatewayModels.GROQ_GPT_OSS_120B_ID, explicitApiKey = rawKey)
                             groqTestingFps.remove(ks.fingerprint)
                             when (res) {
                                 is AiNewsResult.Success -> {
                                     val secs = String.format(Locale.US, "%.1fs", res.data.elapsedMs / 1000.0)
                                     Toast.makeText(activity, "Groq Ping OK · GPT-OSS 120B replied in $secs.", Toast.LENGTH_LONG).show()
+                                }
+                                is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                            }
+                            refreshGroqUi(); refreshGwUi(); onChanged?.invoke()
+                        }
+                    }
+                })
+                rowBtns.addView(Button(activity).apply {
+                    text = "Ping Qwen"
+                    isAllCaps = false; textSize = 10f; isEnabled = !testing
+                    setTextColor(Color.parseColor(ACCENT))
+                    background = ripple("#1F2A3C", 6, "#3D4C63")
+                    minimumHeight = dp(28); minHeight = dp(28); minimumWidth = 0; minWidth = 0
+                    stateListAnimator = null; setPadding(dp(7), 0, dp(7), 0)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)).apply { rightMargin = dp(4) }
+                    setOnClickListener {
+                        groqTestingFps.add(ks.fingerprint); refreshGroqUi()
+                        scope.launch {
+                            val res = repo.testGroqCompletion(modelId = AiGatewayModels.GROQ_QWEN_3_8_27B_ID, explicitApiKey = rawKey)
+                            groqTestingFps.remove(ks.fingerprint)
+                            when (res) {
+                                is AiNewsResult.Success -> {
+                                    val secs = String.format(Locale.US, "%.1fs", res.data.elapsedMs / 1000.0)
+                                    Toast.makeText(activity, "Groq Ping OK · Qwen 3.8 27B replied in $secs.", Toast.LENGTH_LONG).show()
                                 }
                                 is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
                             }

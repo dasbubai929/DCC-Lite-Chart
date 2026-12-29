@@ -49,7 +49,26 @@ Uncertainties: (what is missing or unconfirmed)
 Sources: (exact story/event IDs from evidence)
 """.trimIndent()
 
+    private val JSON_ANALYSIS_CONTRACT = """
+Respond strictly with a single valid JSON object (no markdown fences, no extra prose outside the JSON) matching these exact keys:
+{
+  "summary": "1-3 factual sentences",
+  "detailed_summary": "concise multi-sentence expansion or null",
+  "facts": ["bullet fact using only supplied evidence"],
+  "sentiment": "bullish" | "bearish" | "neutral" | "mixed" | "unclear",
+  "sentiment_basis": "brief contextual basis or null",
+  "evidence_level": "Strong supporting evidence" | "Moderate supporting evidence" | "Limited evidence" | "Conflicting information",
+  "relevant_instruments": ["only instruments supported by evidence"],
+  "market_implications": ["cautious possibilities, never guarantees or price targets"],
+  "uncertainties": ["what is missing or unconfirmed"],
+  "conflicts": ["any source disagreements, or empty array"],
+  "source_ids": ["exact story/event IDs from evidence"]
+}
+""".trimIndent()
+
     fun systemPromptForStructured(): String = "$SYSTEM_BASE\n\n$PLAIN_TEXT_ANALYSIS_CONTRACT"
+
+    fun systemPromptForStructuredJson(): String = "$SYSTEM_BASE\n\n$JSON_ANALYSIS_CONTRACT"
 
     fun systemPromptForAssistant(): String =
         "$SYSTEM_BASE\n\nAnswer concisely in clear plain text with short bullet points when helpful. Reference exact source IDs when citing supplied stories or calendar events."

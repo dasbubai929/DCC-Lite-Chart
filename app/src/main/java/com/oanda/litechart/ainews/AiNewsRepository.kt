@@ -796,7 +796,7 @@ class AiNewsRepository(
             allowedSourceIds = ids,
             maxTokens = 4096,
             thinkingMode = GeminiThinkingMode.LOW,
-            systemPromptOverride = AiContextBuilder.systemPromptForStructured()
+            systemPromptOverride = AiContextBuilder.systemPromptForStructuredJson()
         )
     }
 
@@ -906,7 +906,7 @@ class AiNewsRepository(
         val res = aiGateway.execute(
             request = AiGatewayRequest(
                 requestKey = "ai:$analysisType:$targetId",
-                systemPrompt = systemPromptOverride ?: AiContextBuilder.systemPromptForStructured(),
+                systemPrompt = systemPromptOverride ?: AiContextBuilder.systemPromptForStructuredJson(),
                 messages = listOf("user" to prompt),
                 maxOutputTokens = maxTokens.coerceAtLeast(1024),
                 temperature = 0.2,
