@@ -5795,12 +5795,6 @@ function buildSettingsUI() {
       <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Export your chart settings, saved drawings, watchlist, and price alerts to a JSON backup, or restore them on this or another device. API credentials and account secrets are never included.</p>
       <div class="row"><button type="button" onclick="window.exportChartBackup && window.exportChartBackup()">Export Backup</button><button type="button" onclick="window.requestChartBackupImport && window.requestChartBackupImport()">Import Backup</button></div>
       <div id="backup-status" style="font-size:11px;color:var(--muted,#9AA3B2);padding:4px 0">Backup includes chart configuration, drawings, watchlist, and price alerts.</div>
-      <div class="grp-title">CACHE MANAGEMENT</div>
-      <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Clearing the cache forces a fresh download of all market candles on next reload. Your saved drawings, watchlist, and alerts are kept.</p>
-      <div class="row"><button type="button" class="danger-btn" onclick="window.clearMarketCache && window.clearMarketCache()">Clear Cached Market Data</button></div>
-      <div id="cache-status" style="font-size:11px;color:var(--muted,#9AA3B2);padding:4px 0"></div>
-      <div class="grp-title">ABOUT</div>
-      <div class="row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showAppInfo) AndroidBridge.showAppInfo()">App Version & Build Info</span></div>
     </div>
     <div class="tab-pane" id="pane-9">
       <div class="grp-title">INITIAL BALANCE</div>
@@ -5908,15 +5902,6 @@ window.exportChartBackup = function() {
   } catch (e) {
     document.getElementById('backup-status').textContent = 'Export failed: ' + e.message;
   }
-};
-
-window.clearMarketCache = function() {
-  if (!window.AndroidBridge || !AndroidBridge.clearMarketCache) {
-    document.getElementById('cache-status').textContent = 'Cache clear not available.';
-    return;
-  }
-  document.getElementById('cache-status').textContent = 'Clearing cache…';
-  AndroidBridge.clearMarketCache();
 };
 
 window.requestChartBackupImport = function() {
