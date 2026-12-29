@@ -320,12 +320,8 @@ class MainActivity : AppCompatActivity() {
         if (uri == null) {
             val writeJob = backupExportJob
             lifecycleScope.launch(Dispatchers.IO) {
-                try { writeJob?.join() } catch (_: Exception) {
-                    Log.w("MainActivity", "Backup export job join failed")
-                }
-                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {
-                    Log.w("MainActivity", "Backup file delete failed")
-                }
+                try { writeJob?.join() } catch (_: Exception) {}
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
             }
             return@registerForActivityResult
         }
@@ -338,9 +334,7 @@ class MainActivity : AppCompatActivity() {
                         ?: throw IllegalStateException("Export expired. Please try exporting again.")
                     contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
                         ?: throw IllegalStateException("Unable to write backup file")
-                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {
-                        Log.w("MainActivity", "Backup file delete failed")
-                    }
+                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
                 }
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this@MainActivity, "Chart backup exported", Toast.LENGTH_LONG).show()
@@ -2710,9 +2704,7 @@ class MainActivity : AppCompatActivity() {
                         pendingBackupJson = json
                         val prevJob = backupExportJob
                         backupExportJob = lifecycleScope.launch(Dispatchers.IO) {
-                            try { prevJob?.join() } catch (_: Exception) {
-                                Log.w("MainActivity", "Backup export prev job join failed")
-                            }
+                            try { prevJob?.join() } catch (_: Exception) {}
                             try {
                                 val target = pendingBackupFile()
                                 val tmp = java.io.File(cacheDir, "pending_backup_export.json.tmp")
@@ -2729,11 +2721,9 @@ class MainActivity : AppCompatActivity() {
                             exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
                         } catch (_: ActivityNotFoundException) {
                             pendingBackupJson = null
-                                lifecycleScope.launch(Dispatchers.IO) {
-                                    try { pendingBackupFile().delete() } catch (_: Exception) {
-                                        Log.w("MainActivity", "Pending backup file delete failed")
-                                    }
-                                }
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                try { pendingBackupFile().delete() } catch (_: Exception) {}
+                            }
                             Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
                         }
                     }
@@ -3094,7 +3084,7 @@ class MainActivity : AppCompatActivity() {
                 res.onSuccess { patch ->
                     completedOk = true
                     webView.evaluateJavascript(
-                        "window.patchVpSource && window.patchVpSource(${JSONObject.quote(patch.json)}, ${JSONObject.quote(patch.vpAutoTf)});",
+                        "window.patchVpSource && window.patchVpSource(${patch.json}, ${JSONObject.quote(patch.vpAutoTf)});",
                         null
                     )
                 }
@@ -3142,7 +3132,7 @@ class MainActivity : AppCompatActivity() {
                         latestKnownPrice = warm.lastClose
                     }
                     lastConnectionState = "offline"
-                    val warmCall = "window.loadDccBundle(${JSONObject.quote(warm.json)}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, 'OANDA', true, true, ${JSONObject.quote(market.name)}); window.setConnectionState && window.setConnectionState('offline');"
+                    val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, 'OANDA', true, true, ${JSONObject.quote(market.name)}); window.setConnectionState && window.setConnectionState('offline');"
                     webView.evaluateJavascript(warmCall, null)
                     syncAlertsToChart()
                 } else {
@@ -3193,7 +3183,7 @@ class MainActivity : AppCompatActivity() {
                     latestKnownPrice = warm.lastClose
                 }
                 setSyncingIndicator(true)
-                val warmCall = "window.loadDccBundle(${JSONObject.quote(warm.json)}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true, ${JSONObject.quote(market.name)});"
+                val warmCall = "window.loadDccBundle(${warm.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, true, ${JSONObject.quote(market.name)});"
                 webView.evaluateJavascript(warmCall, null)
                 syncAlertsToChart()
             } else if (isActive && loadedKey == key) {
@@ -3231,7 +3221,7 @@ class MainActivity : AppCompatActivity() {
                     val prefix = if (!hasWarmBundle) {
                         "window.prepareChartLoading && window.prepareChartLoading('Computing candles, VWAPs and Volume Profile…');"
                     } else ""
-                    val call = "$prefix window.loadDccBundle(${JSONObject.quote(primary.json)}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
+                    val call = "$prefix window.loadDccBundle(${primary.json}, ${JSONObject.quote(market.symbol)}, ${JSONObject.quote(tf)}, ${JSONObject.quote(sourceTag)}, true, false, ${JSONObject.quote(market.name)});"
                     webView.evaluateJavascript(call, null)
                     syncAlertsToChart()
                 } else {
@@ -3262,7 +3252,7 @@ class MainActivity : AppCompatActivity() {
                             mtfDone = true
                             if (patch.updatedCount > 0) {
                                 webView.evaluateJavascript(
-                                    "window.patchMtfBundle && window.patchMtfBundle(${JSONObject.quote(patch.json)});",
+                                    "window.patchMtfBundle && window.patchMtfBundle(${patch.json});",
                                     null
                                 )
                             }
