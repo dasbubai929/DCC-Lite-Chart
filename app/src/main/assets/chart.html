@@ -5792,7 +5792,9 @@ function buildSettingsUI() {
       <div class="grp-title">API SETTINGS</div>
       <div class="row api-setting-row"><span class="api-setting-link" onclick="if(window.AndroidBridge && AndroidBridge.showApiSettings) AndroidBridge.showApiSettings()">Oanda Account and API Key</span><button class="api-icon-btn" type="button" aria-label="Paste API key" title="Paste API key" onclick="if(window.AndroidBridge && AndroidBridge.pasteApiKey) AndroidBridge.pasteApiKey()">&#x2398;</button></div>
       <div class="grp-title">BACKUP & RESTORE</div>
-      <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Export your chart settings, saved drawings, watchlist, and price alerts to a JSON backup, or restore them on this or another device. API credentials and account secrets are never included.</p>
+      <p style="font-size:12px;line-height:1.5;color:var(--muted,#9AA3B2)">Export your chart settings, saved drawings, watchlist, and price alerts to a JSON backup, or restore them on this or another device.</p>
+      <div class="row"><span>Include API Key (encrypted)</span><input type="checkbox" id="backup-include-key" style="margin-left:auto"></div>
+      <div class="row"><span>Password</span><input type="password" id="backup-password" placeholder="Enter password to encrypt API key"></div>
       <div class="row"><button type="button" onclick="window.exportChartBackup && window.exportChartBackup()">Export Backup</button><button type="button" onclick="window.requestChartBackupImport && window.requestChartBackupImport()">Import Backup</button></div>
       <div id="backup-status" style="font-size:11px;color:var(--muted,#9AA3B2);padding:4px 0">Backup includes chart configuration, drawings, watchlist, and price alerts.</div>
     </div>
@@ -5893,7 +5895,16 @@ window.exportChartBackup = function() {
       ...(Array.isArray(nativeExtras.priceAlerts) ? { priceAlerts: nativeExtras.priceAlerts } : {})
     };
     const json = JSON.stringify(backup, null, 2);
-    if (window.AndroidBridge && AndroidBridge.exportChartBackup) {
+    const includeKey = document.getElementById('backup-include-key') && document.getElementById('backup-include-key').checked;
+    const password = document.getElementById('backup-password') ? document.getElementById('backup-password').value : '';
+    if (includeKey && !password) {
+      document.getElementById('backup-status').textContent = 'Password is required to encrypt API key.';
+      return;
+    }
+    if (window.AndroidBridge && AndroidBridge.exportChartBackupWithKeys) {
+      document.getElementById('backup-status').textContent = 'Preparing backup…';
+      AndroidBridge.exportChartBackupWithKeys(json, password);
+    } else if (window.AndroidBridge && AndroidBridge.exportChartBackup) {
       document.getElementById('backup-status').textContent = 'Preparing backup…';
       AndroidBridge.exportChartBackup(json);
     } else {
@@ -5916,6 +5927,21 @@ window.requestChartBackupImport = function() {
 window.importChartBackup = function(json) {
   try {
     const backup = JSON.parse(json);
+
+    // Check for encrypted API key — if present, prompt for password and delegate to native decryption
+    if (backup.hasApiKey && backup.encryptedApiKey) {
+      const password = prompt('This backup contains an encrypted API key. Enter the password to decrypt it:');
+      if (!password) {
+        throw new Error('Password is required to import backup with API key.');
+      }
+      if (window.AndroidBridge && AndroidBridge.importChartBackupWithKeys) {
+        AndroidBridge.importChartBackupWithKeys(json, password);
+        return true;
+      } else {
+        throw new Error('API key import not supported on this version.');
+      }
+    }
+
     if (!backup || backup.app !== 'DCC-Lite-Chart' || backup.formatVersion !== 1 ||
         !backup.config || typeof backup.config !== 'object' || Array.isArray(backup.config) ||
         !backup.drawings || typeof backup.drawings !== 'object' || Array.isArray(backup.drawings)) {
