@@ -32,6 +32,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.GestureDetector
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -114,11 +115,7 @@ class MainActivity : AppCompatActivity() {
     private var headerMeasuredWidth: Int = 0
     private var backupExportJob: Job? = null
     private var pendingImportBackupJson: String? = null
-    private var drawSingleTapRunnable: Runnable? = null
-    private var drawDoubleHoldRunnable: Runnable? = null
-    private var lastDrawTapUpMs: Long = 0L
-    private var drawDoubleTapCandidate: Boolean = false
-    private var drawGestureConsumed: Boolean = false
+    private lateinit var drawGestureDetector: GestureDetector
     private lateinit var syncBar: View
     private var syncBarAnimator: ObjectAnimator? = null
     private var syncBarLastWidth: Int = 0
@@ -2379,20 +2376,27 @@ class MainActivity : AppCompatActivity() {
 
         drawBtn = styledIconButton(R.drawable.ic_draw).apply {
             layoutParams = LinearLayout.LayoutParams(dp(29), dp(29))
-            contentDescription = "Drawing tools (long-press to hide/show, double-tap & hold to clear chart)"
-            setOnClickListener {
-                if (!drawGestureConsumed) {
-                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            contentDescription = "Drawing tools (single tap: tools, double tap: clear chart, long press: hide/show)"
+        }
+
+        drawGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (!isFinishing && !isDestroyed && pageReady) {
+                    drawBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     js("window.openDrawingPopup();")
                 }
+                return true
             }
-            setOnLongClickListener {
-                if (drawDoubleTapCandidate || drawGestureConsumed) return@setOnLongClickListener true
-                drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
-                drawSingleTapRunnable = null
-                lastDrawTapUpMs = 0L
-                drawGestureConsumed = true
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!isFinishing && !isDestroyed && pageReady) {
+                    drawBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    js("window.openClearCurrentChartConfirm && window.openClearCurrentChartConfirm();")
+                }
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
                 if (pageReady) {
                     webView.evaluateJavascript("window.toggleDrawingsHidden ? window.toggleDrawingsHidden() : false") { result ->
                         if (isFinishing || isDestroyed) return@evaluateJavascript
@@ -2401,88 +2405,12 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, if (hidden) "Drawings hidden" else "Drawings visible", Toast.LENGTH_SHORT).show()
                     }
                 }
-                true
             }
-            setOnTouchListener { v, ev ->
-                val touchSlop = dp(10).toFloat()
-                val inBounds = ev.x >= -touchSlop && ev.x <= v.width + touchSlop &&
-                    ev.y >= -touchSlop && ev.y <= v.height + touchSlop
-                when (ev.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        drawGestureConsumed = false
-                        val nowMs = System.currentTimeMillis()
-                        val isSecondTap = (nowMs - lastDrawTapUpMs) in 1L..320L
-                        drawDoubleTapCandidate = isSecondTap
-                        drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
-                        drawSingleTapRunnable = null
-                        if (isSecondTap) {
-                            lastDrawTapUpMs = 0L
-                            val holdRunnable = Runnable {
-                                if (!isFinishing && !isDestroyed && v.isPressed && drawDoubleTapCandidate) {
-                                    drawGestureConsumed = true
-                                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    js("window.openClearCurrentChartConfirm && window.openClearCurrentChartConfirm();")
-                                }
-                            }
-                            drawDoubleHoldRunnable = holdRunnable
-                            mainHandler.postDelayed(holdRunnable, 420L)
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_MOVE -> {
-                        if (!inBounds) {
-                            drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-                            drawDoubleHoldRunnable = null
-                            drawDoubleTapCandidate = false
-                            lastDrawTapUpMs = 0L
-                            v.cancelLongPress()
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_UP -> {
-                        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-                        drawDoubleHoldRunnable = null
-                        val wasDouble = drawDoubleTapCandidate
-                        val wasConsumed = drawGestureConsumed
-                        drawDoubleTapCandidate = false
-                        v.cancelLongPress()
-                        v.isPressed = false
-                        v.jumpDrawablesToCurrentState()
-                        if (!inBounds && !wasConsumed) {
-                            lastDrawTapUpMs = 0L
-                            return@setOnTouchListener true
-                        }
-                        if (!wasConsumed && !wasDouble) {
-                            lastDrawTapUpMs = System.currentTimeMillis()
-                            val tapRunnable = Runnable {
-                                drawSingleTapRunnable = null
-                                if (!isFinishing && !isDestroyed) {
-                                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    js("window.openDrawingPopup();")
-                                }
-                            }
-                            drawSingleTapRunnable = tapRunnable
-                            mainHandler.postDelayed(tapRunnable, 250L)
-                            return@setOnTouchListener true
-                        }
-                        if (wasConsumed) {
-                            return@setOnTouchListener true
-                        }
-                        if (wasDouble) {
-                            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            js("window.openDrawingPopup();")
-                            return@setOnTouchListener true
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_CANCEL -> {
-                        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-                        drawDoubleHoldRunnable = null
-                        drawDoubleTapCandidate = false
-                        v.cancelLongPress()
-                        v.isPressed = false
-                        v.jumpDrawablesToCurrentState()
-                    }
-                }
-                false
-            }
+        })
+
+        drawBtn.setOnTouchListener { _, event ->
+            drawGestureDetector.onTouchEvent(event)
+            true
         }
 
         topBar.addView(statusDot)
@@ -3611,10 +3539,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         backTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         backTimeoutRunnable = null
-        drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
-        drawSingleTapRunnable = null
-        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-        drawDoubleHoldRunnable = null
         activeAlertListRefresh = null
         activeAlertPriceRefresh = null
         activeAlertNotifRefresh = null
