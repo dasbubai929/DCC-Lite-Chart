@@ -12,6 +12,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CancellationException
@@ -657,7 +658,7 @@ class PriceAlertService : Service() {
             loopJob = scope.launch {
                 try {
                     while (isActive) {
-                        var sleepMs = 2_500L
+                        var sleepMs = 10_000L
                         try {
                             val alerts = AlertStore.load(this@PriceAlertService)
                             if (alerts.length() == 0) {
@@ -873,7 +874,8 @@ class PriceAlertService : Service() {
                             }
                         } catch (ce: CancellationException) {
                             throw ce
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            Log.w("PriceAlertService", "Monitoring loop error: ${e.message}")
                             oandaErrors = (oandaErrors + 1).coerceAtMost(6)
                             binanceErrors = (binanceErrors + 1).coerceAtMost(6)
                             val maxErr = maxOf(oandaErrors, binanceErrors)

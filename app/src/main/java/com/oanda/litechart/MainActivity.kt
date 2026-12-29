@@ -466,7 +466,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (pageReady && ::webView.isInitialized && state != lastConnectionState) {
             lastConnectionState = state
-            webView.evaluateJavascript("window.setConnectionState && window.setConnectionState('$state');", null)
+            webView.evaluateJavascript("window.setConnectionState && window.setConnectionState(${JSONObject.quote(state)});", null)
         }
     }
 
@@ -2729,7 +2729,9 @@ class MainActivity : AppCompatActivity() {
                                 syncAlertsToChart()
                                 ensureAlertServiceRunning()
                             }
-                        } catch (_: Exception) {}
+                        } catch (e: Exception) {
+                            Log.w("MainActivity", "Backup restore failed: ${e.message}")
+                        }
                     }
                 }
 
@@ -2748,7 +2750,9 @@ class MainActivity : AppCompatActivity() {
                                     target.writeText(json, Charsets.UTF_8)
                                     tmp.delete()
                                 }
-                            } catch (_: Exception) {}
+                            } catch (e: Exception) {
+                                Log.w("MainActivity", "Backup export file write failed: ${e.message}")
+                            }
                         }
                         try {
                             exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")

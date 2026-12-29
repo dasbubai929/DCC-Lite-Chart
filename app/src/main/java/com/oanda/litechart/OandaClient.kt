@@ -1,6 +1,7 @@
 package com.oanda.litechart
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
@@ -907,7 +908,8 @@ class OandaClient private constructor(context: Context) {
                     if (file.delete()) totalBytes -= len
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("OandaClient", "Disk cache prune failed: ${e.message}")
         }
     }
 
@@ -932,7 +934,8 @@ class OandaClient private constructor(context: Context) {
                     if (legacy.isFile) legacy.delete()
                     pruneDiskCacheIfNeeded(System.currentTimeMillis())
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("OandaClient", "Disk write failed for key=$key: ${e.message}")
             }
         }
     }
