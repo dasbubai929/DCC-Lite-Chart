@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 
 class AlertBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -17,8 +18,8 @@ class AlertBootReceiver : BroadcastReceiver() {
             } else {
                 context.startService(serviceIntent)
             }
-        } catch (_: Exception) {
-            // Android 12+ may restrict background FGS starts on rare OEM states.
+        } catch (e: Exception) {
+            Log.w("AlertBootReceiver", "Failed to start alert service on boot: ${e.message}")
         }
     }
 }

@@ -424,7 +424,8 @@ class OandaClient private constructor(context: Context) {
             val entry = putCachedSeries(key, tuples, 0L, onlyIfAbsent = true)
             if ((migrated || fromLegacy) && entry.tuples === tuples) scheduleDiskWrite(key, tuples)
             entry
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("OandaClient", "Disk cache read failed for $key: ${e.message}")
             try { if (usedGz && gzFile.isFile) gzFile.delete() } catch (_: Exception) {}
             try { if (usedLegacy && legacyFile.isFile) legacyFile.delete() } catch (_: Exception) {}
             null
@@ -668,7 +669,8 @@ class OandaClient private constructor(context: Context) {
                                         }
                                     } catch (e: CancellationException) {
                                         throw e
-                                    } catch (_: Exception) {
+                                    } catch (e: Exception) {
+                                        Log.w("OandaClient", "Watchlist individual symbol fetch failed: ${e.message}")
                                     }
                                 }
                             }.awaitAll()
@@ -809,7 +811,8 @@ class OandaClient private constructor(context: Context) {
                                         }
                                     } catch (e: CancellationException) {
                                         throw e
-                                    } catch (_: Exception) {
+                                    } catch (e: Exception) {
+                                        Log.w("OandaClient", "Watchlist individual symbol fetch failed: ${e.message}")
                                     }
                                 }
                             }.awaitAll()

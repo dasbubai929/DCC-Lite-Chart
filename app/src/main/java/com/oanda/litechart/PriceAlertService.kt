@@ -374,7 +374,8 @@ class PriceAlertService : Service() {
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("PriceAlertService", "Resolve Oanda account failed: ${e.message}")
             null
         }
     }
@@ -514,7 +515,8 @@ class PriceAlertService : Service() {
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("PriceAlertService", "Fetch single price failed: ${e.message}")
             null to true
         }
     }
@@ -629,7 +631,8 @@ class PriceAlertService : Service() {
             val network = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(network) ?: return false
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("PriceAlertService", "Network check failed: ${e.message}")
             true
         }
     }
@@ -658,7 +661,7 @@ class PriceAlertService : Service() {
             loopJob = scope.launch {
                 try {
                     while (isActive) {
-                        var sleepMs = 10_000L
+                        var sleepMs = 30_000L
                         try {
                             val alerts = AlertStore.load(this@PriceAlertService)
                             if (alerts.length() == 0) {

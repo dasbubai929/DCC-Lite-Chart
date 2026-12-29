@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     private var headerAnimator: ValueAnimator? = null
     private var headerMeasuredHeight: Int = 0
     private lateinit var statusDot: View
+    private lateinit var statusDotAgeTv: TextView
     private var statusPulseAnimator: ObjectAnimator? = null
     private lateinit var symbolBtn: TextView
     private lateinit var alertBtn: FrameLayout
@@ -461,9 +462,29 @@ class MainActivity : AppCompatActivity() {
                 statusDot.alpha = 1f
             }
         }
+
+        // Show staleness indicator when offline with cached data
+        if (state == "offline" && latestTickAtMs > 0L) {
+            val ageMs = System.currentTimeMillis() - latestTickAtMs
+            val ageText = formatAgeMs(ageMs)
+            statusDotAgeTv.text = "Data $ageText ago"
+            statusDotAgeTv.visibility = View.VISIBLE
+        } else {
+            statusDotAgeTv.visibility = View.GONE
+        }
+
         if (pageReady && ::webView.isInitialized && state != lastConnectionState) {
             lastConnectionState = state
             webView.evaluateJavascript("window.setConnectionState && window.setConnectionState(${JSONObject.quote(state)});", null)
+        }
+    }
+
+    private fun formatAgeMs(ageMs: Long): String {
+        val ageSec = ageMs / 1000L
+        return when {
+            ageSec < 60L -> "${ageSec}s"
+            ageSec < 3600L -> "${ageSec / 60L}m"
+            else -> "${ageSec / 3600L}h"
         }
     }
 
@@ -2207,6 +2228,19 @@ class MainActivity : AppCompatActivity() {
             }
             contentDescription = "Market data connecting"
         }
+        statusDotAgeTv = TextView(this).apply {
+            textSize = 9f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#A5AFBE"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                rightMargin = dp(6)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            visibility = View.GONE
+        }
         statusPulseAnimator = ObjectAnimator.ofFloat(statusDot, View.ALPHA, 1f, 0.42f).apply {
             duration = 1400L
             repeatMode = ValueAnimator.REVERSE
@@ -2414,6 +2448,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         topBar.addView(statusDot)
+        topBar.addView(statusDotAgeTv)
         topBar.addView(symbolPill)
         topBar.addView(timeframeBtn)
         topBar.addView(reloadBtn)
@@ -2691,6 +2726,35 @@ class MainActivity : AppCompatActivity() {
                             }
                             Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
                         }
+                    }
+                }
+
+                @JavascriptInterface
+                fun clearMarketCache() {
+                    runOnUiThread {
+                        try {
+                            oanda.clearCache()
+                            reloadFeed(true)
+                            Toast.makeText(this@MainActivity, "Market data cache cleared. Reloading fresh…", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            Log.w("MainActivity", "Cache clear failed: ${e.message}")
+                            Toast.makeText(this@MainActivity, "Cache clear failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+
+                @JavascriptInterface
+                fun showAppInfo() {
+                    runOnUiThread {
+                        val version = BuildConfig.VERSION_NAME
+                        val versionCode = BuildConfig.VERSION_CODE
+                        val msg = "DCC Lite Chart\nVersion: $version\nBuild: $versionCode\nPackage: com.oanda.litechart"
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("About DCC Lite Chart")
+                            .setMessage(msg)
+                            .setPositiveButton("OK") { _, _ -> }
+                            .setCancelable(true)
+                            .show()
                     }
                 }
 
