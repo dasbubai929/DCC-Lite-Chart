@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.oanda.litechart"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         val ciRun = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
             ?: (project.findProperty("versionBuild")?.toString()?.toIntOrNull())
             ?: 568).coerceAtLeast(1)
