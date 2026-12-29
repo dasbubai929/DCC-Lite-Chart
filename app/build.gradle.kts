@@ -21,28 +21,10 @@ android {
 
     signingConfigs {
         create("debug") {
-            // Debug signing: use local debug.keystore if present, otherwise generate one in CI
-            val debugKeystore = file("debug.keystore")
-            if (debugKeystore.exists()) {
-                storeFile = debugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            } else {
-                // Fallback: generate a temporary debug keystore in CI
-                storeFile = file("${buildDir}/intermediates/debug_keystore/debug.keystore")
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
-        }
-        create("release") {
-            // Release signing: credentials must come from CI secrets / environment variables
-            val releaseKeystore = file(System.getenv("RELEASE_KEYSTORE_PATH") ?: "release.keystore")
-            storeFile = releaseKeystore
-            storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD") ?: ""
-            keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: ""
-            keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: ""
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 
@@ -51,9 +33,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     
