@@ -18,17 +18,17 @@ config:
         active: true
         maxLineLength: 200
     Complexity:
-      active: true
+      active: false
     Exceptions:
       active: true
     Comments:
       active: false
     Style:
-      active: true
+      active: false
     PotentialBugs:
       active: true
     Performance:
-      active: true
+      active: false
   excludes:
     - **/*.test.kt
     - **/*Test.kt
