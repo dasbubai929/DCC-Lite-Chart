@@ -2741,6 +2741,9 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun getDecryptedToken(): String = OandaTokenStore.getToken(applicationContext)
+
+                @JavascriptInterface
                 fun setHistoryLength(count: Int) {
                     val safeCount = count.coerceIn(1, 100000)
                     runOnUiThread {
