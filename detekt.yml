@@ -1,0 +1,34 @@
+build:
+  maxIssues: 0
+  exclude:
+    - build/**
+    - .gradle/**
+    - .idea/**
+    - **/test/**
+    - **/androidTest/**
+    - **/R.java
+    - **/R.kt
+    - **/BuildConfig.*
+    - **/android*/**
+config:
+  rules:
+    Naming:
+      active: true
+      MaximumLineLength:
+        active: true
+        maxLineLength: 200
+    Complexity:
+      active: true
+    Exceptions:
+      active: true
+    Comments:
+      active: false
+    Style:
+      active: true
+    PotentialBugs:
+      active: true
+    Performance:
+      active: true
+  excludes:
+    - **/*.test.kt
+    - **/*Test.kt
