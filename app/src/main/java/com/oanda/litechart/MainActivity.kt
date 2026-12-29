@@ -2741,6 +2741,61 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun getDecryptedToken(): String = OandaTokenStore.getToken(applicationContext)
+
+                @JavascriptInterface
+                fun exportChartBackupWithKeys(json: String, password: String) {
+                    runOnUiThread {
+                        try {
+                            val token = OandaTokenStore.getToken(applicationContext)
+                            val encryptedKey = if (token.isNotBlank() && password.isNotBlank()) {
+                                BackupCipher.encrypt(token, password)
+                            } else null
+
+                            val backupObj = JSONObject(json)
+                            if (encryptedKey != null) {
+                                backupObj.put("encryptedApiKey", encryptedKey)
+                                backupObj.put("hasApiKey", true)
+                                backupObj.put("contents", "chart-settings,saved-drawings,drawing-templates,zoom-preferences,watchlist,price-alerts,api-key")
+                            }
+
+                            val finalJson = backupObj.toString(2)
+                            pendingBackupJson = finalJson
+                            exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
+                        } catch (e: Exception) {
+                            Log.w("MainActivity", "Backup with keys failed: ${e.message}")
+                            Toast.makeText(this@MainActivity, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                @JavascriptInterface
+                fun importChartBackupWithKeys(json: String, password: String) {
+                    runOnUiThread {
+                        try {
+                            val backupObj = JSONObject(json)
+                            val encryptedKey = backupObj.optString("encryptedApiKey", null)
+                            val hasApiKey = backupObj.optBoolean("hasApiKey", false)
+
+                            if (hasApiKey && encryptedKey.isNotBlank()) {
+                                if (password.isBlank()) {
+                                    throw Exception("Password is required to import backup with API key")
+                                }
+                                val token = BackupCipher.decrypt(encryptedKey, password)
+                                OandaTokenStore.saveToken(applicationContext, token)
+                            }
+
+                            backupObj.remove("encryptedApiKey")
+                            backupObj.remove("hasApiKey")
+                            importChartBackup(backupObj.toString(2))
+                        } catch (e: Exception) {
+                            Log.w("MainActivity", "Import with keys failed: ${e.message}")
+                            Toast.makeText(this@MainActivity, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                @JavascriptInterface
                 fun setHistoryLength(count: Int) {
                     val safeCount = count.coerceIn(1, 100000)
                     runOnUiThread {
