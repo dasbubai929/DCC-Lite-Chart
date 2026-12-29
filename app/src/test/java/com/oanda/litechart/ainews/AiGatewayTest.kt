@@ -133,7 +133,7 @@ private class FakeGatewayHarness(
 
 class AiGatewayTest {
 
-    // Test 1: Gemini successful response
+    // Test 1: Gemini successful response (via Gemini manual or Auto when Groq unconfigured)
     @Test
     fun geminiSuccessfulResponse() = runBlocking {
         val h = FakeGatewayHarness { _, req ->
@@ -144,8 +144,8 @@ class AiGatewayTest {
         h.keyStore.saveKey(ProviderKeyType.GEMINI, "gem_key_1")
         val res = h.gateway.execute(
             AiGatewayRequest("k1", "sys", listOf("user" to "hi")),
-            GatewaySelectionMode.AUTO,
-            autoFallbackEnabled = true
+            GatewaySelectionMode.GEMINI,
+            autoFallbackEnabled = false
         ) as AiNewsResult.Success
         assertEquals(GatewayProvider.GEMINI, res.data.provider)
         assertEquals("gemini-3.5-flash-lite", res.data.modelId)
@@ -192,13 +192,13 @@ class AiGatewayTest {
         assertEquals("Qwen reply", res.data.text)
     }
 
-    // Test 4: Gemini failure followed by GPT-OSS success
+    // Test 4: GPT-OSS failure followed by Qwen success (new Auto priority)
     @Test
-    fun geminiFailureFallsBackToGptOss() = runBlocking {
+    fun gptOssFailureFallsBackToQwen() = runBlocking {
         lateinit var h: FakeGatewayHarness
         h = FakeGatewayHarness { call, req ->
-            if (call.modelId.startsWith("gemini")) h.jsonResp(req, 503, """{"error":{"message":"unavailable"}}""")
-            else h.jsonResp(req, 200, h.groqOkBody("Fallback reply", call.modelId))
+            if (call.modelId == AiGatewayModels.GROQ_GPT_OSS_120B_ID) h.jsonResp(req, 503, """{"error":{"message":"unavailable"}}""")
+            else h.jsonResp(req, 200, h.groqOkBody("Qwen fallback reply", call.modelId))
         }
         h.keyStore.saveKey(ProviderKeyType.GEMINI, "gem_k")
         h.keyStore.saveKey(ProviderKeyType.GROQ, "gsk_k")
@@ -207,20 +207,20 @@ class AiGatewayTest {
             GatewaySelectionMode.AUTO,
             autoFallbackEnabled = true
         ) as AiNewsResult.Success
-        assertEquals(AiGatewayModels.GROQ_GPT_OSS_120B_ID, res.data.modelId)
+        assertEquals(AiGatewayModels.GROQ_QWEN_3_8_27B_ID, res.data.modelId)
         assertTrue(res.data.fallbackUsed)
-        assertEquals("Gemini unavailable (HTTP 503) — response generated using GPT-OSS 120B.", res.data.fallbackNotice)
+        assertEquals("GPT-OSS 120B unavailable (HTTP 503) — response generated using Qwen 3.8 27B.", res.data.fallbackNotice)
     }
 
-    // Test 5: Gemini and GPT-OSS failure followed by Qwen success
+    // Test 5: GPT-OSS and Qwen failure followed by Gemini success
     @Test
-    fun geminiAndGptOssFailureFallsBackToQwen() = runBlocking {
+    fun gptOssAndQwenFailureFallsBackToGemini() = runBlocking {
         lateinit var h: FakeGatewayHarness
         h = FakeGatewayHarness { call, req ->
             when (call.modelId) {
-                AiGatewayModels.GEMINI_DEFAULT_ID -> h.jsonResp(req, 500, """{"error":{"message":"down"}}""")
                 AiGatewayModels.GROQ_GPT_OSS_120B_ID -> h.jsonResp(req, 503, """{"error":{"message":"busy"}}""")
-                else -> h.jsonResp(req, 200, h.groqOkBody("Qwen rescued", call.modelId))
+                AiGatewayModels.GROQ_QWEN_3_8_27B_ID -> h.jsonResp(req, 500, """{"error":{"message":"down"}}""")
+                else -> h.jsonResp(req, 200, h.geminiOkBody("Gemini rescued"))
             }
         }
         h.keyStore.saveKey(ProviderKeyType.GEMINI, "gem_k")
@@ -230,9 +230,9 @@ class AiGatewayTest {
             GatewaySelectionMode.AUTO,
             autoFallbackEnabled = true
         ) as AiNewsResult.Success
-        assertEquals(AiGatewayModels.GROQ_QWEN_3_8_27B_ID, res.data.modelId)
+        assertEquals(AiGatewayModels.GEMINI_DEFAULT_ID, res.data.modelId)
         assertTrue(res.data.fallbackUsed)
-        assertEquals("Qwen rescued", res.data.text)
+        assertEquals("Gemini rescued", res.data.text)
     }
 
     // Test 6: All providers unavailable
@@ -256,7 +256,7 @@ class AiGatewayTest {
         assertEquals(3, h.calls.size)
     }
 
-    // Test 7: Groq invalid API key skips Qwen (shared auth circuit-breaker)
+    // Test 7: Groq invalid API key skips Qwen (shared auth circuit-breaker) and falls back to Gemini
     @Test
     fun groqInvalidApiKeySkipsQwen() = runBlocking {
         lateinit var h: FakeGatewayHarness
@@ -272,8 +272,8 @@ class AiGatewayTest {
             autoFallbackEnabled = true
         )
         assertTrue(res is AiNewsResult.Failure)
-        // Only Gemini + GPT-OSS called; Qwen MUST be skipped!
-        assertEquals(listOf(AiGatewayModels.GEMINI_DEFAULT_ID, AiGatewayModels.GROQ_GPT_OSS_120B_ID), h.calls.map { it.modelId })
+        // GPT-OSS called first, Qwen MUST be skipped (shared Groq auth failure), then Gemini attempted!
+        assertEquals(listOf(AiGatewayModels.GROQ_GPT_OSS_120B_ID, AiGatewayModels.GEMINI_DEFAULT_ID), h.calls.map { it.modelId })
         assertTrue(h.quotaManager.getGatewayKeyState(GatewayProvider.GROQ, "gsk_bad").authInvalid)
     }
 
@@ -282,7 +282,7 @@ class AiGatewayTest {
     fun http429RecordsCooldownAndFallsBack() = runBlocking {
         lateinit var h: FakeGatewayHarness
         h = FakeGatewayHarness { call, req ->
-            if (call.modelId == AiGatewayModels.GEMINI_DEFAULT_ID) {
+            if (call.modelId == AiGatewayModels.GROQ_GPT_OSS_120B_ID) {
                 h.jsonResp(req, 429, """{"error":{"message":"rate limit"}}""", mapOf("Retry-After" to "120"))
             } else {
                 h.jsonResp(req, 200, h.groqOkBody("After 429", call.modelId))
@@ -295,9 +295,9 @@ class AiGatewayTest {
             GatewaySelectionMode.AUTO,
             autoFallbackEnabled = true
         ) as AiNewsResult.Success
-        assertEquals(AiGatewayModels.GROQ_GPT_OSS_120B_ID, res.data.modelId)
-        assertEquals(1, h.quotaManager.getModelUsage(AiGatewayModels.GEMINI_DEFAULT_ID).rateLimitErrorsToday)
-        assertTrue(h.quotaManager.getModelCooldownUntilMs(AiGatewayModels.GEMINI_DEFAULT_ID) > h.nowMs)
+        assertEquals(AiGatewayModels.GROQ_QWEN_3_8_27B_ID, res.data.modelId)
+        assertEquals(1, h.quotaManager.getModelUsage(AiGatewayModels.GROQ_GPT_OSS_120B_ID).rateLimitErrorsToday)
+        assertTrue(h.quotaManager.getModelCooldownUntilMs(AiGatewayModels.GROQ_GPT_OSS_120B_ID) > h.nowMs)
     }
 
     // Test 9: HTTP 402 immediate stop (never rotates keys, never falls back)
@@ -342,8 +342,8 @@ class AiGatewayTest {
     fun malformedJsonRetriesOnceThenFallsBack() = runBlocking {
         lateinit var h: FakeGatewayHarness
         h = FakeGatewayHarness { call, req ->
-            if (call.modelId == AiGatewayModels.GEMINI_DEFAULT_ID) {
-                h.jsonResp(req, 200, h.geminiOkBody("not valid json {broken"))
+            if (call.modelId == AiGatewayModels.GROQ_GPT_OSS_120B_ID) {
+                h.jsonResp(req, 200, h.groqOkBody("not valid json {broken", call.modelId))
             } else {
                 h.jsonResp(req, 200, h.groqOkBody("""{"summary":"Valid structured output","facts":[],"sentiment":"neutral","sentiment_basis":"test","evidence_level":"Limited evidence","relevant_instruments":[],"market_implications":[],"uncertainties":[],"conflicts":[],"source_ids":[]}""", call.modelId))
             }
@@ -355,9 +355,9 @@ class AiGatewayTest {
             GatewaySelectionMode.AUTO,
             autoFallbackEnabled = true
         ) as AiNewsResult.Success
-        // Gemini tried exactly twice (1 initial + 1 controlled retry), then GPT-OSS succeeded!
-        assertEquals(2, h.calls.count { it.modelId == AiGatewayModels.GEMINI_DEFAULT_ID })
-        assertEquals(AiGatewayModels.GROQ_GPT_OSS_120B_ID, res.data.modelId)
+        // GPT-OSS tried exactly twice (1 initial json_schema + 1 controlled json_object retry), then Qwen succeeded!
+        assertEquals(2, h.calls.count { it.modelId == AiGatewayModels.GROQ_GPT_OSS_120B_ID })
+        assertEquals(AiGatewayModels.GROQ_QWEN_3_8_27B_ID, res.data.modelId)
     }
 
     // Test 12: Invalid model configuration rejected safely
@@ -446,7 +446,7 @@ class AiGatewayTest {
     fun timeoutFallsBackToNextModel() = runBlocking {
         lateinit var h: FakeGatewayHarness
         h = FakeGatewayHarness { call, req ->
-            if (call.modelId == AiGatewayModels.GEMINI_DEFAULT_ID) throw SocketTimeoutException("read timeout")
+            if (call.modelId == AiGatewayModels.GROQ_GPT_OSS_120B_ID) throw SocketTimeoutException("read timeout")
             h.jsonResp(req, 200, h.groqOkBody("After timeout", call.modelId))
         }
         h.keyStore.saveKey(ProviderKeyType.GEMINI, "gem_k")
@@ -456,7 +456,7 @@ class AiGatewayTest {
             GatewaySelectionMode.AUTO,
             autoFallbackEnabled = true
         ) as AiNewsResult.Success
-        assertEquals(AiGatewayModels.GROQ_GPT_OSS_120B_ID, res.data.modelId)
+        assertEquals(AiGatewayModels.GROQ_QWEN_3_8_27B_ID, res.data.modelId)
     }
 
     // Test 17: Manual model selection (fallback OFF vs ON)
@@ -465,7 +465,7 @@ class AiGatewayTest {
         lateinit var h: FakeGatewayHarness
         h = FakeGatewayHarness { call, req ->
             if (call.modelId == AiGatewayModels.GROQ_GPT_OSS_120B_ID) h.jsonResp(req, 503, """{"error":{"message":"down"}}""")
-            else h.jsonResp(req, 200, h.geminiOkBody("Gemini backup"))
+            else h.jsonResp(req, 200, h.groqOkBody("Qwen backup", call.modelId))
         }
         h.keyStore.saveKey(ProviderKeyType.GEMINI, "gem_k")
         h.keyStore.saveKey(ProviderKeyType.GROQ, "gsk_k")
@@ -483,19 +483,19 @@ class AiGatewayTest {
             GatewaySelectionMode.GPT_OSS_120B,
             autoFallbackEnabled = true
         ) as AiNewsResult.Success
-        assertEquals(AiGatewayModels.GEMINI_DEFAULT_ID, withFb.data.modelId)
+        assertEquals(AiGatewayModels.GROQ_QWEN_3_8_27B_ID, withFb.data.modelId)
     }
 
-    // Test 18: Auto mode fallback order is strictly Gemini -> GPT-OSS -> Qwen
+    // Test 18: Auto mode fallback order is strictly GPT-OSS -> Qwen -> Gemini
     @Test
     fun autoModeFallbackOrderIsExact() {
         val h = FakeGatewayHarness { _, req -> throw IOException("unused") }
         val autoPlan = h.gateway.buildAttemptPlan(GatewaySelectionMode.AUTO, autoFallbackEnabled = true)
         assertEquals(
             listOf(
-                GatewayProvider.GEMINI to AiGatewayModels.GEMINI_DEFAULT_ID,
                 GatewayProvider.GROQ to AiGatewayModels.GROQ_GPT_OSS_120B_ID,
-                GatewayProvider.GROQ to AiGatewayModels.GROQ_QWEN_3_8_27B_ID
+                GatewayProvider.GROQ to AiGatewayModels.GROQ_QWEN_3_8_27B_ID,
+                GatewayProvider.GEMINI to AiGatewayModels.GEMINI_DEFAULT_ID
             ),
             autoPlan
         )
@@ -542,7 +542,7 @@ class AiGatewayTest {
             structuredMode = GroqStructuredMode.JSON_SCHEMA
         )
         assertEquals("parsed", payload.getString("reasoning_format"))
-        assertEquals("low", payload.getString("reasoning_effort"))
+        assertEquals("medium", payload.getString("reasoning_effort"))
         assertEquals("json_schema", payload.getJSONObject("response_format").getString("type"))
 
         val bigEvidence = "<chart_data>XAU_USD 2650.00</chart_data>\n<untrusted_evidence>\n" +
@@ -593,8 +593,53 @@ class AiGatewayTest {
             structuredMode = GroqStructuredMode.NONE,
             isAssistantChat = true
         )
-        assertEquals("low", qwenChat.getString("reasoning_effort"))
+        assertEquals("medium", qwenChat.getString("reasoning_effort"))
         assertEquals("parsed", qwenChat.getString("reasoning_format"))
+    }
+
+    @Test
+    fun taskAwareReasoningEffortStepsDownOnTightTpmOrLatency() {
+        val limits = GroqRateLimits(rpm = 15, rpd = 500, tpm = 8_000L, tpd = 200_000L)
+        // Ordinary with plenty of headroom -> medium
+        val ord = GroqPolicy.selectReasoningEffortAndBudget(
+            AiGatewayModels.GROQ_GPT_OSS_120B_ID, AiTaskComplexity.ORDINARY, limits, 1_500, remainingTpmTokens = 8_000L
+        )
+        assertEquals("medium", ord.reasoningEffort)
+        assertEquals(2_200, ord.maxCompletionTokens)
+
+        // Complex with plenty of headroom -> high
+        val cpx = GroqPolicy.selectReasoningEffortAndBudget(
+            AiGatewayModels.GROQ_GPT_OSS_120B_ID, AiTaskComplexity.COMPLEX, limits, 1_500, remainingTpmTokens = 8_000L
+        )
+        assertEquals("high", cpx.reasoningEffort)
+        assertEquals(3_200, cpx.maxCompletionTokens)
+
+        // Complex with tight TPM -> steps down high -> medium
+        val cpxMed = GroqPolicy.selectReasoningEffortAndBudget(
+            AiGatewayModels.GROQ_GPT_OSS_120B_ID, AiTaskComplexity.COMPLEX, limits, 1_500, remainingTpmTokens = 4_000L
+        )
+        assertEquals("medium", cpxMed.reasoningEffort)
+
+        // Complex with very tight TPM or low remaining time -> steps down high -> medium -> low
+        val cpxLow = GroqPolicy.selectReasoningEffortAndBudget(
+            AiGatewayModels.GROQ_GPT_OSS_120B_ID, AiTaskComplexity.COMPLEX, limits, 1_500, remainingTpmTokens = 2_400L
+        )
+        assertEquals("low", cpxLow.reasoningEffort)
+        val cpxTime = GroqPolicy.selectReasoningEffortAndBudget(
+            AiGatewayModels.GROQ_QWEN_3_8_27B_ID, AiTaskComplexity.COMPLEX, limits, 1_500, remainingTpmTokens = 8_000L, remainingBudgetMs = 10_000L
+        )
+        assertEquals("low", cpxTime.reasoningEffort)
+
+        // Ping stays minimal
+        val pingGpt = GroqPolicy.selectReasoningEffortAndBudget(
+            AiGatewayModels.GROQ_GPT_OSS_120B_ID, AiTaskComplexity.PING, limits, 20, remainingTpmTokens = 8_000L
+        )
+        assertEquals("low", pingGpt.reasoningEffort)
+        assertEquals(64, pingGpt.maxCompletionTokens)
+        val pingQwen = GroqPolicy.selectReasoningEffortAndBudget(
+            AiGatewayModels.GROQ_QWEN_3_8_27B_ID, AiTaskComplexity.PING, limits, 20, remainingTpmTokens = 8_000L
+        )
+        assertEquals("none", pingQwen.reasoningEffort)
     }
 
     @Test

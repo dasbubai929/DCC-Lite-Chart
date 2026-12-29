@@ -375,13 +375,19 @@ enum class GatewaySelectionMode(val label: String, val shortLabel: String) {
     }
 }
 
+enum class AiTaskComplexity {
+    PING,     // Connectivity ping: low (GPT-OSS) / none (Qwen), max 64 tokens
+    ORDINARY, // Assistant chat & chart overview: target medium, max 2,200 tokens, input <= 2,800
+    COMPLEX   // News story & calendar event analysis: target high, max 3,200 tokens, input <= 2,500
+}
+
 object AiGatewayModels {
     const val GEMINI_DEFAULT_ID = "gemini-3.5-flash-lite"
     const val GROQ_GPT_OSS_120B_ID = "openai/gpt-oss-120b"
     const val GROQ_QWEN_3_8_27B_ID = "qwen/qwen3.8-27b"
 
     val GROQ_MODEL_IDS: List<String> = listOf(GROQ_GPT_OSS_120B_ID, GROQ_QWEN_3_8_27B_ID)
-    val ALL_PRIMARY_MODEL_IDS: List<String> = listOf(GEMINI_DEFAULT_ID, GROQ_GPT_OSS_120B_ID, GROQ_QWEN_3_8_27B_ID)
+    val ALL_PRIMARY_MODEL_IDS: List<String> = listOf(GROQ_GPT_OSS_120B_ID, GROQ_QWEN_3_8_27B_ID, GEMINI_DEFAULT_ID)
 
     fun normalizeModelId(raw: String): String =
         raw.trim().removePrefix("models/").lowercase(Locale.US)
@@ -391,26 +397,9 @@ object AiGatewayModels {
         return id == GROQ_GPT_OSS_120B_ID || id == GROQ_QWEN_3_8_27B_ID
     }
 
-    fun providerForModel(modelId: String?): GatewayProvider =
-        if (isGroqModel(modelId)) GatewayProvider.GROQ else GatewayProvider.GEMINI
-
     fun displayNameFor(modelId: String?): String {
         val raw = modelId?.trim().orEmpty()
         if (raw.isEmpty()) return "AI Model"
-        return when (normalizeModelId(raw)) {
-            "gemini-3.5-flash-lite" -> "Gemini 3.5 Flash-Lite"
-            "gemini-3.8-flash" -> "Gemini 3.8 Flash"
-            "gemini-3.1-flash-lite" -> "Gemini 3.1 Flash-Lite"
-            "gemini-2.5-flash-lite" -> "Gemini 2.5 Flash-Lite"
-            GROQ_GPT_OSS_120B_ID -> "GPT-OSS 120B"
-            GROQ_QWEN_3_8_27B_ID -> "Qwen 3.8 27B"
-            else -> raw
-        }
-    }
-
-    fun shortBadgeFor(modelId: String?): String {
-        val raw = modelId?.trim().orEmpty()
-        if (raw.isEmpty()) return "AI"
         return when (normalizeModelId(raw)) {
             "gemini-3.5-flash-lite" -> "Gemini 3.5 Flash-Lite"
             "gemini-3.8-flash" -> "Gemini 3.8 Flash"

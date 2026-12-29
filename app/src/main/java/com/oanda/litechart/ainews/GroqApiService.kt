@@ -23,6 +23,12 @@ enum class GroqStructuredMode {
     JSON_OBJECT
 }
 
+data class GroqEffortDecision(
+    val reasoningEffort: String,
+    val maxCompletionTokens: Int,
+    val maxInputTokens: Int
+)
+
 data class GroqCompletion(
     val text: String,
     val modelId: String,
@@ -270,6 +276,55 @@ object GroqPolicy {
         return arr
     }
 
+    /**
+     * Task-aware reasoning effort selection with automatic TPM & latency step-down (high → medium → low):
+     * - PING: low (GPT-OSS) / none (Qwen), max 64 tokens
+     * - ORDINARY (Assistant chat, chart overview): target medium, max 2,200 tokens, input <= 2,800
+     * - COMPLEX (Story analysis, calendar event explain): target high, max 3,200 tokens, input <= 2,500
+     */
+    fun selectReasoningEffortAndBudget(
+        modelId: String,
+        complexity: AiTaskComplexity,
+        limits: GroqRateLimits,
+        estimatedInputTokens: Int,
+        remainingTpmTokens: Long,
+        remainingBudgetMs: Long = Long.MAX_VALUE
+    ): GroqEffortDecision {
+        val norm = AiGatewayModels.normalizeModelId(modelId)
+        if (complexity == AiTaskComplexity.PING) {
+            val effort = if (norm == AiGatewayModels.GROQ_QWEN_3_8_27B_ID) "none" else "low"
+            return GroqEffortDecision(effort, 64, 500)
+        }
+        var effort = when (complexity) {
+            AiTaskComplexity.COMPLEX -> "high"
+            AiTaskComplexity.ORDINARY -> "medium"
+            AiTaskComplexity.PING -> "low"
+        }
+        var maxOut = if (effort == "high") 3_200 else 2_200
+        var inputBudget = if (effort == "high") 2_500 else 2_800
+        inputBudget = minOf(inputBudget.toLong(), (limits.tpm - 1_200L).coerceAtLeast(800L)).toInt()
+
+        val estIn = estimatedInputTokens.coerceAtLeast(1).toLong()
+        if (effort == "high") {
+            val tightTpm = remainingTpmTokens < (estIn + maxOut) || remainingTpmTokens < 4_500L || (estIn + maxOut) > limits.tpm
+            val tightTime = remainingBudgetMs < 18_000L
+            if (tightTpm || tightTime) {
+                effort = "medium"
+                maxOut = 2_200
+            }
+        }
+        if (effort == "medium") {
+            val tightTpm = remainingTpmTokens < (estIn + maxOut) || remainingTpmTokens < 3_000L || (estIn + maxOut) > limits.tpm
+            val tightTime = remainingBudgetMs < 12_000L
+            if (tightTpm || tightTime) {
+                effort = "low"
+                maxOut = 1_400
+            }
+        }
+        val safeMaxOut = maxOut.coerceAtMost((limits.tpm - estIn).coerceAtLeast(512L).toInt()).coerceIn(256, 3_200)
+        return GroqEffortDecision(effort, safeMaxOut, inputBudget)
+    }
+
     fun buildChatPayload(
         modelId: String,
         systemPrompt: String,
@@ -277,14 +332,16 @@ object GroqPolicy {
         maxCompletionTokens: Int = 1800,
         temperature: Double = 0.2,
         structuredMode: GroqStructuredMode = GroqStructuredMode.NONE,
-        isAssistantChat: Boolean = false
+        isAssistantChat: Boolean = false,
+        reasoningEffortOverride: String? = null
     ): JSONObject {
         val norm = AiGatewayModels.normalizeModelId(modelId)
-        val reasoningEffort = when (norm) {
-            AiGatewayModels.GROQ_GPT_OSS_120B_ID -> "low"
-            AiGatewayModels.GROQ_QWEN_3_8_27B_ID -> if (isAssistantChat) "low" else "none"
-            else -> "low"
-        }
+        val reasoningEffort = reasoningEffortOverride?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }
+            ?: when (norm) {
+                AiGatewayModels.GROQ_GPT_OSS_120B_ID -> "medium"
+                AiGatewayModels.GROQ_QWEN_3_8_27B_ID -> if (isAssistantChat) "medium" else "none"
+                else -> "low"
+            }
         return JSONObject().apply {
             put("model", norm)
             put("messages", normalizeOpenAiMessages(systemPrompt, messages, forceJsonReminder = structuredMode == GroqStructuredMode.JSON_OBJECT))
@@ -493,6 +550,8 @@ class GroqApiService(
         temperature: Double = 0.2,
         structuredMode: GroqStructuredMode = GroqStructuredMode.NONE,
         isAssistantChat: Boolean = false,
+        taskComplexity: AiTaskComplexity = AiTaskComplexity.ORDINARY,
+        remainingBudgetMs: Long = Long.MAX_VALUE,
         explicitApiKey: String? = null,
         clientOverride: OkHttpClient? = null
     ): AiNewsResult<GroqCompletion> = withContext(Dispatchers.IO) {
@@ -522,12 +581,35 @@ class GroqApiService(
         }
 
         val limits = quotaManager.getGroqLimits(normModel)
-        val effectiveMaxOut = if (isAssistantChat) maxCompletionTokens.coerceAtMost(1200)
-        else maxCompletionTokens.coerceAtMost(1600)
-        val safeInputBudget = minOf(3_500L, limits.tpm - effectiveMaxOut - 500L).coerceIn(800L, 3_500L).toInt()
-        val compacted = AiPromptCompactor.compactForGroq(systemPrompt, messages, safeInputBudget)
+        val nowMs = System.currentTimeMillis()
+        val usage = quotaManager.getModelUsage(normModel)
+        val localRemTpm = (limits.tpm - usage.tpmUsedLast60s).coerceAtLeast(0L)
+        val snap = quotaManager.getGroqHeaderSnapshot(normModel)
+        val headerRemTpm = if (snap != null && (snap.resetTokensAtMs ?: 0L) > nowMs) snap.remainingTokens else null
+        val effectiveRemTpm = if (headerRemTpm != null) minOf(localRemTpm, headerRemTpm) else localRemTpm
+
+        val initialInputBudget = when (taskComplexity) {
+            AiTaskComplexity.PING -> 500
+            AiTaskComplexity.COMPLEX -> minOf(2_500L, (limits.tpm - 1_200L).coerceAtLeast(800L)).toInt()
+            AiTaskComplexity.ORDINARY -> minOf(2_800L, (limits.tpm - 1_200L).coerceAtLeast(800L)).toInt()
+        }
+        val compacted = AiPromptCompactor.compactForGroq(systemPrompt, messages, initialInputBudget)
         val estInputTokens = AiGatewayModels.estimateTokens(systemPrompt) +
             compacted.sumOf { AiGatewayModels.estimateTokens(it.second) }
+
+        val decision = GroqPolicy.selectReasoningEffortAndBudget(
+            modelId = normModel,
+            complexity = taskComplexity,
+            limits = limits,
+            estimatedInputTokens = estInputTokens,
+            remainingTpmTokens = effectiveRemTpm,
+            remainingBudgetMs = remainingBudgetMs
+        )
+        val effectiveMaxOut = if (taskComplexity == AiTaskComplexity.PING) {
+            maxCompletionTokens.coerceAtMost(64)
+        } else {
+            minOf(maxCompletionTokens, decision.maxCompletionTokens).coerceAtLeast(256)
+        }
 
         when (val res = quotaManager.checkAndReserveGroqCall(normModel, estInputTokens)) {
             is QuotaReservation.Denied -> {
@@ -551,7 +633,8 @@ class GroqApiService(
                 maxCompletionTokens = effectiveMaxOut,
                 temperature = temperature,
                 structuredMode = attemptMode,
-                isAssistantChat = isAssistantChat
+                isAssistantChat = isAssistantChat,
+                reasoningEffortOverride = decision.reasoningEffort
             )
             val req = Request.Builder()
                 .url(GroqPolicy.CHAT_COMPLETIONS_URL)
@@ -743,6 +826,7 @@ class GroqApiService(
         temperature = 0.0,
         structuredMode = GroqStructuredMode.NONE,
         isAssistantChat = false,
+        taskComplexity = AiTaskComplexity.PING,
         explicitApiKey = explicitApiKey
     )
 

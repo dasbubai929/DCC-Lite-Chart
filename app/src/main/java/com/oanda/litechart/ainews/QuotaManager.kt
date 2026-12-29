@@ -874,14 +874,6 @@ class QuotaManager(
         )
     }
 
-    fun clearModelCooldown(modelId: String) = synchronized(lock) {
-        val norm = AiGatewayModels.normalizeModelId(modelId)
-        store.update {
-            putLong(mu(norm, "cooldown_until"), 0L)
-            if (!AiGatewayModels.isGroqModel(norm)) putLong(modelCooldownKey(norm), 0L)
-        }
-    }
-
     // ---------------- Groq Configurable Limits & Authoritative Header Snapshots ----------------
 
     fun getGroqLimits(modelId: String): GroqRateLimits = synchronized(lock) {
@@ -1141,11 +1133,6 @@ class QuotaManager(
             putBoolean(gk(provider, fp, "402_blocked"), false)
             putString(gk(provider, fp, "last_err"), "")
         }
-    }
-
-    fun isProviderAuthFailed(provider: GatewayProvider, keys: List<String>): Boolean = synchronized(lock) {
-        if (keys.isEmpty()) return@synchronized false
-        keys.all { getGatewayKeyState(provider, it).authInvalid }
     }
 
     companion object {

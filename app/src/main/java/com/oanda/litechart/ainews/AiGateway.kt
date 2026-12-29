@@ -31,14 +31,15 @@ data class AiGatewayRequest(
     val requireStructuredJson: Boolean = false,
     val isAssistantChat: Boolean = false,
     val geminiProjectAvailableIds: Set<String> = emptySet(),
-    val activeGeminiModelId: String = AiGatewayModels.GEMINI_DEFAULT_ID
+    val activeGeminiModelId: String = AiGatewayModels.GEMINI_DEFAULT_ID,
+    val taskComplexity: AiTaskComplexity = AiTaskComplexity.ORDINARY
 )
 
 /**
  * Unified three-model Smart AI Gateway:
- *   1. Gemini 3.5 Flash-Lite (Google AI Studio)
- *   2. GPT-OSS 120B (Groq)
- *   3. Qwen 3.8 27B (Groq)
+ *   1. GPT-OSS 120B (Groq)
+ *   2. Qwen 3.8 27B (Groq)
+ *   3. Gemini 3.5 Flash-Lite (Google AI Studio)
  *
  * Handles:
  * - Auto mode priority order & manual selection with optional fallback
@@ -69,9 +70,9 @@ class AiGateway(
             ?.let { GeminiModelEligibility.normalizeModelId(it) }
             ?: AiGatewayModels.GEMINI_DEFAULT_ID
         val fullOrder = listOf(
-            GatewayProvider.GEMINI to geminiId,
             GatewayProvider.GROQ to AiGatewayModels.GROQ_GPT_OSS_120B_ID,
-            GatewayProvider.GROQ to AiGatewayModels.GROQ_QWEN_3_8_27B_ID
+            GatewayProvider.GROQ to AiGatewayModels.GROQ_QWEN_3_8_27B_ID,
+            GatewayProvider.GEMINI to geminiId
         )
         val primary = when (selection) {
             GatewaySelectionMode.AUTO -> return fullOrder
@@ -139,7 +140,8 @@ class AiGateway(
                     modelId = modelId,
                     keys = keys,
                     request = request,
-                    clientOverride = clientOverride
+                    clientOverride = clientOverride,
+                    remainingBudgetMs = remainingBudgetMs
                 )
 
                 when (res) {
@@ -215,7 +217,8 @@ class AiGateway(
         modelId: String,
         keys: List<String>,
         request: AiGatewayRequest,
-        clientOverride: OkHttpClient?
+        clientOverride: OkHttpClient?,
+        remainingBudgetMs: Long
     ): AiNewsResult<AiGatewayCompletion> {
         val triedFps = HashSet<String>()
         var lastFailure: AiNewsResult.Failure? = null
@@ -237,7 +240,8 @@ class AiGateway(
                 apiKey = allowedKey.apiKey,
                 request = request,
                 clientOverride = clientOverride,
-                hasBackupKey = hasAnotherUntriedKey
+                hasBackupKey = hasAnotherUntriedKey,
+                remainingBudgetMs = remainingBudgetMs
             )
             when (singleRes) {
                 is AiNewsResult.Success -> return singleRes
@@ -264,7 +268,8 @@ class AiGateway(
         apiKey: String,
         request: AiGatewayRequest,
         clientOverride: OkHttpClient?,
-        hasBackupKey: Boolean
+        hasBackupKey: Boolean,
+        remainingBudgetMs: Long
     ): AiNewsResult<AiGatewayCompletion> {
         val estIn = AiGatewayModels.estimateTokens(request.systemPrompt) +
             request.messages.sumOf { AiGatewayModels.estimateTokens(it.second) }
@@ -351,10 +356,10 @@ class AiGateway(
                             attempts == 1 -> GroqStructuredMode.JSON_SCHEMA
                             else -> GroqStructuredMode.JSON_OBJECT
                         }
-                        val groqMaxOut = if (request.isAssistantChat) {
-                            request.maxOutputTokens.coerceAtMost(1200)
-                        } else {
-                            request.maxOutputTokens.coerceAtMost(1600)
+                        val groqMaxOut = when (request.taskComplexity) {
+                            AiTaskComplexity.PING -> 64
+                            AiTaskComplexity.COMPLEX -> 3_200
+                            AiTaskComplexity.ORDINARY -> 2_200
                         }
                         val res = groqApi.chatCompletion(
                             modelId = modelId,
@@ -364,6 +369,8 @@ class AiGateway(
                             temperature = request.temperature,
                             structuredMode = structuredMode,
                             isAssistantChat = request.isAssistantChat,
+                            taskComplexity = request.taskComplexity,
+                            remainingBudgetMs = remainingBudgetMs,
                             explicitApiKey = apiKey,
                             clientOverride = clientOverride
                         )
@@ -429,7 +436,7 @@ class AiGateway(
             }
             GatewayProvider.GROQ -> {
                 val base = AiNetworkHelper.groqClient
-                val target = if (isChain) minOf(25L, remainingSec) else 45L
+                val target = if (isChain) minOf(35L, remainingSec) else 45L
                 AiNetworkHelper.clientWithTimeout(base, target, (target + 3L).coerceAtMost(50L))
             }
         }
@@ -455,7 +462,7 @@ class AiGateway(
     }
 
     companion object {
-        private const val TOTAL_CHAIN_BUDGET_MS = 70_000L
+        private const val TOTAL_CHAIN_BUDGET_MS = 75_000L
         private const val SINGLE_CALL_BUDGET_MS = 60_000L
         private const val MIN_ATTEMPT_BUDGET_MS = 5_000L
         private const val MAX_KEYS_PER_PROVIDER = 5

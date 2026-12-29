@@ -11,10 +11,8 @@ import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
-import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -411,9 +409,9 @@ object AiProviderSettingsDialog {
         val gwModeButtons = LinkedHashMap<GatewaySelectionMode, TextView>()
         val modeChoices = listOf(
             GatewaySelectionMode.AUTO to gwSelectorGrid1,
-            GatewaySelectionMode.GEMINI to gwSelectorGrid1,
-            GatewaySelectionMode.GPT_OSS_120B to gwSelectorGrid2,
-            GatewaySelectionMode.QWEN_3_8_27B to gwSelectorGrid2
+            GatewaySelectionMode.GPT_OSS_120B to gwSelectorGrid1,
+            GatewaySelectionMode.QWEN_3_8_27B to gwSelectorGrid2,
+            GatewaySelectionMode.GEMINI to gwSelectorGrid2
         )
 
         val gwFallbackRow = LinearLayout(activity).apply {
@@ -438,7 +436,7 @@ object AiProviderSettingsDialog {
             setTextColor(Color.parseColor(TEXT_PRIMARY))
         })
         gwFbTextCol.addView(TextView(activity).apply {
-            text = "Priority: Gemini 3.5 Flash-Lite → GPT-OSS 120B → Qwen 3.8 27B"
+            text = "Priority: GPT-OSS 120B → Qwen 3.8 27B → Gemini 3.5 Flash-Lite"
             textSize = 9.5f
             setTextColor(Color.parseColor(TEXT_MUTED))
         })
@@ -525,9 +523,9 @@ object AiProviderSettingsDialog {
 
             gwStatusRow.removeAllViews()
             val trackedModels = listOf(
-                AiGatewayModels.GEMINI_DEFAULT_ID to "Gemini 3.5",
                 AiGatewayModels.GROQ_GPT_OSS_120B_ID to "GPT-OSS",
-                AiGatewayModels.GROQ_QWEN_3_8_27B_ID to "Qwen 3.8"
+                AiGatewayModels.GROQ_QWEN_3_8_27B_ID to "Qwen 3.8",
+                AiGatewayModels.GEMINI_DEFAULT_ID to "Gemini 3.5"
             )
             for ((id, shortName) in trackedModels) {
                 val (lbl, fg, bg) = modelStatusTriple(id)

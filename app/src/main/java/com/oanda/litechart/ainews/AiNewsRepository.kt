@@ -150,13 +150,6 @@ class AiNewsRepository(
     fun hasAnyAiKey(): Boolean =
         keyStore.hasKey(ProviderKeyType.GEMINI) || keyStore.hasKey(ProviderKeyType.GROQ)
 
-    fun getActiveGatewayLabel(): String = when (gatewaySelectionMode) {
-        GatewaySelectionMode.AUTO -> "Auto (${AiGatewayModels.displayNameFor(getActiveModelIdDisplay())} → Groq)"
-        GatewaySelectionMode.GEMINI -> AiGatewayModels.displayNameFor(getActiveModelIdDisplay())
-        GatewaySelectionMode.GPT_OSS_120B -> AiGatewayModels.displayNameFor(AiGatewayModels.GROQ_GPT_OSS_120B_ID)
-        GatewaySelectionMode.QWEN_3_8_27B -> AiGatewayModels.displayNameFor(AiGatewayModels.GROQ_QWEN_3_8_27B_ID)
-    }
-
     fun getActiveGatewayShortLabel(): String = when (gatewaySelectionMode) {
         GatewaySelectionMode.AUTO -> "Auto"
         GatewaySelectionMode.GEMINI -> AiGatewayModels.displayNameFor(getActiveModelIdDisplay())
@@ -274,16 +267,6 @@ class AiNewsRepository(
     fun isGeminiProviderEnforced(): Boolean = quotaManager.isGeminiProviderEnforced()
     fun setGeminiProviderEnforced(enabled: Boolean) = quotaManager.setGeminiProviderEnforced(enabled)
 
-    fun saveApiKey(type: ProviderKeyType, rawKey: String): Boolean {
-        val cleaned = rawKey.trim()
-        val previous = if (type == ProviderKeyType.GEMINI) keyStore.getKey(type) else null
-        val ok = keyStore.saveKey(type, cleaned)
-        if (ok) {
-            onGatewayKeysChanged(type, previous, cleaned)
-        }
-        return ok
-    }
-
     fun addProviderKeysBatch(type: ProviderKeyType, rawInput: String): Int {
         val added = keyStore.addKeysBatch(type, rawInput)
         if (added > 0) {
@@ -308,7 +291,12 @@ class AiNewsRepository(
     fun removeProviderKeyAt(type: ProviderKeyType, index: Int): Boolean {
         val ok = keyStore.removeKeyAt(type, index)
         if (ok && type == ProviderKeyType.GEMINI && !keyStore.hasKey(ProviderKeyType.GEMINI)) {
-            onGatewayKeysChanged(type, "had", "")
+            geminiKeyGeneration.incrementAndGet()
+            modelCatalogue.clearCache()
+            unavailableModelIds.clear()
+            selectedIndividualModelId = null
+            quotaManager.clearAllGeminiModelCooldowns()
+            lastGeminiDiagnostic = null
         }
         return ok
     }
@@ -327,24 +315,6 @@ class AiNewsRepository(
             lastGeminiDiagnostic = null
         } else if (type == ProviderKeyType.GROQ) {
             setGroqVerifiedAvailableModels(emptySet())
-        }
-    }
-
-    private fun onGatewayKeysChanged(type: ProviderKeyType, previous: String?, cleaned: String) {
-        if (type == ProviderKeyType.GEMINI && previous != cleaned) {
-            geminiKeyGeneration.incrementAndGet()
-            modelCatalogue.clearCache()
-            unavailableModelIds.clear()
-            selectedIndividualModelId = null
-            quotaManager.clearAllGeminiModelCooldowns()
-            lastGeminiDiagnostic = null
-            for (k in keyStore.getKeyList(ProviderKeyType.GEMINI)) {
-                quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GEMINI, k)
-            }
-        } else if (type == ProviderKeyType.GROQ) {
-            for (k in keyStore.getKeyList(ProviderKeyType.GROQ)) {
-                quotaManager.clearGatewayKeyAuthFlag(GatewayProvider.GROQ, k)
-            }
         }
     }
 
@@ -796,7 +766,8 @@ class AiNewsRepository(
             allowedSourceIds = ids,
             maxTokens = 4096,
             thinkingMode = GeminiThinkingMode.LOW,
-            systemPromptOverride = AiContextBuilder.systemPromptForStructuredJson()
+            systemPromptOverride = AiContextBuilder.systemPromptForStructuredJson(),
+            taskComplexity = AiTaskComplexity.COMPLEX
         )
     }
 
@@ -830,7 +801,8 @@ class AiNewsRepository(
             analysisType = "event_explain",
             contextVersion = version,
             allowedSourceIds = ids,
-            maxTokens = 2400
+            maxTokens = 2400,
+            taskComplexity = AiTaskComplexity.COMPLEX
         )
     }
 
@@ -896,7 +868,8 @@ class AiNewsRepository(
         allowedSourceIds: Set<String>,
         maxTokens: Int,
         thinkingMode: GeminiThinkingMode = GeminiThinkingMode.LOW,
-        systemPromptOverride: String? = null
+        systemPromptOverride: String? = null,
+        taskComplexity: AiTaskComplexity = AiTaskComplexity.ORDINARY
     ): AiNewsResult<AiAnalysis> {
         val activeGemini = getActiveModelIdDisplay()
         val catIds = if (keyStore.hasKey(ProviderKeyType.GEMINI)) {
@@ -914,7 +887,8 @@ class AiNewsRepository(
                 requireStructuredJson = true,
                 isAssistantChat = false,
                 geminiProjectAvailableIds = catIds,
-                activeGeminiModelId = activeGemini
+                activeGeminiModelId = activeGemini,
+                taskComplexity = taskComplexity
             ),
             selection = gatewaySelectionMode,
             autoFallbackEnabled = autoFallbackEnabled
