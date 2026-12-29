@@ -2818,11 +2818,12 @@ class MainActivity : AppCompatActivity() {
                     cipher.init(Cipher.ENCRYPT_MODE, key, spec)
                     val ciphertext = cipher.doFinal(token.toByteArray(StandardCharsets.UTF_8))
 
-                    return Base64.getEncoder().encodeToString(buildList {
-                        addAll(salt)
-                        addAll(iv)
-                        addAll(ciphertext)
-                    }.toByteArray())
+                    val combined = ByteArray(salt.size + iv.size + ciphertext.size)
+                    System.arraycopy(salt, 0, combined, 0, salt.size)
+                    System.arraycopy(iv, 0, combined, salt.size, iv.size)
+                    System.arraycopy(ciphertext, 0, combined, salt.size + iv.size, ciphertext.size)
+
+                    return Base64.getEncoder().encodeToString(combined)
                 }
 
                 private fun decryptTokenWithPassword(encrypted: String, password: String): String {
