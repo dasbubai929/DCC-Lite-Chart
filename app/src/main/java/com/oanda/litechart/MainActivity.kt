@@ -320,8 +320,12 @@ class MainActivity : AppCompatActivity() {
         if (uri == null) {
             val writeJob = backupExportJob
             lifecycleScope.launch(Dispatchers.IO) {
-                try { writeJob?.join() } catch (_: Exception) {}
-                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+                try { writeJob?.join() } catch (_: Exception) {
+                    Log.w("MainActivity", "Backup export job join failed")
+                }
+                try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {
+                    Log.w("MainActivity", "Backup file delete failed")
+                }
             }
             return@registerForActivityResult
         }
@@ -334,7 +338,9 @@ class MainActivity : AppCompatActivity() {
                         ?: throw IllegalStateException("Export expired. Please try exporting again.")
                     contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
                         ?: throw IllegalStateException("Unable to write backup file")
-                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {}
+                    try { if (backupFile.exists()) backupFile.delete() } catch (_: Exception) {
+                        Log.w("MainActivity", "Backup file delete failed")
+                    }
                 }
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this@MainActivity, "Chart backup exported", Toast.LENGTH_LONG).show()
@@ -2704,7 +2710,9 @@ class MainActivity : AppCompatActivity() {
                         pendingBackupJson = json
                         val prevJob = backupExportJob
                         backupExportJob = lifecycleScope.launch(Dispatchers.IO) {
-                            try { prevJob?.join() } catch (_: Exception) {}
+                            try { prevJob?.join() } catch (_: Exception) {
+                                Log.w("MainActivity", "Backup export prev job join failed")
+                            }
                             try {
                                 val target = pendingBackupFile()
                                 val tmp = java.io.File(cacheDir, "pending_backup_export.json.tmp")
@@ -2721,9 +2729,11 @@ class MainActivity : AppCompatActivity() {
                             exportBackupLauncher.launch("DCC-Lite-Chart-Backup.json")
                         } catch (_: ActivityNotFoundException) {
                             pendingBackupJson = null
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                try { pendingBackupFile().delete() } catch (_: Exception) {}
-                            }
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    try { pendingBackupFile().delete() } catch (_: Exception) {
+                                        Log.w("MainActivity", "Pending backup file delete failed")
+                                    }
+                                }
                             Toast.makeText(this@MainActivity, "No file picker available to save backup", Toast.LENGTH_LONG).show()
                         }
                     }
