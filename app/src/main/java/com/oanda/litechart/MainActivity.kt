@@ -2787,7 +2787,10 @@ class MainActivity : AppCompatActivity() {
 
                             backupObj.remove("encryptedApiKey")
                             backupObj.remove("hasApiKey")
-                            importChartBackup(backupObj.toString(2))
+
+                            // Call the JavaScript importChartBackup with the cleaned JSON
+                            val modifiedJson = backupObj.toString(2)
+                            webView.evaluateJavascript("window.importChartBackup(${JSONObject.quote(modifiedJson)})", null)
                         } catch (e: Exception) {
                             Log.w("MainActivity", "Import with keys failed: ${e.message}")
                             Toast.makeText(this@MainActivity, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
