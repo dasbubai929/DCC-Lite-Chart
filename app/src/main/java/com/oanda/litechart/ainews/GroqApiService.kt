@@ -191,11 +191,30 @@ object AiPromptCompactor {
         val kept = ArrayList<String>()
         var usedTok = 0
         for ((_, blk) in ordered) {
+            val remaining = maxTokens - usedTok
+            if (remaining <= 0) break
             val joined = blk.joinToString("\n") { if (it.length > 260) it.take(257) + "…" else it }
             val t = AiGatewayModels.estimateTokens(joined) + 1
-            if (usedTok + t > maxTokens) continue
-            kept.add(joined)
-            usedTok += t
+            if (t <= remaining) {
+                kept.add(joined)
+                usedTok += t
+            } else {
+                // Keep the block headline + as many body lines as fit instead of dropping the whole high-impact event.
+                val partial = ArrayList<String>()
+                var pTok = 0
+                for (ln in blk) {
+                    val clipped = if (ln.length > 240) ln.take(237) + "…" else ln
+                    val lt = AiGatewayModels.estimateTokens(clipped) + 1
+                    if (partial.isNotEmpty() && pTok + lt > remaining) break
+                    if (partial.isEmpty() && lt > remaining) break
+                    partial.add(clipped)
+                    pTok += lt
+                }
+                if (partial.isNotEmpty()) {
+                    kept.add(partial.joinToString("\n"))
+                    usedTok += pTok
+                }
+            }
         }
         if (kept.isEmpty()) return evidence.take((maxTokens * 2).coerceAtLeast(120))
         return kept.joinToString("\n") + "\n[older/verbose evidence trimmed for Groq free-tier TPM budget]"
