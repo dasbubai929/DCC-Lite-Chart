@@ -487,7 +487,6 @@ class MainActivity : AppCompatActivity() {
             else -> "${ageSec / 3600L}h"
         }
     }
-
     private fun setSyncingIndicator(active: Boolean) {
         if (!::syncBar.isInitialized) return
         runOnUiThread {
