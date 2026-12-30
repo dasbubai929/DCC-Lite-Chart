@@ -175,13 +175,14 @@ object UiTheme {
         col.addView(labelTv)
 
         if (subtitle != null) {
-            styleTextView(context, col.apply {
+            val subtitleTv = TextView(context).apply {
                 text = subtitle
                 textSize = sp(context, SIZE_CAPTION)
                 setTextColor(Color.parseColor(TEXT_MUTED))
                 setPadding(0, dp(context, 2), 0, 0)
-            }, SIZE_CAPTION, TEXT_MUTED, false)
-            col.addView((col.getChildAt(1) as TextView))
+            }
+            UiTheme.styleTextView(subtitleTv, SIZE_CAPTION, TEXT_MUTED, false)
+            col.addView(subtitleTv)
         }
         return col
     }
