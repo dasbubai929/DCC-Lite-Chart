@@ -4,18 +4,13 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.oanda.litechart.ainews.BottomSheetChromeHelper
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ValueAnimator
 
 /**
  * Unified bottom sheet for DCC Lite Chart.
