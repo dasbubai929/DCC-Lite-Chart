@@ -1,8 +1,15 @@
 package com.oanda.litechart
 
 import android.content.Context
+import androidx.work.ListenableWorker
+import androidx.work.Result
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -27,11 +34,19 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
         val lastFiredAtMs: Long
     )
 
-    override fun doWork(): androidx.work.Result {
-        val context = applicationContext
-        val alerts = AlertStore.load(context)
-        if (alerts.length() == 0) return androidx.work.Result.success()
+    override fun doWork(): Result {
+        return runBlocking {
+            val context = applicationContext
+            val alerts = AlertStore.load(context)
+            if (alerts.length() == 0) {
+                Result.success()
+            } else {
+                processAlerts(context, alerts)
+            }
+        }
+    }
 
+    private suspend fun processAlerts(context: Context, alerts: JSONArray): Result {
         // Collect unique symbols that have armed/repeating alerts
         val symbolsNeeded = mutableSetOf<String>()
         for (i in 0 until alerts.length()) {
@@ -41,7 +56,7 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
             val sym = o.optString("symbol", "").trim().uppercase(java.util.Locale.US)
             if (sym.isNotEmpty()) symbolsNeeded.add(sym)
         }
-        if (symbolsNeeded.isEmpty()) return androidx.work.Result.success()
+        if (symbolsNeeded.isEmpty()) return Result.success()
 
         val token = OandaTokenStore.getToken(context)
         val prefs = context.getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
@@ -49,7 +64,7 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
 
         // Fetch current prices for all symbols
         val quotes = fetchQuotes(symbolsNeeded.toList(), token, isLive)
-        if (quotes.isEmpty()) return androidx.work.Result.success()
+        if (quotes.isEmpty()) return Result.success()
 
         val nowMs = System.currentTimeMillis()
         val hitCandidates = mutableListOf<AlertCandidate>()
@@ -87,7 +102,6 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
         if (hitCandidates.isNotEmpty() || rearmIds.isNotEmpty()) {
             AlertStore.mutate(context, commitSync = true) { fresh ->
                 val remaining = JSONArray()
-                val firedCount = mutableIntOf(0)
                 val pending = hitCandidates.toMutableList()
                 val mutateNowMs = System.currentTimeMillis()
                 for (i in 0 until fresh.length()) {
@@ -120,7 +134,6 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
                             itemMode == cand.mode
                         ) {
                             pending.removeAt(j)
-                            firedCount.value++
                             if (itemRepeat) {
                                 item.put("armed", false)
                                 item.put("lastFiredAtMs", mutateNowMs)
@@ -131,33 +144,33 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
                     }
                     if (!matched) remaining.put(item)
                 }
-                remaining to firedCount.value
+                remaining to true
             }
         }
 
-        return androidx.work.Result.success()
+        return Result.success()
     }
 
-    private fun fetchQuotes(
+    private suspend fun fetchQuotes(
         symbols: List<String>,
         token: String,
         isLive: Boolean
     ): Map<String, Double> {
         return try {
-            val result = java.util.concurrent.CompletableDeferred<MutableMap<String, Double>>()
-            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
-            scope.launch {
+            val result = CompletableDeferred<MutableMap<String, Double>>()
+            CoroutineScope(Dispatchers.IO).launch {
                 val out = mutableMapOf<String, Double>()
                 try {
-                    val quotes = com.oanda.litechart.OandaClient.getInstance(applicationContext)
-                        .fetchWatchlistQuotes(token, isLive, symbols)
+                    val quotes = com.oanda.litechart.OandaClient.getInstance(
+                        applicationContext
+                    ).fetchWatchlistQuotes(token, isLive, symbols)
                     for ((sym, quote) in quotes) {
                         out[sym] = quote.price
                     }
                 } catch (_: Exception) {}
                 result.complete(out)
             }
-            result.get(30, java.util.concurrent.TimeUnit.SECONDS)
+            result.await()
         } catch (_: Exception) {
             emptyMap()
         }
@@ -165,13 +178,7 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
 
     private fun priceForMode(q: com.oanda.litechart.OandaClient.WatchlistQuote, mode: String): Double {
         return when (mode.uppercase(java.util.Locale.US)) {
-            "BID" -> q.price
-            "ASK" -> q.price
-            else -> q.price
+            "BID", "ASK", else -> q.price
         }
-    }
-
-    private fun mutableIntOf(initial: Int): java.util.concurrent.atomic.AtomicInteger {
-        return java.util.concurrent.atomic.AtomicInteger(initial)
     }
 }
