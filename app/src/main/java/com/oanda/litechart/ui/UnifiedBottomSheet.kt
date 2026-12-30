@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -149,20 +150,22 @@ object UnifiedBottomSheet {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = UiTheme.dp(context, 10) }
         }
-        UiTheme.styleTextView(context, row.apply {
+        val labelTv = TextView(context).apply {
             text = label
             textSize = UiTheme.SIZE_LABEL
             setTypeface(null, Typeface.BOLD)
             setTextColor(UiTheme.TEXT_MUTED)
-        }, UiTheme.SIZE_LABEL, UiTheme.TEXT_MUTED, true)
-        row.addView((row.getChildAt(0) as TextView))
+        }
+        UiTheme.styleTextView(labelTv, UiTheme.SIZE_LABEL, UiTheme.TEXT_MUTED, true)
+        row.addView(labelTv)
 
-        UiTheme.styleTextView(context, row.apply {
+        val valueTv = TextView(context).apply {
             text = value
             textSize = UiTheme.SIZE_BODY
             setTextColor(valueColor)
-        }, UiTheme.SIZE_BODY, valueColor, false)
-        row.addView((row.getChildAt(1) as TextView))
+        }
+        UiTheme.styleTextView(valueTv, UiTheme.SIZE_BODY, valueColor, false)
+        row.addView(valueTv)
 
         if (onClick != null) {
             row.isClickable = true
