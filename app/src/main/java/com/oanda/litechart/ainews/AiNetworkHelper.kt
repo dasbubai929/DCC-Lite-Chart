@@ -36,10 +36,32 @@ object AiNetworkHelper {
         OkHttpClient.Builder()
             .connectionPool(sharedPool)
             .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(55, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(100, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .followRedirects(false)
+            .build()
+    }
+
+    val groqClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(sharedPool)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(50, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(false)
+            .build()
+    }
+
+    fun clientWithTimeout(base: OkHttpClient, readTimeoutSec: Long, callTimeoutSec: Long): OkHttpClient {
+        val safeRead = readTimeoutSec.coerceIn(5L, 120L)
+        val safeCall = callTimeoutSec.coerceIn(safeRead, 150L)
+        return base.newBuilder()
+            .readTimeout(safeRead, TimeUnit.SECONDS)
+            .callTimeout(safeCall, TimeUnit.SECONDS)
             .followRedirects(false)
             .build()
     }

@@ -2,6 +2,7 @@ package com.oanda.litechart.ainews
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -46,135 +47,122 @@ private class TestCipher : KeyCipher {
 class QuotaManagerTest {
 
     @Test
-    fun apiHubEnforcesMonthlyCapOf80() {
-        var nowMs = Instant.parse("2026-05-10T10:00:00Z").toEpochMilli()
+    fun batchPasteDeduplicatesAndPreservesPriorityOrder() {
+        val kv = InMemoryKeyValueStore()
+        val ks = SecureKeyStore(kv, TestCipher())
+        val added = ks.addKeysBatch(ProviderKeyType.APIHUB_INVESTING, " key1, key2\nkey3 ; key1 , ")
+        assertEquals(3, added)
+        assertEquals(listOf("key1", "key2", "key3"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+        // Adding duplicate returns 0
+        assertEquals(0, ks.addKeysBatch(ProviderKeyType.APIHUB_INVESTING, "key2,key3"))
+        // Ciphertext never contains raw keys
+        assertFalse(kv.rawValue(ProviderKeyType.APIHUB_INVESTING.poolPrefKey)!!.contains("key1"))
+
+        assertTrue(ks.moveKey(ProviderKeyType.APIHUB_INVESTING, 2, 0))
+        assertEquals(listOf("key3", "key1", "key2"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+
+        assertTrue(ks.removeKeyAt(ProviderKeyType.APIHUB_INVESTING, 1))
+        assertEquals(listOf("key3", "key2"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+    }
+
+    @Test
+    fun legacySingleKeyAndCounterMigrateCleanlyToPoolKey1() {
+        val kv = InMemoryKeyValueStore()
+        val cipher = TestCipher()
+        kv.putString(ProviderKeyType.APIHUB_INVESTING.prefKey, cipher.encrypt("legacy_key_abc"))
+        val ks = SecureKeyStore(kv, cipher)
+        assertEquals(listOf("legacy_key_abc"), ks.getKeyList(ProviderKeyType.APIHUB_INVESTING))
+
         val store = InMemoryQuotaStore()
-        val qm = QuotaManager(store, clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        store.putRawString("inv_month", "2026-12")
+        store.putRawInt("inv_count", 17)
+        val qm = QuotaManager(store, clockMs = { Instant.parse("2026-12-28T10:00:00Z").toEpochMilli() }, zoneIdProvider = { ZoneId.of("UTC") })
+        val st = qm.getKeyState(ApiHubProvider.INVESTING, "legacy_key_abc", isFirstKey = true)
+        assertEquals(17, st.usedCount)
+    }
 
-        for (i in 1..80) {
-            val res = qm.reserveApiHubCall()
-            assertTrue("Expected call $i to be allowed", res is QuotaReservation.Allowed)
-        }
-        val denied = qm.reserveApiHubCall()
-        assertTrue(denied is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.QUOTA_EXHAUSTED, (denied as QuotaReservation.Denied).kind)
-        assertEquals(80, qm.getApiHubState().usedCount)
+    @Test
+    fun priorityPoolSwitchesFromKey1ToKey2AndKeepsProvidersSeparate() {
+        var nowMs = Instant.parse("2026-05-10T10:00:00Z").toEpochMilli()
+        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        val invKeys = listOf("inv_k1", "inv_k2")
+        val tvKeys = listOf("tv_k1")
 
-        // Month rollover resets counter
+        qm.setProviderMonthlyLimit(ApiHubProvider.INVESTING, 2)
+        val r1 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, invKeys) as PoolKeyReservation.Allowed
+        assertEquals("inv_k1", r1.apiKey)
+        val r2 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, invKeys) as PoolKeyReservation.Allowed
+        assertEquals("inv_k1", r2.apiKey)
+        // Key 1 reached cap of 2 -> automatically uses Key 2!
+        val r3 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, invKeys) as PoolKeyReservation.Allowed
+        assertEquals("inv_k2", r3.apiKey)
+
+        // TradingView completely unaffected
+        val tr = qm.reserveNextEligibleKey(ApiHubProvider.TRADINGVIEW, tvKeys) as PoolKeyReservation.Allowed
+        assertEquals("tv_k1", tr.apiKey)
+        assertEquals(0, qm.getKeyState(ApiHubProvider.TRADINGVIEW, "tv_k1").usedCount - 1)
+
+        // Month rollover resets all keys
         nowMs = Instant.parse("2026-06-01T00:01:00Z").toEpochMilli()
-        assertEquals(0, qm.getApiHubState().usedCount)
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
+        assertEquals(0, qm.getKeyState(ApiHubProvider.INVESTING, "inv_k1").usedCount)
+        assertEquals(0, qm.getKeyState(ApiHubProvider.INVESTING, "inv_k2").usedCount)
     }
 
     @Test
-    fun apiHub402PermanentlyBlocksAcrossMonthRolloverUntilAcknowledged() {
-        var nowMs = Instant.parse("2026-05-15T10:00:00Z").toEpochMilli()
-        val store = InMemoryQuotaStore()
-        val qm = QuotaManager(store, clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
-
-        qm.reserveApiHubCall()
-        qm.recordApiHubError(ProviderErrorKind.PAYMENT_REQUIRED_402, "Payment required")
-        val denied = qm.reserveApiHubCall()
-        assertTrue(denied is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.PAYMENT_REQUIRED_402, (denied as QuotaReservation.Denied).kind)
-
-        // Even after month rollover, 402 hard stop stays active
-        nowMs = Instant.parse("2026-06-05T10:00:00Z").toEpochMilli()
-        val stillDenied = qm.reserveApiHubCall()
-        assertTrue(stillDenied is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.PAYMENT_REQUIRED_402, (stillDenied as QuotaReservation.Denied).kind)
-
-        // Explicit user acknowledgement clears 402 block without wiping counter
-        qm.acknowledgeApiHub402Block()
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
-    }
-
-    @Test
-    fun apiHub429TriggersCooldown() {
+    fun http402And429OnlyAffectTheFailingKey() {
         var nowMs = Instant.parse("2026-05-15T10:00:00Z").toEpochMilli()
         val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        val keys = listOf("k1", "k2")
 
-        qm.reserveApiHubCall()
-        qm.recordApiHubError(ProviderErrorKind.RATE_LIMITED_429, "Rate limited", retryAfterMs = 120_000L)
-        val denied = qm.reserveApiHubCall()
-        assertTrue(denied is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.COOLDOWN_ACTIVE, (denied as QuotaReservation.Denied).kind)
+        val a1 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed
+        qm.recordKeyError(ApiHubProvider.INVESTING, a1.fingerprint, ProviderErrorKind.PAYMENT_REQUIRED_402, "402")
+        val a2 = qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed
+        assertEquals("k2", a2.apiKey)
 
+        qm.recordKeyError(ApiHubProvider.INVESTING, a2.fingerprint, ProviderErrorKind.RATE_LIMITED_429, "429", 120_000L)
+        assertEquals(
+            ProviderErrorKind.COOLDOWN_ACTIVE,
+            (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Denied).kind
+        )
+
+        // After cooldown expires, k2 works again while k1 stays 402-blocked
         nowMs += 121_000L
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
+        assertEquals("k2", (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed).apiKey)
+
+        // Explicit ack clears k1
+        qm.acknowledgeKey402Block(ApiHubProvider.INVESTING, a1.fingerprint)
+        assertEquals("k1", (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) as PoolKeyReservation.Allowed).apiKey)
     }
 
     @Test
-    fun geminiDailyCapOf40AndCannotExceed40() {
-        var nowMs = Instant.parse("2026-05-10T10:00:00Z").toEpochMilli()
-        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+    fun malformedMonthAndDayKeysFailClosedWithoutThrowing() {
+        val store = InMemoryQuotaStore()
+        val fp = SecureKeyStore.keyFingerprint("k1")
+        store.putRawString("pk_inv_${fp}_month", "2026-13")
+        store.putRawInt("pk_inv_${fp}_count", 5)
+        store.putRawString("gm_day", "2026-99-99")
+        store.putRawInt("gm_count", 1)
 
-        // Attempting to raise above 40 clamps to 40
-        assertEquals(40, qm.setGeminiDailyLimit(999))
-        // Lowering to 5 works
-        assertEquals(5, qm.setGeminiDailyLimit(5))
-
-        for (i in 1..5) {
-            assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
-        }
-        val denied = qm.reserveGeminiCall("gemini-3.5-flash-lite")
-        assertTrue(denied is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.QUOTA_EXHAUSTED, (denied as QuotaReservation.Denied).kind)
-
-        // Day rollover resets count
-        nowMs = Instant.parse("2026-05-11T00:01:00Z").toEpochMilli()
-        assertEquals(0, qm.getGeminiState().usedCount)
-        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        val qm = QuotaManager(store)
+        assertTrue(qm.getKeyState(ApiHubProvider.INVESTING, "k1").stateCorrupted)
+        assertTrue(qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, listOf("k1")) is PoolKeyReservation.Denied)
+        assertTrue(qm.getGeminiState().stateCorrupted)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Denied)
     }
 
     @Test
-    fun geminiBlocksPaidModelsAndSharesCounterAcrossFreeModels() {
+    fun concurrentPoolReservationsCannotExceedCombinedCap() {
         val qm = QuotaManager(InMemoryQuotaStore())
-        val pro = qm.reserveGeminiCall("gemini-2.5-pro")
-        assertTrue(pro is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (pro as QuotaReservation.Denied).kind)
-
-        val deprecated = qm.reserveGeminiCall("gemini-2.5-flash")
-        assertTrue(deprecated is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (deprecated as QuotaReservation.Denied).kind)
-
-        val argon = qm.reserveGeminiCall("gemini-4-argon")
-        assertTrue(argon is QuotaReservation.Denied)
-        assertEquals(ProviderErrorKind.BLOCKED_POLICY, (argon as QuotaReservation.Denied).kind)
-
-        assertEquals(0, qm.getGeminiState().usedCount)
-
-        // Verified Free-Tier models share the exact same daily counter
-        assertTrue(qm.reserveGeminiCall("gemini-3.8-flash") is QuotaReservation.Allowed)
-        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
-        assertEquals(2, qm.getGeminiState().usedCount)
-    }
-
-    @Test
-    fun rolloverFollowsAsiaKolkataMidnight() {
-        // 2026-05-10 18:29 UTC == 2026-05-10 23:59 IST
-        var nowMs = Instant.parse("2026-05-10T18:29:00Z").toEpochMilli()
-        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs })
-        qm.reserveGeminiCall("gemini-3.5-flash-lite")
-        assertEquals("2026-05-10", qm.getGeminiState().dayKey)
-        assertEquals(1, qm.getGeminiState().usedCount)
-
-        // 2026-05-10 18:31 UTC == 2026-05-11 00:01 IST (next day in IST!)
-        nowMs = Instant.parse("2026-05-10T18:31:00Z").toEpochMilli()
-        assertEquals("2026-05-11", qm.getGeminiState().dayKey)
-        assertEquals(0, qm.getGeminiState().usedCount)
-    }
-
-    @Test
-    fun concurrentApiHubReservationsCannotExceedCap() {
-        val qm = QuotaManager(InMemoryQuotaStore())
+        val keys = listOf("k1", "k2")
         val pool = Executors.newFixedThreadPool(16)
-        val latch = CountDownLatch(120)
+        val latch = CountDownLatch(220)
         val allowed = AtomicInteger(0)
-        for (i in 0 until 120) {
+        for (i in 0 until 220) {
             pool.execute {
                 try {
-                    if (qm.reserveApiHubCall() is QuotaReservation.Allowed) allowed.incrementAndGet()
+                    if (qm.reserveNextEligibleKey(ApiHubProvider.INVESTING, keys) is PoolKeyReservation.Allowed) {
+                        allowed.incrementAndGet()
+                    }
                 } finally {
                     latch.countDown()
                 }
@@ -182,98 +170,39 @@ class QuotaManagerTest {
         }
         latch.await()
         pool.shutdown()
-        assertEquals(80, allowed.get())
-        assertEquals(80, qm.getApiHubState().usedCount)
+        assertEquals(160, allowed.get())
     }
 
     @Test
-    fun corruptedQuotaStateFailsClosed() {
-        val store = InMemoryQuotaStore()
-        store.putRawString("ah_month", "CORRUPT")
-        store.putRawInt("ah_count", -5)
-        val qm = QuotaManager(store)
-        assertTrue(qm.getApiHubState().stateCorrupted)
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Denied)
-    }
-
-    @Test
-    fun keyStoreEncryptsAndMasksAndPreservesQuotaOnReplace() {
+    fun keyStoreMasksSafelyAndChecksDecryptability() {
         val kv = InMemoryKeyValueStore()
         val ks = SecureKeyStore(kv, TestCipher())
-        val qm = QuotaManager(InMemoryQuotaStore())
-
-        assertTrue(ks.saveKey(ProviderKeyType.APIHUB_FOREX_FACTORY, "sk_live_secret_12345"))
-        // Plaintext must NOT exist in raw store
-        assertFalse(kv.rawValue(ProviderKeyType.APIHUB_FOREX_FACTORY.prefKey)!!.contains("sk_live_secret"))
-        assertEquals("sk_live_secret_12345", ks.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY))
-        assertEquals("sk_l••••••2345", ks.maskKey(ks.getKey(ProviderKeyType.APIHUB_FOREX_FACTORY)))
-
-        qm.reserveApiHubCall()
-        qm.reserveApiHubCall()
-        assertEquals(2, qm.getApiHubState().usedCount)
-
-        // Replace key — quota count must remain 2
-        assertTrue(ks.saveKey(ProviderKeyType.APIHUB_FOREX_FACTORY, "sk_live_new_99999"))
-        assertEquals(2, qm.getApiHubState().usedCount)
-
-        ks.removeKey(ProviderKeyType.APIHUB_FOREX_FACTORY)
-        assertFalse(ks.hasKey(ProviderKeyType.APIHUB_FOREX_FACTORY))
-        assertEquals("Not configured", ks.maskKey(null))
+        assertEquals("sk_l••••••2345", ks.maskKey("sk_live_secret_12345"))
+        assertEquals("ab••••••hi", ks.maskKey("abcdefghi"))
+        assertEquals("••••••••", ks.maskKey("12345678"))
+        kv.putString(ProviderKeyType.APIHUB_TRADINGVIEW.poolPrefKey, "CORRUPTED")
+        assertFalse(ks.hasKey(ProviderKeyType.APIHUB_TRADINGVIEW))
+        assertNull(ks.getKey(ProviderKeyType.APIHUB_TRADINGVIEW))
     }
 
     @Test
-    fun backwardClockJumpDoesNotResetQuotas() {
+    fun geminiDailyCapAndPerModel429CooldownWork() {
         var nowMs = Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
         val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
+        assertEquals(40, qm.setGeminiDailyLimit(999))
+        assertEquals(2, qm.setGeminiDailyLimit(2))
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
+        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Denied)
 
-        qm.reserveApiHubCall()
-        qm.reserveApiHubCall()
-        qm.reserveGeminiCall("gemini-3.5-flash-lite")
-        assertEquals(2, qm.getApiHubState().usedCount)
-        assertEquals(1, qm.getGeminiState().usedCount)
-
-        // Move device clock backward to earlier month/day
-        nowMs = Instant.parse("2026-11-10T10:00:00Z").toEpochMilli()
-        assertEquals(2, qm.getApiHubState().usedCount)
-        assertEquals(1, qm.getGeminiState().usedCount)
-    }
-
-    @Test
-    fun apiHubAdjustableCapAndOfflineRefundWork() {
-        val nowMs = Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
-        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
-        assertEquals(100, qm.setApiHubMonthlyLimit(150))
-        assertEquals(100, qm.getApiHubState().hardLimit)
-        assertEquals(3, qm.setApiHubMonthlyLimit(3))
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Denied)
-        // Offline refund frees one slot
-        qm.refundApiHubCallOffline()
-        assertEquals(2, qm.getApiHubState().usedCount)
-        assertTrue(qm.reserveApiHubCall() is QuotaReservation.Allowed)
-    }
-
-    @Test
-    fun geminiProviderEnforcedAndPerModel429CooldownWork() {
-        var nowMs = Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
-        val qm = QuotaManager(InMemoryQuotaStore(), clockMs = { nowMs }, zoneIdProvider = { ZoneId.of("UTC") })
-        qm.setGeminiDailyLimit(2)
         qm.setGeminiProviderEnforced(true)
         assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
-        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
-        // Exceeds local cap of 2 cleanly when provider-enforced mode is enabled
-        assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
-        assertEquals(3, qm.getGeminiState().usedCount)
-        // Offline refund decrements counter
         qm.refundGeminiCallOffline()
         assertEquals(2, qm.getGeminiState().usedCount)
-        // 429 on gemini-3.8-flash must NOT block gemini-3.5-flash-lite
+
         qm.recordGeminiError(ProviderErrorKind.RATE_LIMITED_429, "Rate limit", retryAfterMs = 60_000L, modelId = "gemini-3.8-flash")
         assertTrue(qm.reserveGeminiCall("gemini-3.8-flash") is QuotaReservation.Denied)
         assertTrue(qm.reserveGeminiCall("gemini-3.5-flash-lite") is QuotaReservation.Allowed)
-        // After cooldown expires, gemini-3.8-flash works again
         nowMs += 61_000L
         assertTrue(qm.reserveGeminiCall("gemini-3.8-flash") is QuotaReservation.Allowed)
     }

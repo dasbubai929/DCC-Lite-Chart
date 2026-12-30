@@ -136,6 +136,7 @@ class PriceAlertService : Service() {
     @Volatile private var cachedAccount: Pair<String, String>? = null
     @Volatile private var lastAuthWarnToken: String = ""
     @Volatile private var lastSeenHost: String = ""
+    @Volatile private var foregroundStarted: Boolean = false
     @Volatile private var authBackoffUntilMs: Long = 0L
     @Volatile private var tokenResetGen: Int = 0
     @Volatile private var oandaErrors: Int = 0
@@ -148,18 +149,8 @@ class PriceAlertService : Service() {
     private val maxQuoteAgeMs = 2L * 60L * 1000L
     private val repeatRearmCooldownMs = 30L * 1000L
 
-    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? {
-        val raw = header?.trim() ?: return null
-        val sec = raw.toLongOrNull()
-        if (sec != null && sec > 0L) return (sec * 1000L).coerceIn(minMs, maxMs)
-        return try {
-            val dt = ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
-            val diff = dt.toInstant().toEpochMilli() - System.currentTimeMillis()
-            if (diff > 0L) diff.coerceIn(minMs, maxMs) else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun parseRetryAfterMs(header: String?, minMs: Long, maxMs: Long): Long? =
+        NetworkUtils.parseRetryAfterMs(header, minMs, maxMs)
 
     private fun isQuoteFresh(timeStr: String): Boolean {
         if (timeStr.isBlank()) return false
@@ -193,14 +184,20 @@ class PriceAlertService : Service() {
         }
         try {
             ServiceCompat.startForeground(this, NOTIF_BG_ID, buildBgNotification(initialCount), fgsType)
+            foregroundStarted = true
         } catch (_: Exception) {
             // Guard against Android 14-16 foreground start restrictions on strict OEM states.
+            foregroundStarted = false
             stopSelf()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        if (!foregroundStarted) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.getBooleanExtra(EXTRA_RESET_AUTH_BACKOFF, false) == true) {
             tokenResetGen++
             lastAuthWarnToken = ""
@@ -318,21 +315,8 @@ class PriceAlertService : Service() {
 
     private fun toBinanceSym(sym: String): String = MarketSymbolUtils.toBinanceSymbol(sym)
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun executeCallCancellable(request: Request): Response =
-        suspendCancellableCoroutine { cont ->
-            val call = client.newCall(request)
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    cont.resume(response) { response.close() }
-                }
-            })
-        }
+        with(NetworkUtils) { client.executeCancellable(request) }
 
     private fun handleOandaAuthError(token: String, host: String, code: Int, reqGen: Int) {
         if (reqGen != tokenResetGen) return
@@ -478,6 +462,7 @@ class PriceAlertService : Service() {
         if (batchBadRequest) {
             for (sym in activeSymbols) {
                 if (System.currentTimeMillis() < authBackoffUntilMs) break
+                if (System.currentTimeMillis() < (hostCooldownUntilMs[host] ?: 0L)) break
                 val (quote, err) = fetchOandaSinglePrice(sym, token, host, warnKey, reqGen)
                 if (quote != null) {
                     badSymbolUntilMs.remove("O|$host|$sym")

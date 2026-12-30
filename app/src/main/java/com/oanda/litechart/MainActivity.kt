@@ -135,20 +135,34 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun buildActiveChartSnapshot(): com.oanda.litechart.ainews.ChartSnapshot? {
         val market = markets.getOrNull(currentMarketIdx) ?: return null
-        val tf = currentTf
         val isLive = isLiveAccount()
-        val targetBars = when (tf.uppercase(java.util.Locale.US)) {
-            "M1" -> 240
-            "M5" -> 300
-            "M15" -> 120
-            "M30" -> 60
-            "H1" -> 48
-            "H4" -> 48
-            else -> 40
+        val activeTf = currentTf
+        val prefSnapTf = com.oanda.litechart.ainews.ChartSnapshotConfig.normalize(aiNewsRepo.chartSnapshotTimeframe)
+        val isMtf = prefSnapTf == "MTF"
+        var snapTf = if (prefSnapTf == "AUTO" || isMtf) activeTf else prefSnapTf
+        val targetBars = if (isMtf) 40 else com.oanda.litechart.ainews.ChartSnapshotConfig.smartBarCount(snapTf)
+        val token = getToken()
+
+        suspend fun loadBarsOrFetch(gran: String, count: Int): List<com.oanda.litechart.ainews.ChartOhlcvBar> {
+            var raw = oanda.getRecentCachedCandles(isLive, market.symbol, gran, count)
+            if (raw.isEmpty() && (oanda.isCryptoSymbol(market.symbol) || token.isNotBlank())) {
+                oanda.prefetchMarketSeries(token, isLive, market.symbol, gran, count, gran, count)
+                raw = oanda.getRecentCachedCandles(isLive, market.symbol, gran, count)
+            }
+            return raw.map {
+                com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+            }
         }
-        val cachedBars = oanda.getRecentCachedCandles(isLive, market.symbol, tf, targetBars).map {
-            com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
+
+        var cachedBars = loadBarsOrFetch(snapTf, targetBars)
+        if (cachedBars.isEmpty() && snapTf != activeTf) {
+            // Fall back cleanly to open chart TF if offline or selected TF unavailable.
+            snapTf = activeTf
+            cachedBars = loadBarsOrFetch(activeTf, com.oanda.litechart.ainews.ChartSnapshotConfig.smartBarCount(activeTf))
         }
+        val tf = snapTf
+        val htfSpec = if (isMtf) com.oanda.litechart.ainews.ChartSnapshotConfig.higherTimeframeFor(activeTf) else null
+        val htfBars = if (htfSpec != null) loadBarsOrFetch(htfSpec.first, htfSpec.second) else emptyList()
         val cachedHourlyBars = if (tf.equals("M1", ignoreCase = true)) {
             oanda.getRecentCachedCandles(isLive, market.symbol, "H1", 24).map {
                 com.oanda.litechart.ainews.ChartOhlcvBar(it.timeSec, it.open, it.high, it.low, it.close, it.volume)
@@ -206,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         }
         val jsMatchesChart = jsObj != null &&
             jsObj.optString("symbol").equals(market.symbol, ignoreCase = true) &&
-            jsObj.optString("timeframe").equals(tf, ignoreCase = true)
+            jsObj.optString("timeframe").equals(activeTf, ignoreCase = true)
 
         val maList = ArrayList<com.oanda.litechart.ainews.ChartMaValue>()
         if (jsMatchesChart) {
@@ -279,7 +293,10 @@ class MainActivity : AppCompatActivity() {
             mas = maList,
             hourlyBars = cachedHourlyBars,
             vpLevels = vpLevels,
-            keyLevels = keyLevelsMap
+            keyLevels = keyLevelsMap,
+            indicatorTimeframe = if (!tf.equals(activeTf, ignoreCase = true)) activeTf else null,
+            htfTimeframe = if (htfBars.isNotEmpty()) htfSpec?.first else null,
+            htfBars = htfBars
         )
     }
 
@@ -1091,18 +1108,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun validateSymbol(sym: String): String? {
-        if (sym.isEmpty()) return "Enter a symbol"
-        if (sym.contains("_")) {
-            val parts = sym.split("_")
-            if (parts.size != 2 || parts[0].length < 2 || parts[1].length < 2) {
-                return "OANDA format is BASE_QUOTE, e.g. EUR_USD"
-            }
-            return null
-        }
-        if (sym.length > 4 && (sym.endsWith("USDT") || sym.endsWith("USDC"))) return null
-        return "Use OANDA format (EUR_USD) or Binance format (SOLUSDT)"
-    }
+    private fun validateSymbol(sym: String): String? = NetworkUtils.validateSymbolFormat(sym)
 
     private fun showMarketOptions(idx: Int) {
         if (activePopupDialog?.isShowing == true) return
@@ -1166,6 +1172,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 saveMarkets()
                 if (deletedActive) {
+                    latestKnownPrice = 0.0
+                    latestSpread = -1.0
+                    latestTickAtMs = 0L
                     selectMarket(currentMarketIdx, false)
                 } else {
                     symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
@@ -1235,12 +1244,11 @@ class MainActivity : AppCompatActivity() {
     private fun loadAlerts(): JSONArray = AlertStore.load(this)
 
     private fun ensureAlertServiceRunning(resetAuthBackoff: Boolean = false) {
-        val arr = AlertStore.load(this)
         val intent = Intent(this, PriceAlertService::class.java).apply {
             if (resetAuthBackoff) putExtra(PriceAlertService.EXTRA_RESET_AUTH_BACKOFF, true)
         }
         try {
-            if (arr.length() > 0) {
+            if (AlertStore.hasActiveAlerts(this)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     startForegroundService(intent)
                 } else {
@@ -1477,13 +1485,14 @@ class MainActivity : AppCompatActivity() {
             if (!prefillPrice.isNullOrBlank()) {
                 setText(prefillPrice)
                 setSelection(prefillPrice.length)
+            } else if (latestKnownPrice > 0) {
+                setText(formatPriceForSymbol(m.symbol, latestKnownPrice))
             }
             setSelectAllOnFocus(true)
             setTextColor(Color.parseColor("#F3F4F6"))
             setHintTextColor(Color.parseColor("#6B7280"))
             background = pill("#222631", 8, "#3B4252")
             setPadding(dp(12), dp(9), dp(12), dp(9))
-            if (latestKnownPrice > 0) setText(formatPriceForSymbol(m.symbol, latestKnownPrice))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(8)
             }
@@ -1878,13 +1887,15 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val modeToSave = if (isCurrentCrypto) "MID" else selectedTriggerMode
-            val refPrice = if (latestKnownPrice > 0.0 && latestSpread >= 0.0) {
+            val snapPrice = latestKnownPrice
+            val snapSpread = latestSpread
+            val refPrice = if (snapPrice > 0.0 && snapSpread >= 0.0) {
                 when (modeToSave) {
-                    "BID" -> (latestKnownPrice - latestSpread / 2.0).coerceAtLeast(1e-9)
-                    "ASK" -> latestKnownPrice + latestSpread / 2.0
-                    else -> latestKnownPrice
+                    "BID" -> (snapPrice - snapSpread / 2.0).coerceAtLeast(1e-9)
+                    "ASK" -> snapPrice + snapSpread / 2.0
+                    else -> snapPrice
                 }
-            } else latestKnownPrice
+            } else snapPrice
             if (refPrice > 0.0 && kotlin.math.abs(target - refPrice) < 1e-9) {
                 Toast.makeText(this, "Choose a price above or below the current $modeToSave price", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -2680,6 +2691,9 @@ class MainActivity : AppCompatActivity() {
                                         symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
                                     } else {
                                         currentMarketIdx = 0
+                                        latestKnownPrice = 0.0
+                                        latestSpread = -1.0
+                                        latestTickAtMs = 0L
                                         selectMarket(0)
                                     }
                                 }
@@ -2687,6 +2701,7 @@ class MainActivity : AppCompatActivity() {
                             val aArr = obj.optJSONArray("priceAlerts")
                             if (aArr != null) {
                                 val cleaned = JSONArray()
+                                val seenAlertIds = mutableSetOf<Long>()
                                 for (i in 0 until aArr.length().coerceAtMost(200)) {
                                     val item = aArr.optJSONObject(i) ?: continue
                                     val sym = item.optString("symbol", "").trim().uppercase(java.util.Locale.US)
@@ -2694,8 +2709,13 @@ class MainActivity : AppCompatActivity() {
                                     val dir = item.optString("dir", "")
                                     if (sym.isEmpty() || validateSymbol(sym) != null || !target.isFinite() || target <= 0.0 || (dir != "ABOVE" && dir != "BELOW")) continue
                                     val mode = item.optString("triggerMode", "MID").uppercase(java.util.Locale.US).takeIf { it == "BID" || it == "ASK" } ?: "MID"
+                                    val safeId = NetworkUtils.sanitizeAlertId(
+                                        item.optLong("id", -1L),
+                                        System.currentTimeMillis() + i,
+                                        seenAlertIds
+                                    )
                                     cleaned.put(JSONObject().apply {
-                                        put("id", item.optLong("id", System.currentTimeMillis() + i))
+                                        put("id", safeId)
                                         put("symbol", sym)
                                         put("target", target)
                                         put("dir", dir)
@@ -3445,7 +3465,11 @@ class MainActivity : AppCompatActivity() {
                 val newToken = tokenInput.text.toString().trim()
                 val oldToken = getToken()
                 val oldLive = isLiveAccount()
-                OandaTokenStore.saveToken(this@MainActivity, newToken)
+                val saved = OandaTokenStore.saveToken(this@MainActivity, newToken)
+                if (!saved && newToken.isNotBlank()) {
+                    Toast.makeText(this@MainActivity, "Android Keystore error: could not encrypt OANDA token safely.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 p.edit()
                     .putBoolean("is_live", liveCheck.isChecked)
                     .apply()

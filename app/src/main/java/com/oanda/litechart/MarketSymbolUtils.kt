@@ -31,6 +31,7 @@ internal object MarketSymbolUtils {
             up.startsWith("XAG") || up.startsWith("WTICO") || up.startsWith("BCO") || up.startsWith("NATGAS") -> 3
             up.startsWith("XAU") || up.contains("US30") || up.contains("NAS100") || up.contains("SPX500") -> 2
             isCryptoSymbol(up) -> when {
+                price <= 0.0 -> 2
                 price >= 100.0 -> 2
                 price >= 1.0 -> 4
                 price >= 0.01 -> 5

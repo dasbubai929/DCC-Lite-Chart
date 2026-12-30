@@ -838,6 +838,7 @@ assert(inlineChartScript.includes('const HLINE_HIT_SLOP = 14;') && inlineChartSc
 
 const oandaKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/OandaClient.kt'), 'utf8');
 const alertKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/PriceAlertService.kt'), 'utf8');
+const networkUtilsKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/NetworkUtils.kt'), 'utf8');
 assert(oandaKt.includes('fun getInstance(') && oandaKt.includes('seriesCacheMaxBytes = 36L * 1024L * 1024L') && oandaKt.includes('keyMutexes'), 'OandaClient is singleton with 36MB cache and per-key mutexes');
 assert(alertKt.includes('internal object AlertStore') && alertKt.includes('isOandaMarketClosedNy(') && alertKt.includes('EXTRA_RESET_AUTH_BACKOFF'), 'PriceAlertService uses AlertStore lock, NY DST market hours, and auth backoff reset');
 assert(mainKt.includes('window.completeChartLoading') && mainKt.includes('streamGen.incrementAndGet()') && mainKt.includes('AlertStore.'), 'MainActivity handles warm-switch completion, onPause streamGen bump, and AlertStore sync');
@@ -990,7 +991,7 @@ assert(inlineChartScript.includes('btn-draw-alert') && mainKt.includes('fun open
 assert(mainKt.includes('override fun onRenderProcessGone(') && mainKt.includes('pendingImportBackupJson'), 'MainActivity recovers from WebView renderer kills and queues backup imports across recreation');
 assert(mainKt.includes('openClearCurrentChartConfirm') && mainKt.includes('drawDoubleHoldRunnable'), 'drawBtn supports double-tap-and-hold current-chart clear confirmation');
 assert(alertKt.includes('repeatRearmCooldownMs') && alertKt.includes('commitSync = true') && alertKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
-assert(oandaKt.includes('hostCooldownUntilMs') && oandaKt.includes('cont.resume(response) { response.close() }') && alertKt.includes('cont.resume(response) { response.close() }'), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
+assert(oandaKt.includes('hostCooldownUntilMs') && networkUtilsKt.includes('cont.resume(response) { response.close() }') && oandaKt.includes('executeCancellable(') && alertKt.includes('executeCancellable('), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
 assert(html.includes('z-index: 240;') && html.includes('id="view-fit-pill"') && inlineChartScript.includes('function animateChartViewRange(') && inlineChartScript.includes("animateChartViewRange(targetRange, targetPrice, 260, 'Default View')") && inlineChartScript.includes("animateChartViewRange(null, targetPrice, 220, 'Auto Fit')"), 'Undo toast sits above Settings (z-index 240) and double/triple-tap use smooth dual-axis glide with confirmation pill');
 assert(mainKt.includes('v.cancelLongPress()') && mainKt.includes('v.jumpDrawablesToCurrentState()'), 'drawBtn cancels long-press and resets ripple cleanly on move/up/cancel');
 assert(inlineChartScript.includes('vpShowVolumeHist') && inlineChartScript.includes('vpHistOpacity') && inlineChartScript.includes('prevBarChanged'), 'bottom histogram supports toggle, shared opacity, separate colors, and n-2 updates');

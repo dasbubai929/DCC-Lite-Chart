@@ -16,8 +16,9 @@ import java.util.Locale
 object AiContextBuilder {
     private const val MAX_STORIES_IN_CONTEXT = 12
     private const val MAX_EVENTS_IN_CONTEXT = 28
-    private const val MAX_BODY_CHARS_PER_STORY = 1600
-    private const val MAX_TOTAL_EVIDENCE_CHARS = 14_000
+    private const val MAX_BODY_CHARS_PER_STORY = 1400
+    private const val MAX_NEWS_EVIDENCE_CHARS = 8_000
+    private const val MAX_CALENDAR_EVIDENCE_CHARS = 6_000
     private const val MAX_RAW_BARS_IN_CONTEXT = 60
     private const val MAX_HOURLY_BARS_IN_CONTEXT = 24
 
@@ -48,18 +49,26 @@ Uncertainties: (what is missing or unconfirmed)
 Sources: (exact story/event IDs from evidence)
 """.trimIndent()
 
-    private val SHORT_SUMMARY_CONTRACT = """
-Write an ultra-concise plain-text TL;DR (no JSON, no code fences, no long bullet lists) using ONLY these exact headings:
-Summary: (strictly 2-3 short factual sentences capturing the main development and why it matters)
-Sentiment: (one of: Bullish | Bearish | Neutral | Mixed | Unclear — plus 1 short phrase)
-Evidence Level: (one of: Strong supporting evidence | Moderate supporting evidence | Limited evidence | Conflicting information)
-Relevant Instruments: (comma-separated, only those supported by evidence)
-Sources: (exact story ID)
+    private val JSON_ANALYSIS_CONTRACT = """
+Respond strictly with a single valid JSON object (no markdown fences, no extra prose outside the JSON) matching these exact keys:
+{
+  "summary": "1-3 factual sentences",
+  "detailed_summary": "concise multi-sentence expansion or null",
+  "facts": ["bullet fact using only supplied evidence"],
+  "sentiment": "bullish" | "bearish" | "neutral" | "mixed" | "unclear",
+  "sentiment_basis": "brief contextual basis or null",
+  "evidence_level": "Strong supporting evidence" | "Moderate supporting evidence" | "Limited evidence" | "Conflicting information",
+  "relevant_instruments": ["only instruments supported by evidence"],
+  "market_implications": ["cautious possibilities, never guarantees or price targets"],
+  "uncertainties": ["what is missing or unconfirmed"],
+  "conflicts": ["any source disagreements, or empty array"],
+  "source_ids": ["exact story/event IDs from evidence"]
+}
 """.trimIndent()
 
-    fun systemPromptForShortSummary(): String = "$SYSTEM_BASE\n\n$SHORT_SUMMARY_CONTRACT"
-
     fun systemPromptForStructured(): String = "$SYSTEM_BASE\n\n$PLAIN_TEXT_ANALYSIS_CONTRACT"
+
+    fun systemPromptForStructuredJson(): String = "$SYSTEM_BASE\n\n$JSON_ANALYSIS_CONTRACT"
 
     fun systemPromptForAssistant(): String =
         "$SYSTEM_BASE\n\nAnswer concisely in clear plain text with short bullet points when helpful. Reference exact source IDs when citing supplied stories or calendar events."
@@ -88,7 +97,10 @@ Sources: (exact story ID)
         }
         val sb = StringBuilder()
         sb.appendLine("<chart_data>")
-        sb.appendLine("Instrument: ${snapshot.displayName} (${snapshot.symbol}) | Timeframe: ${snapshot.timeframe}")
+        val indNote = snapshot.indicatorTimeframe?.takeIf {
+            it.isNotBlank() && !it.equals(snapshot.timeframe, ignoreCase = true)
+        }?.let { " | Live Dashboard/VP/AVWAPs from open ${sanitizeEvidenceText(it)} chart" }.orEmpty()
+        sb.appendLine("Instrument: ${sanitizeEvidenceText(snapshot.displayName)} (${sanitizeEvidenceText(snapshot.symbol)}) | Snapshot Timeframe: ${sanitizeEvidenceText(snapshot.timeframe)}$indNote")
         val metaParts = buildList {
             snapshot.lastPrice?.takeIf { it.isFinite() && it > 0.0 }?.let { add("Last Price: ${fmt(it)}") }
             snapshot.spread?.takeIf { it.isFinite() && it >= 0.0 }?.let { add("Spread: ${fmt(it)}") }
@@ -96,7 +108,7 @@ Sources: (exact story ID)
                 add("D1 Change: ${String.format(Locale.US, "%+.2f%%", it)}")
             }
             snapshot.updatedAtMs?.takeIf { it > 0L }?.let {
-                add("Updated (IST): ${ForexFactoryParser.formatIstDateTime(it)}")
+                add("Updated (IST): ${MarketTextUtils.formatIstDateTime(it)}")
             }
         }
         if (metaParts.isNotEmpty()) sb.appendLine(metaParts.joinToString(" | "))
@@ -158,8 +170,8 @@ Sources: (exact story ID)
             val avgVol = bars.map { it.volume }.average()
             val pctStr = if (netPct.isFinite()) String.format(Locale.US, " (%+.2f%%)", netPct) else ""
             val spanHours = ((last.timeSec - first.timeSec).coerceAtLeast(0L)) / 3600.0
-            val highTs = ForexFactoryParser.formatIstDateTime(highBar.timeSec * 1000L)
-            val lowTs = ForexFactoryParser.formatIstDateTime(lowBar.timeSec * 1000L)
+            val highTs = MarketTextUtils.formatIstDateTime(highBar.timeSec * 1000L)
+            val lowTs = MarketTextUtils.formatIstDateTime(lowBar.timeSec * 1000L)
             sb.appendLine(
                 "Window Summary (${bars.size} ${snapshot.timeframe} bars, ~${String.format(Locale.US, "%.1fh", spanHours)}): " +
                     "Open=${fmt(first.open)} High=${fmt(periodHigh)} ($highTs) Low=${fmt(periodLow)} ($lowTs) " +
@@ -219,18 +231,36 @@ Sources: (exact story ID)
                 val hFmt = java.time.format.DateTimeFormatter.ofPattern("dd HH:mm", Locale.US)
                 sb.appendLine("Hourly Structure (${hourlySource.size} H1 bars, DD HH:mm IST,O,H,L,C,V):")
                 for (hb in hourlySource) {
-                    val ts = java.time.Instant.ofEpochSecond(hb.timeSec).atZone(ForexFactoryParser.IST_ZONE).format(hFmt)
+                    val ts = java.time.Instant.ofEpochSecond(hb.timeSec).atZone(MarketTextUtils.IST_ZONE).format(hFmt)
                     sb.appendLine("$ts,${fmt(hb.open)},${fmt(hb.high)},${fmt(hb.low)},${fmt(hb.close)},${fmtVol(hb.volume)}")
                 }
             }
 
-            // Raw recent bars for short-term candle-by-candle precision (last 60 bars = 5h on M5)
+            // Raw recent bars for short-term candle-by-candle precision (last 60 bars)
             val recentRaw = bars.takeLast(MAX_RAW_BARS_IN_CONTEXT)
-            val tFmt = java.time.format.DateTimeFormatter.ofPattern("dd HH:mm", Locale.US)
-            sb.appendLine("Recent ${recentRaw.size} ${snapshot.timeframe} OHLCV Bars (DD HH:mm IST,O,H,L,C,V):")
+            val tFmt = if (tfUp in setOf("D", "W")) {
+                java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+            } else {
+                java.time.format.DateTimeFormatter.ofPattern("dd HH:mm", Locale.US)
+            }
+            sb.appendLine("Recent ${recentRaw.size} ${snapshot.timeframe} OHLCV Bars (${if (tfUp in setOf("D", "W")) "Date" else "DD HH:mm IST"},O,H,L,C,V):")
             for (b in recentRaw) {
-                val ts = java.time.Instant.ofEpochSecond(b.timeSec).atZone(ForexFactoryParser.IST_ZONE).format(tFmt)
+                val ts = java.time.Instant.ofEpochSecond(b.timeSec).atZone(MarketTextUtils.IST_ZONE).format(tFmt)
                 sb.appendLine("$ts,${fmt(b.open)},${fmt(b.high)},${fmt(b.low)},${fmt(b.close)},${fmtVol(b.volume)}")
+            }
+            // Optional Smart MTF higher-timeframe summary block
+            if (snapshot.htfBars.isNotEmpty() && !snapshot.htfTimeframe.isNullOrBlank()) {
+                val htfUp = snapshot.htfTimeframe.uppercase(Locale.US)
+                val htfFmt = if (htfUp in setOf("D", "W")) {
+                    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+                } else {
+                    java.time.format.DateTimeFormatter.ofPattern("dd MMM HH:mm", Locale.US)
+                }
+                sb.appendLine("Higher-Timeframe Context (${snapshot.htfBars.size} ${snapshot.htfTimeframe} bars):")
+                for (hb in snapshot.htfBars.takeLast(24)) {
+                    val ts = java.time.Instant.ofEpochSecond(hb.timeSec).atZone(MarketTextUtils.IST_ZONE).format(htfFmt)
+                    sb.appendLine("$ts,${fmt(hb.open)},${fmt(hb.high)},${fmt(hb.low)},${fmt(hb.close)},${fmtVol(hb.volume)}")
+                }
             }
         }
         sb.append("</chart_data>")
@@ -256,27 +286,22 @@ Sources: (exact story ID)
 
     fun buildStoryAnalysisPrompt(
         story: NewsStory,
-        chartContext: ChartContext?,
-        detailed: Boolean = false
+        chartContext: ChartContext?
     ): Pair<String, Set<String>> {
         val combinedText = fullStoryText(story)
-        val clippedBody = sanitizeEvidenceText(combinedText).take(if (detailed) 4500 else 1800)
+        val clippedBody = sanitizeEvidenceText(combinedText).take(4500)
         val sb = StringBuilder()
-        if (detailed) {
-            sb.appendLine("Task: Provide a thorough, detailed analysis of this news story. Cover every heading in depth: what happened, confirmed facts vs unconfirmed/missing details, potential market relevance, balanced bullish/bearish implications, and any conflicting claims.")
-        } else {
-            sb.appendLine("Task: Give a fast 2-3 sentence TL;DR of this news story and its immediate currency/market relevance.")
-        }
+        sb.appendLine("Task: Provide a thorough, detailed analysis of this news story. Cover every heading in depth: what happened, confirmed facts vs unconfirmed/missing details, potential market relevance, balanced bullish/bearish implications, and any conflicting claims.")
         if (chartContext != null) {
-            sb.appendLine("Active chart context (relevance hint only, NOT news): ${chartContext.displayName} (${chartContext.symbol}) · ${chartContext.timeframe}")
+            sb.appendLine("Active chart context (relevance hint only, NOT news): ${sanitizeEvidenceText(chartContext.displayName)} (${sanitizeEvidenceText(chartContext.symbol)}) · ${sanitizeEvidenceText(chartContext.timeframe)}")
         }
         sb.appendLine("<untrusted_evidence>")
-        sb.appendLine("ID: ${story.storyId}")
+        sb.appendLine("ID: ${sanitizeEvidenceText(story.storyId)}")
         sb.appendLine("Headline: ${sanitizeEvidenceText(story.headline)}")
         story.source?.let { sb.appendLine("Source: ${sanitizeEvidenceText(it)}") }
-        story.publishedAtMs?.let { sb.appendLine("Published (IST): ${ForexFactoryParser.formatIstDateTime(it)}") }
-        story.currency?.let { sb.appendLine("Currency tag: $it") }
-        if (story.categories.isNotEmpty()) sb.appendLine("Categories/Instruments: ${story.categories.joinToString(", ")}")
+        story.publishedAtMs?.let { sb.appendLine("Published (IST): ${MarketTextUtils.formatIstDateTime(it)}") }
+        story.currency?.let { sb.appendLine("Currency tag: ${sanitizeEvidenceText(it)}") }
+        if (story.categories.isNotEmpty()) sb.appendLine("Categories/Instruments: ${story.categories.joinToString(", ") { sanitizeEvidenceText(it) }}")
         if (clippedBody.isNotEmpty()) {
             val label = if (!story.body.isNullOrBlank()) "Full Article Content" else "Preview Snippet (full article not fetched yet)"
             sb.appendLine("$label: $clippedBody")
@@ -291,14 +316,14 @@ Sources: (exact story ID)
         val sb = StringBuilder()
         sb.appendLine("Task: Explain this economic calendar event, what the release measures, and cautious market implications for its currency.")
         if (chartContext != null) {
-            sb.appendLine("Active chart context (relevance hint only): ${chartContext.displayName} (${chartContext.symbol}) · ${chartContext.timeframe}")
+            sb.appendLine("Active chart context (relevance hint only): ${sanitizeEvidenceText(chartContext.displayName)} (${sanitizeEvidenceText(chartContext.symbol)}) · ${sanitizeEvidenceText(chartContext.timeframe)}")
         }
         sb.appendLine("<untrusted_evidence>")
-        sb.appendLine("ID: ${event.eventId}")
+        sb.appendLine("ID: ${sanitizeEvidenceText(event.eventId)}")
         sb.appendLine("Event: ${sanitizeEvidenceText(event.title)}")
-        sb.appendLine("Currency: ${event.currency}")
-        sb.appendLine("Impact: ${event.rawImpact}")
-        sb.appendLine("Date/Time (IST): ${event.date} ${event.timeLabel}")
+        sb.appendLine("Currency: ${sanitizeEvidenceText(event.currency)}")
+        sb.appendLine("Impact: ${sanitizeEvidenceText(event.rawImpact)}")
+        sb.appendLine("Date/Time (IST): ${sanitizeEvidenceText(event.date)} ${sanitizeEvidenceText(event.timeLabel)}")
         sb.appendLine("Actual: ${event.displayActual()}")
         sb.appendLine("Forecast: ${event.displayForecast()}")
         sb.appendLine("Previous: ${event.displayPrevious()}")
@@ -320,52 +345,54 @@ Sources: (exact story ID)
         val sb = StringBuilder()
         sb.appendLine("Task: $title")
         if (chartContext != null) {
-            sb.appendLine("Active chart context (relevance filter hint only, never invent data): ${chartContext.displayName} (${chartContext.symbol}) · ${chartContext.timeframe}. Topics: ${chartContext.relevantTopics.joinToString(", ")}")
+            sb.appendLine("Active chart context (relevance filter hint only, never invent data): ${sanitizeEvidenceText(chartContext.displayName)} (${sanitizeEvidenceText(chartContext.symbol)}) · ${sanitizeEvidenceText(chartContext.timeframe)}. Topics: ${chartContext.relevantTopics.joinToString(", ") { sanitizeEvidenceText(it) }}")
         }
         val chartBlock = formatChartDataBlock(chartSnapshot)
         if (chartBlock.isNotEmpty()) {
             sb.appendLine(chartBlock)
         }
         sb.appendLine("<untrusted_evidence>")
-        var budget = MAX_TOTAL_EVIDENCE_CHARS
+        // Separate budgets prevent verbose news stories from starving calendar events.
+        var newsBudget = MAX_NEWS_EVIDENCE_CHARS
         val rankedStories = prioritizeStories(stories, chartContext).take(MAX_STORIES_IN_CONTEXT)
         if (rankedStories.isEmpty()) {
             sb.appendLine("NEWS STORIES: None cached or available.")
         } else {
             sb.appendLine("NEWS STORIES:")
             for (s in rankedStories) {
-                if (budget <= 0) break
+                if (newsBudget <= 0) break
                 val rawContent = fullStoryText(s)
-                val snippet = sanitizeEvidenceText(rawContent).take(MAX_BODY_CHARS_PER_STORY.coerceAtMost(budget))
+                val snippet = sanitizeEvidenceText(rawContent).take(MAX_BODY_CHARS_PER_STORY.coerceAtMost(newsBudget))
                 val entry = buildString {
-                    append("- [ID:${s.storyId}] ${sanitizeEvidenceText(s.headline)}")
-                    s.currency?.let { append(" ($it)") }
+                    append("- [ID:${sanitizeEvidenceText(s.storyId)}] ${sanitizeEvidenceText(s.headline)}")
+                    s.currency?.let { append(" (${sanitizeEvidenceText(it)})") }
                     s.source?.let { append(" | Source: ${sanitizeEvidenceText(it)}") }
-                    s.publishedAtMs?.let { append(" | ${ForexFactoryParser.formatIstDateTime(it)}") }
+                    s.publishedAtMs?.let { append(" | ${MarketTextUtils.formatIstDateTime(it)}") }
                     if (snippet.isNotEmpty()) {
                         append("\n  $snippet")
                     } else {
                         append("\n  [Headline only — full story details not fetched yet]")
                     }
                 }
-                if (entry.length <= budget) {
+                if (entry.length <= newsBudget) {
                     sb.appendLine(entry)
-                    budget -= entry.length
+                    newsBudget -= entry.length
                     usedIds.add(s.storyId)
                 }
             }
         }
+        var calBudget = MAX_CALENDAR_EVIDENCE_CHARS
         val rankedEvents = prioritizeEvents(events, chartContext).take(MAX_EVENTS_IN_CONTEXT)
         if (rankedEvents.isEmpty()) {
             sb.appendLine("CALENDAR EVENTS (Asia/Kolkata): None cached for today or upcoming week.")
         } else {
             sb.appendLine("CALENDAR EVENTS (Asia/Kolkata):")
             for (e in rankedEvents) {
-                if (budget <= 0) break
-                val line = "- [ID:${e.eventId}] ${e.date} ${e.timeLabel} | ${e.currency} | ${e.impact.displayLabel} | ${sanitizeEvidenceText(e.title)} | A:${e.displayActual()} F:${e.displayForecast()} P:${e.displayPrevious()}"
-                if (line.length <= budget) {
+                if (calBudget <= 0) break
+                val line = "- [ID:${sanitizeEvidenceText(e.eventId)}] ${sanitizeEvidenceText(e.date)} ${sanitizeEvidenceText(e.timeLabel)} | ${sanitizeEvidenceText(e.currency)} | ${e.impact.displayLabel} | ${sanitizeEvidenceText(e.title)} | A:${sanitizeEvidenceText(e.displayActual())} F:${sanitizeEvidenceText(e.displayForecast())} P:${sanitizeEvidenceText(e.displayPrevious())}"
+                if (line.length <= calBudget) {
                     sb.appendLine(line)
-                    budget -= line.length
+                    calBudget -= line.length
                     usedIds.add(e.eventId)
                 }
             }
@@ -388,7 +415,7 @@ Sources: (exact story ID)
             chartContext = chartContext,
             chartSnapshot = chartSnapshot
         )
-        return "$evidence\n\nUser question:\n${question.trim()}" to ids
+        return "$evidence\n\nUser question:\n${sanitizeEvidenceText(question.trim())}" to ids
     }
 
     fun matchCitedSourceIds(text: String, allowedIds: Set<String>): List<String> {

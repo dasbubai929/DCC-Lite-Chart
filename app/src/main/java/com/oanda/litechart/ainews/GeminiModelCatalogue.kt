@@ -156,7 +156,7 @@ object GeminiModelEligibility {
             out.add(
                 GeminiFreeModelInfo(
                     id = id,
-                    displayName = ForexFactoryParser.sanitizeText(apiDisplay),
+                    displayName = MarketTextUtils.sanitizeText(apiDisplay),
                     tierNote = spec.tierNote,
                     inputTokenLimit = inLim,
                     outputTokenLimit = outLim,
