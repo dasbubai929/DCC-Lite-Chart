@@ -1,6 +1,7 @@
 package com.oanda.litechart
 
 import android.content.Context
+import androidx.work.ListenableWorker
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CompletableDeferred
@@ -32,19 +33,19 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
         val lastFiredAtMs: Long
     )
 
-    override fun doWork(): androidx.work.Result {
+    override fun doWork(): androidx.work.ListenableWorker.Result {
         return runBlocking {
             val context = applicationContext
             val alerts = AlertStore.load(context)
             if (alerts.length() == 0) {
-                androidx.work.Result.success()
+                androidx.work.ListenableWorker.Result.success()
             } else {
                 processAlerts(context, alerts)
             }
         }
     }
 
-    private suspend fun processAlerts(context: Context, alerts: JSONArray): androidx.work.Result {
+    private suspend fun processAlerts(context: Context, alerts: JSONArray): androidx.work.ListenableWorker.Result {
         // Collect unique symbols that have armed/repeating alerts
         val symbolsNeeded = mutableSetOf<String>()
         for (i in 0 until alerts.length()) {
@@ -54,7 +55,7 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
             val sym = o.optString("symbol", "").trim().uppercase(java.util.Locale.US)
             if (sym.isNotEmpty()) symbolsNeeded.add(sym)
         }
-        if (symbolsNeeded.isEmpty()) return androidx.work.Result.success()
+        if (symbolsNeeded.isEmpty()) return androidx.work.ListenableWorker.Result.success()
 
         val token = OandaTokenStore.getToken(context)
         val prefs = context.getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
@@ -62,7 +63,7 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
 
         // Fetch current prices for all symbols
         val quotes = fetchQuotes(symbolsNeeded.toList(), token, isLive)
-        if (quotes.isEmpty()) return androidx.work.Result.success()
+        if (quotes.isEmpty()) return androidx.work.ListenableWorker.Result.success()
 
         val nowMs = System.currentTimeMillis()
         val hitCandidates = mutableListOf<AlertCandidate>()
@@ -146,7 +147,7 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
             }
         }
 
-        return androidx.work.Result.success()
+        return androidx.work.ListenableWorker.Result.success()
     }
 
     private suspend fun fetchQuotes(
