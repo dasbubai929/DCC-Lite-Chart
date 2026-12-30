@@ -973,9 +973,10 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.END
                     maxLines = 1
                     isSingleLine = true
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                     fontFeatureSettings = "tnum"
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { gravity = Gravity.END }
                 }
@@ -985,9 +986,10 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.END
                     maxLines = 1
                     isSingleLine = true
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                     fontFeatureSettings = "tnum"
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
                         gravity = Gravity.END
@@ -997,8 +999,11 @@ class MainActivity : AppCompatActivity() {
                 val priceCol = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    // Cap the price column width so long prices (e.g. crypto with many decimals)
+                    // never push the symbol name off the row on narrow screens.
+                    val maxPriceW = (resources.displayMetrics.widthPixels * 0.30f).toInt().coerceAtLeast(UiTheme.dp(this@MainActivity, 80))
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        maxPriceW,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     )
                     setPadding(UiTheme.dp(this@MainActivity, 8), 0, UiTheme.dp(this@MainActivity, 4), 0)
@@ -1486,7 +1491,8 @@ class MainActivity : AppCompatActivity() {
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
                 setPadding(UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5), UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5))
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
+                // Equal weight so chips share horizontal space and never overflow narrow sheets.
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
                 setOnClickListener { selectedTriggerMode = mode; refreshTriggerChips() }
             }
             triggerChips[mode] = chip
@@ -1692,7 +1698,8 @@ class MainActivity : AppCompatActivity() {
                     setTypeface(null, Typeface.BOLD)
                     gravity = Gravity.CENTER
                     setPadding(UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5), UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5))
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
+                    // Equal weight so chips share horizontal space and never overflow narrow sheets.
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
                     setOnClickListener { selectedEditMode = mode; refreshEditModeChips() }
                 }
                 editModeChips[mode] = chip
@@ -2263,7 +2270,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(UiTheme.dp(this@MainActivity, 7), UiTheme.dp(this@MainActivity, 2), UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 2))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                minWidth = UiTheme.dp(this@MainActivity, 120)
+            }
             contentDescription = "Select market and watchlist"
             isFocusable = true
             setOnClickListener {
