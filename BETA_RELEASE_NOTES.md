@@ -21,5 +21,7 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## Notes
 
-- Fix: Reverted ViewModel initialization to `by viewModel()` (proper `AndroidViewModelFactory`) after `ViewModelProvider(this)` default factory failed to inject `Application` into `MainViewModel`, causing silent crash on launch.
+- Fix: Added crash logger — uncaught exceptions are written to `Android/data/com.oanda.litechart/cache/dcc_crash_log.txt` (readable from Termux) to diagnose silent crashes without adb/logcat.
+- Fix: Made `aiNewsRepo` lazy in MainViewModel (eager init of AiNewsRepository was crashing ViewModel construction).
+- Fix: Reverted ViewModel initialization to `by viewModel()` with `AndroidViewModelFactory` for proper `Application` injection.
 - App behavior preserved: alerts still poll and fire via WorkManager instead of a foreground service.

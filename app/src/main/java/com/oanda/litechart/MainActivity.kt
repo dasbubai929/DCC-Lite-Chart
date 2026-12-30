@@ -72,6 +72,9 @@ import java.util.ArrayList
 import java.util.HashMap
 import java.util.LinkedHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 import com.oanda.litechart.ui.UiTheme
 import com.oanda.litechart.ui.UnifiedBottomSheet
 
@@ -2185,6 +2188,17 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // --- Crash logger: write uncaught exceptions to a file readable from Termux ---
+        Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+            val writer = StringWriter()
+            val printWriter = PrintWriter(writer)
+            throwable.printStackTrace(printWriter)
+            try {
+                val file = File(externalCacheDir, "dcc_crash_log.txt")
+                file.writeText("CRASH: ${throwable.message}\n\n${writer.toString()}\n")
+            } catch (_: Exception) {}
+        }
+
         // Prevent screenshots and recents from capturing sensitive trading data and API keys.
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
 
