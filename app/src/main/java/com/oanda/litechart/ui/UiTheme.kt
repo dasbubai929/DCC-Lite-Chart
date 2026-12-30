@@ -185,4 +185,34 @@ object UiTheme {
         }
         return col
     }
+
+    /**
+     * Add press scale-down animation feedback to any View.
+     * Provides tactile micro-interaction on touch.
+     */
+    fun View.addPressFeedback() {
+        setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    v.animate().scaleX(0.92f).scaleY(0.92f)
+                        .setDuration(150L)
+                        .start()
+                    v.isPressed = true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(150L)
+                        .start()
+                    v.isPressed = false
+                }
+            }
+            false
+        }
+    }
+
+    /**
+     * Compute safe bottom inset for navigation bar / gesture area.
+     * Approximate: on devices with gesture navigation, reserve ~28dp at bottom.
+     */
+    fun safeBottomInset(context: Context): Int = dp(context, 28)
 }
