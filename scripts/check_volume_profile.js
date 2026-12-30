@@ -837,10 +837,11 @@ assert(inlineChartScript.includes('drawAxisTag(p.toFixed(priceDec),candleSeries.
 assert(inlineChartScript.includes('const HLINE_HIT_SLOP = 14;') && inlineChartScript.includes('abortActiveDrawingDragForPinch'), 'H-Line uses consistent slop and aborts drag for pinch-zoom');
 
 const oandaKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/OandaClient.kt'), 'utf8');
-const alertKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/PriceAlertService.kt'), 'utf8');
+const alertKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/AlertStore.kt'), 'utf8');
+const alertServiceKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/PriceAlertService.kt'), 'utf8');
 const networkUtilsKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/NetworkUtils.kt'), 'utf8');
 assert(oandaKt.includes('fun getInstance(') && oandaKt.includes('seriesCacheMaxBytes = 36L * 1024L * 1024L') && oandaKt.includes('keyMutexes'), 'OandaClient is singleton with 36MB cache and per-key mutexes');
-assert(alertKt.includes('internal object AlertStore') && alertKt.includes('isOandaMarketClosedNy(') && alertKt.includes('EXTRA_RESET_AUTH_BACKOFF'), 'PriceAlertService uses AlertStore lock, NY DST market hours, and auth backoff reset');
+assert(alertKt.includes('object AlertStore') && alertServiceKt.includes('isOandaMarketClosedNy(') && alertServiceKt.includes('EXTRA_RESET_AUTH_BACKOFF'), 'AlertStore is standalone; PriceAlertService keeps NY DST market hours and auth backoff reset');
 assert(mainKt.includes('window.completeChartLoading') && mainKt.includes('streamGen.incrementAndGet()') && mainKt.includes('AlertStore.'), 'MainActivity handles warm-switch completion, onPause streamGen bump, and AlertStore sync');
 
 // I. MA crossover bias (replaces Price vs MA & removes maBiasMode)
@@ -899,7 +900,7 @@ assert(mainKt.includes('settings.allowContentAccess = false') && mainKt.includes
 assert(mainKt.includes('val safeSpread = if (spread.isFinite() && spread >= 0.0) spread else -1.0'), 'MainActivity passes -1.0 for unknown spread instead of 0.0');
 assert(mainKt.includes('!url.startsWith("file:///android_asset/")'), 'shouldOverrideUrlLoading blocks non-asset origins');
 assert(oandaKt.includes('entry.tuples === tuples') && oandaKt.includes('cacheEpoch') && oandaKt.includes('accountMutex'), 'OandaClient guards disk writes, cache epoch, and accountId resolution');
-assert(alertKt.includes('nextOandaPollAtMs') && alertKt.includes('nextBinancePollAtMs') && alertKt.includes('R.drawable.ic_alert_chart') && alertKt.includes('batchBadRequest'), 'PriceAlertService uses per-provider poll deadlines, custom alert icon, and 400-only fallback');
+assert(alertServiceKt.includes('nextOandaPollAtMs') && alertServiceKt.includes('nextBinancePollAtMs') && alertServiceKt.includes('R.drawable.ic_alert_chart') && alertServiceKt.includes('batchBadRequest'), 'PriceAlertService uses per-provider poll deadlines, custom alert icon, and 400-only fallback');
 
 // 11. beta-build-568 audit polish, cleanup, and upgrade-safety invariants
 const buildGradle = fs.readFileSync(path.resolve(__dirname, '../app/build.gradle.kts'), 'utf8');
@@ -923,13 +924,13 @@ assert(mainKt.includes('ACTION_APP_NOTIFICATION_SETTINGS'), 'alert sheet surface
 const marketUtilsKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/MarketSymbolUtils.kt'), 'utf8');
 assert(marketUtilsKt.includes('object MarketSymbolUtils') && marketUtilsKt.includes('SOL') && marketUtilsKt.includes('WTICO'), 'MarketSymbolUtils centralizes crypto and oil/gas precision');
 assert(oandaKt.includes('MarketSymbolUtils.isCryptoSymbol') && oandaKt.includes('MarketSymbolUtils.toBinanceSymbol'), 'OandaClient delegates crypto helpers to MarketSymbolUtils');
-assert(alertKt.includes('MarketSymbolUtils.isCryptoSymbol') && alertKt.includes('MarketSymbolUtils.toBinanceSymbol') && alertKt.includes('MarketSymbolUtils.formatPrice'), 'PriceAlertService delegates crypto and formatting helpers to MarketSymbolUtils');
+assert(alertServiceKt.includes('MarketSymbolUtils.isCryptoSymbol') && alertServiceKt.includes('MarketSymbolUtils.toBinanceSymbol') && alertServiceKt.includes('MarketSymbolUtils.formatPrice'), 'PriceAlertService delegates crypto and formatting helpers to MarketSymbolUtils');
 assert(mainKt.includes('MarketSymbolUtils.formatPrice'), 'MainActivity delegates price formatting to MarketSymbolUtils');
 assert(inlineChartScript.includes("up.startsWith('XAG') || up.startsWith('WTICO') || up.startsWith('BCO') || up.startsWith('NATGAS')"), 'chart.html getPricePrecision formats WTICO/BCO/NATGAS to 3 decimals');
 assert(inlineChartScript.includes('ALLOWED_DRAWING_TYPES') && inlineChartScript.includes('backupSnapshot') && inlineChartScript.includes('shouldReplaceDrawings'), 'importChartBackup validates drawing types/timestamps, rolls back on QuotaExceededError, and protects against empty wipes');
 assert(inlineChartScript.includes('if (cw <= 0 || ch <= 0) return;'), 'handleChartContainerResize guards zero-size layout passes');
 assert(oandaKt.includes('resp.code == 429') && oandaKt.includes('Retry-After'), 'streamOandaHttp honors Retry-After on HTTP 429');
-assert(alertKt.includes('override fun onTimeout(startId: Int)'), 'PriceAlertService overrides onTimeout defensively');
+assert(alertServiceKt.includes('override fun onTimeout(startId: Int)'), 'PriceAlertService overrides onTimeout defensively');
 assert(mainKt.includes('pending_backup_export.json') && mainKt.includes('Export expired'), 'MainActivity persists pending backup export across process death');
 
 // 13. Compact header, narrower price scale, balanced default zoom, and fullscreen gestures
@@ -940,7 +941,7 @@ assert(inlineChartScript.includes("({tiny:'6px',small:'7px',normal:'8.5px'}[dash
 assert(inlineChartScript.includes('const VERTICAL_FIT_PAD_MULT = 1.85;') && inlineChartScript.includes('const VERTICAL_FIT_MIN_BARS = 28;') && inlineChartScript.includes('fitRightPriceScaleToVisibleCandles(initialTargetRange)'), 'double-tap, triple-tap, and initial load share compact ~30% vertical fit');
 
 // 14. Full audit #1-#18 fixes (alert provider wake, IB live colors, shiftAnchor, lifecycle, backup IO, hardening)
-assert(alertKt.includes('nextOandaPollAtMs == Long.MAX_VALUE') && alertKt.includes('nextBinancePollAtMs == Long.MAX_VALUE') && alertKt.includes('coroutineScope {'), 'PriceAlertService resets Long.MAX_VALUE poll timestamps and polls OANDA/Binance concurrently');
+assert(alertServiceKt.includes('nextOandaPollAtMs == Long.MAX_VALUE') && alertServiceKt.includes('nextBinancePollAtMs == Long.MAX_VALUE') && alertServiceKt.includes('coroutineScope {'), 'PriceAlertService resets Long.MAX_VALUE poll timestamps and polls OANDA/Binance concurrently');
 assert(oandaKt.includes('badWatchlistSymbolUntilMs') && oandaKt.includes('badWatchlistSymbolBackoffMs'), 'OandaClient quarantines HTTP 400/404 watchlist symbols with backoff');
 assert(marketUtilsKt.includes('SUI|ARB|OP|NEAR|ATOM|UNI|PEPE') && inlineChartScript.includes('SUI|ARB|OP|NEAR|ATOM|UNI|PEPE'), 'MarketSymbolUtils and chart.html share expanded crypto base tickers');
 assert(mainKt.includes('dataJob?.cancel()') && mainKt.includes('Lifecycle.State.STARTED'), 'MainActivity cancels dataJob onPause and guards mtfJob launch');
@@ -972,7 +973,7 @@ assert(mainKt.includes('onLongPress') && mainKt.includes('setDrawingsHiddenState
 assert(inlineChartScript.includes('if (tool) {\n    drawHistorySessionActive = false;\n    hideDrawUndoToast();\n    if (drawingsHidden)'), 'activating a drawing tool ends Undo session, clears stale toast, and automatically unhides drawings');
 assert(inlineChartScript.includes('Math.max(idx1, idx2) + 3 >= candles.length ? -3 : 3'), 'duplicate drawing shifts left when near live edge');
 assert(mainKt.includes('editAboveChip') && mainKt.includes('editModeChips') && !mainKt.includes('simple_spinner_dropdown_item'), 'Edit Alert dialog uses dark-themed Above/Below and MID/BID/ASK chips');
-assert(mainKt.includes('selectMarket(0)') && alertKt.includes('badSymbolUntilMs.clear()'), 'backup restore switches away from removed active symbol and credential reset clears bad-symbol quarantine');
+assert(mainKt.includes('selectMarket(0)') && alertServiceKt.includes('badSymbolUntilMs.clear()'), 'backup restore switches away from removed active symbol and credential reset clears bad-symbol quarantine');
 assert(inlineChartScript.includes('(n === prevN + 1 && lastT > prevLastT)'), 'native volume histogram supports O(1) new-bar append');
 assert(inlineChartScript.includes('if (!d || d.locked) return false;'), 'locked drawings resist drag editing');
 assert(inlineChartScript.includes("parts.push('R ' + f(rng))") && inlineChartScript.includes("parts.push('V ' +"), 'interactive crosshair readout displays % change, range, and volume');
@@ -980,7 +981,7 @@ assert(mainKt.includes('settings.textZoom = 100'), 'WebView locks textZoom to 10
 assert(mainKt.includes('activeAlertPriceRefresh'), 'open alert sheet refreshes current price on live ticks');
 assert(mainKt.includes('fun getWatchlistAndAlertsJson()') && mainKt.includes('fun restoreWatchlistAndAlertsJson(') && inlineChartScript.includes('getWatchlistAndAlertsJson') && inlineChartScript.includes('restoreWatchlistAndAlertsJson'), 'JSON backup includes watchlist and price alerts');
 assert(mainKt.includes('"All Alerts"') && mainKt.includes('showEditAlertPopup') && mainKt.includes('triggerMode'), 'alert sheet supports All Alerts view, edit popup, repeat, and Bid/Ask/Mid trigger mode');
-assert(alertKt.includes('badSymbolUntilMs') && alertKt.includes('data class AlertQuote') && alertKt.includes('rearmIds'), 'PriceAlertService supports bad-symbol quarantine, Bid/Ask/Mid quotes, and repeat auto-rearm');
+assert(alertServiceKt.includes('badSymbolUntilMs') && alertServiceKt.includes('data class AlertQuote') && alertServiceKt.includes('rearmIds'), 'PriceAlertService supports bad-symbol quarantine, Bid/Ask/Mid quotes, and repeat auto-rearm');
 assert(mainKt.includes('listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach'), 'onNewIntent dismisses all open dialogs before switching symbols');
 
 // 16. Pre-stable audit fixes & drawing management UX
@@ -990,8 +991,8 @@ assert(inlineChartScript.includes('if (!anchor) return false;'), 'tryBeginSelect
 assert(inlineChartScript.includes('btn-draw-alert') && mainKt.includes('fun openAlertDialogWithPrice('), 'H-Line quick-edit bar opens Alert dialog pre-filled with line price');
 assert(mainKt.includes('override fun onRenderProcessGone(') && mainKt.includes('pendingImportBackupJson'), 'MainActivity recovers from WebView renderer kills and queues backup imports across recreation');
 assert(mainKt.includes('openClearCurrentChartConfirm') && mainKt.includes('onDoubleTap') && mainKt.includes('GestureDetector'), 'drawBtn double-tap clears current chart via GestureDetector');
-assert(alertKt.includes('repeatRearmCooldownMs') && alertKt.includes('commitSync = true') && alertKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
-assert(oandaKt.includes('hostCooldownUntilMs') && networkUtilsKt.includes('cont.resume(response) { response.close() }') && oandaKt.includes('executeCancellable(') && alertKt.includes('executeCancellable('), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
+assert(alertServiceKt.includes('repeatRearmCooldownMs') && alertServiceKt.includes('commitSync = true') && alertServiceKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
+assert(oandaKt.includes('hostCooldownUntilMs') && networkUtilsKt.includes('cont.resume(response) { response.close() }') && oandaKt.includes('executeCancellable(') && alertServiceKt.includes('executeCancellable('), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
 assert(html.includes('z-index: 240;') && html.includes('id="view-fit-pill"') && inlineChartScript.includes('function animateChartViewRange(') && inlineChartScript.includes("animateChartViewRange(targetRange, targetPrice, 260, 'Default View')") && inlineChartScript.includes("animateChartViewRange(null, targetPrice, 220, 'Auto Fit')"), 'Undo toast sits above Settings (z-index 240) and double/triple-tap use smooth dual-axis glide with confirmation pill');
 assert(mainKt.includes('GestureDetector') && mainKt.includes('setOnTouchListener'), 'drawBtn delegates touch events to GestureDetector');
 assert(inlineChartScript.includes('vpShowVolumeHist') && inlineChartScript.includes('vpHistOpacity') && inlineChartScript.includes('prevBarChanged'), 'bottom histogram supports toggle, shared opacity, separate colors, and n-2 updates');

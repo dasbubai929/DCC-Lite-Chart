@@ -54,6 +54,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +77,7 @@ import com.oanda.litechart.ui.UnifiedBottomSheet
 
 class MainActivity : AppCompatActivity() {
 
-    private class Market(var symbol: String, var name: String)
+    private val viewModel: MainViewModel by viewModel()
 
     private lateinit var webView: WebView
     private lateinit var headerContainer: FrameLayout
@@ -413,7 +414,7 @@ class MainActivity : AppCompatActivity() {
     private var apiDialogShowing = false
     private var lastPromptedMarketKey = ""
 
-    private val markets = mutableListOf<Market>()
+    private val markets = mutableListOf<MarketRepository.Market>()
     private var currentMarketIdx = 0
     private var currentTf = "M5"
     @Volatile private var latestKnownPrice = 0.0
@@ -707,43 +708,14 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Markets ----------------
 
-    private fun defaultMarkets(): MutableList<Market> {
-        val syms = listOf(
-            "XAU_USD", "XAG_USD", "EUR_USD", "GBP_USD", "USD_JPY", "AUD_USD", "USD_CAD", "GBP_JPY",
-            "NAS100_USD", "US30_USD", "SPX500_USD", "BTC_USD", "ETH_USD"
-        )
-        return syms.map { Market(it, it) }.toMutableList()
-    }
-
     private fun loadMarkets() {
         markets.clear()
-        val seen = mutableSetOf<String>()
-        val raw = prefs().getString("markets_v1", null)
-        if (raw != null) {
-            try {
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val sym = o.optString("s", "").trim().uppercase(java.util.Locale.US)
-                    val nm = o.optString("n", "").trim()
-                    if (sym.isNotEmpty() && seen.add(sym)) markets.add(Market(sym, nm.ifEmpty { sym }))
-                }
-            } catch (e: Exception) {
-                markets.clear()
-            }
-        }
-        if (markets.isEmpty()) markets.addAll(defaultMarkets())
+        markets.addAll(viewModel.marketRepoLoadMarkets())
+        if (markets.isEmpty()) markets.addAll(viewModel.marketRepoDefaultMarkets())
     }
 
     private fun saveMarkets() {
-        val arr = JSONArray()
-        for (m in markets) {
-            arr.put(JSONObject().apply {
-                put("s", m.symbol)
-                put("n", m.name)
-            })
-        }
-        prefs().edit().putString("markets_v1", arr.toString()).apply()
+        viewModel.marketRepoSaveMarkets(markets)
     }
 
     private fun selectMarket(idx: Int, forceReload: Boolean = false) {
@@ -757,15 +729,15 @@ class MainActivity : AppCompatActivity() {
             latestSpread = -1.0
             latestTickAtMs = cachedQuote?.updatedAtMs ?: 0L
         }
+        viewModel.marketRepoSaveLastSymbol(m.symbol)
         animateButtonText(symbolBtn, "${m.name} \u25BE")
-        prefs().edit().putString("last_symbol", m.symbol).apply()
         updateAlertBadge()
         reloadFeed(forceReload)
     }
 
     private fun selectTimeframe(tf: String) {
         currentTf = tf
-        prefs().edit().putString("last_tf", tf).apply()
+        viewModel.selectTimeframe(tf)
         animateButtonText(timeframeBtn, "$tf  ▾")
         reloadFeed(false)
     }
@@ -896,7 +868,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val rowEntries = mutableListOf<Triple<Market, View, Int>>()
+        val rowEntries = mutableListOf<Triple<MarketRepository.Market, View, Int>>()
         var currentFilterText = ""
         val emptyTv = TextView(this).apply {
             setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
@@ -1268,7 +1240,7 @@ class MainActivity : AppCompatActivity() {
                     if (existing >= 0) {
                         selectMarket(existing)
                     } else {
-                        markets.add(Market(sym, if (nm.isEmpty()) sym else nm))
+                        markets.add(MarketRepository.Market(sym, if (nm.isEmpty()) sym else nm))
                         saveMarkets()
                         selectMarket(markets.size - 1)
                     }
@@ -1286,21 +1258,14 @@ class MainActivity : AppCompatActivity() {
     private fun loadAlerts(): JSONArray = AlertStore.load(this)
 
     private fun ensureAlertServiceRunning(resetAuthBackoff: Boolean = false) {
-        val intent = Intent(this, PriceAlertService::class.java).apply {
-            if (resetAuthBackoff) putExtra(PriceAlertService.EXTRA_RESET_AUTH_BACKOFF, true)
-        }
-        try {
-            if (AlertStore.hasActiveAlerts(this)) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(intent)
-                } else {
-                    startService(intent)
-                }
-            } else {
-                stopService(intent)
-            }
-        } catch (e: Exception) {
-            Log.w("LiteChart", "Alert service transition failed: ${e.message}")
+        // P3: Alert polling is handled by WorkManager (AlertPollWorker).
+        if (AlertStore.hasActiveAlerts(this)) {
+            AlertWorkerController.enqueueAlertPolling(this)
+        } else {
+            AlertWorkerController.cancelAlertPolling(this)
+            // Also stop the legacy foreground service if it was running
+            val intent = Intent(this, PriceAlertService::class.java)
+            try { stopService(intent) } catch (_: Exception) {}
         }
     }
 
@@ -2220,6 +2185,10 @@ class MainActivity : AppCompatActivity() {
 
         loadMarkets()
 
+        // Sync current market/timeframe from ViewModel state
+        currentMarketIdx = viewModel.currentMarketIdx.value
+        currentTf = viewModel.currentTf.value
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor(UiTheme.SURFACE))
@@ -2489,6 +2458,7 @@ class MainActivity : AppCompatActivity() {
         latestTickAtMs = initialQuote?.updatedAtMs ?: 0L
 
         currentTf = if (timeframes.contains(lastTf)) lastTf else "M5"
+        viewModel.selectTimeframe(currentTf)
         timeframeBtn.text = "$currentTf  ▾"
         updateAlertBadge()
 
@@ -2623,19 +2593,13 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface
                 fun getWatchlistAndAlertsJson(): String {
                     val obj = JSONObject()
-                    val rawMarkets = prefs().getString("markets_v1", null)
-                    val mArr = try {
-                        if (!rawMarkets.isNullOrBlank()) JSONArray(rawMarkets) else JSONArray()
-                    } catch (_: Exception) {
-                        JSONArray()
-                    }
-                    if (mArr.length() == 0) {
-                        defaultMarkets().forEach { m ->
-                            mArr.put(JSONObject().apply {
-                                put("s", m.symbol)
-                                put("n", m.name)
-                            })
-                        }
+                    val marketsList = viewModel.marketRepoLoadMarkets()
+                    val mArr = JSONArray()
+                    for (m in marketsList) {
+                        mArr.put(JSONObject().apply {
+                            put("s", m.symbol)
+                            put("n", m.name)
+                        })
                     }
                     obj.put("markets", mArr)
                     obj.put("priceAlerts", AlertStore.load(this@MainActivity))
@@ -2650,13 +2614,13 @@ class MainActivity : AppCompatActivity() {
                             val obj = JSONObject(json)
                             val mArr = obj.optJSONArray("markets")
                             if (mArr != null && mArr.length() > 0) {
-                                val nextMarkets = mutableListOf<Market>()
+                                val nextMarkets = mutableListOf<MarketRepository.Market>()
                                 val seen = mutableSetOf<String>()
                                 for (i in 0 until mArr.length().coerceAtMost(100)) {
                                     val item = mArr.optJSONObject(i) ?: continue
                                     val sym = item.optString("s", "").trim().uppercase(java.util.Locale.US)
                                     val nm = item.optString("n", "").trim().ifEmpty { sym }
-                                    if (sym.isNotEmpty() && validateSymbol(sym) == null && seen.add(sym)) nextMarkets.add(Market(sym, nm))
+                                    if (sym.isNotEmpty() && validateSymbol(sym) == null && seen.add(sym)) nextMarkets.add(MarketRepository.Market(sym, nm))
                                 }
                                 if (nextMarkets.isNotEmpty()) {
                                     val activeSym = markets.getOrNull(currentMarketIdx)?.symbol

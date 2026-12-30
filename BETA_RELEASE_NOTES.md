@@ -8,6 +8,9 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## What's new
 
+- P2 refactor: Extracted `MarketRepository` and `AlertRepository` from MainActivity; added `MainViewModel` holding UI state (markets, symbol/timeframe, connection, alert badge) via StateFlow. MainActivity now delegates data persistence to repositories and observes ViewModel state.
+- P3 refactor: Replaced foreground-service alert polling with WorkManager. Added `AlertPollWorker` (periodic price polling + alert evaluation) and `AlertWorkerController` (enqueue/cancel). `PriceAlertService` kept for backwards compatibility but no longer started as a foreground service.
+- Extracted `AlertStore` from `PriceAlertService.kt` into its own file for shared use by repositories and workers.
 - Fix Kotlin compilation errors in MainActivity.kt that blocked the beta CI build:
   - Replace 4-argument `Triple` in overflow sheet with dedicated `OverflowItem` data class.
   - Fix `this` reference inside `.apply { }` blocks on views — use `this@MainActivity` so `UiTheme.dp/sp/pill/ripplePill` receive a `Context` instead of a `View`.
@@ -18,4 +21,4 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## Notes
 
-- No app behavior changed in this build; compilation fix only.
+- App behavior preserved: alerts still poll and fire via WorkManager instead of a foreground service.
