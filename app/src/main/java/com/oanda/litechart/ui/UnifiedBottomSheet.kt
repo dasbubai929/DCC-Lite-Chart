@@ -155,7 +155,7 @@ object UnifiedBottomSheet {
             text = label
             textSize = UiTheme.SIZE_LABEL
             setTypeface(null, Typeface.BOLD)
-            setTextColor(UiTheme.TEXT_MUTED)
+            setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
         }
         UiTheme.styleTextView(labelTv, UiTheme.SIZE_LABEL, UiTheme.TEXT_MUTED, true)
         row.addView(labelTv)
@@ -163,7 +163,7 @@ object UnifiedBottomSheet {
         val valueTv = TextView(context).apply {
             text = value
             textSize = UiTheme.SIZE_BODY
-            setTextColor(valueColor)
+            setTextColor(Color.parseColor(valueColor))
         }
         UiTheme.styleTextView(valueTv, UiTheme.SIZE_BODY, valueColor, false)
         row.addView(valueTv)
