@@ -67,6 +67,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.HashMap
+import java.util.LinkedHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import com.oanda.litechart.ui.UiTheme
 import com.oanda.litechart.ui.UnifiedBottomSheet
