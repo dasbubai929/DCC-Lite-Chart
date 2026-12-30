@@ -596,11 +596,19 @@ class MainActivity : AppCompatActivity() {
             title = "Timeframe",
             subtitle = "Select chart timeframe"
         ) { content ->
+            // HorizontalScrollView ensures chips remain accessible on narrow screens
+            val scroll = HorizontalScrollView(this@MainActivity).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
             val row = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             }
@@ -613,14 +621,19 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor(if (selected) UiTheme.ACCENT_DARK else UiTheme.TEXT_PRIMARY))
                     gravity = Gravity.CENTER
                     minHeight = UiTheme.dp(this@MainActivity, 42)
+                    minWidth = UiTheme.dp(this@MainActivity, 48)
                     background = UiTheme.ripplePill(
                         this@MainActivity,
                         if (selected) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE,
                         UiTheme.RADIUS_PILL,
                         if (selected) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT
                     )
-                    layoutParams = LinearLayout.LayoutParams(0, UiTheme.dp(this@MainActivity, 42), 1f).apply {
-                        if (index > 0) leftMargin = UiTheme.dp(this@MainActivity, 6)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        UiTheme.dp(this@MainActivity, 42)
+                    ).apply {
+                        if (index > 0) leftMargin = UiTheme.dp(this@MainActivity, 8)
+                        rightMargin = UiTheme.dp(this@MainActivity, 8)
                     }
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -630,7 +643,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 row.addView(chip)
             }
-            content.addView(row)
+            scroll.addView(row)
+            content.addView(scroll)
         }
         activeTimeframeDialog?.setOnDismissListener {
             if (activeTimeframeDialog === it) activeTimeframeDialog = null
@@ -816,7 +830,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 10) }
         }
 
-        val listHeight = (resources.displayMetrics.heightPixels * 0.52f).toInt().coerceIn(UiTheme.dp(this@MainActivity, 180), UiTheme.dp(this@MainActivity, 420))
+        val listHeight = (resources.displayMetrics.heightPixels * 0.52f).toInt().coerceIn(UiTheme.dp(this@MainActivity, 180), UiTheme.dp(this@MainActivity, 340))
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, listHeight)
             isFillViewport = true
@@ -1575,7 +1589,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, UiTheme.dp(this@MainActivity, 4), 0, UiTheme.dp(this@MainActivity, 6))
         }
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val alertListHeight = (resources.displayMetrics.heightPixels * 0.28f).toInt().coerceIn(UiTheme.dp(this@MainActivity, 120), UiTheme.dp(this@MainActivity, 260))
+        val alertListHeight = (resources.displayMetrics.heightPixels * 0.28f).toInt().coerceIn(UiTheme.dp(this@MainActivity, 120), UiTheme.dp(this@MainActivity, 200))
         val alertScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alertListHeight)
             isFillViewport = true
