@@ -2202,6 +2202,8 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Prevent screenshots and recents from capturing sensitive trading data and API keys.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
 
         loadMarkets()
 
