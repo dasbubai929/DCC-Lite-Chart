@@ -2992,11 +2992,12 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor(UiTheme.SURFACE_ELEVATED))
-            setPadding(0, UiTheme.dp(this@MainActivity, 8), 0, UiTheme.dp(this@MainActivity, 8) + navBarBottom)
+            setPadding(0, UiTheme.dp(this@MainActivity, 4), 0, navBarBottom)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
+            elevation = UiTheme.dp(this@MainActivity, 8)
         }
         
         val navItems = listOf(
@@ -3010,15 +3011,18 @@ class MainActivity : AppCompatActivity() {
             val btn = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setPadding(UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 4))
+                // Ensure minimum 48dp touch target height
+                minHeight = UiTheme.dp(this@MainActivity, UiTheme.TOUCH_TARGET_MIN)
+                minWidth = UiTheme.dp(this@MainActivity, UiTheme.TOUCH_TARGET_MIN)
+                layoutParams = LinearLayout.LayoutParams(0, UiTheme.dp(this@MainActivity, UiTheme.BOTTOM_NAV_HEIGHT), 1f)
+                setPadding(UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 6), UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 6))
             }
             val icon = ImageView(this).apply {
                 setImageResource(iconRes)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 layoutParams = LinearLayout.LayoutParams(
-                    UiTheme.dp(this@MainActivity, 24),
-                    UiTheme.dp(this@MainActivity, 24)
+                    UiTheme.dp(this@MainActivity, UiTheme.BOTTOM_NAV_ICON_SIZE),
+                    UiTheme.dp(this@MainActivity, UiTheme.BOTTOM_NAV_ICON_SIZE)
                 )
                 setImageTintList(ColorStateList.valueOf(Color.parseColor(if (key == activeNavItem) UiTheme.ACCENT else UiTheme.TEXT_MUTED)))
             }
@@ -3026,12 +3030,14 @@ class MainActivity : AppCompatActivity() {
                 text = label
                 UiTheme.styleTextView(this, UiTheme.SIZE_CAPTION, if (key == activeNavItem) UiTheme.ACCENT else UiTheme.TEXT_MUTED, true, Gravity.CENTER)
                 setPadding(0, UiTheme.dp(this@MainActivity, 2), 0, 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
             btn.addView(icon)
             btn.addView(labelTv)
             btn.isClickable = true
             btn.isFocusable = true
-            btn.background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_PILL)
+            btn.background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD)
             btn.addPressFeedback()
             btn.setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)

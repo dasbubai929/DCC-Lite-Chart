@@ -61,6 +61,13 @@ object UiTheme {
     const val HEADER_BTN_SIZE = 29
     const val SHEET_HANDLE_SIZE = 38
     const val SHEET_PADDING = 16
+    
+    // Touch target minimum (48dp Android guideline)
+    const val TOUCH_TARGET_MIN = 48
+    
+    // Bottom navigation
+    const val BOTTOM_NAV_HEIGHT = 56
+    const val BOTTOM_NAV_ICON_SIZE = 24
 
     // ═══════════════════════════════════════════════════════════════════════════
     // TYPOGRAPHY (sp)
