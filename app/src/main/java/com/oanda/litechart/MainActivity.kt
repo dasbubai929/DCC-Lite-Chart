@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     private var lastDrawTapUpMs: Long = 0L
     private var drawDoubleTapCandidate: Boolean = false
     private var drawGestureConsumed: Boolean = false
+    private lateinit var drawGestureDetector: GestureDetector
     private lateinit var syncBar: View
     private var syncBarAnimator: ObjectAnimator? = null
     private var syncBarLastWidth: Int = 0
@@ -2189,9 +2190,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDrawHiddenIndicator(hidden: Boolean) {
         if (!::drawBtn.isInitialized || isFinishing || isDestroyed) return
-        val tint = Color.parseColor(if (hidden) "#F87171" else UiTheme.ACCENT)
+        val tint = Color.parseColor(if (hidden) "#D67A80" else UiTheme.ACCENT)
         drawBtn.imageTintList = ColorStateList.valueOf(tint)
-        drawBtn.background = UiTheme.ripplePill(this, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, if (hidden) "#F87171" else UiTheme.BORDER_BRIGHT)
+        drawBtn.background = UiTheme.ripplePill(this, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, if (hidden) "#D67A80" else UiTheme.BORDER_BRIGHT)
         drawBtn.contentDescription = if (hidden) {
             "Drawing tools — drawings hidden (long-press to show)"
         } else {
@@ -2259,6 +2260,7 @@ class MainActivity : AppCompatActivity() {
             text = "$currentTf  ▾"
             background = UiTheme.ripplePill(this, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
             setPadding(UiTheme.dp(this, 4), UiTheme.dp(this, 2), UiTheme.dp(this, 4), UiTheme.dp(this, 2))
+            minimumWidth = dp(29)
             minWidth = UiTheme.dp(this, 38)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 29)).apply {
                 leftMargin = UiTheme.dp(this, 3)
@@ -2330,6 +2332,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        drawGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!isFinishing && !isDestroyed && pageReady) {
+                    js("window.openClearCurrentChartConfirm && window.openClearCurrentChartConfirm();")
+                }
+                return true
+            }
+        })
+
         drawBtn = UiTheme.styledIconButton(this, R.drawable.ic_draw).apply {
             layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 29), UiTheme.dp(this, 29))
             contentDescription = "Drawing tools (long-press to hide/show, double-tap & hold to clear chart)"
@@ -2340,6 +2351,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             setOnLongClickListener {
+                // onLongPress: toggle drawings hidden state via WebView bridge
                 if (drawDoubleTapCandidate || drawGestureConsumed) return@setOnLongClickListener true
                 drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
                 drawSingleTapRunnable = null
@@ -2434,7 +2446,7 @@ class MainActivity : AppCompatActivity() {
                         v.jumpDrawablesToCurrentState()
                     }
                 }
-                false
+                drawGestureDetector.onTouchEvent(ev)
             }
         }
 
