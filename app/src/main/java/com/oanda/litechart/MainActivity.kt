@@ -75,6 +75,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
+import android.os.Environment
 import com.oanda.litechart.ui.UiTheme
 import com.oanda.litechart.ui.UnifiedBottomSheet
 
@@ -2194,7 +2195,9 @@ class MainActivity : AppCompatActivity() {
             val printWriter = PrintWriter(writer)
             throwable.printStackTrace(printWriter)
             try {
-                val file = File(externalCacheDir, "dcc_crash_log.txt")
+                val docDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "DCC Lite Chart")
+                docDir.mkdirs()
+                val file = File(docDir, "dcc_crash_log.txt")
                 file.writeText("CRASH: ${throwable.message}\n\n${writer.toString()}\n")
             } catch (_: Exception) {}
         }
