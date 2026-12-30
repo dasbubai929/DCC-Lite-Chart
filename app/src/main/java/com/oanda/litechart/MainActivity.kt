@@ -145,6 +145,12 @@ class MainActivity : AppCompatActivity() {
     private var currentHistoryCount: Int = 10000
     private var lastConnectionState: String = ""
     private var backDispatchInFlight: Boolean = false
+    
+    // Bottom Navigation
+    private lateinit var bottomNav: LinearLayout
+    private val navButtons = mutableMapOf<String, LinearLayout>()
+    private var activeNavItem: String = "chart"
+    
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backTimeoutRunnable: Runnable? = null
 
@@ -585,6 +591,43 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 else -> true
+            }
+        }
+    }
+
+    // ---------------- Bottom Navigation ----------------
+
+    private fun onBottomNavItemSelected(key: String) {
+        if (key == activeNavItem) return
+        val current = navButtons[key]
+
+        // Update visual state
+        navButtons.values.forEach { btn ->
+            val isActive = btn == current
+            if (btn.childCount >= 2) {
+                val icon = btn.getChildAt(0) as ImageView
+                val label = btn.getChildAt(1) as TextView
+                icon.setImageTintList(ColorStateList.valueOf(Color.parseColor(if (isActive) UiTheme.ACCENT else UiTheme.TEXT_MUTED)))
+                UiTheme.styleTextView(label, UiTheme.SIZE_CAPTION, if (isActive) UiTheme.ACCENT else UiTheme.TEXT_MUTED, true)
+            }
+        }
+        activeNavItem = key
+
+        when (key) {
+            "chart" -> {
+                // Already on chart screen
+            }
+            "watchlist" -> showSymbolBottomSheet()
+            "alerts" -> showAlertDialog()
+            "ai" -> {
+                com.oanda.litechart.ainews.AiNewsDialog.show(
+                    activity = this@MainActivity,
+                    repo = aiNewsRepo,
+                    activeSymbolProvider = { markets.getOrNull(currentMarketIdx)?.let { m -> m.symbol to m.name } },
+                    activeTimeframeProvider = { currentTf },
+                    chartSnapshotProvider = { buildActiveChartSnapshot() },
+                    onDismissed = {}
+                )
             }
         }
     }
@@ -2941,6 +2984,63 @@ class MainActivity : AppCompatActivity() {
         root.addView(webView, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+        
+        // ── Bottom Navigation Bar ──
+        val navBarBottom = UiTheme.safeBottomInset(this)
+        bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor(UiTheme.SURFACE_ELEVATED))
+            setPadding(0, UiTheme.dp(this@MainActivity, 8), 0, UiTheme.dp(this@MainActivity, 8) + navBarBottom)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        
+        val navItems = listOf(
+            Triple("chart", R.drawable.ic_chart, "Chart"),
+            Triple("watchlist", R.drawable.ic_watchlist, "Watchlist"),
+            Triple("alerts", R.drawable.ic_alert_chart, "Alerts"),
+            Triple("ai", R.drawable.ic_ai_news, "AI News")
+        )
+        
+        for ((key, iconRes, label) in navItems) {
+            val btn = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 4))
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                layoutParams = LinearLayout.LayoutParams(
+                    UiTheme.dp(this@MainActivity, 24),
+                    UiTheme.dp(this@MainActivity, 24)
+                )
+                setImageTintList(ColorStateList.valueOf(Color.parseColor(if (key == activeNavItem) UiTheme.ACCENT else UiTheme.TEXT_MUTED)))
+            }
+            val labelTv = TextView(this).apply {
+                text = label
+                UiTheme.styleTextView(this, UiTheme.SIZE_CAPTION, if (key == activeNavItem) UiTheme.ACCENT else UiTheme.TEXT_MUTED, true, Gravity.CENTER)
+                setPadding(0, UiTheme.dp(this@MainActivity, 2), 0, 0)
+            }
+            btn.addView(icon)
+            btn.addView(labelTv)
+            btn.isClickable = true
+            btn.isFocusable = true
+            btn.background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_PILL)
+            btn.addPressFeedback()
+            btn.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onBottomNavItemSelected(key)
+            }
+            bottomNav.addView(btn)
+            navButtons[key] = btn
+        }
+        root.addView(bottomNav)
+        
         setContentView(root)
 
         webView.loadUrl("file:///android_asset/chart.html")
