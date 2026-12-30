@@ -21,4 +21,5 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## Notes
 
+- Fix: Reverted ViewModel initialization to `by viewModel()` (proper `AndroidViewModelFactory`) after `ViewModelProvider(this)` default factory failed to inject `Application` into `MainViewModel`, causing silent crash on launch.
 - App behavior preserved: alerts still poll and fire via WorkManager instead of a foreground service.
