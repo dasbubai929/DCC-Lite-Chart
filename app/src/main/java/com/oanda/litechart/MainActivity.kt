@@ -78,6 +78,7 @@ import java.io.StringWriter
 import android.os.Environment
 import com.oanda.litechart.ui.UiTheme
 import com.oanda.litechart.ui.UnifiedBottomSheet
+import com.oanda.litechart.ui.addPressFeedback
 
 class MainActivity : AppCompatActivity() {
 
