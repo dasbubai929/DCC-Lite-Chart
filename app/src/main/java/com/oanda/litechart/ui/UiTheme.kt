@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.TextView
 
 /**
  * Unified Dark Terminal — design system for DCC Lite Chart.

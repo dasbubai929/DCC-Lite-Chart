@@ -635,7 +635,8 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun showOverflowSheet() {
-        val dialog = UnifiedBottomSheet.show(
+        var dialog: BottomSheetDialog? = null
+        dialog = UnifiedBottomSheet.show(
             activity = this,
             title = "More options",
             subtitle = "Chart tools and settings"
@@ -691,13 +692,13 @@ class MainActivity : AppCompatActivity() {
                 row.setPadding(UiTheme.dp(this@MainActivity, 14), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 14), UiTheme.dp(this@MainActivity, 12))
                 row.setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    dialog.dismiss()
+                    dialog?.dismiss()
                     onClick()
                 }
                 content.addView(row)
             }
         }
-        dialog.setOnDismissListener {}
+        dialog?.setOnDismissListener {}
     }
 
     private fun js(code: String) {
