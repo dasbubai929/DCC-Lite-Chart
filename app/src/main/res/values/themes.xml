@@ -1,26 +1,26 @@
 <resources>
     <style name="Theme.OandaLite" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">#101620</item>
-        <item name="android:statusBarColor">#111722</item>
-        <item name="android:navigationBarColor">#101620</item>
-        <item name="colorAccent">#E6D4AC</item>
-        <item name="android:colorAccent">#E6D4AC</item>
-        <item name="colorControlActivated">#E6D4AC</item>
-        <item name="android:colorEdgeEffect">#2A3648</item>
+        <item name="android:windowBackground">#0B0F17</item>
+        <item name="android:statusBarColor">#0B0F17</item>
+        <item name="android:navigationBarColor">#0B0F17</item>
+        <item name="colorAccent">#D4C39E</item>
+        <item name="android:colorAccent">#D4C39E</item>
+        <item name="colorControlActivated">#D4C39E</item>
+        <item name="android:colorEdgeEffect">#222E40</item>
         <item name="android:textColorPrimary">#F3F4F6</item>
-        <item name="android:textColorSecondary">#9AA6B7</item>
+        <item name="android:textColorSecondary">#CBD5E1</item>
         <item name="android:alertDialogTheme">@style/Theme.OandaLite.Dialog</item>
         <item name="alertDialogTheme">@style/Theme.OandaLite.Dialog</item>
     </style>
 
     <style name="Theme.OandaLite.Dialog" parent="Theme.AppCompat.Dialog.Alert">
-        <item name="android:windowBackground">#181F2C</item>
-        <item name="colorAccent">#E6D4AC</item>
-        <item name="android:colorAccent">#E6D4AC</item>
-        <item name="colorControlActivated">#E6D4AC</item>
+        <item name="android:windowBackground">#121926</item>
+        <item name="colorAccent">#D4C39E</item>
+        <item name="android:colorAccent">#D4C39E</item>
+        <item name="colorControlActivated">#D4C39E</item>
         <item name="android:textColorPrimary">#F3F4F6</item>
-        <item name="android:textColorSecondary">#A5AFBE</item>
-        <item name="android:colorBackground">#181F2C</item>
+        <item name="android:textColorSecondary">#CBD5E1</item>
+        <item name="android:colorBackground">#121926</item>
         <item name="textColorAlertDialogListItem">#E5E9F0</item>
     </style>
 </resources>
