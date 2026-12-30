@@ -1,7 +1,6 @@
 package com.oanda.litechart
 
 import android.content.Context
-import androidx.work.ListenableWorker
 import androidx.work.Result
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -82,8 +81,8 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
             val lastFiredAtMs = a.optLong("lastFiredAtMs", 0L)
             val id = a.optLong("id", Long.MIN_VALUE)
 
-            val q = quotes[sym] ?: continue
-            val cur = priceForMode(q, mode)
+            val curPrice = quotes[sym] ?: continue
+            val cur = priceForMode(curPrice, mode)
             if (!cur.isFinite() || cur <= 0.0) continue
 
             if (!armed) {
@@ -176,9 +175,11 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
         }
     }
 
-    private fun priceForMode(q: com.oanda.litechart.OandaClient.WatchlistQuote, mode: String): Double {
-        return when (mode.uppercase(java.util.Locale.US)) {
-            "BID", "ASK", else -> q.price
+    private fun priceForMode(price: Double, mode: String): Double {
+        return when {
+            mode.uppercase(java.util.Locale.US) == "BID" -> price
+            mode.uppercase(java.util.Locale.US) == "ASK" -> price
+            else -> price
         }
     }
 }

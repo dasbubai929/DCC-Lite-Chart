@@ -22,7 +22,7 @@ class MarketRepository(private val context: Context) {
     private const val KEY_LAST_SYMBOL = "last_symbol"
     private const val KEY_LAST_TF = "last_tf"
 
-    data class Market(val symbol: String, val name: String)
+    data class Market(var symbol: String, var name: String)
 
     /** Default built-in markets used when no saved watchlist exists. */
     fun defaultMarkets(): List<Market> {

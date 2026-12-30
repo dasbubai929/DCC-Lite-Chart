@@ -3,8 +3,8 @@ package com.oanda.litechart
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.MutableStateFlow
-import androidx.lifecycle.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.lifecycle.viewModelScope
 import com.oanda.litechart.ainews.AiNewsRepository
 import kotlinx.coroutines.Job
