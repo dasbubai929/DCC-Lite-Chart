@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.TextView
 
 /**
  * Unified Dark Terminal — design system for DCC Lite Chart.
@@ -164,13 +165,14 @@ object UiTheme {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { rightMargin = dp(context, 8) }
         }
-        styleTextView(context, col.apply {
+        val labelTv = TextView(context).apply {
             text = title
             textSize = sp(context, SIZE_HEADING)
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(titleColor))
-        }, SIZE_HEADING, titleColor, true)
-        col.addView((col.getChildAt(0) as TextView))
+        }
+        UiTheme.styleTextView(labelTv, SIZE_HEADING, titleColor, true)
+        col.addView(labelTv)
 
         if (subtitle != null) {
             styleTextView(context, col.apply {
