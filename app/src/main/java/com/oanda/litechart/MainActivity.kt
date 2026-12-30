@@ -627,6 +627,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private data class OverflowItem(
+        val label: String,
+        val iconRes: Int,
+        val subtitle: String,
+        val onClick: () -> Unit
+    )
+
     private fun showOverflowSheet() {
         val dialog = UnifiedBottomSheet.show(
             activity = this,
@@ -634,10 +641,10 @@ class MainActivity : AppCompatActivity() {
             subtitle = "Chart tools and settings"
         ) { content ->
             val items = listOf(
-                Triple("Price alerts", R.drawable.ic_bell, "Manage price alerts for the current market") { showAlertDialog() },
-                Triple("Drawing tools", R.drawable.ic_draw, "Trendlines, horizontal lines, boxes, Fibonacci") { js("window.openDrawingPopup();") },
-                Triple("Chart settings", R.drawable.ic_settings, "Indicators, sessions, dashboard, appearance") { js("window.toggleSettingsPanel();") },
-                Triple("AI News", R.drawable.ic_ai_news, "Market news, calendar, insights, assistant") {
+                OverflowItem("Price alerts", R.drawable.ic_bell, "Manage price alerts for the current market") { showAlertDialog() },
+                OverflowItem("Drawing tools", R.drawable.ic_draw, "Trendlines, horizontal lines, boxes, Fibonacci") { js("window.openDrawingPopup();") },
+                OverflowItem("Chart settings", R.drawable.ic_settings, "Indicators, sessions, dashboard, appearance") { js("window.toggleSettingsPanel();") },
+                OverflowItem("AI News", R.drawable.ic_ai_news, "Market news, calendar, insights, assistant") {
                     activeAiNewsDialog = com.oanda.litechart.ainews.AiNewsDialog.show(
                         activity = this@MainActivity,
                         repo = aiNewsRepo,
@@ -647,7 +654,7 @@ class MainActivity : AppCompatActivity() {
                         onDismissed = { activeAiNewsDialog = null }
                     )
                 },
-                Triple("API Settings", R.drawable.ic_settings, "OANDA API token and account") { showApiDialog() }
+                OverflowItem("API Settings", R.drawable.ic_settings, "OANDA API token and account") { showApiDialog() }
             )
             for ((label, iconRes, subtitle, onClick) in items) {
                 val row = LinearLayout(this@MainActivity).apply {
@@ -771,36 +778,36 @@ class MainActivity : AppCompatActivity() {
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor(UiTheme.SURFACE_ELEVATED))
-            setPadding(UiTheme.dp(this, 16), UiTheme.dp(this, 10), UiTheme.dp(this, 16), UiTheme.dp(this, 16))
+            setPadding(UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 16))
         }
 
         val handle = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 40), UiTheme.dp(this, 4)).apply {
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 40), UiTheme.dp(this@MainActivity, 4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = UiTheme.dp(this, 12)
+                bottomMargin = UiTheme.dp(this@MainActivity, 12)
             }
-            background = UiTheme.pill(this, "#3B4252", 2)
+            background = UiTheme.pill(this@MainActivity, "#3B4252", 2)
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, UiTheme.dp(this, 10))
+            setPadding(0, 0, 0, UiTheme.dp(this@MainActivity, 10))
         }
         val title = TextView(this).apply {
             text = "Watchlist & Symbols"
             setTextColor(Color.parseColor(UiTheme.TEXT_PRIMARY))
-            textSize = UiTheme.sp(this, 16f)
+            textSize = UiTheme.sp(this@MainActivity, 16f)
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val addBtn = TextView(this).apply {
             text = "+ Add"
             setTextColor(Color.parseColor(UiTheme.ACCENT_DARK))
-            textSize = UiTheme.sp(this, 12f)
+            textSize = UiTheme.sp(this@MainActivity, 12f)
             setTypeface(null, Typeface.BOLD)
-            background = UiTheme.ripplePill(this, UiTheme.ACCENT, 8, rippleColor = "#33171A20")
-            setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 6), UiTheme.dp(this, 12), UiTheme.dp(this, 6))
+            background = UiTheme.ripplePill(this@MainActivity, UiTheme.ACCENT, 8, rippleColor = "#33171A20")
+            setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 6), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 6))
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -816,18 +823,18 @@ class MainActivity : AppCompatActivity() {
             hint = "Search symbol (e.g. XAU, BTC, EUR)..."
             setHintTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
             setTextColor(Color.parseColor(UiTheme.TEXT_PRIMARY))
-            textSize = UiTheme.sp(this, 13.5f)
+            textSize = UiTheme.sp(this@MainActivity, 13.5f)
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_DONE
-            background = UiTheme.pill(this, "#222631", 10, "#323846")
-            setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 10), UiTheme.dp(this, 12), UiTheme.dp(this, 10))
+            background = UiTheme.pill(this@MainActivity, "#222631", 10, "#323846")
+            setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = UiTheme.dp(this, 10) }
+            ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 10) }
         }
 
-        val listHeight = (resources.displayMetrics.heightPixels * 0.52f).toInt().coerceIn(UiTheme.dp(this, 180), UiTheme.dp(this, 420))
+        val listHeight = (resources.displayMetrics.heightPixels * 0.52f).toInt().coerceIn(UiTheme.dp(this@MainActivity, 180), UiTheme.dp(this@MainActivity, 420))
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, listHeight)
             isFillViewport = true
@@ -892,10 +899,10 @@ class MainActivity : AppCompatActivity() {
         var currentFilterText = ""
         val emptyTv = TextView(this).apply {
             setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-            textSize = UiTheme.sp(this, 12.5f)
+            textSize = UiTheme.sp(this@MainActivity, 12.5f)
             gravity = Gravity.CENTER
-            setPadding(UiTheme.dp(this, 16), UiTheme.dp(this, 22), UiTheme.dp(this, 16), UiTheme.dp(this, 22))
-            background = UiTheme.pill(this, "#1E222B", 9)
+            setPadding(UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 22), UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 22))
+            background = UiTheme.pill(this@MainActivity, "#1E222B", 9)
             visibility = View.GONE
         }
 
@@ -926,13 +933,13 @@ class MainActivity : AppCompatActivity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 11), UiTheme.dp(this, 8), UiTheme.dp(this, 11))
-                    background = UiTheme.ripplePill(this, if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) UiTheme.ACCENT else null)
+                    setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 11))
+                    background = UiTheme.ripplePill(this@MainActivity, if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) UiTheme.ACCENT else null)
                     isClickable = true
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = UiTheme.dp(this, 6) }
+                    ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 6) }
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         dialog.dismiss()
@@ -943,13 +950,13 @@ class MainActivity : AppCompatActivity() {
                 val col = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        rightMargin = UiTheme.dp(this, 4)
+                        rightMargin = UiTheme.dp(this@MainActivity, 4)
                     }
                 }
                 val nameTv = TextView(this).apply {
                     text = m.name
                     setTextColor(Color.parseColor(if (isSelected) UiTheme.ACCENT else UiTheme.TEXT_PRIMARY))
-                    textSize = UiTheme.sp(this, 14f)
+                    textSize = UiTheme.sp(this@MainActivity, 14f)
                     setTypeface(null, Typeface.BOLD)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -957,7 +964,7 @@ class MainActivity : AppCompatActivity() {
                 val symTv = TextView(this).apply {
                     text = if (oanda.isCryptoSymbol(m.symbol)) "${m.symbol} · BINANCE" else "${m.symbol} · OANDA"
                     setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-                    textSize = UiTheme.sp(this, 11f)
+                    textSize = UiTheme.sp(this@MainActivity, 11f)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
@@ -998,7 +1005,7 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     )
-                    setPadding(UiTheme.dp(this, 8), 0, UiTheme.dp(this, 4), 0)
+                    setPadding(UiTheme.dp(this@MainActivity, 8), 0, UiTheme.dp(this@MainActivity, 4), 0)
                     addView(pView)
                     addView(pctView)
                 }
@@ -1009,10 +1016,10 @@ class MainActivity : AppCompatActivity() {
                     text = "\u22EE"
                     contentDescription = "Market options for ${m.name}"
                     setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-                    textSize = UiTheme.sp(this, 16f)
+                    textSize = UiTheme.sp(this@MainActivity, 16f)
                     gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 32), LinearLayout.LayoutParams.WRAP_CONTENT)
-                    setPadding(0, UiTheme.dp(this, 4), 0, UiTheme.dp(this, 4))
+                    layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 32), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    setPadding(0, UiTheme.dp(this@MainActivity, 4), 0, UiTheme.dp(this@MainActivity, 4))
                     setOnClickListener {
                         dialog.dismiss()
                         showMarketOptions(idx)
@@ -1033,11 +1040,11 @@ class MainActivity : AppCompatActivity() {
                                 event.clipDescription?.label == "market-index"
                         }
                         android.view.DragEvent.ACTION_DRAG_ENTERED -> {
-                            view.background = UiTheme.pill(this, "#343B4A", 9, UiTheme.ACCENT)
+                            view.background = UiTheme.pill(this@MainActivity, "#343B4A", 9, UiTheme.ACCENT)
                             true
                         }
                         android.view.DragEvent.ACTION_DRAG_EXITED -> {
-                            view.background = UiTheme.ripplePill(this, if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) UiTheme.ACCENT else null)
+                            view.background = UiTheme.ripplePill(this@MainActivity, if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) UiTheme.ACCENT else null)
                             true
                         }
                         android.view.DragEvent.ACTION_DROP -> {
@@ -1060,7 +1067,7 @@ class MainActivity : AppCompatActivity() {
                             true
                         }
                         android.view.DragEvent.ACTION_DRAG_ENDED -> {
-                            view.background = UiTheme.ripplePill(this, if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) UiTheme.ACCENT else null)
+                            view.background = UiTheme.ripplePill(this@MainActivity, if (isSelected) "#262C3A" else "#1E222B", 9, if (isSelected) UiTheme.ACCENT else null)
                             true
                         }
                         else -> true
@@ -1345,29 +1352,29 @@ class MainActivity : AppCompatActivity() {
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor(UiTheme.SURFACE_ELEVATED))
-            setPadding(UiTheme.dp(this, 16), UiTheme.dp(this, 12), UiTheme.dp(this, 16), UiTheme.dp(this, 18))
+            setPadding(UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 18))
         }
 
         val dragHandle = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 40), UiTheme.dp(this, 4)).apply {
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 40), UiTheme.dp(this@MainActivity, 4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = UiTheme.dp(this, 10)
+                bottomMargin = UiTheme.dp(this@MainActivity, 10)
             }
-            background = UiTheme.pill(this, "#3B4252", 2)
+            background = UiTheme.pill(this@MainActivity, "#3B4252", 2)
         }
 
         val title = TextView(this).apply {
             text = "Price alerts"
             setTextColor(Color.parseColor(UiTheme.ACCENT))
-            textSize = UiTheme.sp(this, 16f)
+            textSize = UiTheme.sp(this@MainActivity, 16f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, UiTheme.dp(this, 3))
+            setPadding(0, 0, 0, UiTheme.dp(this@MainActivity, 3))
         }
         val symbolSubtitle = TextView(this).apply {
             text = "${m.name} · ${m.symbol}"
             setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-            textSize = UiTheme.sp(this, 11f)
-            setPadding(0, 0, 0, UiTheme.dp(this, 8))
+            textSize = UiTheme.sp(this@MainActivity, 11f)
+            setPadding(0, 0, 0, UiTheme.dp(this@MainActivity, 8))
         }
 
         val alertHeader = LinearLayout(this).apply {
@@ -1382,14 +1389,14 @@ class MainActivity : AppCompatActivity() {
         val notifBanner = TextView(this).apply {
             text = "Notifications are blocked. Tap to enable alerts in system settings."
             setTextColor(Color.parseColor("#F5D79B"))
-            textSize = UiTheme.sp(this, 11.5f)
-            setPadding(UiTheme.dp(this, 10), UiTheme.dp(this, 8), UiTheme.dp(this, 10), UiTheme.dp(this, 8))
-            background = UiTheme.ripplePill(this, "#3A2E1B", 8, "#A68346")
+            textSize = UiTheme.sp(this@MainActivity, 11.5f)
+            setPadding(UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 8))
+            background = UiTheme.ripplePill(this@MainActivity, "#3A2E1B", 8, "#A68346")
             visibility = if (notifDenied) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = UiTheme.dp(this, 10) }
+            ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 10) }
             setOnClickListener {
                 try {
                     startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -1409,8 +1416,8 @@ class MainActivity : AppCompatActivity() {
         val curTv = TextView(this).apply {
             text = if (latestKnownPrice > 0) "Current Price: ${formatPriceForSymbol(m.symbol, latestKnownPrice)}" else "Current price unavailable — pick direction below"
             setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-            textSize = UiTheme.sp(this, 12f)
-            setPadding(0, 0, 0, UiTheme.dp(this, 10))
+            textSize = UiTheme.sp(this@MainActivity, 12f)
+            setPadding(0, 0, 0, UiTheme.dp(this@MainActivity, 10))
         }
 
         var manualDir = "ABOVE"
@@ -1418,30 +1425,30 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = if (latestKnownPrice > 0.0) View.GONE else View.VISIBLE
-            setPadding(0, 0, 0, UiTheme.dp(this, 10))
+            setPadding(0, 0, 0, UiTheme.dp(this@MainActivity, 10))
         }
         val aboveChip = TextView(this).apply {
             text = "▲ Above"
-            textSize = UiTheme.sp(this, 12f)
+            textSize = UiTheme.sp(this@MainActivity, 12f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 8), UiTheme.dp(this, 12), UiTheme.dp(this, 8))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this, 6) }
+            setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
         }
         val belowChip = TextView(this).apply {
             text = "▼ Below"
-            textSize = UiTheme.sp(this, 12f)
+            textSize = UiTheme.sp(this@MainActivity, 12f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 8), UiTheme.dp(this, 12), UiTheme.dp(this, 8))
+            setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 8))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         fun refreshDirChips() {
             val isAbove = manualDir == "ABOVE"
             aboveChip.setTextColor(Color.parseColor(if (isAbove) UiTheme.ACCENT_DARK else UiTheme.BULLISH))
-            aboveChip.background = UiTheme.ripplePill(this, if (isAbove) UiTheme.BULLISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BULLISH)
+            aboveChip.background = UiTheme.ripplePill(this@MainActivity, if (isAbove) UiTheme.BULLISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BULLISH)
             belowChip.setTextColor(Color.parseColor(if (!isAbove) UiTheme.ACCENT_DARK else UiTheme.BEARISH))
-            belowChip.background = UiTheme.ripplePill(this, if (!isAbove) UiTheme.BEARISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BEARISH)
+            belowChip.background = UiTheme.ripplePill(this@MainActivity, if (!isAbove) UiTheme.BEARISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BEARISH)
         }
         aboveChip.setOnClickListener { manualDir = "ABOVE"; refreshDirChips() }
         belowChip.setOnClickListener { manualDir = "BELOW"; refreshDirChips() }
@@ -1480,17 +1487,17 @@ class MainActivity : AppCompatActivity() {
                 val chip = triggerChips[mode] ?: return@forEach
                 val sel = selectedTriggerMode == mode
                 chip.setTextColor(Color.parseColor(if (sel) UiTheme.ACCENT_DARK else UiTheme.TEXT_SECONDARY))
-                chip.background = UiTheme.ripplePill(this, if (sel) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 7, if (sel) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
+                chip.background = UiTheme.ripplePill(this@MainActivity, if (sel) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 7, if (sel) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
             }
         }
         listOf("MID", "BID", "ASK").forEach { mode ->
             val chip = TextView(this).apply {
                 text = mode
-                textSize = UiTheme.sp(this, 10.5f)
+                textSize = UiTheme.sp(this@MainActivity, 10.5f)
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setPadding(UiTheme.dp(this, 11), UiTheme.dp(this, 5), UiTheme.dp(this, 11), UiTheme.dp(this, 5))
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = UiTheme.dp(this, 6) }
+                setPadding(UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5), UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
                 setOnClickListener { selectedTriggerMode = mode; refreshTriggerChips() }
             }
             triggerChips[mode] = chip
@@ -1501,14 +1508,14 @@ class MainActivity : AppCompatActivity() {
         val repeatCheck = CheckBox(this).apply {
             text = "Repeat (auto-rearms when price crosses back)"
             setTextColor(Color.parseColor(UiTheme.TEXT_SECONDARY))
-            textSize = UiTheme.sp(this, 11f)
-            setPadding(UiTheme.dp(this, 4), 0, 0, UiTheme.dp(this, 8))
+            textSize = UiTheme.sp(this@MainActivity, 11f)
+            setPadding(UiTheme.dp(this@MainActivity, 4), 0, 0, UiTheme.dp(this@MainActivity, 8))
         }
 
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, UiTheme.dp(this, 8))
+            setPadding(0, 0, 0, UiTheme.dp(this@MainActivity, 8))
         }
 
         val priceInput = EditText(this).apply {
@@ -1525,20 +1532,20 @@ class MainActivity : AppCompatActivity() {
             setSelectAllOnFocus(true)
             setTextColor(Color.parseColor(UiTheme.TEXT_PRIMARY))
             setHintTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-            background = UiTheme.pill(this, "#222631", 8, "#3B4252")
-            setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 9), UiTheme.dp(this, 12), UiTheme.dp(this, 9))
+            background = UiTheme.pill(this@MainActivity, "#222631", 8, "#3B4252")
+            setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 9), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 9))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = UiTheme.dp(this, 8)
+                rightMargin = UiTheme.dp(this@MainActivity, 8)
             }
         }
 
         val addAlertBtn = TextView(this).apply {
             text = "+ Set Alert"
             setTextColor(Color.parseColor(UiTheme.ACCENT_DARK))
-            textSize = UiTheme.sp(this, 12.5f)
+            textSize = UiTheme.sp(this@MainActivity, 12.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiTheme.ripplePill(this, UiTheme.ACCENT, 8, rippleColor = "#33171A20")
-            setPadding(UiTheme.dp(this, 14), UiTheme.dp(this, 10), UiTheme.dp(this, 14), UiTheme.dp(this, 10))
+            background = UiTheme.ripplePill(this@MainActivity, UiTheme.ACCENT, 8, rippleColor = "#33171A20")
+            setPadding(UiTheme.dp(this@MainActivity, 14), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 14), UiTheme.dp(this@MainActivity, 10))
         }
 
         priceInput.setOnEditorActionListener { _, actionId, _ ->
@@ -1557,29 +1564,29 @@ class MainActivity : AppCompatActivity() {
         val scopeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, UiTheme.dp(this, 4), 0, UiTheme.dp(this, 6))
+            setPadding(0, UiTheme.dp(this@MainActivity, 4), 0, UiTheme.dp(this@MainActivity, 6))
         }
         val tabCurrent = TextView(this).apply {
             text = "This Symbol"
-            textSize = UiTheme.sp(this, 11f)
+            textSize = UiTheme.sp(this@MainActivity, 11f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(UiTheme.dp(this, 10), UiTheme.dp(this, 6), UiTheme.dp(this, 10), UiTheme.dp(this, 6))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this, 6) }
+            setPadding(UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 6), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
         }
         val tabAll = TextView(this).apply {
             text = "All Alerts"
-            textSize = UiTheme.sp(this, 11f)
+            textSize = UiTheme.sp(this@MainActivity, 11f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(UiTheme.dp(this, 10), UiTheme.dp(this, 6), UiTheme.dp(this, 10), UiTheme.dp(this, 6))
+            setPadding(UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 6), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 6))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         fun refreshScopeTabs() {
             tabCurrent.setTextColor(Color.parseColor(if (!showAllAlerts) UiTheme.ACCENT_DARK else UiTheme.TEXT_SECONDARY))
-            tabCurrent.background = UiTheme.ripplePill(this, if (!showAllAlerts) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 8, if (!showAllAlerts) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
+            tabCurrent.background = UiTheme.ripplePill(this@MainActivity, if (!showAllAlerts) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 8, if (!showAllAlerts) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
             tabAll.setTextColor(Color.parseColor(if (showAllAlerts) UiTheme.ACCENT_DARK else UiTheme.TEXT_SECONDARY))
-            tabAll.background = UiTheme.ripplePill(this, if (showAllAlerts) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 8, if (showAllAlerts) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
+            tabAll.background = UiTheme.ripplePill(this@MainActivity, if (showAllAlerts) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 8, if (showAllAlerts) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
         }
         refreshScopeTabs()
         scopeRow.addView(tabCurrent)
@@ -1588,12 +1595,12 @@ class MainActivity : AppCompatActivity() {
         val listHeader = TextView(this).apply {
             text = "ACTIVE ALERTS"
             setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-            textSize = UiTheme.sp(this, 10f)
+            textSize = UiTheme.sp(this@MainActivity, 10f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, UiTheme.dp(this, 4), 0, UiTheme.dp(this, 6))
+            setPadding(0, UiTheme.dp(this@MainActivity, 4), 0, UiTheme.dp(this@MainActivity, 6))
         }
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val alertListHeight = (resources.displayMetrics.heightPixels * 0.28f).toInt().coerceIn(UiTheme.dp(this, 120), UiTheme.dp(this, 260))
+        val alertListHeight = (resources.displayMetrics.heightPixels * 0.28f).toInt().coerceIn(UiTheme.dp(this@MainActivity, 120), UiTheme.dp(this@MainActivity, 260))
         val alertScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alertListHeight)
             isFillViewport = true
@@ -1622,7 +1629,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = UiTheme.dp(this, 10) }
+                ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 10) }
             }
             var selectedEditDir = if (oldDir == "BELOW") "BELOW" else "ABOVE"
             val editDirRow = LinearLayout(this).apply {
@@ -1631,30 +1638,30 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = UiTheme.dp(this, 8) }
+                ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 8) }
             }
             val editAboveChip = TextView(this).apply {
                 text = "▲ Above"
-                textSize = UiTheme.sp(this, 11.5f)
+                textSize = UiTheme.sp(this@MainActivity, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setPadding(UiTheme.dp(this, 10), UiTheme.dp(this, 7), UiTheme.dp(this, 10), UiTheme.dp(this, 7))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this, 6) }
+                setPadding(UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 7), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
             }
             val editBelowChip = TextView(this).apply {
                 text = "▼ Below"
-                textSize = UiTheme.sp(this, 11.5f)
+                textSize = UiTheme.sp(this@MainActivity, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setPadding(UiTheme.dp(this, 10), UiTheme.dp(this, 7), UiTheme.dp(this, 10), UiTheme.dp(this, 7))
+                setPadding(UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 7), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 7))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             fun refreshEditDirChips() {
                 val isAbove = selectedEditDir == "ABOVE"
                 editAboveChip.setTextColor(Color.parseColor(if (isAbove) UiTheme.ACCENT_DARK else UiTheme.BULLISH))
-                editAboveChip.background = UiTheme.ripplePill(this, if (isAbove) UiTheme.BULLISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BULLISH)
+                editAboveChip.background = UiTheme.ripplePill(this@MainActivity, if (isAbove) UiTheme.BULLISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BULLISH)
                 editBelowChip.setTextColor(Color.parseColor(if (!isAbove) UiTheme.ACCENT_DARK else UiTheme.BEARISH))
-                editBelowChip.background = UiTheme.ripplePill(this, if (!isAbove) UiTheme.BEARISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BEARISH)
+                editBelowChip.background = UiTheme.ripplePill(this@MainActivity, if (!isAbove) UiTheme.BEARISH else UiTheme.SURFACE_SUBTLE, 8, UiTheme.BEARISH)
             }
             editAboveChip.setOnClickListener { selectedEditDir = "ABOVE"; refreshEditDirChips() }
             editBelowChip.setOnClickListener { selectedEditDir = "BELOW"; refreshEditDirChips() }
@@ -1671,13 +1678,13 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = UiTheme.dp(this, 8) }
+                ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 8) }
             }
             val editModeLabel = TextView(this).apply {
                 text = "Trigger:"
                 setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-                textSize = UiTheme.sp(this, 11f)
-                setPadding(0, 0, UiTheme.dp(this, 8), 0)
+                textSize = UiTheme.sp(this@MainActivity, 11f)
+                setPadding(0, 0, UiTheme.dp(this@MainActivity, 8), 0)
             }
             editModeRow.addView(editModeLabel)
             val editModeChips = mutableMapOf<String, TextView>()
@@ -1686,17 +1693,17 @@ class MainActivity : AppCompatActivity() {
                     val chip = editModeChips[mode] ?: return@forEach
                     val sel = selectedEditMode == mode
                     chip.setTextColor(Color.parseColor(if (sel) UiTheme.ACCENT_DARK else UiTheme.TEXT_SECONDARY))
-                    chip.background = UiTheme.ripplePill(this, if (sel) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 7, if (sel) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
+                    chip.background = UiTheme.ripplePill(this@MainActivity, if (sel) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE, 7, if (sel) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT)
                 }
             }
             listOf("MID", "BID", "ASK").forEach { mode ->
                 val chip = TextView(this).apply {
                     text = mode
-                    textSize = UiTheme.sp(this, 10.5f)
+                    textSize = UiTheme.sp(this@MainActivity, 10.5f)
                     setTypeface(null, Typeface.BOLD)
                     gravity = Gravity.CENTER
-                    setPadding(UiTheme.dp(this, 11), UiTheme.dp(this, 5), UiTheme.dp(this, 11), UiTheme.dp(this, 5))
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = UiTheme.dp(this, 6) }
+                    setPadding(UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5), UiTheme.dp(this@MainActivity, 11), UiTheme.dp(this@MainActivity, 5))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = UiTheme.dp(this@MainActivity, 6) }
                     setOnClickListener { selectedEditMode = mode; refreshEditModeChips() }
                 }
                 editModeChips[mode] = chip
@@ -1708,8 +1715,8 @@ class MainActivity : AppCompatActivity() {
                 text = "Repeat (auto-rearms on cross back)"
                 isChecked = oldRepeat
                 setTextColor(Color.parseColor(UiTheme.TEXT_SECONDARY))
-                textSize = UiTheme.sp(this, 11f)
-                setPadding(UiTheme.dp(this, 4), 0, 0, UiTheme.dp(this, 8))
+                textSize = UiTheme.sp(this@MainActivity, 11f)
+                setPadding(UiTheme.dp(this@MainActivity, 4), 0, 0, UiTheme.dp(this@MainActivity, 8))
             }
             box.addView(editPrice)
             box.addView(editDirRow)
@@ -1808,12 +1815,12 @@ class MainActivity : AppCompatActivity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = UiTheme.pill(this, "#222631", 8)
-                    setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 8), UiTheme.dp(this, 6), UiTheme.dp(this, 8))
+                    background = UiTheme.pill(this@MainActivity, "#222631", 8)
+                    setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 6), UiTheme.dp(this@MainActivity, 8))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = UiTheme.dp(this, 6) }
+                    ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 6) }
                 }
                 val infoCol = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1823,7 +1830,7 @@ class MainActivity : AppCompatActivity() {
                 val info = TextView(this).apply {
                     text = "${symPrefix}${if (dir == "ABOVE") "\u25B2 Up" else "\u25BC Down"}  $targetStr"
                     setTextColor(Color.parseColor(if (dir == "ABOVE") UiTheme.BULLISH else UiTheme.BEARISH))
-                    textSize = UiTheme.sp(this, 12.5f)
+                    textSize = UiTheme.sp(this@MainActivity, 12.5f)
                     setTypeface(null, Typeface.BOLD)
                 }
                 infoCol.addView(info)
@@ -1834,7 +1841,7 @@ class MainActivity : AppCompatActivity() {
                     val meta = TextView(this).apply {
                         text = tags.joinToString(" · ")
                         setTextColor(Color.parseColor(if (!armed) UiTheme.STATUS_CONNECTING else UiTheme.TEXT_MUTED))
-                        textSize = UiTheme.sp(this, 9.5f)
+                        textSize = UiTheme.sp(this@MainActivity, 9.5f)
                         setTypeface(null, Typeface.BOLD)
                     }
                     infoCol.addView(meta)
@@ -1843,12 +1850,12 @@ class MainActivity : AppCompatActivity() {
                     text = "\u270E"
                     contentDescription = "Edit alert at $targetStr"
                     setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-                    textSize = UiTheme.sp(this, 14f)
+                    textSize = UiTheme.sp(this@MainActivity, 14f)
                     gravity = Gravity.CENTER
-                    background = UiTheme.ripplePill(this, "#222631", 8, rippleColor = "#33D4C39E")
+                    background = UiTheme.ripplePill(this@MainActivity, "#222631", 8, rippleColor = "#33D4C39E")
                     isClickable = true
-                    minimumWidth = UiTheme.dp(this, 36)
-                    minimumHeight = UiTheme.dp(this, 36)
+                    minimumWidth = UiTheme.dp(this@MainActivity, 36)
+                    minimumHeight = UiTheme.dp(this@MainActivity, 36)
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         showEditAlertPopup(alertId, alertSym, target, dir, mode, repeat) { renderAlertList() }
@@ -1858,12 +1865,12 @@ class MainActivity : AppCompatActivity() {
                     text = "✕"
                     contentDescription = "Delete alert at $targetStr"
                     setTextColor(Color.parseColor(UiTheme.BEARISH))
-                    textSize = UiTheme.sp(this, 14f)
+                    textSize = UiTheme.sp(this@MainActivity, 14f)
                     gravity = Gravity.CENTER
-                    background = UiTheme.ripplePill(this, "#222631", 8, rippleColor = "#33F87171")
+                    background = UiTheme.ripplePill(this@MainActivity, "#222631", 8, rippleColor = "#33F87171")
                     isClickable = true
-                    minimumWidth = UiTheme.dp(this, 36)
-                    minimumHeight = UiTheme.dp(this, 36)
+                    minimumWidth = UiTheme.dp(this@MainActivity, 36)
+                    minimumHeight = UiTheme.dp(this@MainActivity, 36)
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         AlertStore.mutate(this@MainActivity) { fresh ->
@@ -1900,9 +1907,9 @@ class MainActivity : AppCompatActivity() {
                 val emptyTv = TextView(this).apply {
                     text = if (showAllAlerts) "No active alerts across any market." else "No active alerts for ${m.name}. Add a target price above to get notified when price crosses it."
                     setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-                    textSize = UiTheme.sp(this, 12f)
-                    setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 12), UiTheme.dp(this, 12), UiTheme.dp(this, 12))
-                    background = UiTheme.pill(this, "#202631", 9)
+                    textSize = UiTheme.sp(this@MainActivity, 12f)
+                    setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 12))
+                    background = UiTheme.pill(this@MainActivity, "#202631", 9)
                 }
                 listContainer.addView(emptyTv)
             }
@@ -2196,7 +2203,7 @@ class MainActivity : AppCompatActivity() {
         if (!::drawBtn.isInitialized || isFinishing || isDestroyed) return
         val tint = Color.parseColor(if (hidden) "#D67A80" else UiTheme.ACCENT)
         drawBtn.imageTintList = ColorStateList.valueOf(tint)
-        drawBtn.background = UiTheme.ripplePill(this, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, if (hidden) "#D67A80" else UiTheme.BORDER_BRIGHT)
+        drawBtn.background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, if (hidden) "#D67A80" else UiTheme.BORDER_BRIGHT)
         drawBtn.contentDescription = if (hidden) {
             "Drawing tools — drawings hidden (long-press to show)"
         } else {
@@ -2221,14 +2228,14 @@ class MainActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(UiTheme.dp(this, 5), UiTheme.dp(this, 2), UiTheme.dp(this, 5), UiTheme.dp(this, 2))
+            setPadding(UiTheme.dp(this@MainActivity, 5), UiTheme.dp(this@MainActivity, 2), UiTheme.dp(this@MainActivity, 5), UiTheme.dp(this@MainActivity, 2))
             setBackgroundColor(Color.parseColor(UiTheme.SURFACE_ELEVATED))
         }
 
         statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 6), UiTheme.dp(this, 6)).apply {
-                rightMargin = UiTheme.dp(this, 4)
-                leftMargin = UiTheme.dp(this, 1)
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 6), UiTheme.dp(this@MainActivity, 6)).apply {
+                rightMargin = UiTheme.dp(this@MainActivity, 4)
+                leftMargin = UiTheme.dp(this@MainActivity, 1)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -2246,8 +2253,8 @@ class MainActivity : AppCompatActivity() {
 
         symbolBtn = TextView(this).apply {
             UiTheme.styleTextView(this, 10.5f, UiTheme.TEXT_PRIMARY, true, Gravity.CENTER_VERTICAL or Gravity.START)
-            background = UiTheme.ripplePill(this, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
-            setPadding(UiTheme.dp(this, 7), UiTheme.dp(this, 2), UiTheme.dp(this, 4), UiTheme.dp(this, 2))
+            background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
+            setPadding(UiTheme.dp(this@MainActivity, 7), UiTheme.dp(this@MainActivity, 2), UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 2))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
@@ -2262,13 +2269,13 @@ class MainActivity : AppCompatActivity() {
         timeframeBtn = TextView(this).apply {
             UiTheme.styleTextView(this, 9.5f, UiTheme.ACCENT, true, Gravity.CENTER)
             text = "$currentTf  ▾"
-            background = UiTheme.ripplePill(this, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
-            setPadding(UiTheme.dp(this, 4), UiTheme.dp(this, 2), UiTheme.dp(this, 4), UiTheme.dp(this, 2))
+            background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
+            setPadding(UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 2), UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 2))
             minimumWidth = dp(29)
-            minWidth = UiTheme.dp(this, 38)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 29)).apply {
-                leftMargin = UiTheme.dp(this, 3)
-                rightMargin = UiTheme.dp(this, 3)
+            minWidth = UiTheme.dp(this@MainActivity, 38)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, UiTheme.dp(this@MainActivity, 29)).apply {
+                leftMargin = UiTheme.dp(this@MainActivity, 3)
+                rightMargin = UiTheme.dp(this@MainActivity, 3)
             }
             contentDescription = "Select chart timeframe"
             setOnClickListener {
@@ -2278,7 +2285,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         reloadBtn = UiTheme.styledIconButton(this, R.drawable.ic_reload).apply {
-            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 29), UiTheme.dp(this, 29)).apply { rightMargin = UiTheme.dp(this, 2) }
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 29), UiTheme.dp(this@MainActivity, 29)).apply { rightMargin = UiTheme.dp(this@MainActivity, 2) }
             contentDescription = "Reload chart data"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -2291,33 +2298,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         alertBadgeTv = TextView(this).apply {
-            textSize = UiTheme.sp(this, 7f)
+            textSize = UiTheme.sp(this@MainActivity, 7f)
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(UiTheme.ACCENT_DARK))
-            background = UiTheme.pill(this, UiTheme.ACCENT, UiTheme.RADIUS_PILL)
+            background = UiTheme.pill(this@MainActivity, UiTheme.ACCENT, UiTheme.RADIUS_PILL)
             gravity = Gravity.CENTER
-            setPadding(UiTheme.dp(this, 3), 0, UiTheme.dp(this, 3), 0)
+            setPadding(UiTheme.dp(this@MainActivity, 3), 0, UiTheme.dp(this@MainActivity, 3), 0)
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                UiTheme.dp(this, 11),
+                UiTheme.dp(this@MainActivity, 11),
                 Gravity.TOP or Gravity.END
             ).apply {
-                topMargin = UiTheme.dp(this, 1)
-                rightMargin = UiTheme.dp(this, 1)
+                topMargin = UiTheme.dp(this@MainActivity, 1)
+                rightMargin = UiTheme.dp(this@MainActivity, 1)
             }
         }
 
         alertBtn = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 29), UiTheme.dp(this, 29)).apply { rightMargin = UiTheme.dp(this, 2) }
-            background = UiTheme.ripplePill(this, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 29), UiTheme.dp(this@MainActivity, 29)).apply { rightMargin = UiTheme.dp(this@MainActivity, 2) }
+            background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
             isClickable = true
             isFocusable = true
             contentDescription = "Price alerts"
             val bellIcon = ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_bell)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                layoutParams = FrameLayout.LayoutParams(UiTheme.dp(this, 15), UiTheme.dp(this, 15), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(UiTheme.dp(this@MainActivity, 15), UiTheme.dp(this@MainActivity, 15), Gravity.CENTER)
             }
             addView(bellIcon)
             addView(alertBadgeTv)
@@ -2328,7 +2335,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val settingsBtn = UiTheme.styledIconButton(this, R.drawable.ic_settings).apply {
-            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 29), UiTheme.dp(this, 29)).apply { rightMargin = UiTheme.dp(this, 2) }
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 29), UiTheme.dp(this@MainActivity, 29)).apply { rightMargin = UiTheme.dp(this@MainActivity, 2) }
             contentDescription = "Chart settings"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -2346,7 +2353,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         drawBtn = UiTheme.styledIconButton(this, R.drawable.ic_draw).apply {
-            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this, 29), UiTheme.dp(this, 29))
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 29), UiTheme.dp(this@MainActivity, 29))
             contentDescription = "Drawing tools (long-press to hide/show, double-tap & hold to clear chart)"
             setOnClickListener {
                 if (!drawGestureConsumed) {
@@ -2373,7 +2380,7 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             setOnTouchListener { v, ev ->
-                val touchSlop = UiTheme.dp(this, 10).toFloat()
+                val touchSlop = UiTheme.dp(this@MainActivity, 10).toFloat()
                 val inBounds = ev.x >= -touchSlop && ev.x <= v.width + touchSlop &&
                     ev.y >= -touchSlop && ev.y <= v.height + touchSlop
                 when (ev.actionMasked) {
@@ -2464,7 +2471,7 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(overflowBtn)
 
         val topDivider = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 1))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiTheme.dp(this@MainActivity, 1))
             setBackgroundColor(Color.parseColor(UiTheme.BORDER))
         }
 
@@ -3403,14 +3410,14 @@ class MainActivity : AppCompatActivity() {
         val p = prefs()
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiTheme.dp(this, 20), UiTheme.dp(this, 16), UiTheme.dp(this, 20), UiTheme.dp(this, 8))
+            setPadding(UiTheme.dp(this@MainActivity, 20), UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 20), UiTheme.dp(this@MainActivity, 8))
         }
         if (!reasonMessage.isNullOrBlank()) {
             val msgView = TextView(this).apply {
                 text = reasonMessage
-                textSize = UiTheme.sp(this, 12.5f)
+                textSize = UiTheme.sp(this@MainActivity, 12.5f)
                 setTextColor(Color.parseColor(UiTheme.TEXT_PRIMARY))
-                setPadding(0, 0, 0, UiTheme.dp(this, 10))
+                setPadding(0, 0, 0, UiTheme.dp(this@MainActivity, 10))
             }
             layout.addView(msgView)
         }
@@ -3423,15 +3430,15 @@ class MainActivity : AppCompatActivity() {
             setText(prefillToken ?: getToken())
             setTextColor(Color.parseColor(UiTheme.TEXT_PRIMARY))
             setHintTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
-            textSize = UiTheme.sp(this, 12f)
-            background = UiTheme.pill(this, "#222631", 8, "#3B4252")
-            setPadding(UiTheme.dp(this, 12), UiTheme.dp(this, 10), UiTheme.dp(this, 12), UiTheme.dp(this, 10))
+            textSize = UiTheme.sp(this@MainActivity, 12f)
+            background = UiTheme.pill(this@MainActivity, "#222631", 8, "#3B4252")
+            setPadding(UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 12), UiTheme.dp(this@MainActivity, 10))
         }
         val liveCheck = CheckBox(this).apply {
             text = "Live Account (unchecked = Practice)"
             isChecked = p.getBoolean("is_live", false)
             setTextColor(Color.parseColor(UiTheme.TEXT_PRIMARY))
-            textSize = UiTheme.sp(this, 12f)
+            textSize = UiTheme.sp(this@MainActivity, 12f)
         }
         layout.addView(tokenInput)
         layout.addView(liveCheck)
