@@ -18,9 +18,12 @@ class MarketRepository(private val context: Context) {
     private val prefs: SharedPreferences by lazy {
         context.applicationContext.getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
     }
-    private const val KEY_MARKETS = "markets_v1"
-    private const val KEY_LAST_SYMBOL = "last_symbol"
-    private const val KEY_LAST_TF = "last_tf"
+
+    companion object {
+        private const val KEY_MARKETS = "markets_v1"
+        private const val KEY_LAST_SYMBOL = "last_symbol"
+        private const val KEY_LAST_TF = "last_tf"
+    }
 
     data class Market(var symbol: String, var name: String)
 
@@ -35,7 +38,7 @@ class MarketRepository(private val context: Context) {
 
     /** Load saved markets, falling back to defaults if none or corrupt. */
     fun loadMarkets(): MutableList<Market> {
-        val markets = MutableList<Market>()
+        val markets = mutableListOf<Market>()
         val seen = mutableSetOf<String>()
         val raw = prefs.getString(KEY_MARKETS, null)
         if (raw != null) {
