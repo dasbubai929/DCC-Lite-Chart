@@ -26,7 +26,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Repositories
     private val marketRepo = MarketRepository(context)
     private val alertRepo = AlertRepository(context)
-    private val aiNewsRepo = AiNewsRepository.getInstance(context)
+    private val aiNewsRepo by lazy { AiNewsRepository.getInstance(context) }
     private val oanda by lazy { OandaClient.getInstance(context) }
 
     // ── UI state ────────────────────────────────────────────────────────
