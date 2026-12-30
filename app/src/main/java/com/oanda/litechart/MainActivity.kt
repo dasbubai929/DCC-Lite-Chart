@@ -2460,6 +2460,15 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(alertBtn)
         topBar.addView(settingsBtn)
         topBar.addView(drawBtn)
+
+        overflowBtn = UiTheme.styledIconButton(this, R.drawable.ic_overflow).apply {
+            layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 29), UiTheme.dp(this@MainActivity, 29)).apply { rightMargin = UiTheme.dp(this@MainActivity, 2) }
+            contentDescription = "More options"
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showOverflowSheet()
+            }
+        }
         topBar.addView(overflowBtn)
 
         val topDivider = View(this).apply {

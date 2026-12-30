@@ -21,6 +21,7 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## Notes
 
+- Fix: `overflowBtn` was declared as `lateinit` but never initialized, causing `UninitializedPropertyAccessException` on app launch. Added overflow button creation and `ic_overflow` drawable.
 - Fix: Added crash logger — uncaught exceptions are written to `Android/data/com.oanda.litechart/cache/dcc_crash_log.txt` (readable from Termux) to diagnose silent crashes without adb/logcat.
 - Fix: Made `aiNewsRepo` lazy in MainViewModel (eager init of AiNewsRepository was crashing ViewModel construction).
 - Fix: Reverted ViewModel initialization to `by viewModel()` with `AndroidViewModelFactory` for proper `Application` injection.
