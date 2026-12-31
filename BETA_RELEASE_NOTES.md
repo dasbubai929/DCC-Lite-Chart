@@ -8,13 +8,15 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## What's new
 
-- **Allowed screenshots on the chart screen:** Removed `FLAG_SECURE` from `MainActivity` so screenshots work normally while keeping `FLAG_SECURE` on the API key settings sheet.
-- **Fixed all unresponsive buttons:**
-  - Fixed `View.addPressFeedback()` in `UiTheme.kt` clearing `isPressed` before `View.onTouchEvent()` ran, which prevented bottom navigation button clicks from firing.
-  - Fixed `UnifiedBottomSheet.show()` never calling `dialog.show()` (and fixed `showTimeframeSheet()` overwriting the dismiss listener), which broke the Timeframe switcher and other unified sheets.
-- **Reorganized Top & Bottom Navigation (no duplicates):**
-  - **Top bar:** `Status dot` · `Symbol (Watchlist)` · `Timeframe` · `Reload` · `Alerts` · `Settings`. Removed the unused 3-dot overflow menu button and moved Drawing tools out of the top bar.
-  - **Bottom bar:** `Chart` · `Watchlist` · `Drawing` (replaces `Alerts` in the bottom bar; tap opens drawing tools, long-press toggles drawings hidden/visible) · `AI News`.
+- **Zero-Duplicate Top & Bottom Bars:**
+  - **Top bar:** `Status dot` · `Symbol (Watchlist)` · `Reload` · `Settings` (removed duplicate `alertBtn` and `timeframeBtn`).
+  - **Bottom bar:** `Timeframe` · `Drawing` · `Alerts` · `AI News`.
+- **Live Timeframe Pill Badge:** Bottom `Timeframe` button now renders a live timeframe badge (`M5`, `H1`, `D`, etc.) that animates and updates whenever the chart timeframe changes.
+- **Alerts Bell & Counter Badge:** Bottom `Alerts` button now uses the `ic_bell` icon with a live alert count badge.
+- **3-Gesture Drawing Button:** Replaced the conflicting `OnTouchListener` + `OnLongClickListener` with a unified gesture state machine:
+  - **Single tap:** Opens the drawing tools menu.
+  - **Double tap:** Toggles hide/unhide all chart drawings (with `#D67A80` active-hidden tint).
+  - **Double tap & hold:** Triggers haptic feedback and opens the Delete All Chart Drawings confirmation dialog.
 
 ## Notes
 

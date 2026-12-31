@@ -935,7 +935,7 @@ assert(mainKt.includes('pending_backup_export.json') && mainKt.includes('Export 
 
 // 13. Compact header, narrower price scale, balanced default zoom, and fullscreen gestures
 assert(mainKt.includes('fun toggleFullscreen()') && mainKt.includes('WindowInsetsCompat.Type.statusBars()') && mainKt.includes('if (isFullscreen)'), 'MainActivity implements fullscreen header+status-bar toggle with Back exit');
-assert(mainKt.includes('headerContainer') && mainKt.includes('headerContent') && mainKt.includes('minimumWidth = dp(29)'), 'MainActivity wraps compact top header for animated fullscreen collapse');
+assert(mainKt.includes('headerContainer') && mainKt.includes('headerContent') && mainKt.includes('UiTheme.HEADER_BTN_SIZE'), 'MainActivity wraps compact top header for animated fullscreen collapse');
 assert(inlineChartScript.includes('const DEFAULT_VISIBLE_BARS = 65;') && inlineChartScript.includes('const DEFAULT_RIGHT_OFFSET = 14;'), 'chart uses wider default visible bars and compact right offset');
 assert(inlineChartScript.includes("({tiny:'6px',small:'7px',normal:'8.5px'}[dashSize] || '6px')"), 'dashboard table uses compact font sizing');
 assert(inlineChartScript.includes('const VERTICAL_FIT_PAD_MULT = 1.85;') && inlineChartScript.includes('const VERTICAL_FIT_MIN_BARS = 28;') && inlineChartScript.includes('fitRightPriceScaleToVisibleCandles(initialTargetRange)'), 'double-tap, triple-tap, and initial load share compact ~30% vertical fit');
@@ -969,7 +969,7 @@ assert(!html.includes('btn-draw-popup-undo') && !html.includes('btn-draw-popup-r
 assert(html.includes('grid-template-columns: repeat(5, minmax(52px, 60px))') && html.includes('@keyframes uiFadeOut') && html.includes('@keyframes uiPopOut'), 'drawing popup uses single-row 5-tool grid with smooth pop-out/fade-out closing animation');
 assert(inlineChartScript.includes("m.style.transition = 'none';") && inlineChartScript.includes('void m.offsetHeight;'), 'settings modal forces pre-frame translateY(105%) reflow for smooth slide-up open animation');
 assert(html.includes('id="draw-undo-toast"') && inlineChartScript.includes('}, 3500);') && inlineChartScript.includes("showDrawUndoToast('Drawing deleted'"), 'deleting a drawing shows a 3.5s Undo toast pill');
-assert(mainKt.includes('navButtons["draw"]') && mainKt.includes('setDrawingsHiddenState') && mainKt.includes('#D67A80') && inlineChartScript.includes('window.toggleDrawingsHidden'), 'bottom Draw button long-press toggles hidden drawings with muted red tint');
+assert(mainKt.includes('navButtons["draw"]') && mainKt.includes('setDrawingsHiddenState') && mainKt.includes('#D67A80') && inlineChartScript.includes('window.toggleDrawingsHidden'), 'bottom Draw button 3-gesture handler toggles hidden drawings with muted red tint');
 const uiThemeKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/ui/UiTheme.kt'), 'utf8');
 const unifiedSheetKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/ui/UnifiedBottomSheet.kt'), 'utf8');
 assert(unifiedSheetKt.includes('dialog.show()'), 'UnifiedBottomSheet.show displays the dialog');
@@ -999,7 +999,7 @@ assert(mainKt.includes('Triple("draw", R.drawable.ic_draw, "Drawing")') && mainK
 assert(alertServiceKt.includes('repeatRearmCooldownMs') && alertServiceKt.includes('commitSync = true') && alertServiceKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
 assert(oandaKt.includes('hostCooldownUntilMs') && networkUtilsKt.includes('cont.resume(response) { response.close() }') && oandaKt.includes('executeCancellable(') && alertServiceKt.includes('executeCancellable('), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
 assert(html.includes('z-index: 240;') && html.includes('id="view-fit-pill"') && inlineChartScript.includes('function animateChartViewRange(') && inlineChartScript.includes("animateChartViewRange(targetRange, targetPrice, 260, 'Default View')") && inlineChartScript.includes("animateChartViewRange(null, targetPrice, 220, 'Auto Fit')"), 'Undo toast sits above Settings (z-index 240) and double/triple-tap use smooth dual-axis glide with confirmation pill');
-assert(mainKt.includes('if (key == "draw")') && mainKt.includes('setOnLongClickListener'), 'bottom Drawing button supports long-press toggle for hidden drawings');
+assert(mainKt.includes('bottomTfBadgeTv') && mainKt.includes('openClearCurrentChartConfirm') && mainKt.includes('toggleDrawingsHidden') && !mainKt.includes('topBar.addView(alertBtn)'), 'bottom nav shows live TF badge, bell alerts, no duplicate top alertBtn, and 3-gesture Drawing button');
 assert(inlineChartScript.includes('vpShowVolumeHist') && inlineChartScript.includes('vpHistOpacity') && inlineChartScript.includes('prevBarChanged'), 'bottom histogram supports toggle, shared opacity, separate colors, and n-2 updates');
 
 console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');
