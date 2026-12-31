@@ -452,10 +452,18 @@ class MainActivity : AppCompatActivity() {
     private fun prefs() = getSharedPreferences("oanda_prefs", Context.MODE_PRIVATE)
 
     private fun animateButtonText(tv: TextView, newText: String) {
-        if (tv.text.toString() == newText) return
+        if (tv.text.toString() == newText) {
+            tv.alpha = 1f
+            return
+        }
         tv.animate().cancel()
+        tv.alpha = 1f
         tv.animate().alpha(0.55f).setDuration(65L).withEndAction {
             tv.text = newText
+            if (!tv.isAttachedToWindow) {
+                tv.alpha = 1f
+                return@withEndAction
+            }
             tv.animate().alpha(1f).setDuration(120L).setInterpolator(DecelerateInterpolator()).start()
         }.start()
     }
@@ -2361,12 +2369,14 @@ class MainActivity : AppCompatActivity() {
         val pillMinH = UiTheme.dp(this@MainActivity, UiTheme.HEADER_HEIGHT)
         symbolNameTv = TextView(this).apply {
             UiTheme.styleTextView(this, 11.5f, UiTheme.TEXT_PRIMARY, true, Gravity.CENTER_VERTICAL or Gravity.START)
+            includeFontPadding = false
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         symbolDayTv = TextView(this).apply {
             UiTheme.styleTextView(this, 9.5f, UiTheme.TEXT_MUTED, true, Gravity.CENTER_VERTICAL or Gravity.END)
+            includeFontPadding = false
             fontFeatureSettings = "tnum"
             maxLines = 1
             visibility = View.GONE
@@ -2389,6 +2399,7 @@ class MainActivity : AppCompatActivity() {
         }
         symbolOhlcTv = TextView(this).apply {
             UiTheme.styleTextView(this, 9f, UiTheme.TEXT_PRIMARY, false, Gravity.CENTER_VERTICAL or Gravity.START)
+            includeFontPadding = false
             fontFeatureSettings = "tnum"
             maxLines = 1
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
@@ -2397,7 +2408,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                UiTheme.dp(this@MainActivity, 13)
             ).apply {
                 topMargin = UiTheme.dp(this@MainActivity, 1)
             }

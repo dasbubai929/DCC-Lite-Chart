@@ -4,11 +4,9 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -154,25 +152,19 @@ class AlertPollWorker(context: Context, workerParams: WorkerParameters) : Worker
         symbols: List<String>,
         token: String,
         isLive: Boolean
-    ): Map<String, Double> {
-        return try {
-            val result = CompletableDeferred<MutableMap<String, Double>>()
-            CoroutineScope(Dispatchers.IO).launch {
-                val out = mutableMapOf<String, Double>()
-                try {
-                    val quotes = com.oanda.litechart.OandaClient.getInstance(
-                        applicationContext
-                    ).fetchWatchlistQuotes(token, isLive, symbols)
-                    for ((sym, quote) in quotes) {
-                        out[sym] = quote.price
-                    }
-                } catch (_: Exception) {}
-                result.complete(out)
+    ): Map<String, Double> = withContext(Dispatchers.IO) {
+        val out = mutableMapOf<String, Double>()
+        try {
+            val quotes = com.oanda.litechart.OandaClient.getInstance(
+                applicationContext
+            ).fetchWatchlistQuotes(token, isLive, symbols)
+            for ((sym, quote) in quotes) {
+                out[sym] = quote.price
             }
-            result.await()
-        } catch (_: Exception) {
-            emptyMap()
-        }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {}
+        out
     }
 
     private fun priceForMode(price: Double, mode: String): Double {

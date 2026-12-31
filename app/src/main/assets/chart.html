@@ -6774,6 +6774,7 @@ window.patchMtfBundle = function(patch) {
   d1Candles = applySlot('d1', d1Candles);
   if (updated && feedReady && candles.length) {
     try { recalcMtfOnly(); } catch (e) { console.error(e); }
+    if (!crosshairActive) updateLegend(null, false);
   }
 };
 
@@ -6886,6 +6887,7 @@ window.loadDccBundle = function(rawBundle, symbol, tf, sourceTag, preserveViewpo
   }
   if (!sameChart) {
     if (window.__dccLiveOverlayThrottle) { clearTimeout(window.__dccLiveOverlayThrottle); window.__dccLiveOverlayThrottle = null; }
+    lastHudBridgeKey = '';
     currentSpread = null;
     currentLivePrice = null;
     cachedLegendDayBounds = { key: '', start: 0 };
