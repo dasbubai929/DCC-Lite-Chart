@@ -140,16 +140,19 @@ object AiImageLoader {
         }
         val bmp = decodeSampled(bytes) ?: return@withContext null
         if (dir != null && file != null) {
+            var tmp: File? = null
             try {
                 if (!dir.exists()) dir.mkdirs()
-                val tmp = File(dir, file.name + ".tmp")
+                tmp = File(dir, "${file.name}.${System.nanoTime()}.tmp")
                 tmp.writeBytes(bytes)
                 if (!tmp.renameTo(file)) {
                     file.writeBytes(bytes)
                     tmp.delete()
                 }
                 trimDiskCache(dir)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                try { tmp?.delete() } catch (_: Exception) {}
+            }
         }
         bmp
     }

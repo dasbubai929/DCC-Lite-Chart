@@ -922,6 +922,7 @@ class OandaClient private constructor(context: Context) {
         diskWriteVersions[key] = version
         diskWriteScope.launch {
             try {
+                if (diskWriteVersions[key] != version) return@launch
                 val serialized = tuples.toString()
                 synchronized(diskWriteLock) {
                     if (diskWriteVersions[key] != version) return@launch

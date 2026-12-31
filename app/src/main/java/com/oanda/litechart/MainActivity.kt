@@ -102,7 +102,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var symbolDayTv: TextView
     private lateinit var symbolOhlcTv: TextView
     private lateinit var alertBadgeTv: TextView
-    private lateinit var reloadBtn: ImageButton
+    private lateinit var reloadBtn: FrameLayout
+    private lateinit var reloadIcon: ImageView
     private var hasResumedOnce = false
     private lateinit var bottomTfBadgeTv: TextView
     private val oanda by lazy { OandaClient.getInstance(applicationContext) }
@@ -764,6 +765,9 @@ class MainActivity : AppCompatActivity() {
         val label = "$name \u25BE"
         if (animate) animateButtonText(symbolNameTv, label)
         else symbolNameTv.text = label
+        if (::symbolBtn.isInitialized) {
+            symbolBtn.contentDescription = "Select market and watchlist, current $name"
+        }
     }
 
     private fun updateSymbolButtonHud(
@@ -822,6 +826,14 @@ class MainActivity : AppCompatActivity() {
                 }
             )
             symbolDayTv.visibility = View.VISIBLE
+        }
+        if (::symbolBtn.isInitialized && ::symbolNameTv.isInitialized) {
+            val sym = symbolNameTv.text?.toString()?.replace("\u25BE", "")?.trim().orEmpty()
+            val parts = mutableListOf("Select market and watchlist")
+            if (sym.isNotEmpty()) parts.add(sym)
+            if (dayText.isNotBlank()) parts.add("DAY $dayText")
+            if (o.isNotBlank() && c.isNotBlank()) parts.add("Open $o High $h Low $l Close $c")
+            symbolBtn.contentDescription = parts.joinToString(", ")
         }
     }
 
@@ -2405,12 +2417,12 @@ class MainActivity : AppCompatActivity() {
             fontFeatureSettings = "tnum"
             maxLines = 1
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                this, 7, 9, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+                this, 7, 9, 1, android.util.TypedValue.COMPLEX_UNIT_DIP
             )
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                UiTheme.dp(this@MainActivity, 13)
+                UiTheme.dp(this@MainActivity, 14)
             ).apply {
                 topMargin = UiTheme.dp(this@MainActivity, 1)
             }
@@ -2434,16 +2446,31 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        reloadBtn = UiTheme.styledIconButton(this, R.drawable.ic_reload).apply {
+        val reloadPad = UiTheme.dp(this@MainActivity, 6)
+        reloadIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_reload)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(reloadPad, reloadPad, reloadPad, reloadPad)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        reloadBtn = FrameLayout(this).apply {
+            background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
+            isFocusable = true
+            isClickable = true
             layoutParams = LinearLayout.LayoutParams(hBtn, hBtn).apply {
                 leftMargin = UiTheme.dp(this@MainActivity, 6)
                 rightMargin = UiTheme.dp(this@MainActivity, 4)
             }
             contentDescription = "Reload chart data"
+            addView(reloadIcon)
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                it.animate().cancel()
-                it.animate().rotationBy(360f).setDuration(420L).setInterpolator(DecelerateInterpolator()).start()
+                reloadIcon.animate().cancel()
+                reloadIcon.rotation = reloadIcon.rotation % 360f
+                reloadIcon.animate().rotation(360f).setDuration(420L).setInterpolator(DecelerateInterpolator()).start()
                 if (pageReady) {
                     reloadFeed(true)
                 }
@@ -2864,6 +2891,11 @@ class MainActivity : AppCompatActivity() {
                     streamJob?.cancel()
                     streamJob = null
                     streamKey = ""
+                    dataJob?.cancel()
+                    mtfJob?.cancel()
+                    vpJob?.cancel()
+                    prefetchJob?.cancel()
+                    watchlistQuoteJob?.cancel()
                     try {
                         (view?.parent as? android.view.ViewGroup)?.removeView(view)
                         view?.destroy()
@@ -3825,6 +3857,7 @@ class MainActivity : AppCompatActivity() {
         drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
         drawDoubleHoldRunnable = null
         if (::bottomTfBadgeTv.isInitialized) bottomTfBadgeTv.animate().cancel()
+        if (::reloadIcon.isInitialized) reloadIcon.animate().cancel()
         if (::reloadBtn.isInitialized) reloadBtn.animate().cancel()
         listOf(activeWatchlistDialog, activeAiNewsDialog, activeAlertDialog, activeTimeframeDialog, activeApiDialog, activePopupDialog).forEach { d ->
             try { if (d?.isShowing == true) d.dismiss() } catch (_: Exception) {}

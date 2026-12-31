@@ -1021,6 +1021,7 @@ object AiProviderSettingsDialog {
                     val tvDeferred = async { repo.testTradingViewKey(rawKey, isFirst, activeSym) }
                     invDeferred.await() to tvDeferred.await()
                 }
+                if (activity.isFinishing || activity.isDestroyed) return@launch
                 val invMsg = when (invRes) {
                     is AiNewsResult.Success -> "Inv OK (${invRes.data} events)"
                     is AiNewsResult.Failure -> "Inv Err: ${invRes.message}"
