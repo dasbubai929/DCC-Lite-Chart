@@ -144,7 +144,8 @@ class MainActivity : AppCompatActivity() {
     // Bottom Navigation
     private lateinit var bottomNav: LinearLayout
     private val navButtons = mutableMapOf<String, LinearLayout>()
-    private var activeNavItem: String = "chart"
+    private var activeNavItem: String = "timeframe"
+    private lateinit var timeframeNavLabel: TextView
     
     private val mainHandler = Handler(Looper.getMainLooper())
     private var backTimeoutRunnable: Runnable? = null
@@ -614,10 +615,10 @@ class MainActivity : AppCompatActivity() {
         setBottomNavActive(key)
         when (key) {
             "timeframe" -> showTimeframeSheet()
-            "watchlist" -> showSymbolBottomSheet()
+            "alert" -> showAlertDialog()
             "draw" -> {
                 js("window.openDrawingPopup();")
-                setBottomNavActive("chart")
+                setBottomNavActive("draw")
             }
             "ai" -> {
                 if (activeAiNewsDialog?.isShowing == true) return
@@ -629,7 +630,7 @@ class MainActivity : AppCompatActivity() {
                     chartSnapshotProvider = { buildActiveChartSnapshot() },
                     onDismissed = {
                         activeAiNewsDialog = null
-                        setBottomNavActive("chart")
+                        setBottomNavActive("ai")
                     }
                 )
             }
@@ -644,19 +645,21 @@ class MainActivity : AppCompatActivity() {
             subtitle = "Select chart timeframe",
             onDismiss = { activeTimeframeDialog = null }
         ) { content ->
-            // HorizontalScrollView ensures chips remain accessible on narrow screens
-            val scroll = HorizontalScrollView(this@MainActivity).apply {
-                isHorizontalScrollBarEnabled = false
+            // Vertically scrollable timeframe list (like watchlist menu)
+            val scroll = ScrollView(this@MainActivity).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
+                isFillViewport = true
+                isNestedScrollingEnabled = true
+                overScrollMode = View.OVER_SCROLL_NEVER
             }
             val row = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             }
@@ -664,25 +667,25 @@ class MainActivity : AppCompatActivity() {
                 val selected = tf == currentTf
                 val chip = TextView(this@MainActivity).apply {
                     text = tf
-                    textSize = 12f
+                    textSize = 14f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.parseColor(if (selected) UiTheme.ACCENT_DARK else UiTheme.TEXT_PRIMARY))
                     gravity = Gravity.CENTER
-                    minHeight = UiTheme.dp(this@MainActivity, 40)
-                    minWidth = UiTheme.dp(this@MainActivity, 48)
-                    setPadding(UiTheme.dp(this@MainActivity, 14), 0, UiTheme.dp(this@MainActivity, 14), 0)
+                    setPadding(UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 16), UiTheme.dp(this@MainActivity, 10))
                     background = UiTheme.ripplePill(
                         this@MainActivity,
                         if (selected) UiTheme.ACCENT else UiTheme.SURFACE_SUBTLE,
-                        UiTheme.RADIUS_PILL,
+                        UiTheme.RADIUS_MD,
                         if (selected) UiTheme.ACCENT else UiTheme.BORDER_BRIGHT
                     )
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        UiTheme.dp(this@MainActivity, 40)
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        UiTheme.dp(this@MainActivity, 44)
                     ).apply {
-                        if (index > 0) leftMargin = UiTheme.dp(this@MainActivity, 8)
-                        rightMargin = UiTheme.dp(this@MainActivity, 8)
+                        if (index > 0) topMargin = UiTheme.dp(this@MainActivity, 6)
+                        bottomMargin = UiTheme.dp(this@MainActivity, 6)
+                        leftMargin = UiTheme.dp(this@MainActivity, 12)
+                        rightMargin = UiTheme.dp(this@MainActivity, 12)
                     }
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -737,6 +740,7 @@ class MainActivity : AppCompatActivity() {
         currentTf = tf
         viewModel.selectTimeframe(tf)
         animateButtonText(timeframeBtn, "$tf  ▾")
+        timeframeNavLabel.text = tf
         reloadFeed(false)
     }
 
@@ -1100,7 +1104,7 @@ class MainActivity : AppCompatActivity() {
             if (activeWatchlistDialog === dialog) {
                 activeWatchlistDialog = null
                 activeWatchlistPollingStarter = null
-                setBottomNavActive("chart")
+                setBottomNavActive("timeframe")
             }
         }
         dialog.setOnShowListener {
@@ -2007,7 +2011,7 @@ class MainActivity : AppCompatActivity() {
             activeAlertNotifRefresh = null
             if (activeAlertDialog === dialog) {
                 activeAlertDialog = null
-                setBottomNavActive("chart")
+                setBottomNavActive("timeframe")
             }
         }
         dialog.setOnShowListener {
@@ -2826,7 +2830,7 @@ class MainActivity : AppCompatActivity() {
         
         val navItems = listOf(
             Triple("timeframe", R.drawable.ic_timeframe, "Timeframe"),
-            Triple("watchlist", R.drawable.ic_watchlist, "Watchlist"),
+            Triple("alert", R.drawable.ic_alert_chart, "Alerts"),
             Triple("draw", R.drawable.ic_draw, "Drawing"),
             Triple("ai", R.drawable.ic_ai_news, "AI News")
         )
@@ -2854,7 +2858,9 @@ class MainActivity : AppCompatActivity() {
                 setImageTintList(ColorStateList.valueOf(Color.parseColor(if (isActive) UiTheme.ACCENT else UiTheme.TEXT_MUTED)))
             }
             val labelTv = TextView(this).apply {
-                text = label
+                val labelText = if (key == "timeframe") currentTf else label
+                text = labelText
+                if (key == "timeframe") timeframeNavLabel = this
                 UiTheme.styleTextView(this, UiTheme.SIZE_CAPTION, if (isActive) UiTheme.ACCENT else UiTheme.TEXT_MUTED, isActive, Gravity.CENTER)
                 setPadding(0, UiTheme.dp(this@MainActivity, 3), 0, 0)
                 maxLines = 1
@@ -2870,33 +2876,27 @@ class MainActivity : AppCompatActivity() {
                 UiTheme.ripplePill(this@MainActivity, "#00000000", UiTheme.RADIUS_MD)
             }
             btn.addPressFeedback()
-            btn.setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                onBottomNavItemSelected(key)
+            if (key != "draw") {
+                btn.setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    onBottomNavItemSelected(key)
+                }
             }
             if (key == "draw") {
-                btn.setOnLongClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    if (pageReady) {
-                        webView.evaluateJavascript("window.toggleDrawingsHidden ? window.toggleDrawingsHidden() : false") { result ->
-                            if (isFinishing || isDestroyed) return@evaluateJavascript
-                            val hidden = result?.trim() == "true"
-                            updateDrawHiddenIndicator(hidden)
-                            Toast.makeText(this@MainActivity, if (hidden) "Drawings hidden" else "Drawings visible", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    true
-                }
-                // Double-tap & hold to clear all chart drawings
+                // Draw button: tap opens drawing menu, long-press toggles hide/show,
+                // double-tap & hold clears all drawings
                 var drawLastTapUpMs = 0L
                 var drawHoldRunnable: Runnable? = null
                 var drawDoubleTapCandidate = false
+                
                 btn.setOnTouchListener { v, ev ->
                     val touchSlop = UiTheme.dp(this@MainActivity, 10).toFloat()
                     val inBounds = ev.x >= -touchSlop && ev.x <= v.width + touchSlop &&
                         ev.y >= -touchSlop && ev.y <= v.height + touchSlop
                     when (ev.actionMasked) {
                         android.view.MotionEvent.ACTION_DOWN -> {
+                            v.isPressed = true
+                            v.jumpDrawablesToCurrentState()
                             val nowMs = System.currentTimeMillis()
                             val isSecondTap = (nowMs - drawLastTapUpMs) in 1L..320L
                             drawDoubleTapCandidate = isSecondTap
@@ -2911,41 +2911,75 @@ class MainActivity : AppCompatActivity() {
                                 drawHoldRunnable = holdRunnable
                                 mainHandler.postDelayed(holdRunnable, 420L)
                             }
+                            return@setOnTouchListener false
                         }
                         android.view.MotionEvent.ACTION_MOVE -> {
                             if (!inBounds) {
                                 drawHoldRunnable?.let { mainHandler.removeCallbacks(it) }
                                 drawHoldRunnable = null
                                 drawDoubleTapCandidate = false
+                                v.isPressed = false
+                                v.jumpDrawablesToCurrentState()
                                 v.cancelLongPress()
                             }
+                            return@setOnTouchListener false
                         }
                         android.view.MotionEvent.ACTION_UP -> {
                             drawHoldRunnable?.let { mainHandler.removeCallbacks(it) }
                             drawHoldRunnable = null
                             val wasDouble = drawDoubleTapCandidate
                             drawDoubleTapCandidate = false
-                            v.cancelLongPress()
                             v.isPressed = false
                             v.jumpDrawablesToCurrentState()
+                            v.cancelLongPress()
                             if (!inBounds) {
                                 drawLastTapUpMs = 0L
                                 return@setOnTouchListener true
                             }
                             if (!wasDouble) {
+                                // Single tap - open drawing menu
                                 drawLastTapUpMs = System.currentTimeMillis()
+                                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                if (pageReady) {
+                                    js("window.openDrawingPopup();")
+                                }
+                                return@setOnTouchListener true
                             }
+                            // Double-tap but not held - treat as single tap on second tap
+                            drawLastTapUpMs = System.currentTimeMillis()
+                            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            if (pageReady) {
+                                js("window.openDrawingPopup();")
+                            }
+                            return@setOnTouchListener true
                         }
                         android.view.MotionEvent.ACTION_CANCEL -> {
                             drawHoldRunnable?.let { mainHandler.removeCallbacks(it) }
                             drawHoldRunnable = null
                             drawDoubleTapCandidate = false
-                            v.cancelLongPress()
                             v.isPressed = false
                             v.jumpDrawablesToCurrentState()
+                            v.cancelLongPress()
+                            return@setOnTouchListener true
                         }
                     }
                     false
+                }
+                
+                btn.setOnLongClickListener {
+                    drawDoubleTapCandidate = false
+                    drawHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                    drawHoldRunnable = null
+                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    if (pageReady) {
+                        webView.evaluateJavascript("window.toggleDrawingsHidden ? window.toggleDrawingsHidden() : false") { result ->
+                            if (isFinishing || isDestroyed) return@evaluateJavascript
+                            val hidden = result?.trim() == "true"
+                            updateDrawHiddenIndicator(hidden)
+                            Toast.makeText(this@MainActivity, if (hidden) "Drawings hidden" else "Drawings visible", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    true
                 }
             }
             bottomNav.addView(btn)
