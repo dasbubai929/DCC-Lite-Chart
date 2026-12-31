@@ -2997,7 +2997,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            elevation = UiTheme.dp(this@MainActivity, 8)
+            elevation = UiTheme.dp(this@MainActivity, 8).toFloat()
         }
         
         val navItems = listOf(
@@ -3012,8 +3012,8 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 // Ensure minimum 48dp touch target height
-                minHeight = UiTheme.dp(this@MainActivity, UiTheme.TOUCH_TARGET_MIN)
-                minWidth = UiTheme.dp(this@MainActivity, UiTheme.TOUCH_TARGET_MIN)
+                setMinimumHeight(UiTheme.dp(this@MainActivity, UiTheme.TOUCH_TARGET_MIN))
+                setMinimumWidth(UiTheme.dp(this@MainActivity, UiTheme.TOUCH_TARGET_MIN))
                 layoutParams = LinearLayout.LayoutParams(0, UiTheme.dp(this@MainActivity, UiTheme.BOTTOM_NAV_HEIGHT), 1f)
                 setPadding(UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 6), UiTheme.dp(this@MainActivity, 4), UiTheme.dp(this@MainActivity, 6))
             }
