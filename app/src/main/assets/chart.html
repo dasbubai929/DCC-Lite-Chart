@@ -6571,52 +6571,42 @@ function scheduleRecalc(delay) { const due = performance.now() + delay; if (reca
 
 const legendEl = document.getElementById('legend');
 let legendNodes = null;
+let lastHudBridgeKey = '';
+function pushHudToNative(o, h, l, c, dayText, dayDir) {
+  const key = `${o}|${h}|${l}|${c}|${dayText}|${dayDir}`;
+  if (key === lastHudBridgeKey) return;
+  lastHudBridgeKey = key;
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.onChartHudUpdate === 'function') {
+      window.AndroidBridge.onChartHudUpdate(o, h, l, c, dayText, dayDir);
+    }
+  } catch (_) {}
+}
 function ensureLegendNodes() {
   if (legendNodes) return legendNodes;
   legendEl.innerHTML = '';
-  const ohlcRow = document.createElement('div');
-  const mkPair = (label) => {
-    const l = document.createElement('span'); l.className = 'lab'; l.textContent = label;
-    const v = document.createTextNode('');
-    ohlcRow.appendChild(l); ohlcRow.appendChild(v);
-    return v;
-  };
-  const o = mkPair('O'), h = mkPair('H'), l = mkPair('L'), c = mkPair('C');
-  const spr = document.createElement('span'); spr.className = 'spr'; spr.style.display = 'none';
-  ohlcRow.appendChild(spr);
-
-  const dayRow = document.createElement('div');
-  const dayLab = document.createElement('span'); dayLab.className = 'lab'; dayLab.textContent = 'DAY';
-  const dayVal = document.createTextNode('');
-  dayRow.appendChild(dayLab); dayRow.appendChild(dayVal);
-
   const tmRow = document.createElement('span'); tmRow.className = 'tm'; tmRow.style.display = 'none';
-
-  legendEl.appendChild(ohlcRow);
-  legendEl.appendChild(dayRow);
   legendEl.appendChild(tmRow);
-  legendNodes = { o, h, l, c, spr, dayRow, dayVal, tmRow };
+  legendNodes = { tmRow };
   return legendNodes;
 }
 let cachedLegendDayBounds = { key: '', start: 0 };
 function updateLegend(bar, showTime) {
   const b = bar || candles[candles.length - 1];
-  if (!b) { if (legendNodes) { legendEl.style.display = 'none'; } else { legendEl.innerHTML = ''; } return; }
-  legendEl.style.display = '';
+  if (!b) {
+    if (legendNodes) { legendEl.style.display = 'none'; } else { legendEl.innerHTML = ''; }
+    pushHudToNative('', '', '', '', '', 0);
+    return;
+  }
   const nd = ensureLegendNodes();
   const f = v => Number(v).toFixed(priceDec);
-  nd.o.nodeValue = f(b.open);
-  nd.h.nodeValue = f(b.high);
-  nd.l.nodeValue = f(b.low);
-  nd.c.nodeValue = f(b.close);
-  if (Number.isFinite(currentSpread) && currentSpread >= 0 && !showTime) {
-    nd.spr.textContent = 'SPR ' + f(currentSpread);
-    nd.spr.style.display = '';
-  } else {
-    nd.spr.style.display = 'none';
-  }
+  const oStr = f(b.open);
+  const hStr = f(b.high);
+  const lStr = f(b.low);
+  const cStr = f(b.close);
+
   let previousDaily = null;
-  if (!showTime && d1Candles.length >= 1) {
+  if (d1Candles.length >= 1) {
     const lastChartSec = Number(candles[candles.length - 1].time);
     const lastD1 = d1Candles[d1Candles.length - 1];
     const lastD1Sec = Number(lastD1.time);
@@ -6638,19 +6628,20 @@ function updateLegend(bar, showTime) {
   const dayPrice = Number.isFinite(currentLivePrice) && currentLivePrice > 0 ? currentLivePrice : candles[candles.length - 1].close;
   const dayChange = previousDaily > 0 ? dayPrice - previousDaily : null;
   const dayPct = previousDaily > 0 ? (dayChange / previousDaily) * 100 : null;
-  if (dayChange == null) {
-    nd.dayRow.style.display = 'none';
-  } else {
+  let dayText = '';
+  let dayDir = 0;
+  if (dayChange != null) {
     const absStr = f(Math.abs(dayChange));
     const pctStr = Math.abs(dayPct).toFixed(2);
     const chgZero = Number(absStr) === 0;
     const pctZero = pctStr === '0.00';
     const chgSign = chgZero ? '' : (dayChange > 0 ? '+' : '-');
     const pctSign = pctZero ? '' : (dayPct > 0 ? '+' : '-');
-    nd.dayRow.style.display = '';
-    nd.dayRow.className = (chgZero && pctZero) ? '' : (dayChange > 0 ? 'up' : 'dn');
-    nd.dayVal.nodeValue = `${chgSign}${absStr} (${pctSign}${pctStr}%)`;
+    dayDir = (chgZero && pctZero) ? 0 : (dayChange > 0 ? 1 : -1);
+    dayText = `${chgSign}${absStr} (${pctSign}${pctStr}%)`;
   }
+  pushHudToNative(oStr, hStr, lStr, cStr, dayText, dayDir);
+
   if (showTime) {
     try {
       const barIdx = findBarIndexByTime(candles, Number(b.time));
@@ -6668,9 +6659,14 @@ function updateLegend(bar, showTime) {
       if (Number.isFinite(vol) && vol > 0) parts.push('V ' + (vol >= 1000 ? (vol / 1000).toFixed(1) + 'k' : Math.round(vol)));
       nd.tmRow.textContent = parts.join('  ·  ');
       nd.tmRow.style.display = '';
-    } catch(e) { nd.tmRow.style.display = 'none'; }
+      legendEl.style.display = '';
+    } catch(e) {
+      nd.tmRow.style.display = 'none';
+      legendEl.style.display = 'none';
+    }
   } else {
     nd.tmRow.style.display = 'none';
+    legendEl.style.display = 'none';
   }
 }
 

@@ -97,7 +97,10 @@ class MainActivity : AppCompatActivity() {
     private var headerMeasuredHeight: Int = 0
     private lateinit var statusDot: View
     private var statusPulseAnimator: ObjectAnimator? = null
-    private lateinit var symbolBtn: TextView
+    private lateinit var symbolBtn: LinearLayout
+    private lateinit var symbolNameTv: TextView
+    private lateinit var symbolDayTv: TextView
+    private lateinit var symbolOhlcTv: TextView
     private lateinit var alertBadgeTv: TextView
     private lateinit var reloadBtn: ImageButton
     private var hasResumedOnce = false
@@ -746,6 +749,72 @@ class MainActivity : AppCompatActivity() {
         viewModel.marketRepoSaveMarkets(markets)
     }
 
+    private fun setSymbolButtonTitle(name: String, animate: Boolean = false) {
+        if (!::symbolNameTv.isInitialized) return
+        val label = "$name \u25BE"
+        if (animate) animateButtonText(symbolNameTv, label)
+        else symbolNameTv.text = label
+    }
+
+    private fun updateSymbolButtonHud(
+        o: String,
+        h: String,
+        l: String,
+        c: String,
+        dayText: String,
+        dayDir: Int
+    ) {
+        if (!::symbolOhlcTv.isInitialized || !::symbolDayTv.isInitialized) return
+        if (o.isBlank() || h.isBlank() || l.isBlank() || c.isBlank()) {
+            symbolOhlcTv.visibility = View.GONE
+            symbolOhlcTv.text = ""
+        } else {
+            val ssb = android.text.SpannableStringBuilder()
+            val labelColor = Color.parseColor(UiTheme.TEXT_MUTED)
+            val valColor = Color.parseColor(UiTheme.TEXT_PRIMARY)
+            fun appendPair(prefix: String, label: String, value: String) {
+                if (prefix.isNotEmpty()) ssb.append(prefix)
+                val lStart = ssb.length
+                ssb.append(label).append(' ')
+                ssb.setSpan(
+                    android.text.style.ForegroundColorSpan(labelColor),
+                    lStart,
+                    ssb.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                val vStart = ssb.length
+                ssb.append(value)
+                ssb.setSpan(
+                    android.text.style.ForegroundColorSpan(valColor),
+                    vStart,
+                    ssb.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            appendPair("", "O", o)
+            appendPair("  ", "H", h)
+            appendPair("  ", "L", l)
+            appendPair("  ", "C", c)
+            symbolOhlcTv.text = ssb
+            symbolOhlcTv.visibility = View.VISIBLE
+        }
+
+        if (dayText.isBlank()) {
+            symbolDayTv.visibility = View.GONE
+            symbolDayTv.text = ""
+        } else {
+            symbolDayTv.text = "DAY $dayText"
+            symbolDayTv.setTextColor(
+                when {
+                    dayDir > 0 -> Color.parseColor(UiTheme.BULLISH)
+                    dayDir < 0 -> Color.parseColor(UiTheme.BEARISH)
+                    else -> Color.parseColor(UiTheme.TEXT_MUTED)
+                }
+            )
+            symbolDayTv.visibility = View.VISIBLE
+        }
+    }
+
     private fun selectMarket(idx: Int, forceReload: Boolean = false) {
         if (idx < 0 || idx >= markets.size) return
         val prevSym = markets.getOrNull(currentMarketIdx)?.symbol
@@ -756,9 +825,10 @@ class MainActivity : AppCompatActivity() {
             latestKnownPrice = cachedQuote?.price ?: 0.0
             latestSpread = -1.0
             latestTickAtMs = cachedQuote?.updatedAtMs ?: 0L
+            updateSymbolButtonHud("", "", "", "", "", 0)
         }
         viewModel.marketRepoSaveLastSymbol(m.symbol)
-        animateButtonText(symbolBtn, "${m.name} \u25BE")
+        setSymbolButtonTitle(m.name, animate = true)
         updateAlertBadge()
         reloadFeed(forceReload)
     }
@@ -1073,7 +1143,7 @@ class MainActivity : AppCompatActivity() {
                                     else -> currentMarketIdx
                                 }
                                 saveMarkets()
-                                symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                setSymbolButtonTitle(markets[currentMarketIdx].name)
                                 buildRows()
                             }
                             true
@@ -1198,7 +1268,7 @@ class MainActivity : AppCompatActivity() {
                 if (nm.isNotEmpty()) {
                     m.name = nm
                     saveMarkets()
-                    if (idx == currentMarketIdx) symbolBtn.text = "${m.name} \u25BE"
+                    if (idx == currentMarketIdx) setSymbolButtonTitle(m.name)
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -1231,7 +1301,7 @@ class MainActivity : AppCompatActivity() {
                     latestTickAtMs = 0L
                     selectMarket(currentMarketIdx, false)
                 } else {
-                    symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                    setSymbolButtonTitle(markets[currentMarketIdx].name)
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -2288,16 +2358,63 @@ class MainActivity : AppCompatActivity() {
         }
 
         val hBtn = UiTheme.dp(this@MainActivity, UiTheme.HEADER_BTN_SIZE)
-        symbolBtn = TextView(this).apply {
+        val pillMinH = UiTheme.dp(this@MainActivity, UiTheme.HEADER_HEIGHT)
+        symbolNameTv = TextView(this).apply {
             UiTheme.styleTextView(this, 11.5f, UiTheme.TEXT_PRIMARY, true, Gravity.CENTER_VERTICAL or Gravity.START)
-            background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
-            setPadding(UiTheme.dp(this@MainActivity, 8), 0, UiTheme.dp(this@MainActivity, 6), 0)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        symbolDayTv = TextView(this).apply {
+            UiTheme.styleTextView(this, 9.5f, UiTheme.TEXT_MUTED, true, Gravity.CENTER_VERTICAL or Gravity.END)
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = UiTheme.dp(this@MainActivity, 6)
+            }
+        }
+        val symbolTopRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(symbolNameTv)
+            addView(symbolDayTv)
+        }
+        symbolOhlcTv = TextView(this).apply {
+            UiTheme.styleTextView(this, 9f, UiTheme.TEXT_PRIMARY, false, Gravity.CENTER_VERTICAL or Gravity.START)
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                this, 7, 9, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+            )
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = UiTheme.dp(this@MainActivity, 1)
+            }
+        }
+        symbolBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
+            setPadding(UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 3), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 3))
+            minimumHeight = pillMinH
             minWidth = UiTheme.dp(this@MainActivity, 72)
-            layoutParams = LinearLayout.LayoutParams(0, hBtn, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             contentDescription = "Select market and watchlist"
             isFocusable = true
+            isClickable = true
+            addView(symbolTopRow)
+            addView(symbolOhlcTv)
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 showSymbolBottomSheet()
@@ -2362,7 +2479,7 @@ class MainActivity : AppCompatActivity() {
         var symPos = markets.indexOfFirst { it.symbol == lastSym }
         if (symPos < 0) symPos = 0
         currentMarketIdx = symPos
-        symbolBtn.text = "${markets[symPos].name} \u25BE"
+        setSymbolButtonTitle(markets[symPos].name)
         val initialQuote = oanda.getCachedWatchlistQuote(isLiveAccount(), markets[symPos].symbol)
         latestKnownPrice = initialQuote?.price ?: 0.0
         latestTickAtMs = initialQuote?.updatedAtMs ?: 0L
@@ -2491,6 +2608,22 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 @JavascriptInterface
+                fun onChartHudUpdate(
+                    o: String,
+                    h: String,
+                    l: String,
+                    c: String,
+                    dayText: String,
+                    dayDir: Int
+                ) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            updateSymbolButtonHud(o, h, l, c, dayText, dayDir)
+                        }
+                    }
+                }
+
+                @JavascriptInterface
                 fun openAlertDialogWithPrice(price: String) {
                     val safe = price.trim()
                     runOnUiThread {
@@ -2538,7 +2671,7 @@ class MainActivity : AppCompatActivity() {
                                     saveMarkets()
                                     if (matchedIdx >= 0) {
                                         currentMarketIdx = matchedIdx
-                                        symbolBtn.text = "${markets[currentMarketIdx].name} \u25BE"
+                                        setSymbolButtonTitle(markets[currentMarketIdx].name)
                                     } else {
                                         currentMarketIdx = 0
                                         latestKnownPrice = 0.0
@@ -3672,7 +3805,7 @@ class MainActivity : AppCompatActivity() {
         activeAlertNotifRefresh = null
         activeWatchlistPollingStarter = null
         if (::syncBar.isInitialized) syncBar.animate().cancel()
-        if (::symbolBtn.isInitialized) symbolBtn.animate().cancel()
+        if (::symbolNameTv.isInitialized) symbolNameTv.animate().cancel()
         drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
         drawSingleTapRunnable = null
         drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
