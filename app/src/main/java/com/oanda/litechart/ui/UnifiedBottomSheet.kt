@@ -153,25 +153,21 @@ object UnifiedBottomSheet {
         }
         val labelTv = TextView(context).apply {
             text = label
-            textSize = UiTheme.SIZE_LABEL
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(UiTheme.TEXT_MUTED))
+            UiTheme.styleTextView(this, UiTheme.SIZE_LABEL, UiTheme.TEXT_MUTED, true)
         }
-        UiTheme.styleTextView(labelTv, UiTheme.SIZE_LABEL, UiTheme.TEXT_MUTED, true)
         row.addView(labelTv)
 
         val valueTv = TextView(context).apply {
             text = value
-            textSize = UiTheme.SIZE_BODY
-            setTextColor(Color.parseColor(valueColor))
+            UiTheme.styleTextView(this, UiTheme.SIZE_BODY, valueColor, false)
         }
-        UiTheme.styleTextView(valueTv, UiTheme.SIZE_BODY, valueColor, false)
         row.addView(valueTv)
 
         if (onClick != null) {
             row.isClickable = true
             row.isFocusable = true
-            row.background = UiTheme.ripplePill(context, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD)
+            row.setPadding(UiTheme.dp(context, 12), UiTheme.dp(context, 10), UiTheme.dp(context, 12), UiTheme.dp(context, 10))
+            row.background = UiTheme.ripplePill(context, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER)
             row.setOnClickListener { onClick() }
         }
 
@@ -186,12 +182,12 @@ object UnifiedBottomSheet {
         label: String,
         onClick: () -> Unit,
         accent: Boolean = false,
-        heightDp: Int = 38
+        heightDp: Int = 40
     ): android.widget.Button {
         val btn = android.widget.Button(context).apply {
             text = label
             isAllCaps = false
-            textSize = UiTheme.sp(context, UiTheme.SIZE_BODY)
+            textSize = UiTheme.SIZE_BODY
             setTypeface(null, if (accent) Typeface.BOLD else Typeface.NORMAL)
             setTextColor(Color.parseColor(if (accent) UiTheme.ACCENT_DARK else UiTheme.TEXT_PRIMARY))
             background = UiTheme.ripplePill(
@@ -203,7 +199,7 @@ object UnifiedBottomSheet {
             minimumHeight = UiTheme.dp(context, heightDp)
             minHeight = UiTheme.dp(context, heightDp)
             stateListAnimator = null
-            setPadding(UiTheme.dp(context, 11), 0, UiTheme.dp(context, 11), 0)
+            setPadding(UiTheme.dp(context, 12), 0, UiTheme.dp(context, 12), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 UiTheme.dp(context, heightDp)

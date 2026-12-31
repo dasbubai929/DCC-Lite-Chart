@@ -57,8 +57,8 @@ object UiTheme {
     const val RADIUS_LG = 12
     const val RADIUS_PILL = 20
 
-    const val HEADER_HEIGHT = 44
-    const val HEADER_BTN_SIZE = 29
+    const val HEADER_HEIGHT = 40
+    const val HEADER_BTN_SIZE = 32
     const val SHEET_HANDLE_SIZE = 38
     const val SHEET_PADDING = 16
     
@@ -66,8 +66,8 @@ object UiTheme {
     const val TOUCH_TARGET_MIN = 48
     
     // Bottom navigation
-    const val BOTTOM_NAV_HEIGHT = 56
-    const val BOTTOM_NAV_ICON_SIZE = 24
+    const val BOTTOM_NAV_HEIGHT = 52
+    const val BOTTOM_NAV_ICON_SIZE = 20
 
     // ═══════════════════════════════════════════════════════════════════════════
     // TYPOGRAPHY (sp)
@@ -86,6 +86,10 @@ object UiTheme {
     fun dp(context: Context, v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
 
+    /**
+     * Converts SP to pixels (e.g. for Paint/Canvas or TypedValue.COMPLEX_UNIT_PX).
+     * Do NOT pass this to TextView.textSize / setTextSize(float), which already expects SP.
+     */
     fun sp(context: Context, v: Float): Float =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, context.resources.displayMetrics)
 
@@ -115,8 +119,8 @@ object UiTheme {
         bold: Boolean = false,
         gravity: Int = Gravity.START or Gravity.CENTER_VERTICAL
     ) {
-        val ctx = tv.context
-        tv.textSize = sp(ctx, size)
+        // TextView.setTextSize(float) expects SP directly; do not convert with sp().
+        tv.textSize = size
         tv.setTextColor(Color.parseColor(color))
         if (bold) tv.setTypeface(null, Typeface.BOLD)
         tv.gravity = gravity
@@ -126,7 +130,7 @@ object UiTheme {
         context: Context,
         iconRes: Int,
         bg: String = SURFACE_SUBTLE,
-        stroke: String = BORDER,
+        stroke: String = BORDER_BRIGHT,
         sizeDp: Int = HEADER_BTN_SIZE
     ): android.widget.ImageButton {
         return android.widget.ImageButton(context).apply {
@@ -151,7 +155,7 @@ object UiTheme {
                 dp(context, 4)
             ).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(context, 10)
+                bottomMargin = dp(context, 8)
             }
         }
 
@@ -173,21 +177,16 @@ object UiTheme {
         }
         val labelTv = TextView(context).apply {
             text = title
-            textSize = sp(context, SIZE_HEADING)
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(titleColor))
+            UiTheme.styleTextView(this, SIZE_HEADING, titleColor, true)
         }
-        UiTheme.styleTextView(labelTv, SIZE_HEADING, titleColor, true)
         col.addView(labelTv)
 
         if (subtitle != null) {
             val subtitleTv = TextView(context).apply {
                 text = subtitle
-                textSize = sp(context, SIZE_CAPTION)
-                setTextColor(Color.parseColor(TEXT_MUTED))
+                UiTheme.styleTextView(this, SIZE_CAPTION, TEXT_MUTED, false)
                 setPadding(0, dp(context, 2), 0, 0)
             }
-            UiTheme.styleTextView(subtitleTv, SIZE_CAPTION, TEXT_MUTED, false)
             col.addView(subtitleTv)
         }
         return col

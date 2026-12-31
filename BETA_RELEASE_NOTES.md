@@ -8,21 +8,12 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## What's new
 
-- P2 refactor: Extracted `MarketRepository` and `AlertRepository` from MainActivity; added `MainViewModel` holding UI state (markets, symbol/timeframe, connection, alert badge) via StateFlow. MainActivity now delegates data persistence to repositories and observes ViewModel state.
-- P3 refactor: Replaced foreground-service alert polling with WorkManager. Added `AlertPollWorker` (periodic price polling + alert evaluation) and `AlertWorkerController` (enqueue/cancel). `PriceAlertService` kept for backwards compatibility but no longer started as a foreground service.
-- Extracted `AlertStore` from `PriceAlertService.kt` into its own file for shared use by repositories and workers.
-- Fix Kotlin compilation errors in MainActivity.kt that blocked the beta CI build:
-  - Replace 4-argument `Triple` in overflow sheet with dedicated `OverflowItem` data class.
-  - Fix `this` reference inside `.apply { }` blocks on views — use `this@MainActivity` so `UiTheme.dp/sp/pill/ripplePill` receive a `Context` instead of a `View`.
-- Beta pre-releases now show these repository-versioned release notes instead of a generic automated message.
-- Each pre-release body ends with auto-generated build metadata: app version (`1.0.<run>`), pre-release tag (`beta-build-<run>`), commit SHA and channel.
-- The same notes appear in the GitHub Actions run summary for easy review.
-- The APK version continues to increment automatically from the Actions run number.
+- **Fixed double-scaled text sizing across the entire app** — `UiTheme.sp()` returns pixels, but `TextView.textSize` expects SP, causing ~2.75–3× oversized/clipped text across the top header, alert badge, bottom navigation bar, watchlist, timeframe sheet, alerts sheet, overflow menu, and API dialog. Fixed `UiTheme.styleTextView()`, `UiTheme.sheetHeader()`, `UnifiedBottomSheet.actionButton()`, and all 36 `MainActivity.kt` call sites to use plain SP values.
+- **Balanced top header bar & button dimensions** — standardized `symbolBtn`, `timeframeBtn`, `reloadBtn`, `alertBtn`, `settingsBtn`, `drawBtn`, and `overflowBtn` to a uniform `32dp` height (`40dp` compact header total), lowered `symbolBtn` `minWidth` from `120dp` to `72dp` so nothing overflows on 360dp phones, resized the alert badge (`14dp` height, `8.5sp` text) and bell icon (`18dp`), and aligned button margins cleanly.
+- **Fixed bottom navigation bar layout & behavior** — removed the hardcoded `28dp` `safeBottomInset()` gap stacked on top of `fitsSystemWindows = true`, added a `1dp` top divider, switched to sleek `52dp` height with `20dp` icons and subtle active-tab pill highlighting instead of 4 glued-together grey boxes, replaced the Alerts tab's chart icon with `ic_bell`, tracked `activeAiNewsDialog` for cleanup, allowed reopening modal tabs, and reset the active highlight back to Chart when sheets dismiss.
+- **Fixed broken/misaligned vector icons** — centered the three dots vertically in `ic_overflow.xml` (previously crooked at `y=4/8/16`) and replaced the malformed path in `ic_watchlist.xml` with a clean list icon.
+- **Sheet & button polish** — added horizontal padding to timeframe chips, uniform `20dp` icons and `48dp` minimum row height in the overflow sheet, larger touch target + ripple on the watchlist `⋮` button, explicit `12.5sp` text size on the alert price input, `6dp` spacing between alert Edit/Delete buttons, and balanced padding on clickable `UnifiedBottomSheet.actionRow()` rows.
 
 ## Notes
 
-- Fix: `overflowBtn` was declared as `lateinit` but never initialized, causing `UninitializedPropertyAccessException` on app launch. Added overflow button creation and `ic_overflow` drawable.
-- Fix: Added crash logger — uncaught exceptions are written to `Android/data/com.oanda.litechart/cache/dcc_crash_log.txt` (readable from Termux) to diagnose silent crashes without adb/logcat.
-- Fix: Made `aiNewsRepo` lazy in MainViewModel (eager init of AiNewsRepository was crashing ViewModel construction).
-- Fix: Reverted ViewModel initialization to `by viewModel()` with `AndroidViewModelFactory` for proper `Application` injection.
-- App behavior preserved: alerts still poll and fire via WorkManager instead of a foreground service.
+- All Volume Profile, JVM unit tests, and Android Lint checks continue to run in CI on every beta push.
