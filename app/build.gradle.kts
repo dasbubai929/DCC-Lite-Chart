@@ -20,12 +20,11 @@ android {
     }
 
     signingConfigs {
-        create("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
+        val debug = signingConfigs.getByName("debug")
+        debug.storeFile = file("debug.keystore")
+        debug.storePassword = "android"
+        debug.keyAlias = "androiddebugkey"
+        debug.keyPassword = "android"
     }
 
     buildTypes {
