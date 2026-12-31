@@ -613,9 +613,7 @@ class MainActivity : AppCompatActivity() {
     private fun onBottomNavItemSelected(key: String) {
         setBottomNavActive(key)
         when (key) {
-            "chart" -> {
-                // Already on chart screen
-            }
+            "timeframe" -> showTimeframeSheet()
             "watchlist" -> showSymbolBottomSheet()
             "draw" -> {
                 js("window.openDrawingPopup();")
@@ -2353,7 +2351,7 @@ class MainActivity : AppCompatActivity() {
 
         topBar.addView(statusDot)
         topBar.addView(symbolBtn)
-        topBar.addView(timeframeBtn)
+        // timeframeBtn moved to bottom navigation bar
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
         topBar.addView(settingsBtn)
@@ -2827,7 +2825,7 @@ class MainActivity : AppCompatActivity() {
         }
         
         val navItems = listOf(
-            Triple("chart", R.drawable.ic_chart, "Chart"),
+            Triple("timeframe", R.drawable.ic_timeframe, "Timeframe"),
             Triple("watchlist", R.drawable.ic_watchlist, "Watchlist"),
             Triple("draw", R.drawable.ic_draw, "Drawing"),
             Triple("ai", R.drawable.ic_ai_news, "AI News")
@@ -2888,6 +2886,66 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     true
+                }
+                // Double-tap & hold to clear all chart drawings
+                var drawLastTapUpMs = 0L
+                var drawHoldRunnable: Runnable? = null
+                var drawDoubleTapCandidate = false
+                btn.setOnTouchListener { v, ev ->
+                    val touchSlop = UiTheme.dp(this@MainActivity, 10).toFloat()
+                    val inBounds = ev.x >= -touchSlop && ev.x <= v.width + touchSlop &&
+                        ev.y >= -touchSlop && ev.y <= v.height + touchSlop
+                    when (ev.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            val nowMs = System.currentTimeMillis()
+                            val isSecondTap = (nowMs - drawLastTapUpMs) in 1L..320L
+                            drawDoubleTapCandidate = isSecondTap
+                            if (isSecondTap) {
+                                drawLastTapUpMs = 0L
+                                val holdRunnable = Runnable {
+                                    if (!isFinishing && !isDestroyed && pageReady && v.isPressed && drawDoubleTapCandidate) {
+                                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        js("window.openClearCurrentChartConfirm && window.openClearCurrentChartConfirm();")
+                                    }
+                                }
+                                drawHoldRunnable = holdRunnable
+                                mainHandler.postDelayed(holdRunnable, 420L)
+                            }
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            if (!inBounds) {
+                                drawHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                                drawHoldRunnable = null
+                                drawDoubleTapCandidate = false
+                                v.cancelLongPress()
+                            }
+                        }
+                        android.view.MotionEvent.ACTION_UP -> {
+                            drawHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                            drawHoldRunnable = null
+                            val wasDouble = drawDoubleTapCandidate
+                            drawDoubleTapCandidate = false
+                            v.cancelLongPress()
+                            v.isPressed = false
+                            v.jumpDrawablesToCurrentState()
+                            if (!inBounds) {
+                                drawLastTapUpMs = 0L
+                                return@setOnTouchListener true
+                            }
+                            if (!wasDouble) {
+                                drawLastTapUpMs = System.currentTimeMillis()
+                            }
+                        }
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            drawHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                            drawHoldRunnable = null
+                            drawDoubleTapCandidate = false
+                            v.cancelLongPress()
+                            v.isPressed = false
+                            v.jumpDrawablesToCurrentState()
+                        }
+                    }
+                    false
                 }
             }
             bottomNav.addView(btn)

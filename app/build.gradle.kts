@@ -20,7 +20,7 @@ android {
     }
 
     signingConfigs {
-        create("release") {
+        create("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
