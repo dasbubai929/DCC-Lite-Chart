@@ -13,6 +13,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 enum class ProviderKeyType(val prefKey: String, val label: String) {
+    APIHUB("apihub_shared_key_enc", "APIHub (Investing.com & TradingView)"),
     APIHUB_INVESTING("apihub_investing_key_enc", "Investing.com (APIHub)"),
     APIHUB_TRADINGVIEW("apihub_tradingview_key_enc", "TradingView (APIHub)"),
     GEMINI("gemini_key_enc", "Google Gemini API"),
@@ -139,7 +140,13 @@ class SecureKeyStore(
     @Synchronized
     fun hasUnreadableKeyData(type: ProviderKeyType): Boolean {
         val rawPresent = !store.getString(type.poolPrefKey).isNullOrBlank() ||
-            !store.getString(type.prefKey).isNullOrBlank()
+            !store.getString(type.prefKey).isNullOrBlank() ||
+            (type == ProviderKeyType.APIHUB && (
+                !store.getString(ProviderKeyType.APIHUB_INVESTING.poolPrefKey).isNullOrBlank() ||
+                    !store.getString(ProviderKeyType.APIHUB_INVESTING.prefKey).isNullOrBlank() ||
+                    !store.getString(ProviderKeyType.APIHUB_TRADINGVIEW.poolPrefKey).isNullOrBlank() ||
+                    !store.getString(ProviderKeyType.APIHUB_TRADINGVIEW.prefKey).isNullOrBlank()
+                ))
         return rawPresent && getKeyList(type).isEmpty()
     }
 
@@ -147,9 +154,15 @@ class SecureKeyStore(
     fun removeKey(type: ProviderKeyType) {
         store.remove(type.prefKey)
         store.remove(type.poolPrefKey)
+        if (type == ProviderKeyType.APIHUB) {
+            store.remove(ProviderKeyType.APIHUB_INVESTING.prefKey)
+            store.remove(ProviderKeyType.APIHUB_INVESTING.poolPrefKey)
+            store.remove(ProviderKeyType.APIHUB_TRADINGVIEW.prefKey)
+            store.remove(ProviderKeyType.APIHUB_TRADINGVIEW.poolPrefKey)
+        }
     }
 
-    // ---------------- Priority-ordered Key Pool API (Investing & TradingView) ----------------
+    // ---------------- Priority-ordered Key Pool API (APIHub, Gemini & Groq) ----------------
 
     @Synchronized
     fun getKeyList(type: ProviderKeyType): List<String> {
@@ -170,10 +183,28 @@ class SecureKeyStore(
             }
         }
         // Backward-compat: single saved key becomes Key #1 cleanly.
-        val legacyEnc = store.getString(type.prefKey) ?: return emptyList()
-        if (legacyEnc.isBlank()) return emptyList()
-        val legacyKey = cipher.decrypt(legacyEnc)?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
-        return listOf(legacyKey)
+        val legacyEnc = store.getString(type.prefKey)
+        if (!legacyEnc.isNullOrBlank()) {
+            val legacyKey = cipher.decrypt(legacyEnc)?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+            return listOf(legacyKey)
+        }
+        // Automatic one-time migration from separate Investing/TradingView APIHub pools into unified APIHUB.
+        if (type == ProviderKeyType.APIHUB) {
+            val merged = LinkedHashSet<String>()
+            merged.addAll(getKeyList(ProviderKeyType.APIHUB_INVESTING))
+            merged.addAll(getKeyList(ProviderKeyType.APIHUB_TRADINGVIEW))
+            if (merged.isNotEmpty()) {
+                val list = merged.toList()
+                if (saveKeyList(ProviderKeyType.APIHUB, list)) {
+                    store.remove(ProviderKeyType.APIHUB_INVESTING.prefKey)
+                    store.remove(ProviderKeyType.APIHUB_INVESTING.poolPrefKey)
+                    store.remove(ProviderKeyType.APIHUB_TRADINGVIEW.prefKey)
+                    store.remove(ProviderKeyType.APIHUB_TRADINGVIEW.poolPrefKey)
+                }
+                return list
+            }
+        }
+        return emptyList()
     }
 
     @Synchronized

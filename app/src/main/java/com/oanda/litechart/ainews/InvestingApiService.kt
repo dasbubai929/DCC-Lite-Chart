@@ -276,7 +276,7 @@ class InvestingApiService(
     private suspend fun executeGet(url: String): AiNewsResult<String> =
         ApiHubPoolExecutor.executePoolGet(
             provider = ApiHubProvider.INVESTING,
-            keyType = ProviderKeyType.APIHUB_INVESTING,
+            keyType = ProviderKeyType.APIHUB,
             allowedPrefix = "$BASE_URL/",
             url = url,
             keyStore = keyStore,

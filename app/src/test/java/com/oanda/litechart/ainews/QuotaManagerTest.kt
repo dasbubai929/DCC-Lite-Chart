@@ -206,4 +206,21 @@ class QuotaManagerTest {
         nowMs += 61_000L
         assertTrue(qm.reserveGeminiCall("gemini-3.8-flash") is QuotaReservation.Allowed)
     }
+
+    @Test
+    fun unifiedApiHubKeyPoolMigratesLegacyInvestingAndTradingViewKeys() {
+        val kv = InMemoryKeyValueStore()
+        val ks = SecureKeyStore(kv, TestCipher())
+        ks.addKeysBatch(ProviderKeyType.APIHUB_INVESTING, "hub_key_1, hub_key_2")
+        ks.addKeysBatch(ProviderKeyType.APIHUB_TRADINGVIEW, "hub_key_2, hub_key_3")
+
+        val migrated = ks.getKeyList(ProviderKeyType.APIHUB)
+        assertEquals(listOf("hub_key_1", "hub_key_2", "hub_key_3"), migrated)
+        assertTrue(ks.getKeyList(ProviderKeyType.APIHUB_INVESTING).isEmpty())
+        assertTrue(ks.getKeyList(ProviderKeyType.APIHUB_TRADINGVIEW).isEmpty())
+        assertTrue(ks.hasKey(ProviderKeyType.APIHUB))
+
+        ks.removeKey(ProviderKeyType.APIHUB)
+        assertFalse(ks.hasKey(ProviderKeyType.APIHUB))
+    }
 }

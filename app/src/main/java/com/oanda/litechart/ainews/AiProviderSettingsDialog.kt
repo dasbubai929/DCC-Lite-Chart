@@ -31,7 +31,9 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -794,7 +796,10 @@ object AiProviderSettingsDialog {
                     val rawKey = keys[i]
                     val fp = SecureKeyStore.keyFingerprint(rawKey)
                     val st = repo.quotaManager.getKeyState(provider, rawKey, isFirstKey = (i == 0))
-                    val cd = cooldownText(st.cooldownUntilMs)
+                    val tvSt = if (keyType == ProviderKeyType.APIHUB) {
+                        repo.quotaManager.getKeyState(ApiHubProvider.TRADINGVIEW, rawKey, isFirstKey = (i == 0))
+                    } else null
+                    val cd = cooldownText(maxOf(st.cooldownUntilMs, tvSt?.cooldownUntilMs ?: 0L))
                     val isActive = i == summary.activeKeyIndex
                     val slotCard = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
@@ -817,9 +822,11 @@ object AiProviderSettingsDialog {
                             rightMargin = dp(6)
                         }
                     })
+                    val any402 = st.paymentBlocked402 || (tvSt?.paymentBlocked402 == true)
+                    val anyAuthInvalid = st.authInvalid || (tvSt?.authInvalid == true)
                     val (pillText, pillFg, pillBg) = when {
-                        st.paymentBlocked402 -> Triple("402 BLOCKED", ERR_RED, ERR_BG)
-                        st.authInvalid -> Triple("INVALID", ERR_RED, ERR_BG)
+                        any402 -> Triple("402 BLOCKED", ERR_RED, ERR_BG)
+                        anyAuthInvalid -> Triple("INVALID", ERR_RED, ERR_BG)
                         cd != null -> Triple("429 WAIT", WARN_AMBER, WARN_BG)
                         st.limitReached || st.usedCount >= st.hardLimit -> Triple("CAP REACHED", WARN_AMBER, WARN_BG)
                         isActive -> Triple("ACTIVE", OK_GREEN, OK_BG)
@@ -833,13 +840,20 @@ object AiProviderSettingsDialog {
                     tintProgress(slotBar, st.usedCount, st.hardLimit)
                     slotCard.addView(slotBar)
 
-                    val lastOk = if (st.lastSuccessMs > 0L) MarketTextUtils.formatIstDateTime(st.lastSuccessMs) else "Never"
+                    val lastOkMs = maxOf(st.lastSuccessMs, tvSt?.lastSuccessMs ?: 0L)
+                    val lastOk = if (lastOkMs > 0L) MarketTextUtils.formatIstDateTime(lastOkMs) else "Never"
+                    val errText = st.lastError?.takeIf { it.isNotBlank() } ?: tvSt?.lastError?.takeIf { it.isNotBlank() }
+                    val usageLine = if (tvSt != null) {
+                        "${st.monthKey}: Inv ${st.usedCount}/${st.hardLimit} · TV ${tvSt.usedCount}/${tvSt.hardLimit} · Last OK: $lastOk"
+                    } else {
+                        "${st.monthKey}: ${st.usedCount}/${st.hardLimit} used · Last OK: $lastOk"
+                    }
                     slotCard.addView(TextView(activity).apply {
-                        text = "${st.monthKey}: ${st.usedCount}/${st.hardLimit} used · Last OK: $lastOk" +
+                        text = usageLine +
                             (if (cd != null) "\n$cd" else "") +
-                            (if (!st.lastError.isNullOrBlank()) "\n${st.lastError}" else "")
+                            (if (!errText.isNullOrBlank()) "\n$errText" else "")
                         textSize = 9.5f
-                        setTextColor(Color.parseColor(if (!st.lastError.isNullOrBlank()) WARN_AMBER else TEXT_MUTED))
+                        setTextColor(Color.parseColor(if (!errText.isNullOrBlank()) WARN_AMBER else TEXT_MUTED))
                         setPadding(0, 0, 0, dp(6))
                     })
 
@@ -888,7 +902,7 @@ object AiProviderSettingsDialog {
                             }
                         })
                     }
-                    if (st.paymentBlocked402) {
+                    if (any402) {
                         rowBtns.addView(Button(activity).apply {
                             text = "Clear 402"; isAllCaps = false; textSize = 10f
                             setTextColor(Color.parseColor(WARN_AMBER))
@@ -903,6 +917,9 @@ object AiProviderSettingsDialog {
                                         .setMessage("Monthly usage count will NOT reset.")
                                         .setPositiveButton("Clear") { _, _ ->
                                             repo.quotaManager.acknowledgeKey402Block(provider, fp)
+                                            if (keyType == ProviderKeyType.APIHUB) {
+                                                repo.quotaManager.acknowledgeKey402Block(ApiHubProvider.TRADINGVIEW, fp)
+                                            }
                                             refreshUi(); onChanged?.invoke()
                                         }
                                         .setNegativeButton("Cancel", null)
@@ -921,7 +938,7 @@ object AiProviderSettingsDialog {
                         setOnClickListener {
                             showNested(
                                 AlertDialog.Builder(activity)
-                                    .setTitle("Remove ${provider.displayName} Key ${i + 1}?")
+                                    .setTitle("Remove ${if (keyType == ProviderKeyType.APIHUB) "APIHub" else provider.displayName} Key ${i + 1}?")
                                     .setMessage("This removes the saved key (${repo.keyStore.maskKey(rawKey)}). Monthly usage history for this key fingerprint is preserved.")
                                     .setPositiveButton("Remove") { _, _ ->
                                         repo.keyStore.removeKeyAt(keyType, i)
@@ -944,6 +961,9 @@ object AiProviderSettingsDialog {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
                     val v = (seekBar?.progress ?: 0) + 1
                     repo.quotaManager.setProviderMonthlyLimit(provider, v)
+                    if (keyType == ProviderKeyType.APIHUB) {
+                        repo.quotaManager.setProviderMonthlyLimit(ApiHubProvider.TRADINGVIEW, v)
+                    }
                     refreshUi(); onChanged?.invoke()
                 }
             })
@@ -956,7 +976,7 @@ object AiProviderSettingsDialog {
                 val added = repo.keyStore.addKeysBatch(keyType, raw)
                 if (added > 0) {
                     input.setText("")
-                    Toast.makeText(activity, "Added $added ${provider.displayName} key(s).", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, "Added $added ${if (keyType == ProviderKeyType.APIHUB) "APIHub" else provider.displayName} key(s).", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(activity, "No new unique keys found (duplicates ignored).", Toast.LENGTH_SHORT).show()
                 }
@@ -965,7 +985,7 @@ object AiProviderSettingsDialog {
             clearAllBtn.setOnClickListener {
                 showNested(
                     AlertDialog.Builder(activity)
-                        .setTitle("Remove all ${provider.displayName} keys?")
+                        .setTitle("Remove all ${if (keyType == ProviderKeyType.APIHUB) "APIHub" else provider.displayName} keys?")
                         .setMessage("Cached data and monthly counters are preserved.")
                         .setPositiveButton("Remove All") { _, _ ->
                             repo.keyStore.removeKey(keyType)
@@ -986,58 +1006,37 @@ object AiProviderSettingsDialog {
             return card to ::refreshUi
         }
 
-        // Card 1: Investing.com (Priority Key Pool)
-        val (invCard, _) = buildApiHubProviderCard(
-            heading = "1. Investing.com (APIHub)",
-            subtitle = "Calendar, history, news & analysis · Priority key pool",
-            keyType = ProviderKeyType.APIHUB_INVESTING,
+        // Card 1: Shared APIHub Key Pool (Investing.com + TradingView)
+        val (apiHubCard, _) = buildApiHubProviderCard(
+            heading = "1. APIHub (Investing.com & TradingView)",
+            subtitle = "Calendar, news, analysis & TradingView ideas · Shared key pool",
+            keyType = ProviderKeyType.APIHUB,
             provider = ApiHubProvider.INVESTING,
-            hint = "Paste key or key1, key2, key3"
-        ) { rawKey, isFirst, done ->
-            scope.launch {
-                val res = repo.testInvestingKey(rawKey, isFirst)
-                when (res) {
-                    is AiNewsResult.Success -> Toast.makeText(activity, "Investing.com OK · ${res.data} calendar events cached (1 credit).", Toast.LENGTH_LONG).show()
-                    is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
-                }
-                done()
-            }
-        }
-        body.addView(invCard)
-
-        // Card 2: TradingView (Priority Key Pool)
-        val (tvCard, _) = buildApiHubProviderCard(
-            heading = "2. TradingView (APIHub)",
-            subtitle = "Symbol news & trading ideas · Priority key pool",
-            keyType = ProviderKeyType.APIHUB_TRADINGVIEW,
-            provider = ApiHubProvider.TRADINGVIEW,
-            hint = "Paste key or key1, key2, key3"
+            hint = "Paste APIHub key or key1, key2, key3"
         ) { rawKey, isFirst, done ->
             val activeSym = activeSymbolProvider?.invoke()
-            val mappedSym = TradingViewSymbolMapper.mapToTradingViewSymbol(activeSym)
-            val usedFallback = mappedSym == null
             scope.launch {
-                val res = repo.testTradingViewKey(rawKey, isFirst, activeSym)
-                when (res) {
-                    is AiNewsResult.Success -> {
-                        val fallbackNote = if (usedFallback) {
-                            " (${activeSym?.takeIf { it.isNotBlank() } ?: "active symbol"} unmapped — tested ${TradingViewSymbolMapper.DEFAULT_TEST_SYMBOL})"
-                        } else ""
-                        Toast.makeText(
-                            activity,
-                            "TradingView OK · ${res.data.second} items cached for ${res.data.first}$fallbackNote (1 credit).",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                    is AiNewsResult.Failure -> Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show()
+                val (invRes, tvRes) = coroutineScope {
+                    val invDeferred = async { repo.testInvestingKey(rawKey, isFirst) }
+                    val tvDeferred = async { repo.testTradingViewKey(rawKey, isFirst, activeSym) }
+                    invDeferred.await() to tvDeferred.await()
                 }
+                val invMsg = when (invRes) {
+                    is AiNewsResult.Success -> "Inv OK (${invRes.data} events)"
+                    is AiNewsResult.Failure -> "Inv Err: ${invRes.message}"
+                }
+                val tvMsg = when (tvRes) {
+                    is AiNewsResult.Success -> "TV OK (${tvRes.data.second} items for ${tvRes.data.first})"
+                    is AiNewsResult.Failure -> "TV Err: ${tvRes.message}"
+                }
+                Toast.makeText(activity, "$invMsg · $tvMsg", Toast.LENGTH_LONG).show()
                 done()
             }
         }
-        body.addView(tvCard)
+        body.addView(apiHubCard)
 
         // ============================================================
-        // CARD 3: Google Gemini API (Multi-Key Pool + Optional Advanced Models)
+        // CARD 2: Google Gemini API (Multi-Key Pool + Optional Advanced Models)
         // ============================================================
         val gmCard = makeCard()
         val gmHead = LinearLayout(activity).apply {
@@ -1051,7 +1050,7 @@ object AiProviderSettingsDialog {
             }
         }
         gmTitleCol.addView(TextView(activity).apply {
-            text = "3. Google Gemini API"
+            text = "2. Google Gemini API"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(TEXT_PRIMARY))
@@ -1649,7 +1648,7 @@ object AiProviderSettingsDialog {
             }
         }
         groqTitleCol.addView(TextView(activity).apply {
-            text = "4. Groq API (Shared Key Pool)"
+            text = "3. Groq API (Shared Key Pool)"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(TEXT_PRIMARY))

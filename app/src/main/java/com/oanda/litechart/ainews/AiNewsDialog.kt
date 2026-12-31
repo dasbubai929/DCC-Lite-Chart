@@ -319,10 +319,9 @@ object AiNewsDialog {
         }
 
         fun updateHeaderChips() {
-            val invKeys = repo.keyStore.getKeyList(ProviderKeyType.APIHUB_INVESTING)
-            val tvKeys = repo.keyStore.getKeyList(ProviderKeyType.APIHUB_TRADINGVIEW)
-            val inv = repo.quotaManager.getPoolSummary(ApiHubProvider.INVESTING, invKeys)
-            val tv = repo.quotaManager.getPoolSummary(ApiHubProvider.TRADINGVIEW, tvKeys)
+            val apiHubKeys = repo.keyStore.getKeyList(ProviderKeyType.APIHUB)
+            val inv = repo.quotaManager.getPoolSummary(ApiHubProvider.INVESTING, apiHubKeys)
+            val tv = repo.quotaManager.getPoolSummary(ApiHubProvider.TRADINGVIEW, apiHubKeys)
             val gm = repo.quotaManager.getGeminiState()
             invChipTv.text = "Inv ${inv.totalUsed}/${inv.totalLimit}"
             invChipTv.setTextColor(Color.parseColor(when {
@@ -1042,11 +1041,11 @@ object AiNewsDialog {
                                 MarketTextUtils.storyMatchesCurrency(s, newsCurrencyFilter) &&
                                 (q.isEmpty() || s.headline.lowercase(Locale.US).contains(q) || s.summary.orEmpty().lowercase(Locale.US).contains(q) || s.source.orEmpty().lowercase(Locale.US).contains(q) || s.author.orEmpty().lowercase(Locale.US).contains(q))
                         }
-                        val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_INVESTING)
+                        val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB)
                         when {
                             customStatus != null -> setStatus(customStatus, fg, bg, stroke)
                             !initialLoadDone -> setStatus("Loading cached ${if (isAn) "analysis" else "news"}…", TEXT_MUTED, BG_SUBCARD, STROKE)
-                            !hasKey && src.isEmpty() -> { setStatus("Investing.com key not configured.", AMBER_MED, WARN_BG, "#59451F"); ctaBtn.visibility = View.VISIBLE }
+                            !hasKey && src.isEmpty() -> { setStatus("APIHub key not configured.", AMBER_MED, WARN_BG, "#59451F"); ctaBtn.visibility = View.VISIBLE }
                             src.isEmpty() -> setStatus("No cached Investing.com ${if (isAn) "analysis" else "news"} yet. Tap Refresh.", TEXT_MUTED, BG_SUBCARD, STROKE)
                             else -> setStatus("Showing ${filtered.size} of ${src.size} items${formatRelativeAge(lastMs)?.let { " · Updated $it" }.orEmpty()}", TEXT_MUTED, BG_SUBCARD, STROKE)
                         }
@@ -1059,7 +1058,7 @@ object AiNewsDialog {
                     NewsSection.TV_NEWS -> {
                         if (rv.adapter !== storyAdapter) rv.adapter = storyAdapter
                         val tvSym = currentTvSymbol()
-                        val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_TRADINGVIEW)
+                        val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB)
                         val filtered = cachedTvNews.filter { s ->
                             (!newsBookmarksOnly || s.isBookmarked) &&
                                 (q.isEmpty() || s.headline.lowercase(Locale.US).contains(q) || s.source.orEmpty().lowercase(Locale.US).contains(q))
@@ -1067,7 +1066,7 @@ object AiNewsDialog {
                         when {
                             customStatus != null -> setStatus(customStatus, fg, bg, stroke)
                             tvSym == null -> setStatus("Unsupported symbol for TradingView (${currentActiveDccSymbol() ?: "none"}).", AMBER_MED, WARN_BG, "#59451F")
-                            !hasKey && cachedTvNews.isEmpty() -> { setStatus("TradingView key not configured.", AMBER_MED, WARN_BG, "#59451F"); ctaBtn.visibility = View.VISIBLE }
+                            !hasKey && cachedTvNews.isEmpty() -> { setStatus("APIHub key not configured.", AMBER_MED, WARN_BG, "#59451F"); ctaBtn.visibility = View.VISIBLE }
                             cachedTvNews.isEmpty() -> setStatus("$tvSym · No cached news yet.", TEXT_MUTED, BG_SUBCARD, STROKE)
                             else -> setStatus("$tvSym · ${filtered.size} news items${formatRelativeAge(lastTvNewsMs)?.let { " · Updated $it" }.orEmpty()}", TEXT_MUTED, BG_SUBCARD, STROKE)
                         }
@@ -1080,14 +1079,14 @@ object AiNewsDialog {
                     NewsSection.IDEAS -> {
                         if (rv.adapter !== ideaAdapter) rv.adapter = ideaAdapter
                         val tvSym = currentTvSymbol()
-                        val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_TRADINGVIEW)
+                        val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB)
                         val filtered = cachedTvIdeas.filter { idea ->
                             q.isEmpty() || idea.title.lowercase(Locale.US).contains(q) || idea.description.orEmpty().lowercase(Locale.US).contains(q) || idea.author.orEmpty().lowercase(Locale.US).contains(q)
                         }
                         when {
                             customStatus != null -> setStatus(customStatus, fg, bg, stroke)
                             tvSym == null -> setStatus("Unsupported symbol for TradingView (${currentActiveDccSymbol() ?: "none"}).", AMBER_MED, WARN_BG, "#59451F")
-                            !hasKey && cachedTvIdeas.isEmpty() -> { setStatus("TradingView key not configured.", AMBER_MED, WARN_BG, "#59451F"); ctaBtn.visibility = View.VISIBLE }
+                            !hasKey && cachedTvIdeas.isEmpty() -> { setStatus("APIHub key not configured.", AMBER_MED, WARN_BG, "#59451F"); ctaBtn.visibility = View.VISIBLE }
                             cachedTvIdeas.isEmpty() -> setStatus("$tvSym · No cached ideas yet.", TEXT_MUTED, BG_SUBCARD, STROKE)
                             else -> setStatus("$tvSym · ${filtered.size} ideas${formatRelativeAge(lastTvIdeasMs)?.let { " · Updated $it" }.orEmpty()}", TEXT_MUTED, BG_SUBCARD, STROKE)
                         }
@@ -1103,7 +1102,7 @@ object AiNewsDialog {
                 val sec = activeNewsSection
                 val dccSym = currentActiveDccSymbol()
                 val tvSym = currentTvSymbol()
-                val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_TRADINGVIEW)
+                val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB)
                 if (hasKey && tvSym != null && (sec == NewsSection.TV_NEWS || sec == NewsSection.IDEAS)) {
                     val failKey = "${sec.name}:$tvSym"
                     if (!failedTvAutoKeys.contains(failKey)) {
@@ -1259,7 +1258,7 @@ object AiNewsDialog {
                     if (calDateStr != targetDate) return@launch
                     cachedCalendar = events; lastCalFetchMs = fetchMs
                     syncDateHeader(); syncCalCcyChips()
-                    val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_INVESTING)
+                    val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB)
                     if (fetchMs == 0L && hasKey && calAutoFetchWeekKey != weekStart && !failedAutoFetchWeeks.contains(weekStart)) {
                         calAutoFetchWeekKey = weekStart; setBusy(true)
                         val res = repo.refreshCalendarForDate(targetDate, force = false)
@@ -1380,11 +1379,11 @@ object AiNewsDialog {
                         (calCurrencyFilter == "ALL" || e.currency.equals(calCurrencyFilter, ignoreCase = true)) &&
                         (q.isEmpty() || e.title.lowercase(Locale.US).contains(q) || e.currency.lowercase(Locale.US).contains(q) || e.country.orEmpty().lowercase(Locale.US).contains(q))
                 }
-                val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB_INVESTING)
+                val hasKey = repo.keyStore.hasKey(ProviderKeyType.APIHUB)
                 when {
                     customStatus != null -> { statusTv.text = customStatus; statusTv.setTextColor(Color.parseColor(fg)); statusTv.background = rounded(bg, 9, stroke) }
                     !initialLoadDone -> statusTv.text = "Loading cached events…"
-                    !hasKey && cachedCalendar.isEmpty() -> { statusTv.text = "Investing.com key not configured."; statusTv.setTextColor(Color.parseColor(AMBER_MED)); statusTv.background = rounded(WARN_BG, 9, "#59451F"); ctaBtn.visibility = View.VISIBLE }
+                    !hasKey && cachedCalendar.isEmpty() -> { statusTv.text = "APIHub key not configured."; statusTv.setTextColor(Color.parseColor(AMBER_MED)); statusTv.background = rounded(WARN_BG, 9, "#59451F"); ctaBtn.visibility = View.VISIBLE }
                     cachedCalendar.isEmpty() -> { statusTv.text = "No cached events for $calDateStr."; statusTv.setTextColor(Color.parseColor(TEXT_MUTED)); statusTv.background = rounded(BG_SUBCARD, 9, STROKE) }
                     else -> { statusTv.text = "Showing ${filtered.size} of ${cachedCalendar.size} events${formatRelativeAge(lastCalFetchMs)?.let { " · Updated $it" }.orEmpty()}"; statusTv.setTextColor(Color.parseColor(TEXT_MUTED)); statusTv.background = rounded(BG_SUBCARD, 9, STROKE) }
                 }

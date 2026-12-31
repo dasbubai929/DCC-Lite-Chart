@@ -160,7 +160,7 @@ class TradingViewApiService(
     private suspend fun executeGet(url: String): AiNewsResult<String> =
         ApiHubPoolExecutor.executePoolGet(
             provider = ApiHubProvider.TRADINGVIEW,
-            keyType = ProviderKeyType.APIHUB_TRADINGVIEW,
+            keyType = ProviderKeyType.APIHUB,
             allowedPrefix = "$BASE_URL/",
             url = url,
             keyStore = keyStore,
