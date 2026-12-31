@@ -2408,7 +2408,7 @@ class MainActivity : AppCompatActivity() {
             background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
             setPadding(UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 3), UiTheme.dp(this@MainActivity, 8), UiTheme.dp(this@MainActivity, 3))
             minimumHeight = pillMinH
-            minWidth = UiTheme.dp(this@MainActivity, 72)
+            minimumWidth = UiTheme.dp(this@MainActivity, 72)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             contentDescription = "Select market and watchlist"
             isFocusable = true
