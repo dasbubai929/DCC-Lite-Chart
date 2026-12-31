@@ -969,7 +969,12 @@ assert(!html.includes('btn-draw-popup-undo') && !html.includes('btn-draw-popup-r
 assert(html.includes('grid-template-columns: repeat(5, minmax(52px, 60px))') && html.includes('@keyframes uiFadeOut') && html.includes('@keyframes uiPopOut'), 'drawing popup uses single-row 5-tool grid with smooth pop-out/fade-out closing animation');
 assert(inlineChartScript.includes("m.style.transition = 'none';") && inlineChartScript.includes('void m.offsetHeight;'), 'settings modal forces pre-frame translateY(105%) reflow for smooth slide-up open animation');
 assert(html.includes('id="draw-undo-toast"') && inlineChartScript.includes('}, 3500);') && inlineChartScript.includes("showDrawUndoToast('Drawing deleted'"), 'deleting a drawing shows a 3.5s Undo toast pill');
-assert(mainKt.includes('onLongPress') && mainKt.includes('setDrawingsHiddenState') && mainKt.includes('#D67A80') && inlineChartScript.includes('window.toggleDrawingsHidden'), 'header Draw button long-press toggles hidden drawings with Option B muted red tint + border');
+assert(mainKt.includes('navButtons["draw"]') && mainKt.includes('setDrawingsHiddenState') && mainKt.includes('#D67A80') && inlineChartScript.includes('window.toggleDrawingsHidden'), 'bottom Draw button long-press toggles hidden drawings with muted red tint');
+const uiThemeKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/ui/UiTheme.kt'), 'utf8');
+const unifiedSheetKt = fs.readFileSync(path.resolve(__dirname, '../app/src/main/java/com/oanda/litechart/ui/UnifiedBottomSheet.kt'), 'utf8');
+assert(unifiedSheetKt.includes('dialog.show()'), 'UnifiedBottomSheet.show displays the dialog');
+assert(!uiThemeKt.includes('v.isPressed = false'), 'addPressFeedback does not clear pressed state before View.onTouchEvent fires click');
+assert(!mainKt.includes('FLAG_SECURE') && !mainKt.includes('overflowBtn'), 'MainActivity allows screenshots and removes unused overflowBtn');
 assert(inlineChartScript.includes('if (tool) {\n    drawHistorySessionActive = false;\n    hideDrawUndoToast();\n    if (drawingsHidden)'), 'activating a drawing tool ends Undo session, clears stale toast, and automatically unhides drawings');
 assert(inlineChartScript.includes('Math.max(idx1, idx2) + 3 >= candles.length ? -3 : 3'), 'duplicate drawing shifts left when near live edge');
 assert(mainKt.includes('editAboveChip') && mainKt.includes('editModeChips') && !mainKt.includes('simple_spinner_dropdown_item'), 'Edit Alert dialog uses dark-themed Above/Below and MID/BID/ASK chips');
@@ -990,11 +995,11 @@ assert(html.includes('id="clear-drawings-confirm-overlay"') && html.includes('id
 assert(inlineChartScript.includes('if (!anchor) return false;'), 'tryBeginSelectedDrawingDrag guards null anchor before locking chart');
 assert(inlineChartScript.includes('btn-draw-alert') && mainKt.includes('fun openAlertDialogWithPrice('), 'H-Line quick-edit bar opens Alert dialog pre-filled with line price');
 assert(mainKt.includes('override fun onRenderProcessGone(') && mainKt.includes('pendingImportBackupJson'), 'MainActivity recovers from WebView renderer kills and queues backup imports across recreation');
-assert(mainKt.includes('openClearCurrentChartConfirm') && mainKt.includes('onDoubleTap') && mainKt.includes('GestureDetector'), 'drawBtn double-tap clears current chart via GestureDetector');
+assert(mainKt.includes('Triple("draw", R.drawable.ic_draw, "Drawing")') && mainKt.includes('window.openDrawingPopup()'), 'bottom Drawing button opens drawing popup');
 assert(alertServiceKt.includes('repeatRearmCooldownMs') && alertServiceKt.includes('commitSync = true') && alertServiceKt.includes('isQuoteFresh('), 'PriceAlertService enforces repeat cooldown, synchronous commit, and stale-quote filtering');
 assert(oandaKt.includes('hostCooldownUntilMs') && networkUtilsKt.includes('cont.resume(response) { response.close() }') && oandaKt.includes('executeCancellable(') && alertServiceKt.includes('executeCancellable('), 'HTTP clients enforce shared host 429/418 cooldowns and safe cancellable response close');
 assert(html.includes('z-index: 240;') && html.includes('id="view-fit-pill"') && inlineChartScript.includes('function animateChartViewRange(') && inlineChartScript.includes("animateChartViewRange(targetRange, targetPrice, 260, 'Default View')") && inlineChartScript.includes("animateChartViewRange(null, targetPrice, 220, 'Auto Fit')"), 'Undo toast sits above Settings (z-index 240) and double/triple-tap use smooth dual-axis glide with confirmation pill');
-assert(mainKt.includes('GestureDetector') && mainKt.includes('setOnTouchListener'), 'drawBtn delegates touch events to GestureDetector');
+assert(mainKt.includes('if (key == "draw")') && mainKt.includes('setOnLongClickListener'), 'bottom Drawing button supports long-press toggle for hidden drawings');
 assert(inlineChartScript.includes('vpShowVolumeHist') && inlineChartScript.includes('vpHistOpacity') && inlineChartScript.includes('prevBarChanged'), 'bottom histogram supports toggle, shared opacity, separate colors, and n-2 updates');
 
 console.log('Performance, DST offset, SQZ, IB Levels, audit v1/v2/v3/v4 fixes, and UX polish checks passed.');

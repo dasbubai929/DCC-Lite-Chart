@@ -8,12 +8,14 @@ commit and channel automatically when it publishes the GitHub pre-release.
 
 ## What's new
 
-- **Fixed double-scaled text sizing across the entire app** — `UiTheme.sp()` returns pixels, but `TextView.textSize` expects SP, causing ~2.75–3× oversized/clipped text across the top header, alert badge, bottom navigation bar, watchlist, timeframe sheet, alerts sheet, overflow menu, and API dialog. Fixed `UiTheme.styleTextView()`, `UiTheme.sheetHeader()`, `UnifiedBottomSheet.actionButton()`, and all 36 `MainActivity.kt` call sites to use plain SP values.
-- **Balanced top header bar & button dimensions** — standardized `symbolBtn`, `timeframeBtn`, `reloadBtn`, `alertBtn`, `settingsBtn`, `drawBtn`, and `overflowBtn` to a uniform `32dp` height (`40dp` compact header total), lowered `symbolBtn` `minWidth` from `120dp` to `72dp` so nothing overflows on 360dp phones, resized the alert badge (`14dp` height, `8.5sp` text) and bell icon (`18dp`), and aligned button margins cleanly.
-- **Fixed bottom navigation bar layout & behavior** — removed the hardcoded `28dp` `safeBottomInset()` gap stacked on top of `fitsSystemWindows = true`, added a `1dp` top divider, switched to sleek `52dp` height with `20dp` icons and subtle active-tab pill highlighting instead of 4 glued-together grey boxes, replaced the Alerts tab's chart icon with `ic_bell`, tracked `activeAiNewsDialog` for cleanup, allowed reopening modal tabs, and reset the active highlight back to Chart when sheets dismiss.
-- **Fixed broken/misaligned vector icons** — centered the three dots vertically in `ic_overflow.xml` (previously crooked at `y=4/8/16`) and replaced the malformed path in `ic_watchlist.xml` with a clean list icon.
-- **Sheet & button polish** — added horizontal padding to timeframe chips, uniform `20dp` icons and `48dp` minimum row height in the overflow sheet, larger touch target + ripple on the watchlist `⋮` button, explicit `12.5sp` text size on the alert price input, `6dp` spacing between alert Edit/Delete buttons, and balanced padding on clickable `UnifiedBottomSheet.actionRow()` rows.
+- **Allowed screenshots on the chart screen:** Removed `FLAG_SECURE` from `MainActivity` so screenshots work normally while keeping `FLAG_SECURE` on the API key settings sheet.
+- **Fixed all unresponsive buttons:**
+  - Fixed `View.addPressFeedback()` in `UiTheme.kt` clearing `isPressed` before `View.onTouchEvent()` ran, which prevented bottom navigation button clicks from firing.
+  - Fixed `UnifiedBottomSheet.show()` never calling `dialog.show()` (and fixed `showTimeframeSheet()` overwriting the dismiss listener), which broke the Timeframe switcher and other unified sheets.
+- **Reorganized Top & Bottom Navigation (no duplicates):**
+  - **Top bar:** `Status dot` · `Symbol (Watchlist)` · `Timeframe` · `Reload` · `Alerts` · `Settings`. Removed the unused 3-dot overflow menu button and moved Drawing tools out of the top bar.
+  - **Bottom bar:** `Chart` · `Watchlist` · `Drawing` (replaces `Alerts` in the bottom bar; tap opens drawing tools, long-press toggles drawings hidden/visible) · `AI News`.
 
 ## Notes
 
-- All Volume Profile, JVM unit tests, and Android Lint checks continue to run in CI on every beta push.
+- Validated with `scripts/check_volume_profile.js`, JVM unit tests, and Android Lint in CI.

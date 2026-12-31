@@ -101,8 +101,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var alertBtn: FrameLayout
     private lateinit var alertBadgeTv: TextView
     private lateinit var reloadBtn: ImageButton
-    private lateinit var drawBtn: ImageButton
-    private lateinit var overflowBtn: ImageButton
+
     private var hasResumedOnce = false
     private lateinit var timeframeBtn: TextView
     private val oanda by lazy { OandaClient.getInstance(applicationContext) }
@@ -131,12 +130,7 @@ class MainActivity : AppCompatActivity() {
     private var headerMeasuredWidth: Int = 0
     private var backupExportJob: Job? = null
     private var pendingImportBackupJson: String? = null
-    private var drawSingleTapRunnable: Runnable? = null
-    private var drawDoubleHoldRunnable: Runnable? = null
-    private var lastDrawTapUpMs: Long = 0L
-    private var drawDoubleTapCandidate: Boolean = false
-    private var drawGestureConsumed: Boolean = false
-    private lateinit var drawGestureDetector: GestureDetector
+    private var drawingsHidden: Boolean = false
     private lateinit var syncBar: View
     private var syncBarAnimator: ObjectAnimator? = null
     private var syncBarLastWidth: Int = 0
@@ -623,7 +617,10 @@ class MainActivity : AppCompatActivity() {
                 // Already on chart screen
             }
             "watchlist" -> showSymbolBottomSheet()
-            "alerts" -> showAlertDialog()
+            "draw" -> {
+                js("window.openDrawingPopup();")
+                setBottomNavActive("chart")
+            }
             "ai" -> {
                 if (activeAiNewsDialog?.isShowing == true) return
                 activeAiNewsDialog = com.oanda.litechart.ainews.AiNewsDialog.show(
@@ -646,7 +643,8 @@ class MainActivity : AppCompatActivity() {
         activeTimeframeDialog = UnifiedBottomSheet.show(
             activity = this,
             title = "Timeframe",
-            subtitle = "Select chart timeframe"
+            subtitle = "Select chart timeframe",
+            onDismiss = { activeTimeframeDialog = null }
         ) { content ->
             // HorizontalScrollView ensures chips remain accessible on narrow screens
             val scroll = HorizontalScrollView(this@MainActivity).apply {
@@ -699,85 +697,10 @@ class MainActivity : AppCompatActivity() {
             scroll.addView(row)
             content.addView(scroll)
         }
-        activeTimeframeDialog?.setOnDismissListener {
-            if (activeTimeframeDialog === it) activeTimeframeDialog = null
-        }
+
     }
 
-    private data class OverflowItem(
-        val label: String,
-        val iconRes: Int,
-        val subtitle: String,
-        val onClick: () -> Unit
-    )
 
-    private fun showOverflowSheet() {
-        var dialog: BottomSheetDialog? = null
-        dialog = UnifiedBottomSheet.show(
-            activity = this,
-            title = "More options",
-            subtitle = "Chart tools and settings"
-        ) { content ->
-            val items = listOf(
-                OverflowItem("Price alerts", R.drawable.ic_bell, "Manage price alerts for the current market") { showAlertDialog() },
-                OverflowItem("Drawing tools", R.drawable.ic_draw, "Trendlines, horizontal lines, boxes, Fibonacci") { js("window.openDrawingPopup();") },
-                OverflowItem("Chart settings", R.drawable.ic_settings, "Indicators, sessions, dashboard, appearance") { js("window.toggleSettingsPanel();") },
-                OverflowItem("AI News", R.drawable.ic_ai_news, "Market news, calendar, insights, assistant") {
-                    activeAiNewsDialog = com.oanda.litechart.ainews.AiNewsDialog.show(
-                        activity = this@MainActivity,
-                        repo = aiNewsRepo,
-                        activeSymbolProvider = { markets.getOrNull(currentMarketIdx)?.let { m -> m.symbol to m.name } },
-                        activeTimeframeProvider = { currentTf },
-                        chartSnapshotProvider = { buildActiveChartSnapshot() },
-                        onDismissed = { activeAiNewsDialog = null }
-                    )
-                },
-                OverflowItem("API Settings", R.drawable.ic_settings, "OANDA API token and account") { showApiDialog() }
-            )
-            for ((label, iconRes, subtitle, onClick) in items) {
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = UiTheme.dp(this@MainActivity, 12) }
-                }
-                val icon = android.widget.ImageView(this@MainActivity).apply {
-                    setImageResource(iconRes)
-                    layoutParams = LinearLayout.LayoutParams(UiTheme.dp(this@MainActivity, 20), UiTheme.dp(this@MainActivity, 20))
-                }
-                val textCol = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = UiTheme.dp(this@MainActivity, 12) }
-                }
-                val labelTv = TextView(this@MainActivity).apply {
-                    text = label
-                    UiTheme.styleTextView(this, UiTheme.SIZE_BODY, UiTheme.TEXT_PRIMARY, true)
-                }
-                textCol.addView(labelTv)
-                val subtitleTv = TextView(this@MainActivity).apply {
-                    text = subtitle
-                    UiTheme.styleTextView(this, UiTheme.SIZE_CAPTION, UiTheme.TEXT_MUTED, false)
-                }
-                textCol.addView(subtitleTv)
-                row.addView(icon)
-                row.addView(textCol)
-                row.isClickable = true
-                row.isFocusable = true
-                row.background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, UiTheme.BORDER_BRIGHT)
-                row.minimumHeight = UiTheme.dp(this@MainActivity, 48)
-                row.setPadding(UiTheme.dp(this@MainActivity, 14), UiTheme.dp(this@MainActivity, 10), UiTheme.dp(this@MainActivity, 14), UiTheme.dp(this@MainActivity, 10))
-                row.setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    dialog?.dismiss()
-                    onClick()
-                }
-                content.addView(row)
-            }
-        }
-        dialog?.setOnDismissListener {}
-    }
 
     private fun js(code: String) {
         if (pageReady) webView.evaluateJavascript(code, null)
@@ -2262,11 +2185,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDrawHiddenIndicator(hidden: Boolean) {
-        if (!::drawBtn.isInitialized || isFinishing || isDestroyed) return
-        val tint = Color.parseColor(if (hidden) "#D67A80" else UiTheme.ACCENT)
-        drawBtn.imageTintList = ColorStateList.valueOf(tint)
-        drawBtn.background = UiTheme.ripplePill(this@MainActivity, UiTheme.SURFACE_SUBTLE, UiTheme.RADIUS_MD, if (hidden) "#D67A80" else UiTheme.BORDER_BRIGHT)
-        drawBtn.contentDescription = if (hidden) {
+        drawingsHidden = hidden
+        val btn = navButtons["draw"] ?: return
+        if (isFinishing || isDestroyed) return
+        val colorHex = if (hidden) "#D67A80" else UiTheme.TEXT_MUTED
+        if (btn.childCount >= 2) {
+            (btn.getChildAt(0) as? ImageView)?.setImageTintList(ColorStateList.valueOf(Color.parseColor(colorHex)))
+            (btn.getChildAt(1) as? TextView)?.setTextColor(Color.parseColor(colorHex))
+        }
+        btn.contentDescription = if (hidden) {
             "Drawing tools — drawings hidden (long-press to show)"
         } else {
             "Drawing tools (long-press to hide all drawings)"
@@ -2289,8 +2216,7 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
-        // Prevent screenshots and recents from capturing sensitive trading data and API keys.
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+
 
         loadMarkets()
 
@@ -2417,129 +2343,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         val settingsBtn = UiTheme.styledIconButton(this, R.drawable.ic_settings).apply {
-            layoutParams = LinearLayout.LayoutParams(hBtn, hBtn).apply { rightMargin = UiTheme.dp(this@MainActivity, 3) }
+            layoutParams = LinearLayout.LayoutParams(hBtn, hBtn)
             contentDescription = "Chart settings"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 js("window.toggleSettingsPanel();")
-            }
-        }
-
-        drawGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (!isFinishing && !isDestroyed && pageReady) {
-                    js("window.openClearCurrentChartConfirm && window.openClearCurrentChartConfirm();")
-                }
-                return true
-            }
-        })
-
-        drawBtn = UiTheme.styledIconButton(this, R.drawable.ic_draw).apply {
-            layoutParams = LinearLayout.LayoutParams(hBtn, hBtn).apply { rightMargin = UiTheme.dp(this@MainActivity, 3) }
-            contentDescription = "Drawing tools (long-press to hide/show, double-tap & hold to clear chart)"
-            setOnClickListener {
-                if (!drawGestureConsumed) {
-                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    js("window.openDrawingPopup();")
-                }
-            }
-            setOnLongClickListener {
-                // onLongPress: toggle drawings hidden state via WebView bridge
-                if (drawDoubleTapCandidate || drawGestureConsumed) return@setOnLongClickListener true
-                drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
-                drawSingleTapRunnable = null
-                lastDrawTapUpMs = 0L
-                drawGestureConsumed = true
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                if (pageReady) {
-                    webView.evaluateJavascript("window.toggleDrawingsHidden ? window.toggleDrawingsHidden() : false") { result ->
-                        if (isFinishing || isDestroyed) return@evaluateJavascript
-                        val hidden = result?.trim() == "true"
-                        updateDrawHiddenIndicator(hidden)
-                        Toast.makeText(this@MainActivity, if (hidden) "Drawings hidden" else "Drawings visible", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                true
-            }
-            setOnTouchListener { v, ev ->
-                val touchSlop = UiTheme.dp(this@MainActivity, 10).toFloat()
-                val inBounds = ev.x >= -touchSlop && ev.x <= v.width + touchSlop &&
-                    ev.y >= -touchSlop && ev.y <= v.height + touchSlop
-                when (ev.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        drawGestureConsumed = false
-                        val nowMs = System.currentTimeMillis()
-                        val isSecondTap = (nowMs - lastDrawTapUpMs) in 1L..320L
-                        drawDoubleTapCandidate = isSecondTap
-                        drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
-                        drawSingleTapRunnable = null
-                        if (isSecondTap) {
-                            lastDrawTapUpMs = 0L
-                            val holdRunnable = Runnable {
-                                if (!isFinishing && !isDestroyed && v.isPressed && drawDoubleTapCandidate) {
-                                    drawGestureConsumed = true
-                                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    js("window.openClearCurrentChartConfirm && window.openClearCurrentChartConfirm();")
-                                }
-                            }
-                            drawDoubleHoldRunnable = holdRunnable
-                            mainHandler.postDelayed(holdRunnable, 420L)
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_MOVE -> {
-                        if (!inBounds) {
-                            drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-                            drawDoubleHoldRunnable = null
-                            drawDoubleTapCandidate = false
-                            lastDrawTapUpMs = 0L
-                            v.cancelLongPress()
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_UP -> {
-                        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-                        drawDoubleHoldRunnable = null
-                        val wasDouble = drawDoubleTapCandidate
-                        val wasConsumed = drawGestureConsumed
-                        drawDoubleTapCandidate = false
-                        v.cancelLongPress()
-                        v.isPressed = false
-                        v.jumpDrawablesToCurrentState()
-                        if (!inBounds && !wasConsumed) {
-                            lastDrawTapUpMs = 0L
-                            return@setOnTouchListener true
-                        }
-                        if (!wasConsumed && !wasDouble) {
-                            lastDrawTapUpMs = System.currentTimeMillis()
-                            val tapRunnable = Runnable {
-                                drawSingleTapRunnable = null
-                                if (!isFinishing && !isDestroyed) {
-                                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    js("window.openDrawingPopup();")
-                                }
-                            }
-                            drawSingleTapRunnable = tapRunnable
-                            mainHandler.postDelayed(tapRunnable, 250L)
-                            return@setOnTouchListener true
-                        }
-                        if (wasConsumed) {
-                            return@setOnTouchListener true
-                        }
-                        if (wasDouble) {
-                            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            js("window.openDrawingPopup();")
-                            return@setOnTouchListener true
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_CANCEL -> {
-                        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-                        drawDoubleHoldRunnable = null
-                        drawDoubleTapCandidate = false
-                        v.cancelLongPress()
-                        v.isPressed = false
-                        v.jumpDrawablesToCurrentState()
-                    }
-                }
-                drawGestureDetector.onTouchEvent(ev)
             }
         }
 
@@ -2549,17 +2357,6 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(reloadBtn)
         topBar.addView(alertBtn)
         topBar.addView(settingsBtn)
-        topBar.addView(drawBtn)
-
-        overflowBtn = UiTheme.styledIconButton(this, R.drawable.ic_overflow).apply {
-            layoutParams = LinearLayout.LayoutParams(hBtn, hBtn)
-            contentDescription = "More options"
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                showOverflowSheet()
-            }
-        }
-        topBar.addView(overflowBtn)
 
         val topDivider = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiTheme.dp(this@MainActivity, 1))
@@ -3032,7 +2829,7 @@ class MainActivity : AppCompatActivity() {
         val navItems = listOf(
             Triple("chart", R.drawable.ic_chart, "Chart"),
             Triple("watchlist", R.drawable.ic_watchlist, "Watchlist"),
-            Triple("alerts", R.drawable.ic_bell, "Alerts"),
+            Triple("draw", R.drawable.ic_draw, "Drawing"),
             Triple("ai", R.drawable.ic_ai_news, "AI News")
         )
         
@@ -3078,6 +2875,20 @@ class MainActivity : AppCompatActivity() {
             btn.setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onBottomNavItemSelected(key)
+            }
+            if (key == "draw") {
+                btn.setOnLongClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    if (pageReady) {
+                        webView.evaluateJavascript("window.toggleDrawingsHidden ? window.toggleDrawingsHidden() : false") { result ->
+                            if (isFinishing || isDestroyed) return@evaluateJavascript
+                            val hidden = result?.trim() == "true"
+                            updateDrawHiddenIndicator(hidden)
+                            Toast.makeText(this@MainActivity, if (hidden) "Drawings hidden" else "Drawings visible", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    true
+                }
             }
             bottomNav.addView(btn)
             navButtons[key] = btn
@@ -3754,10 +3565,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         backTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         backTimeoutRunnable = null
-        drawSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
-        drawSingleTapRunnable = null
-        drawDoubleHoldRunnable?.let { mainHandler.removeCallbacks(it) }
-        drawDoubleHoldRunnable = null
+
         activeAlertListRefresh = null
         activeAlertPriceRefresh = null
         activeAlertNotifRefresh = null

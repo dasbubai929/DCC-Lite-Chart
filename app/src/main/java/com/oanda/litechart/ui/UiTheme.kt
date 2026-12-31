@@ -210,13 +210,11 @@ fun View.addPressFeedback() {
                 v.animate().scaleX(0.92f).scaleY(0.92f)
                     .setDuration(150L)
                     .start()
-                v.isPressed = true
             }
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                 v.animate().scaleX(1f).scaleY(1f)
                     .setDuration(150L)
                     .start()
-                v.isPressed = false
             }
         }
         false

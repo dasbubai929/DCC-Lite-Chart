@@ -110,26 +110,29 @@ object UnifiedBottomSheet {
 
         dialog.setContentView(root)
 
-        // Attach bottom sheet behavior + insets
+        // Attach bottom sheet behavior + insets once the dialog window is shown
         val allDragTargets = mutableListOf<View>()
         allDragTargets.add(handleWrap)
         if (title != null) allDragTargets.add(root.getChildAt(1)) // header view
         allDragTargets.addAll(dragTargets)
 
-        BottomSheetChromeHelper.attachBehaviorAndInsets(
-            activity = ctx,
-            dialog = dialog,
-            root = root,
-            bgSheetHex = BG_SHEET,
-            heightRatio = heightRatio,
-            dragTargets = allDragTargets,
-            onImeOpened = null
-        )
+        dialog.setOnShowListener {
+            BottomSheetChromeHelper.attachBehaviorAndInsets(
+                activity = ctx,
+                dialog = dialog,
+                root = root,
+                bgSheetHex = BG_SHEET,
+                heightRatio = heightRatio,
+                dragTargets = allDragTargets,
+                onImeOpened = null
+            )
+        }
 
         dialog.setOnDismissListener {
             if (onDismiss != null) onDismiss()
         }
 
+        dialog.show()
         return dialog
     }
 
