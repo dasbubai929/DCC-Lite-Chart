@@ -11,6 +11,7 @@ class AlertBootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         if (!AlertStore.hasActiveAlerts(context)) return
+        AlertWorkerController.enqueueAlertPolling(context)
         val serviceIntent = Intent(context, PriceAlertService::class.java)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -742,7 +742,9 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun js(code: String) {
-        if (pageReady) webView.evaluateJavascript(code, null)
+        if (pageReady && !isFinishing && !isDestroyed && ::webView.isInitialized) {
+            webView.evaluateJavascript(code, null)
+        }
     }
 
     // ---------------- Markets ----------------
@@ -3808,6 +3810,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pageReady = false
         backTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         backTimeoutRunnable = null
 

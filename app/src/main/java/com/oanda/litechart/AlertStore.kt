@@ -19,7 +19,7 @@ object AlertStore {
     const val ACTION_REFRESH = "com.oanda.litechart.REFRESH_ALERTS"
 
     fun load(context: Context): JSONArray = synchronized(lock) {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_ALERTS, "[]") ?: "[]"
         try {
             JSONArray(raw)
@@ -29,13 +29,14 @@ object AlertStore {
     }
 
     fun save(context: Context, arr: JSONArray) {
+        val appCtx = context.applicationContext
         synchronized(lock) {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_ALERTS, arr.toString())
                 .apply()
         }
-        context.sendBroadcast(Intent(ACTION_REFRESH).setPackage(context.packageName))
+        appCtx.sendBroadcast(Intent(ACTION_REFRESH).setPackage(appCtx.packageName))
     }
 
     fun isValidAlert(o: JSONObject?): Boolean {
@@ -60,9 +61,10 @@ object AlertStore {
     fun hasActiveAlerts(context: Context): Boolean = activeAlertCount(context) > 0
 
     fun <T> mutate(context: Context, commitSync: Boolean = false, block: (JSONArray) -> Pair<JSONArray, T>): T {
+        val appCtx = context.applicationContext
         val result: T
         synchronized(lock) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val current = try {
                 JSONArray(prefs.getString(KEY_ALERTS, "[]") ?: "[]")
             } catch (_: Exception) {
@@ -73,7 +75,7 @@ object AlertStore {
             if (commitSync) editor.commit() else editor.apply()
             result = out
         }
-        context.sendBroadcast(Intent(ACTION_REFRESH).setPackage(context.packageName))
+        appCtx.sendBroadcast(Intent(ACTION_REFRESH).setPackage(appCtx.packageName))
         return result
     }
 }
